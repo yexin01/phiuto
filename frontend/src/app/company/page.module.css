@@ -1,0 +1,25 @@
+/* Two hover states this page needs that the shared system does not carry. */
+
+/* Principle cards lift on hover. The card is wrapped by the [data-reveal]
+   element rather than being one, so no inline transform/transition from the
+   reveal observer sits on it and the prototype's lift runs as authored.
+   `height: 100%` keeps the card filling its stretched grid cell. */
+.card {
+  height: 100%;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 32px rgba(45, 43, 43, 0.22);
+}
+
+/* An accent link deepens on hover rather than changing hue. */
+.linkAccent {
+  transition: color 0.18s ease;
+}
+
+.linkAccent:hover {
+  color: #ae1800;
+}

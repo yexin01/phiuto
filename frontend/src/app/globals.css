@@ -1,0 +1,458 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Phiuto — Modernist design system.
+   Ported from design-demo/phiuto-pitch-deck/project/modernist.css and the
+   per-page <helmet> styles of the Claude Design prototypes.
+
+   The rules: Archivo only · #f3f2f2 ground · #201e1d ink · #ec3013 accent
+   used as a poster field · 2px rules · 0 radius · flush left · no decoration.
+   ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --color-bg: #f3f2f2;
+  --color-surface: #eae9e9;
+  --color-text: #201e1d;
+  --color-accent: #ec3013;
+  --color-accent-2: #e15b47;
+  --color-divider: rgba(32, 30, 29, 0.4);
+  --color-hairline: rgba(32, 30, 29, 0.25);
+
+  /* Tonal ramps — one shared lightness scale across roles. */
+  --color-neutral-100: #f8f4f4;
+  --color-neutral-200: #eae7e7;
+  --color-neutral-300: #d7d3d3;
+  --color-neutral-400: #bab6b6;
+  --color-neutral-500: #9b9797;
+  --color-neutral-600: #7d7979;
+  --color-neutral-700: #605d5d;
+  --color-neutral-800: #444141;
+  --color-neutral-900: #2d2b2b;
+
+  --color-accent-100: #fff2ef;
+  --color-accent-200: #ffe0d9;
+  --color-accent-300: #ffc4b8;
+  --color-accent-400: #ff9783;
+  --color-accent-500: #ff563c;
+  --color-accent-600: #dd2b0f;
+  --color-accent-700: #ae1800;
+  --color-accent-800: #7c1405;
+  --color-accent-900: #4d170e;
+
+  --font-heading: var(--font-archivo), "Archivo", system-ui, sans-serif;
+  --font-body: var(--font-archivo), "Archivo", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading-weight: 800;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+
+  --shadow-sm: 0 1px 2px rgba(45, 43, 43, 0.14);
+  --shadow-md: 0 3px 10px rgba(45, 43, 43, 0.16);
+  --shadow-lg: 0 12px 32px rgba(45, 43, 43, 0.22);
+
+  /* Page rhythm */
+  --page-max: 1280px;
+  --page-pad: clamp(20px, 4.5vw, 32px);
+  --section-pad: clamp(64px, 9vw, 110px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+  font-weight: 400;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  margin: 0 0 var(--space-2);
+}
+
+p {
+  margin: 0 0 var(--space-3);
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+
+:focus {
+  outline: none;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Anchor landings clear the sticky masthead. The prototypes declare 84px and
+   then override it to 72px further down the same sheet; 72px is what wins,
+   and what the anchored sections were laid out against. */
+section[id] {
+  scroll-margin-top: 72px;
+}
+
+/* ── keyframes ─────────────────────────────────────────────────────────── */
+
+@keyframes phiuto-caret {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes phiuto-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes phiuto-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes phiuto-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ── interaction states ────────────────────────────────────────────────────
+   The prototypes express these with `style-hover` / `style-active`
+   attributes, which the Claude Design runtime compiles into pseudo-class
+   rules. Here they are the real thing.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  font-family: var(--font-heading);
+  font-weight: var(--font-heading-weight);
+  border: none;
+  border-radius: var(--radius-md);
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-accent {
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+.btn-accent:active {
+  background: var(--color-accent-700);
+}
+
+.btn-outline {
+  border: 1px solid var(--color-divider);
+  color: var(--color-text);
+  background: transparent;
+}
+.btn-outline:active {
+  background: rgba(32, 30, 29, 0.14);
+}
+
+.btn-ink {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+.btn-ink:active {
+  background: var(--color-neutral-900);
+}
+
+/* Heavy ink outline that inverts on hover — the "See how the system works"
+   affordance beside the live graph. */
+.btn-ink-outline {
+  border: 2px solid var(--color-text);
+  color: var(--color-text);
+  background: transparent;
+}
+.btn-ink-outline:active {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.btn-on-accent-outline {
+  border: 1px solid rgba(243, 242, 242, 0.55);
+  color: var(--color-bg);
+  background: transparent;
+}
+.btn-on-accent-outline:active {
+  background: rgba(243, 242, 242, 0.24);
+}
+
+.link-accent-hover {
+  transition: color 0.18s ease;
+}
+
+/* An accent link that deepens rather than changing hue on hover. */
+.link-deep-hover {
+  transition: color 0.18s ease;
+}
+
+.link-on-accent {
+  transition: opacity 0.18s ease;
+}
+
+.row-hover {
+  transition: background 0.25s ease;
+}
+
+.table-row {
+  transition: background 0.2s ease;
+}
+
+.next-page {
+  transition: background 0.2s ease;
+}
+.next-page:active {
+  background: var(--color-neutral-300);
+}
+
+.marquee-track {
+  animation: phiuto-marquee 36s linear infinite;
+}
+
+.burger {
+  transition: background 0.18s ease;
+}
+
+/* Hover belongs to devices that can hover. On a touchscreen a :hover rule
+   sticks to the last-tapped element until something else is tapped, which
+   reads as a stuck selection. :active stays outside — it is the meaningful
+   press state on touch. */
+@media (hover: hover) and (pointer: fine) {
+  .btn-accent:hover {
+    background: var(--color-accent-600);
+  }
+  .btn-outline:hover {
+    background: rgba(32, 30, 29, 0.07);
+  }
+  .btn-ink:hover {
+    background: var(--color-neutral-800);
+  }
+  .btn-on-accent-outline:hover {
+    background: rgba(243, 242, 242, 0.14);
+  }
+  .link-accent-hover:hover {
+    color: var(--color-accent);
+  }
+  .link-deep-hover:hover {
+    color: var(--color-accent-700);
+  }
+  .link-on-accent:hover {
+    opacity: 0.72;
+  }
+  .row-hover:hover {
+    background: rgba(32, 30, 29, 0.05);
+  }
+  .table-row:hover {
+    background: rgba(32, 30, 29, 0.04);
+  }
+  .next-page:hover {
+    background: var(--color-surface);
+  }
+  .marquee-track:hover {
+    animation-play-state: paused;
+  }
+  .burger:hover {
+    background: rgba(32, 30, 29, 0.07);
+  }
+  .btn-ink-outline:hover {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+}
+
+/* Comfortable targets where the pointer is a finger. The design's own
+   padding already clears this on most controls; this guarantees the rest. */
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+}
+
+/* Layout helpers for the narrowest phones (< 360px), where a fixed label
+   column plus its text no longer fit side by side and a fixed-height panel
+   would clip its own copy. Everything from 360px up keeps the authored
+   layout untouched. */
+/* A label column beside its description reads well on a laptop and badly on a
+   phone, where the description gets squeezed to a couple of words per line.
+   Below 720px these rows stack — label over text, full measure for both. */
+@media (max-width: 719px) {
+  [data-stack-sm] {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+}
+
+/* A panel with an authored fixed height would clip its own copy once the
+   column gets narrow enough for the text to need another line. */
+@media (max-width: 359px) {
+  [data-fluid-h] {
+    height: auto !important;
+    min-height: 100px;
+  }
+}
+
+/* Grid and flex items default to min-width:auto and refuse to shrink below
+   their content, which pushes a track past the viewport. Opt an item in
+   where its content must be allowed to wrap instead. */
+[data-fit] {
+  min-width: 0;
+}
+
+/* A scrollable region is a tab stop, so it needs a focus ring like any other.
+   Browsers make these focusable automatically and then draw nothing. */
+[data-scroll-x] {
+  overflow-x: auto;
+}
+[data-scroll-x]:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Skip link: off-screen until focused, then a normal accent button. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: 15px;
+  padding: 12px 20px;
+  text-decoration: none;
+}
+.skip-link:focus {
+  left: 8px;
+  top: 8px;
+}
+
+/* Reveal-on-scroll base state. The observer flips `data-shown` to "1". */
+[data-reveal] {
+  will-change: opacity, transform;
+}
+
+/* ── responsive ───────────────────────────────────────────────────────────
+   Same breakpoints as the prototypes.
+   ───────────────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1279px) {
+  [data-rail] {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  [data-nav-links] {
+    display: none !important;
+  }
+  [data-nav-burger] {
+    display: inline-flex !important;
+  }
+  [data-cols] {
+    grid-template-columns: 1fr !important;
+    gap: 44px !important;
+  }
+  [data-hide-sm] {
+    display: none !important;
+  }
+  [data-foot-cols] {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 36px !important;
+  }
+}
+
+@media (max-width: 719px) {
+  [data-nav-cta] {
+    display: none !important;
+  }
+}
+
+@media (max-width: 559px) {
+  [data-foot-cols] {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .marquee-track {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

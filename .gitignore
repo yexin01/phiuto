@@ -81,6 +81,7 @@ Thumbs.db
 .playwright-mcp/
 .claude/settings.local.json
 .claude/local/
+.claude/logs/
 CLAUDE.local.md
 *.local.md
 scratch/

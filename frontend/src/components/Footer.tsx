@@ -140,7 +140,7 @@ export function Footer() {
             © 2026 Phiuto — goal-driven data acquisition
           </span>
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            Stockholm, Sweden · Pre-seed
+            Stockholm, Sweden · Early stage
           </span>
         </div>
       </div>

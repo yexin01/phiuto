@@ -122,7 +122,7 @@ const CONTACT: {
   },
   {
     title: "Investors",
-    body: "Pre-seed. Market and competitive analysis on the investors page; deck and memoranda on request.",
+    body: "Early stage, in active development. Market and competitive analysis on the investors page; deck and memoranda on request.",
     href: routes.investors,
     cta: "See the analysis →",
     border: "1px solid rgba(32,30,29,0.4)",

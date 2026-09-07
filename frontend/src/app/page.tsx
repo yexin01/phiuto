@@ -111,8 +111,7 @@ export default function HomePage() {
               data-reveal="3"
               style={{ marginTop: 20, fontSize: 14.5, color: "rgba(32,30,29,0.55)" }}
             >
-              Pre-seed — onboarding 2–3 design partners in Sweden with a recurring supplier-data
-              problem.
+              Early-stage startup — product in active development.
             </div>
           </div>
 

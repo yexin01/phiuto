@@ -296,7 +296,7 @@ export default function InvestorsPage() {
         </p>
         <div data-reveal="3" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           {[
-            "Pre-seed",
+            "Early stage · in active development",
             "Wedge locked: procurement · Sweden first",
             "No paying customers yet — claims are hypotheses unless sourced",
           ].map((tag) => (
@@ -691,8 +691,9 @@ export default function InvestorsPage() {
           What we&#39;re proving now.
         </h2>
         <p data-reveal="2" style={{ ...LEDE, maxWidth: 800 }}>
-          We&#39;re pre-seed and building Phase 0: one procurement goal type, end to end, in Sweden.
-          These are the numbers that decide everything — instrumented in the product from run one.
+          We&#39;re an early-stage startup building Phase 0: one procurement goal type, end to
+          end, in Sweden. These are the numbers that decide everything — instrumented in the
+          product from run one.
         </p>
         <div
           data-cols

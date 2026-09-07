@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "15.5.4",
+    "next": "15.5.25",
     "react": "19.1.1",
     "react-dom": "19.1.1"
   },
@@ -19,10 +19,13 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "eslint": "^9.25.1",
-    "eslint-config-next": "15.5.4",
+    "eslint-config-next": "15.5.25",
     "typescript": "^5.8.3"
   },
+  "overrides": {
+    "postcss": "^8.5.23"
+  },
   "engines": {
-    "node": ">=20.9.0"
+    "node": "24.x"
   }
 }

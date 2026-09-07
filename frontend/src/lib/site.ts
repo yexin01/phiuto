@@ -42,6 +42,14 @@ export const CTA_LABEL = "Become a design partner";
 export const LINKEDIN_URL = "https://www.linkedin.com/in/yexin01";
 export const CONTACT_LABEL = "Get in touch";
 
+/**
+ * Where a waitlist application goes when the API cannot take it. Used only to build
+ * the mailto: escape hatch in WaitlistForm's error state, so it ships in the client
+ * bundle and is therefore harvestable — swap it for a forwarding address on the
+ * domain when one exists. WAITLIST_NOTIFY_TO on the server is set separately.
+ */
+export const CONTACT_EMAIL = "yexin@outlook.it";
+
 export const TAGLINE_A = "You focus on what you want to build.";
 export const TAGLINE_B = "We focus on getting the data to you.";
 

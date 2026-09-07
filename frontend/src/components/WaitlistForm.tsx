@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { CONTACT_EMAIL } from "@/lib/site";
 import styles from "./WaitlistForm.module.css";
 
 const ACCENT = "#ec3013";
@@ -10,26 +11,82 @@ const ACCENT = "#ec3013";
 const INPUT: CSSProperties = { minHeight: 46, fontSize: 15, background: "#f3f2f2" };
 const LABEL: CSSProperties = { fontSize: 13 };
 
+/** Keeps the honeypot off-screen without `display:none`, which bots check for. */
+const OFFSCREEN: CSSProperties = {
+  position: "absolute",
+  left: -9999,
+  top: 0,
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+};
+
+type Status = "idle" | "submitting" | "ok" | "error";
+
 /**
- * The design-partner application. One piece of state in the prototype —
- * `sent` — swaps the whole panel for its confirmation.
+ * The design-partner application.
+ *
+ * The one rule that matters: `status` reaches "ok" only on a 2xx from
+ * /api/waitlist. The previous version set it unconditionally, so every applicant
+ * was shown "Thank you, we'll reply within a few days" while their application was
+ * discarded in the browser.
+ *
+ * When the POST fails the form stays mounted with every typed value intact and
+ * offers a prefilled mailto:, which turns a failed request into a delivered
+ * application rather than a lost one.
  */
 export function WaitlistForm() {
-  const [sent, setSent] = useState(false);
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState("");
   const confirmation = useRef<HTMLDivElement>(null);
+
+  const [name, setName] = useState("");
+  const [company, setCompany] = useState("");
+  const [email, setEmail] = useState("");
+  const [problem, setProblem] = useState("");
+  // Never filled by a human. A non-empty value server-side means a bot.
+  const [website, setWebsite] = useState("");
 
   // Swapping the form for the confirmation is a silent change to anyone not
   // watching the screen, and it drops focus to <body>. Announce it and move
   // focus onto it.
   useEffect(() => {
-    if (sent) confirmation.current?.focus();
-  }, [sent]);
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [email, setEmail] = useState("");
-  const [problem, setProblem] = useState("");
+    if (status === "ok") confirmation.current?.focus();
+  }, [status]);
 
-  if (sent) {
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (status === "submitting") return;
+
+    setStatus("submitting");
+    setError("");
+
+    try {
+      const response = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, company, email, problem, website }),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        setError(
+          (body as { error?: string } | null)?.error ??
+            "We could not record your application.",
+        );
+        setStatus("error");
+        return;
+      }
+
+      setStatus("ok");
+    } catch {
+      setError("We could not reach the server.");
+      setStatus("error");
+    }
+  }
+
+  if (status === "ok") {
     return (
       <div
         ref={confirmation}
@@ -52,14 +109,26 @@ export function WaitlistForm() {
     );
   }
 
+  const submitting = status === "submitting";
+
+  // The escape hatch: everything already typed, encoded into a mail the founder
+  // receives directly. This is what makes a failed POST recoverable.
+  const mailto = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
+    `Design partner application: ${name || "(no name)"} — ${company || "(no company)"}`,
+  )}&body=${encodeURIComponent(
+    [
+      `Name: ${name}`,
+      `Company: ${company}`,
+      `Email: ${email}`,
+      "",
+      "Recurring data problem:",
+      problem,
+    ].join("\n"),
+  )}`;
+
   return (
     <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        // TODO: POST { name, company, email, problem } to the Python API once the
-        // design-partner endpoint exists. Nothing leaves the browser today.
-        setSent(true);
-      }}
+      onSubmit={submit}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -130,16 +199,60 @@ export function WaitlistForm() {
           style={{ minHeight: 130, fontSize: 15, background: "#f3f2f2" }}
         />
       </div>
+
+      {/* The honeypot. Hidden from sight and from the tab order, but present in the
+          DOM and left empty by anything with eyes. */}
+      <div style={OFFSCREEN} aria-hidden="true">
+        <label htmlFor="wl-website">Website</label>
+        <input
+          id="wl-website"
+          name="website"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+        />
+      </div>
+
+      {status === "error" && (
+        <div
+          role="alert"
+          style={{
+            border: `2px solid ${ACCENT}`,
+            background: "#fff2ef",
+            padding: "16px 18px",
+            fontSize: 15,
+            lineHeight: 1.5,
+          }}
+        >
+          <strong style={{ display: "block", marginBottom: 6 }}>That didn&apos;t send.</strong>
+          <span style={{ color: "rgba(32,30,29,0.8)" }}>
+            {error} Your answers are still here — try again, or{" "}
+            <a href={mailto} style={{ color: ACCENT, fontWeight: 700 }}>
+              send them to us by email
+            </a>{" "}
+            and we&apos;ll pick it up from there.
+          </span>
+        </div>
+      )}
+
       <button
         type="submit"
         className="btn btn-accent"
-        style={{ alignSelf: "flex-start", border: "none", fontSize: 16, padding: "14px 26px" }}
+        disabled={submitting}
+        aria-busy={submitting}
+        style={{
+          alignSelf: "flex-start",
+          border: "none",
+          fontSize: 16,
+          padding: "14px 26px",
+          opacity: submitting ? 0.6 : 1,
+          cursor: submitting ? "progress" : "pointer",
+        }}
       >
-        Apply as a design partner
+        {submitting ? "Sending…" : "Apply as a design partner"}
       </button>
-      <span style={{ fontSize: 13, color: "rgba(32,30,29,0.5)" }}>
-        Prototype form — not wired to a backend yet.
-      </span>
     </form>
   );
 }

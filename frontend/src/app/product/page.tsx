@@ -14,7 +14,7 @@ const DEEP = "#ae1800";
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "A saved brief that keeps running. Named companies, the person who decides, an address with a state rather than a checkmark, and a dated reason to write — under monitor for as long as you keep the account.",
+    "How the sales lead platform works: a saved brief that keeps running, named companies, the person who decides, an address with a state rather than a checkmark, and a dated reason to write — under monitor for as long as you keep the account.",
   path: "/product",
 });
 
@@ -55,6 +55,10 @@ const NOT_A = [
   {
     term: "Not a LinkedIn tool.",
     body: "No extension, no session cookie, no connection requests, no InMail. A tool built on a platform that can switch it off is not infrastructure.",
+  },
+  {
+    term: "Not a lead-generation agency.",
+    body: "Nobody here writes your emails or books your meetings for you. You get the leads, the evidence behind each one and the machinery to reach them — the judgement stays yours, which is also why there is no monthly retainer.",
   },
   {
     term: "Not a replacement for you.",

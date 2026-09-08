@@ -60,10 +60,10 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     title: "Product",
     links: [
       { label: "How it works", href: `${routes.home}#how` },
-      { label: "The brief", href: `${routes.product}#brief` },
-      { label: "Contact states", href: `${routes.product}#contact` },
+      { label: "Your current stack", href: `${routes.home}#stack` },
       { label: "It does not stop", href: `${routes.home}#monitor` },
       { label: "What you get", href: `${routes.home}#output` },
+      { label: "Integrations", href: `${routes.home}#connect` },
     ],
   },
   {
@@ -78,6 +78,8 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
   {
     title: "How we work",
     links: [
+      { label: "The brief", href: `${routes.product}#brief` },
+      { label: "Contact states", href: `${routes.product}#contact` },
       { label: "Where the data comes from", href: `${routes.product}#sources` },
       { label: "Sending discipline", href: `${routes.product}#sending` },
       { label: "Compliance", href: `${routes.product}#compliance` },
@@ -108,6 +110,9 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
 export const FAVICON =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%3E%3Crect%20width%3D%22120%22%20height%3D%22120%22%20fill%3D%22%23ec3013%22%2F%3E%3Cg%20fill%3D%22%23f3f2f2%22%3E%3Crect%20x%3D%2242%22%20y%3D%2230%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2249%22%20y%3D%2230%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2230%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2263%22%20y%3D%2230%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2270%22%20y%3D%2230%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2235%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2242%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2249%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2263%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2270%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2277%22%20y%3D%2237%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2235%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2242%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2249%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2263%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2270%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2277%22%20y%3D%2244%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2228%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2235%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2242%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2270%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2277%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2284%22%20y%3D%2251%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2228%22%20y%3D%2258%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2235%22%20y%3D%2258%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2258%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2277%22%20y%3D%2258%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2284%22%20y%3D%2258%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2265%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2272%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3Crect%20x%3D%2256%22%20y%3D%2279%22%20width%3D%226%22%20height%3D%226%22%2F%3E%3C%2Fg%3E%3Cg%20fill%3D%22%23f3f2f2%22%20opacity%3D%220.6%22%3E%3Crect%20x%3D%2221%22%20y%3D%2247%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3Crect%20x%3D%2293%22%20y%3D%2242%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3Crect%20x%3D%2224%22%20y%3D%2262%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3Crect%20x%3D%2290%22%20y%3D%2260%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3Crect%20x%3D%2249%22%20y%3D%2268%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3Crect%20x%3D%2265%22%20y%3D%2270%22%20width%3D%224%22%20height%3D%224%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E";
 
+/** The generated link-preview card at `app/opengraph-image.tsx`. */
+export const OG_IMAGE = "/opengraph-image";
+
 /**
  * Per-page metadata. Next inherits `openGraph` from the root layout wholesale
  * rather than deriving it from a child's `title`, so without this every route
@@ -134,11 +139,16 @@ export function pageMetadata({
       description,
       url: path,
       locale: "en",
+      // A page that declares its own `openGraph` replaces the parent's wholesale,
+      // so the root `opengraph-image` file is NOT inherited here — without this
+      // every route but "/" would share as a bare text card.
+      images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: `${title} — Phiuto` }],
     },
     twitter: {
       card: "summary_large_image" as const,
       title: `${title} — Phiuto`,
       description,
+      images: [OG_IMAGE],
     },
   };
 }

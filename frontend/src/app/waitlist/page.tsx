@@ -8,7 +8,7 @@ const ACCENT = "#ec3013";
 export const metadata: Metadata = pageMetadata({
   title: "Design partners",
   description:
-    "Tell us who you sell to. We build the first brief by hand and send back a real list — companies, the person who decides, and addresses with their states.",
+    "Tell us who you sell to. We build the first brief by hand and send back a real list of sales leads — companies, the person who decides, and addresses with their states.",
   path: "/waitlist",
 });
 

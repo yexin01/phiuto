@@ -58,6 +58,17 @@ export function Footer() {
             >
               You describe who buys from you. The list finds them, and keeps watching.
             </p>
+            <p
+              style={{
+                fontSize: 14,
+                lineHeight: 1.5,
+                color: "rgba(32,30,29,0.5)",
+                margin: "14px 0 0",
+                maxWidth: 360,
+              }}
+            >
+              From <i>fiuto</i> — the hunting dog&rsquo;s nose for what cannot be seen.
+            </p>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <a
@@ -137,7 +148,7 @@ export function Footer() {
           }}
         >
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            © 2026 Phiuto — monitored prospecting
+            © 2026 Phiuto — sales leads, monitored
           </span>
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
             Stockholm, Sweden · Early stage

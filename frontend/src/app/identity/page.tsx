@@ -13,7 +13,7 @@ const BADGE_GROUND = "#26232f";
 export const metadata: Metadata = pageMetadata({
   title: "Identity",
   description:
-    "The Phiuto mark: a mosaic nose built pixel by pixel out of data — the dark badge, the red tile, the lockups and the rules that govern them.",
+    "The Phiuto mark: a mosaic nose built pixel by pixel out of data — named for fiuto, the hunting dog\u2019s nose for what cannot be seen. The dark badge, the red tile, the lockups and the rules that govern them.",
   path: "/identity",
 });
 
@@ -104,8 +104,9 @@ export default function IdentityPage() {
         }}
       >
         <i>Fiuto</i> — the hunting dog&apos;s instinct for finding what can&apos;t be seen. The nose
-        is built pixel by pixel from data itself, its wings dissolving into fragments still being
-        gathered. Two locked presentations: the dark circular badge and the red square tile.
+        is built pixel by pixel from the data itself, its edges dissolving into the fragments of a
+        trail it is still following. Two locked presentations: the dark circular badge and the red
+        square tile.
       </p>
       {/* The two boards named here live in the design set only — there is no
           route for either, so they stay plain text rather than dead links. */}

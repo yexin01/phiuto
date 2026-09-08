@@ -10,7 +10,7 @@ const INK = "#201e1d";
 export const metadata: Metadata = pageMetadata({
   title: "Use cases",
   description:
-    "Who this is built for first — founder-led sales and small B2B teams with no installed base to diff against — the brief each one writes, and what comes back.",
+    "Who these sales leads are built for first — founder-led sellers and small B2B teams with no installed base to diff against — the brief each one writes, and what comes back.",
   path: "/use-cases",
 });
 
@@ -32,21 +32,22 @@ type UseCase = {
 const CASES: UseCase[] = [
   {
     id: "founder",
-    who: "Founder-led sales",
+    who: "Founder-led and solo sellers",
     status: "Built for this",
-    headline: "You are the whole sales team, and you have no CRM history to mine.",
+    headline: "You are the whole sales team, and every lead is yours to find.",
     today:
-      "You have been told to do outbound. You do not know which hundred companies to work, and you have nothing to trigger off because you have not sold to anyone yet. The tools that would tell you when a buyer becomes reachable start at fifteen thousand a year and need ten thousand existing contacts.",
+      "You have been told to do outbound. There is no team, no RevOps, and nobody to hand a list to. You have a list tool, an email finder, a verifier, a sequencer and a spreadsheet open right now, and you still do not know which hundred companies to work — because nothing you have is telling you who became reachable this week.",
     brief:
       "We sell HIPAA-compliant scheduling to 5–30 provider dental groups in the US Midwest.",
     returns: [
+      "one place instead of five tabs, and no migration — keep the sequencer you warmed up",
       "60–250 named practices, each with the sentence that made it match",
       "the owner or the practice manager — the person who actually signs at that size",
       "an address with a state, and the projected bounce before you send anything",
       "a dated reason to write, or an honest blank where there is not one",
     ],
     months:
-      "By month four you have written to two hundred people and heard back from a fraction. That fraction is not the asset. The asset is that all two hundred are still being watched — so when one of them turns up as head of operations at a bigger group, you hear about it that week, with your old thread attached.",
+      "By month four you have written to two hundred people and booked a handful of meetings. Those meetings are not the asset. The asset is that all two hundred are still being watched — so when one of them turns up as head of operations at a bigger group, you hear about it that week, with your old thread attached.",
   },
   {
     id: "team",
@@ -54,7 +55,7 @@ const CASES: UseCase[] = [
     status: "Built for this",
     headline: "Two to ten people selling, no RevOps, and a stack nobody can fully justify.",
     today:
-      "Four or five partly-used tools. A credit bill nobody can predict. A CRM full of contacts who left the company. Nobody notices when a past champion lands somewhere new, because noticing that is a separate product with a separate price.",
+      "Four or five partly-used tools, each bought to patch the last one. A credit bill nobody can predict. A CRM full of contacts who left. Nobody notices when a past champion lands somewhere new, because noticing that is a separate product with a separate price — and you are being asked to consolidate, not add.",
     brief:
       "Companies like our eleven best customers — list attached — plus anyone hiring for the role that signals our problem.",
     returns: [
@@ -64,7 +65,7 @@ const CASES: UseCase[] = [
       "a weekly digest of what changed, pushed to Slack — not another dashboard to remember",
     ],
     months:
-      "Your champion at an existing account moves to a company that was never on your list. That is the highest-converting email anyone on your team will send this quarter, and today nobody would have known to send it.",
+      "Your champion at an existing account moves to a company that was never on your list. That one lead converts better than anything else your team sends this quarter — and today nobody would know to send it.",
   },
   {
     id: "agency",

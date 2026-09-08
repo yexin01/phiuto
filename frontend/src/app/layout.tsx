@@ -14,9 +14,9 @@ const archivo = Archivo({
   variable: "--font-archivo",
 });
 
-const TITLE = "Phiuto — the lead list that keeps watching";
+const TITLE = "Phiuto — sales leads that don’t go stale";
 const DESCRIPTION =
-  "One input — a URL, a sentence, your best customers — becomes a small verified list of named buyers: the person who decides, an address with a stated confidence, and a dated reason to write. Then it keeps watching them.";
+  "A sales lead platform for people who do their own selling. One input — a URL, a sentence, your best customers — becomes a small verified list of B2B leads: named companies, the person who decides, a verified address and a dated reason to write. Then it keeps watching them, so a lead never quietly goes stale.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

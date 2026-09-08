@@ -12,7 +12,7 @@ const INK = "#201e1d";
 export const metadata: Metadata = pageMetadata({
   title: "Company",
   description:
-    "Finding your next customer should run by itself. Who we serve first, how we operate, and where a monitored list goes next.",
+    "Finding your next customer should run by itself. Who we build sales leads for first, how we operate, and where a monitored list goes next.",
   path: "/company",
 });
 
@@ -37,7 +37,7 @@ const MODULES: {
   statusColor: string;
 }[] = [
   {
-    name: "Monitored prospecting",
+    name: "Sales leads, monitored",
     status: "Live — the wedge",
     border: `2px solid ${ACCENT}`,
     statusColor: ACCENT,

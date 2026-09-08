@@ -9,7 +9,8 @@ import { NextPageLink } from "@/components/NextPageLink";
 import { OutputViews } from "@/components/OutputViews";
 import { PriceAnchors, ProofNumbers } from "@/components/Numbers";
 import { SourcesMarquee } from "@/components/SourcesMarquee";
-import { OWN_WORDS } from "@/lib/content";
+import { StackCollapse } from "@/components/StackCollapse";
+import { INTEGRATIONS, OWN_WORDS } from "@/lib/content";
 import { CTA_LABEL, routes } from "@/lib/site";
 
 const ACCENT = "#ec3013";
@@ -95,7 +96,7 @@ export default function HomePage() {
                 margin: "0 0 28px",
               }}
             >
-              Monitored prospecting
+              Sales leads, monitored
             </div>
             <h1
               data-reveal="1"
@@ -121,10 +122,10 @@ export default function HomePage() {
                 color: "rgba(32,30,29,0.75)",
               }}
             >
-              One input — a URL, a sentence, your best customers — becomes a small verified list:
-              named companies, the person who decides, an address with a stated confidence, and a
-              dated reason to write. Then the list stays alive. When someone changes job, they come
-              back to the top of your queue with their history attached.
+              A sales lead platform for people who do their own selling. One input — a URL, a
+              sentence, your best customers — becomes a small verified list of B2B leads: named
+              companies, the person who decides, an address with a stated confidence, and a dated
+              reason to write. Then it keeps watching, so a lead never quietly goes stale.
             </p>
             <div data-reveal="3" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <Link
@@ -198,9 +199,9 @@ export default function HomePage() {
           }}
         >
           <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-            Everyone in this category sells you a bigger photograph. Bigger is measurably worse —
-            that is the industry’s own data, not a claim of ours. And the picture starts decaying
-            the day it is taken, because the people in it change employer every few years.
+            Every lead-gen tool sells you a bigger photograph. Bigger is measurably worse — that is
+            the industry’s own data, not a claim of ours. And the picture starts decaying the day it
+            is taken, because the people in it change employer every few years.
           </p>
           <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
             So the thing worth paying for is not more rows. It is being told, in October, that the
@@ -220,8 +221,59 @@ export default function HomePage() {
             maxWidth: 940,
           }}
         >
-          Every product in this category ships a sequence that ends.{" "}
+          Every lead tool you have used ships a sequence that ends.{" "}
           <span style={{ color: ACCENT }}>This one does not have an end.</span>
+        </p>
+      </Section>
+
+      {/* ── The stack you already have ─────────────────────────────────── */}
+      <Section id="stack" label="The stack">
+        <Kicker>If you are doing this alone</Kicker>
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(34px,4.5vw,54px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.06,
+            margin: "0 0 20px",
+            maxWidth: 900,
+          }}
+        >
+          <span style={{ display: "block" }}>Nobody chose this stack.</span>
+          <span style={{ display: "block" }}>It accumulated.</span>
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          You bought each one to patch the last one. None of them is bad on its own, and together
+          they still cannot tell you the one thing that matters — that the person you were about to
+          write to does not work there any more.
+        </p>
+
+        <StackCollapse />
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "40px 0 0",
+            maxWidth: 880,
+            color: "rgba(32,30,29,0.8)",
+          }}
+        >
+          This is the part where every other product tells you to move everything over. We are not
+          going to. Migrations are how these tools got scattered in the first place — you keep the
+          sequencer you have warmed up and the CRM your deals live in, and the other four collapse
+          into one object that stays true.
         </p>
       </Section>
 
@@ -239,7 +291,7 @@ export default function HomePage() {
             maxWidth: 900,
           }}
         >
-          One input in. Seven things out.
+          From lead to sale, in seven steps.
         </h2>
         <p
           data-reveal="2"
@@ -251,7 +303,8 @@ export default function HomePage() {
             maxWidth: 760,
           }}
         >
-          No table to build, no enrichment columns to wire, no GTM engineer to hire.
+          Everything between “who should I be talking to” and a reply worth having. No table to
+          build, no enrichment columns to wire, no GTM engineer to hire.
         </p>
 
         <div data-reveal="3" style={{ display: "flex", flexDirection: "column" }}>
@@ -382,9 +435,9 @@ export default function HomePage() {
           }}
         >
           A saved brief is a standing monitor, not a query. Every run returns a diff — who moved,
-          which company entered, what expired — never the same rows re-rendered. A “not now” becomes
-          a date. A referral becomes a new contact. An out-of-office reschedules itself. Nothing
-          here terminates silently.
+          which company entered, what expired — never the same rows re-rendered. A “not now”
+          becomes a date. A referral becomes a new lead. An out-of-office reschedules itself. No
+          lead in your pipeline dies quietly of neglect.
         </p>
       </Section>
 
@@ -483,7 +536,7 @@ export default function HomePage() {
             maxWidth: 860,
           }}
         >
-          A dataset, a CRM, or a webhook. Your choice.
+          Your leads, as a file, a CRM, or a webhook.
         </h2>
         <p
           data-reveal="2"
@@ -501,6 +554,100 @@ export default function HomePage() {
         </p>
 
         <OutputViews />
+      </Section>
+
+      {/* ── Connects to ────────────────────────────────────────────────── */}
+      <Section id="connect" label="Connects to">
+        <Kicker>Everything, wired</Kicker>
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(34px,4.5vw,54px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.06,
+            margin: "0 0 20px",
+            maxWidth: 900,
+          }}
+        >
+          One place to work from. Wired to what you already pay for.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          No logo grid — a wall of logos from a company with no customers is borrowed credibility.
+          Here is the order things are actually built in, and what is honestly not there yet.
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column", maxWidth: 1080 }}>
+          {INTEGRATIONS.map((t, i) => (
+            <div
+              key={t.tier}
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(140px,190px) 1fr",
+                gap: 28,
+                alignItems: "baseline",
+                padding: "20px 0",
+                borderTop:
+                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
+                ...(i === INTEGRATIONS.length - 1
+                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
+                  : null),
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 14,
+                  fontWeight: 800,
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  color: i === 0 ? ACCENT : "rgba(32,30,29,0.5)",
+                }}
+              >
+                {t.tier}
+              </span>
+              <span style={{ fontSize: 18, lineHeight: 1.5 }}>
+                {t.items.join(" · ")}
+                {t.when && (
+                  <span style={{ color: "rgba(32,30,29,0.55)", fontSize: 15.5 }}> — {t.when}</span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div
+          data-cols
+          data-reveal="0"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 64,
+            alignItems: "start",
+            margin: "48px 0 0",
+          }}
+        >
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            <b style={{ fontWeight: 800, color: INK }}>Already own a sending stack?</b> Keep it. We
+            hand the monitored list to Instantly or Smartlead rather than make you migrate, and the
+            weekly diff still arrives. Plenty of our best early users will never send a message
+            from inside this product.
+          </p>
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            <b style={{ fontWeight: 800, color: INK }}>Build your own?</b> Webhooks and a read/write
+            REST API from day one, plus an MCP server, so the list is readable by whatever agent you
+            already run. Export is default-on, free, and stays that way after you cancel.
+          </p>
+        </div>
       </Section>
 
       {/* ── Under the hood ─────────────────────────────────────────────── */}
@@ -526,8 +673,20 @@ export default function HomePage() {
                 margin: "0 0 18px",
               }}
             >
-              Public sources, read logged out.
+              A nose for what cannot be seen.
             </h2>
+            <p
+              data-reveal="2"
+              style={{
+                fontSize: 16,
+                lineHeight: 1.55,
+                color: "rgba(32,30,29,0.55)",
+                margin: "0 0 18px",
+              }}
+            >
+              We are named for it — <i>fiuto</i>, the hunting dog&rsquo;s instinct for the trail
+              nobody else can pick up. This is where it looks.
+            </p>
             <p
               data-reveal="2"
               style={{

@@ -37,8 +37,8 @@ const MODULES: {
   statusColor: string;
 }[] = [
   {
-    name: "Sales leads, monitored",
-    status: "Live — the wedge",
+    name: "Sales leads",
+    status: "First — the one we are building",
     border: `2px solid ${ACCENT}`,
     statusColor: ACCENT,
   },
@@ -375,8 +375,8 @@ export default function CompanyPage() {
             maxWidth: 900,
           }}
         >
-          <span style={{ color: ACCENT }}>In order, not at once.</span> The engine generalises; the
-          go-to-market does not — one seat until it is won, and the rest is upside rather than a
+          <span style={{ color: ACCENT }}>In order, not at once.</span> The machinery carries over;
+          the go-to-market does not — one seat until it is won, and the rest is upside rather than a
           launch promise.
         </p>
       </Section>

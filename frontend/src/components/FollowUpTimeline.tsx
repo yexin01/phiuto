@@ -33,7 +33,7 @@ const ENTRIES: Entry[] = [
   },
   {
     when: "Week 6",
-    what: "112 people have not replied. Nothing is dropped and nothing is re-sent. They stay under watch.",
+    what: "112 people have not replied. Nothing is dropped and nothing is re-sent. The brief keeps running on them.",
     instead: "elsewhere: sequence complete",
     tone: "mute",
   },

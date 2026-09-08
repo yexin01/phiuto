@@ -83,7 +83,7 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
       { label: "Where the data comes from", href: `${routes.product}#sources` },
       { label: "Sending discipline", href: `${routes.product}#sending` },
       { label: "Compliance", href: `${routes.product}#compliance` },
-      { label: "What it is not", href: `${routes.product}#depth` },
+      { label: "In depth", href: `${routes.product}#depth` },
     ],
   },
   {

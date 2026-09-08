@@ -39,7 +39,7 @@ const STACK = [
 const SPLIT = [
   {
     side: "ours",
-    label: "Find · verify · watch",
+    label: "Find · verify · keep true",
     note: "the list tool, the finder, the verifier and the spreadsheet collapse into one object that stays true",
   },
   {

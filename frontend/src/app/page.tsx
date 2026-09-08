@@ -16,7 +16,7 @@ import { CTA_LABEL, routes } from "@/lib/site";
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
 
-/** What the engine does between an objective and an answer. */
+/** What happens between your brief and the leads that come back. */
 const STEPS = [
   {
     n: "01",
@@ -125,9 +125,9 @@ export default function HomePage() {
             >
               A sales lead platform built on goal-driven search. Describe who you sell to and it
               goes out across the open web — registries, filings, company sites, job boards — and
-              comes back with the leads that actually fit you: named buyers, verified, with a
-              source on every field. Not a slice of somebody else’s database, and not stale the day
-              it arrives.
+              comes back with the leads that actually fit you: named buyers, each address in a
+              state rather than a yes, with a source on every field. Not a slice of somebody
+              else’s database, and not stale the day it arrives.
             </p>
             <div data-reveal="3" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <Link
@@ -208,9 +208,9 @@ export default function HomePage() {
             is taken, because the people in it change employer every few years.
           </p>
           <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-            So the thing worth paying for is not more rows. It is being told, in October, that the
-            person you wrote to in April now runs a team somewhere else — and getting her back with
-            the thread still attached.
+            So the thing worth paying for is not more rows. It is a hundred that were assembled for
+            your business and nobody else’s — and being told, in October, that the person you wrote
+            to in April now runs a team somewhere else.
           </p>
         </div>
 
@@ -225,8 +225,9 @@ export default function HomePage() {
             maxWidth: 940,
           }}
         >
-          Every lead tool you have used ships a sequence that ends.{" "}
-          <span style={{ color: ACCENT }}>This one does not have an end.</span>
+          They sell the same rows to you and to everyone selling near you, and those rows were
+          already ageing.{" "}
+          <span style={{ color: ACCENT }}>A search has neither problem.</span>
         </p>
       </Section>
 
@@ -560,7 +561,7 @@ export default function HomePage() {
         >
           The market leader’s own documentation tells you to turn auto-update off to save credits.{" "}
           <span style={{ color: ACCENT }}>
-            We charge for the monitor, so refreshing is free by construction.
+            Whatever we charge for, it cannot be the refresh — the refresh is the product.
           </span>
         </p>
       </Section>
@@ -647,9 +648,8 @@ export default function HomePage() {
         >
           <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
             <b style={{ fontWeight: 800, color: INK }}>Already own a sending stack?</b> Keep it. We
-            hand the monitored list to Instantly or Smartlead rather than make you migrate, and the
-            weekly diff still arrives. Plenty of our best early users will never send a message
-            from inside this product.
+            hand the list to Instantly or Smartlead rather than make you migrate, and the weekly
+            diff still arrives. You never have to send a message from inside this product.
           </p>
           <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
             <b style={{ fontWeight: 800, color: INK }}>Build your own?</b> Webhooks and a read/write

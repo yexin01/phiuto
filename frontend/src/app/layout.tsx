@@ -16,7 +16,7 @@ const archivo = Archivo({
 
 const TITLE = "Phiuto — sales leads searched for you, not sold from a database";
 const DESCRIPTION =
-  "Every lead tool sells you a limited, general database. Phiuto is a sales lead platform built on goal-driven search: describe who you sell to and it goes out across the open web and comes back with the leads that actually fit you — named B2B buyers, verified, with a source on every field. Not a slice of somebody else\u2019s database, and not stale the day it arrives.";
+  "Every lead tool sells you a limited, general database. Phiuto is a sales lead platform built on goal-driven search: describe who you sell to and it goes out across the open web and comes back with the leads that actually fit you — named B2B buyers, each address in a state rather than a yes, with a source on every field. Not a slice of somebody else\u2019s database, and not stale the day it arrives.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

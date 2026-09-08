@@ -135,8 +135,8 @@ export default async function OpengraphImage() {
                 display: "flex",
               }}
             >
-              Goal-driven search that comes back with the leads that actually fit you — named,
-              verified, with a source on every field. Not a slice of someone else’s database.
+              Goal-driven search that comes back with the leads that actually fit you — named, with
+              an address state and a source on every field. Not a slice of someone else’s database.
             </div>
           </div>
         </div>

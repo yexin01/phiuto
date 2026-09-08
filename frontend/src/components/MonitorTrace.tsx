@@ -33,23 +33,23 @@ const TONES: Record<Tone, string> = { run: ACCENT, ok: INK, warn: DEEP };
 const RUNS: Run[] = [
   {
     label: "week 1 · a new brief — simulated trace",
-    endLabel: "week 1 complete — 211 people now under monitor",
+    endLabel: "week 1 complete — 211 people on the brief",
     steps: [
       { k: "brief", t: "4 criteria · editable", tone: "ok" },
       { k: "universe", t: "EDGAR · registries · ATS boards", tone: "run", arrow: 0 },
       { k: "universe", t: "184 companies, each with its evidence", tone: "ok" },
       { k: "resolve", t: "211 people — owner or practice manager", tone: "ok" },
       { k: "contact", t: "waterfall · charged on match only", tone: "run" },
-      { k: "verify", t: "148 valid · 21 catch-all · 15 unknown", tone: "warn" },
+      { k: "verify", t: "148 valid · 27 role_based · 21 catch_all · 15 unknown", tone: "warn" },
       { k: "signals", t: "31 dated events, each source-linked", tone: "ok" },
       { k: "queue", t: "ordered by fit × recency × contactability", tone: "ok", arrow: 1 },
       { k: "send", t: "SPF · DKIM · DMARC · PTR pass — 40/day", tone: "ok" },
-      { k: "monitor", t: "211 people under watch · per-field cadence", tone: "run", arrow: 2 },
+      { k: "monitor", t: "211 people on the brief · per-field cadence", tone: "run", arrow: 2 },
     ],
   },
   {
     label: "week 19 · the same brief, running itself",
-    endLabel: "week 19 — a diff, not a re-render",
+    endLabel: "week 19 — a diff, not a re-render · simulated",
     steps: [
       { k: "monitor", t: "the brief re-runs on its own schedule", tone: "run" },
       { k: "universe", t: "+2 companies entered the brief", tone: "ok", arrow: 0 },

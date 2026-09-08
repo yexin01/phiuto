@@ -16,7 +16,7 @@ const TABS: { id: View; label: string }[] = [
   { id: "api", label: "JSON · API · MCP" },
 ];
 
-const HEADERS = ["Company", "Who decides", "Address", "Reason to write", "Watched"];
+const HEADERS = ["Company", "Who decides", "Address", "Reason to write", "On the brief"];
 
 type Row = {
   co: string;
@@ -294,7 +294,7 @@ Lakeshore Family Dental,lakeshorefd.com,11,Ray Whitfield,Owner,
         style={preStyle}
       >
 {`{
-  "person_id": "p_84f21",          `}{comment("// stable across employers — this is the whole trick")}{`
+  "person_id": "p_84f21",          `}{comment("// stable across employers — a job change is a diff, not a bounce")}{`
   "name": "Maya Ortiz",
   "employment": {
     "company_domain": "cedardental.com",

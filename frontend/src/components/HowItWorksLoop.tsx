@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 const ACCENT = "#ec3013";
 
 const STEPS = [
-  { n: "01", label: "Objective" },
+  { n: "01", label: "Brief" },
   { n: "02", label: "Plan" },
   { n: "03", label: "Search" },
   { n: "04", label: "Extract" },
@@ -17,7 +17,7 @@ const STEPS = [
  * The six-cell loop diagram. Cells fill with the accent tint as the reader
  * scrolls through the section, so the diagram is walked rather than just
  * shown. The sixth cell is the one that matters: a search returns whatever it
- * found, while this stops only when the objective is satisfied — and the return
+ * found, while this stops only when the brief is satisfied — and the return
  * arm is what the reader should leave with.
  */
 export function HowItWorksLoop() {
@@ -119,7 +119,7 @@ export function HowItWorksLoop() {
                 textAlign: "center",
               }}
             >
-              not satisfied → re-plan and search again
+              leads do not hold up → re-plan and search again
             </div>
           </div>
           <div
@@ -132,7 +132,7 @@ export function HowItWorksLoop() {
               padding: "0 2px",
             }}
           >
-            satisfied → deliver
+            leads hold up → deliver
           </div>
         </div>
       </div>

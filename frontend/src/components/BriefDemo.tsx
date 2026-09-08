@@ -70,7 +70,7 @@ const SCRIPT: Step[] = [
     d: 18,
     ph: "contact",
     watched: 211,
-    log: { a: "Contact", m: "waterfall across four providers — charged on match only", g: "…", gc: ACCENT },
+    log: { a: "Contact", m: "waterfall across four providers — it stops at the first match", g: "…", gc: ACCENT },
   },
   { d: 30, ph: "states" },
   {
@@ -117,7 +117,7 @@ const PHASE_LABEL: Record<Phase, string> = {
   signal: "Finding a reason to write",
   approval: "Awaiting your approval",
   sending: "Sending — paced",
-  quiet: "Under monitor",
+  quiet: "The brief keeps running",
   changed: "Something changed",
   done: "↺ Back at the top of your queue",
 };
@@ -226,7 +226,7 @@ const CHIP: React.CSSProperties = {
 const STATE_CHIPS: { t: string; n: string; c: string }[] = [
   { t: "valid", n: "148", c: INK },
   { t: "catch_all", n: "21", c: DEEP },
-  { t: "role", n: "27", c: DEEP },
+  { t: "role_based", n: "27", c: DEEP },
   { t: "unknown", n: "15", c: "rgba(32,30,29,0.5)" },
 ];
 
@@ -443,7 +443,7 @@ export function BriefDemo() {
         )}
       </div>
 
-      {/* what is under monitor, and for how long */}
+      {/* what is on the brief, and for how long */}
       <div
         style={{
           padding: "16px 20px",
@@ -463,7 +463,7 @@ export function BriefDemo() {
               color: "rgba(32,30,29,0.55)",
             }}
           >
-            Under monitor
+            On the brief
           </span>
           <span
             style={{

@@ -14,7 +14,7 @@ const DEEP = "#ae1800";
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "How the sales lead platform works: a saved brief that keeps running, named companies, the person who decides, an address with a state rather than a checkmark, and a dated reason to write — under monitor for as long as you keep the account.",
+    "How the sales lead platform works: a saved brief that keeps running, named companies, the person who decides, an address with a state rather than a checkmark, and a dated reason to write — and we tell you when any of it changes, for as long as you keep the account.",
   path: "/product",
 });
 
@@ -170,7 +170,7 @@ export default function ProductPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          How a description of your buyer becomes a plan, how a plan becomes verified leads, why an
+          How a description of your buyer becomes a plan, how a plan becomes named leads, why an
           address carries a state instead of a checkmark, what the send engine refuses to do, and
           where every field came from.
         </p>
@@ -208,7 +208,8 @@ export default function ProductPage() {
           }}
         >
           Then it is saved, and it keeps running on its own schedule. That distinction is the whole
-          product: a search runs once, a brief runs forever. Everything below hangs off it.
+          product: a stored row ages from the day it was written, a brief does not. Everything below
+          hangs off it.
         </p>
         <div
           data-cols
@@ -240,7 +241,7 @@ export default function ProductPage() {
                 margin: "0 0 12px",
               }}
             >
-              A search
+              A database
             </div>
             <div
               style={{
@@ -251,11 +252,11 @@ export default function ProductPage() {
                 color: "rgba(32,30,29,0.5)",
               }}
             >
-              Runs once
+              Ages
             </div>
             <p style={{ fontSize: 15, lineHeight: 1.5, color: "rgba(32,30,29,0.6)", margin: "12px 0 0" }}>
-              You get rows. They are correct on the day you get them, and less correct every day
-              after.
+              You get rows. General ones, sold to everyone near you, and less correct every day
+              after the day they were written.
             </p>
           </div>
 
@@ -293,7 +294,7 @@ export default function ProductPage() {
                 lineHeight: 1,
               }}
             >
-              Runs forever
+              Keeps running
             </div>
             <p style={{ fontSize: 15, lineHeight: 1.5, color: "rgba(32,30,29,0.7)", margin: "12px 0 0" }}>
               You get a diff — who moved, which company entered, what expired. Never the same rows

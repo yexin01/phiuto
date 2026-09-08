@@ -41,13 +41,13 @@ const CASES: UseCase[] = [
       "We sell HIPAA-compliant scheduling to 5–30 provider dental groups in the US Midwest.",
     returns: [
       "one place instead of five tabs, and no migration — keep the sequencer you warmed up",
-      "60–250 named practices, each with the sentence that made it match",
+      "named practices, each with the sentence that made it match",
       "the owner or the practice manager — the person who actually signs at that size",
       "an address with a state, and the projected bounce before you send anything",
       "a dated reason to write, or an honest blank where there is not one",
     ],
     months:
-      "By month four you have written to two hundred people and booked a handful of meetings. Those meetings are not the asset. The asset is that all two hundred are still being watched — so when one of them turns up as head of operations at a bigger group, you hear about it that week, with your old thread attached.",
+      "By month four you have written to two hundred people and booked a handful of meetings. Those meetings are not the asset. The asset is that the brief is still running on all two hundred — so when one turns up as head of operations at a bigger group, we tell you that week, with your old thread attached.",
   },
   {
     id: "team",
@@ -82,7 +82,7 @@ const CASES: UseCase[] = [
       "hand the monitored list to Instantly or Smartlead if that is your sending stack",
     ],
     months:
-      "The retainer conversation stops being about volume delivered and starts being about accounts still under watch — which is a much harder thing for a client to replace.",
+      "The retainer conversation stops being about volume delivered and starts being about accounts the brief is still running on — which is a much harder thing for a client to replace.",
     caveat:
       "Second, deliberately. Opening an agency front door before the single-operator experience is finished is how a product ends up with a great score from power users and a bad one from everyone else.",
   },
@@ -113,7 +113,7 @@ const CASES: UseCase[] = [
       "Find people like this one, get a way to reach them, follow up over months. Mechanically identical — and sourcing that stops mid-month when credits run out is the same complaint, in a different vertical.",
     brief: "Backend engineers who left a Series B in the last 90 days, Berlin.",
     returns: [
-      "the monitored-set architecture transfers directly",
+      "the same named-person record, with the date they left and where they went",
       "a job change is the signal rather than a nuisance",
     ],
     months:

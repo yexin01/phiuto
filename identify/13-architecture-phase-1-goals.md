@@ -173,6 +173,27 @@ As v0.2, ordered by cost: docs Phase 1 working surface → learned planning → 
 10. Tenant-source check rules and conservative defaults.
 11. Render heuristic and browser pool size (from E2).
 
+## 13. Enforcement and the decision register
+
+*Carried over from the withdrawn `docs/backend/IMPLEMENTATION-PLAN.md` (v1.0, procurement wedge) — the two things in it worth keeping. The constraints themselves are `03`'s nine; what follows is the rule that each must be enforced by a mechanism, not a convention.*
+
+**Every non-negotiable names the thing that enforces it.** A constraint with no enforcing mechanism is a comment. For AP1, each of `03`'s constraints must land in the build as a named mechanism, and the mechanism goes in the acceptance test:
+
+| `03` constraint | Enforced in AP1 by |
+|---|---|
+| 1. Provenance is part of the record | Deferred constraint trigger: no `FieldValue` with a delivered status without at least one supporting observation and a non-null confidence; G2's cell → observation → payload → source → timestamp chain |
+| 2. Confidence is computed, not asserted | Confidence written only by the verification stage's versioned kernel; no model output may reach a confidence column (R5) |
+| 3. Source independence is tracked | Independence groups on corroboration; a verify fetch is emitted only where a critical field has a single group |
+| 4. Licence terms enforced in code | `SourceGate` check at acquisition **and** re-evaluated at delivery; `licence_taint` flows to FieldValues, Leads and exports (§6.3) |
+| 5. Budgets are hard ceilings | Reserve-before-spend under a row lock, rung-level reservation for free work, per-attempt for paid, plus a database CHECK as backstop |
+| 6. Every run is replayable | Append-only ledger by grant, content-addressed payloads, `ModelIO` blobs — with an honest `replayable_until`, since tombstoning degrades replay to structural (see the AP1 non-goal below) |
+| 7. Failure is structured | `Obtained | Unobtainable(reason_code, reason_detail, close_cost_eur)` as a domain type, typed gap rows, and terminal states that distinguish `unattainable` from `cancelled` |
+| 8. Personal data is gated | Allowlist/blocklist at extraction, grounding check, erasure at dispatch and extraction gates (G5) |
+| 9. Nothing is sent without the seller | No `sent` state on `Draft` in AP1 (`12` §3.4) |
+
+**Decision register.** Decisions live in the repository as `docs/adr/NNNN-*.md`, one file per entry, each carrying **Status / Decided / Review trigger**. Numbers are allocated in `docs/adr/README.md` before a file is written; a duplicate number fails the docs lint. §2 and `12` §13.1 are the current inline registers — migrate both to ADR files at M0 rather than letting the tables grow. The rule that makes this worth doing: a decision without a *review trigger* is not recorded, it is merely asserted.
+
+
 ## Doc deltas
 
 Folded into `12` v1.3. Remaining: `02` (material/curation/opinion slots; seed modes; `origin`; analytics section; the arc), `03` (tenant registry layer; hypotheses; analytics compiler; fetch gateway as a component; `TenantAccountRelation`), `08` (interview slots; Phase 0 deliverable includes one analytic view; E2 uses the seller's lists; audits off-path; warm-cache note for the demo). Apply at their next revision.

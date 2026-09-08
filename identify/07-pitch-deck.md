@@ -360,6 +360,7 @@ No — and the answer is architecture, not a policy page.
 - **People are found from public evidence** — company websites, press, filings, registers. Profiles are read only to confirm a role, within the platform's terms.
 - **Nothing from behind Phiuto's own logins; nothing in breach of terms.** The seller's own account, later, only as an explicitly consented, scoped connection.
 - **Lawful basis recorded per field.** Legitimate interest for B2B professional roles, assessed in writing before the first external run.
+- **Your own records stay yours.** Material you upload — customers, lost deals, target lists — may name people. Phiuto processes those rows as your *processor*, under your lawful basis and a processor agreement, isolated to your tenant and never used to teach anyone else's searches.
 - **Minimisation at extraction.** Private contact details, protected characteristics and anything about private life are a blocklist in the extractor, not a guideline.
 - **Retention and erasure in code.** The same sweep machinery that enforces data licences enforces retention limits; one primitive honours erasure requests. Person data is isolated per seller.
 - **Nothing sent without the seller.**

@@ -84,7 +84,7 @@ Shared seller models, team-level "what's working," then an API once goals comple
 - Person resolution: how do we link a name on a team page to a dated role and, via a profile read within terms, confirm it — and detect job changes cheaply?
 - Signal detection: which two or three signal types carry the most weight for Swedish SMEs, and can they be verified from public sources?
 - Competitor footprint: how reliable is "this company uses competitor X" from public evidence, and how do we express the uncertainty?
-- Which parts of memory are shared across customers (company graph, source graph) vs. isolated (seller model, outcomes, person data)? A legal question as much as a technical one — the working answer is in `12` §6.3.
+- Which parts of memory are shared across customers (company graph, source graph) vs. isolated (seller model, outcomes, person data)? A legal question as much as a technical one — the working answer is in `12` §6.5 (the shared-vs-isolated table); the licence half is `12` §6.3.
 - Build vs. buy for extraction, rendering and search infrastructure.
 
 **Commercial**
@@ -103,7 +103,7 @@ Shared seller models, team-level "what's working," then an API once goals comple
 - Recruiting-shaped goals are a different legal regime — explicitly out of scope until designed.
 
 **Company**
-- Founding team shape — the deck has no team slide, and at pre-seed the team *is* the investment. This is the largest gap in the material.
+- Founding team shape — the deck's team slide (`07` slide 02) is still a [TO COMPLETE] placeholder, and at pre-seed the team *is* the investment. This is the largest gap in the material.
 - Raise size, runway target, and what the round is supposed to prove (should be: the Phase 1 metrics).
 
 ## Known weaknesses — status as of v2.1

@@ -27,7 +27,7 @@ B2B prospecting is still a research problem dressed up as a data problem. Databa
 | Expansion path (geo) | Sweden → Nordics → DACH/Benelux → wider Europe | — |
 | Sequencing | Seller → team → API; no API until goals complete unattended | — |
 | Economics north-star metric | Cost per qualified lead delivered, trending down | — |
-| Personal data | Public professional information only; lawful basis recorded per field; retention and erasure in code; nothing from behind Phiuto's own logins or in breach of terms; the seller's accounts only as consented connections; person data isolated per seller; nothing sent without the seller | Never |
+| Personal data | **Two flows, and only two.** (1) *Phiuto as controller:* public professional information only, on a recorded lawful basis per field (legitimate interest, per the E6 assessment). (2) *Phiuto as processor:* person data the seller supplies from their own records, under the seller's basis and a processor agreement signed at onboarding — tenant-isolated, never used for shared learning, erasable by the same primitive. Both flows: retention and erasure in code; nothing from behind Phiuto's own logins or in breach of terms; the seller's connected accounts only as consented connections (Phase 2); person data isolated per tenant; nothing sent without the seller | Never for the controller stance. The processor flow was added 2026-09-08 (`13` §2); widening it again needs a legal finding |
 | Honesty posture | Declared uncertainty over confident fabrication, always — including `company_only` leads when no person is publicly identifiable | Never |
 
 ## Phase 0 — the MVP
@@ -100,7 +100,7 @@ The first three prove the demo. The rest prove the business.
 ## Operating cadence
 
 - **Docs 00–05 and 07 are the v2 baseline.** Don't reopen identity, positioning or strategy while building — the point of locking was to stop re-litigating them. Re-read `01` when tempted to widen scope.
-- **`06`, `08`, `09` and `12` are living.** Update them when an experiment lands. Bump the version, date the change.
+- **`06`, `08`, `09`, `12`, `13` and `14` are living.** Update them when an experiment lands. Bump the version, date the change.
 - **One rule for scope:** if a task doesn't serve the canonical goal type, it waits. The engine's generality is an outcome of the wedge done well, not a parallel workstream.
 
 ## What "locked" means

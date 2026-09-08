@@ -1,4 +1,4 @@
-/* Two hover states this page needs that the shared system does not carry. */
+/* The one hover state this page needs that the shared system does not carry. */
 
 /* Principle cards lift on hover. The card is wrapped by the [data-reveal]
    element rather than being one, so no inline transform/transition from the
@@ -10,16 +10,11 @@
     box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 12px 32px rgba(45, 43, 43, 0.22);
-}
-
-/* An accent link deepens on hover rather than changing hue. */
-.linkAccent {
-  transition: color 0.18s ease;
-}
-
-.linkAccent:hover {
-  color: #ae1800;
+/* Guarded like every hover rule in globals.css, so a tap on a touchscreen
+   does not leave the card stuck in its lifted state. */
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 12px 32px rgba(45, 43, 43, 0.22);
+  }
 }

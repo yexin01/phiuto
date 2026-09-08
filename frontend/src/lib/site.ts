@@ -21,7 +21,6 @@ export const siteUrl =
 export const routes = {
   home: "/",
   product: "/product",
-  useCases: "/use-cases",
   company: "/company",
   investors: "/investors",
   waitlist: "/waitlist",
@@ -78,7 +77,8 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     title: "Resources",
     links: [
       { label: "In depth", href: `${routes.product}#depth` },
-      { label: "Market analysis", href: routes.investors },
+      // Relabelled per route by footerColumnsFor() below.
+      { label: "Investor material", href: routes.investors },
       { label: "Identity", href: routes.identity },
     ],
   },
@@ -98,6 +98,23 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     ],
   },
 ];
+
+/**
+ * The one footer link the prototypes word differently per page: the home page
+ * calls it "Market analysis", the other four call it "Investor material".
+ * The app renders one shared footer, so the label is resolved from the route.
+ */
+export function footerColumnsFor(pathname: string) {
+  const label = pathname === routes.home ? "Market analysis" : "Investor material";
+  return footerColumns.map((col) =>
+    col.title === "Resources"
+      ? {
+          ...col,
+          links: col.links.map((l) => (l.href === routes.investors ? { ...l, label } : l)),
+        }
+      : col,
+  );
+}
 
 /** Favicon: the Phiuto mark, inlined exactly as the prototypes emit it. */
 export const FAVICON =

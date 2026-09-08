@@ -8,6 +8,7 @@ export function NextPageLink({ href, label }: { href: string; label: string }) {
   return (
     <Link
       href={href}
+      aria-label="Next page"
       className="next-page"
       style={{
         display: "block",

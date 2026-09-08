@@ -1,26 +1,30 @@
 import type { Metadata } from "next";
-import { pageMetadata, LINKEDIN_URL } from "@/lib/site";
 import { Kicker, Section } from "@/components/Section";
 import { WaitlistForm } from "@/components/WaitlistForm";
+import { LINKEDIN_URL, pageMetadata } from "@/lib/site";
 
 const ACCENT = "#ec3013";
 
 export const metadata: Metadata = pageMetadata({
   title: "Design partners",
   description:
-    "Tell us who you sell to. We build the first brief by hand and send back a real list of sales leads — companies, the person who decides, and addresses with their states.",
+    "We are onboarding 3–5 small sales teams in Sweden — B2B sales, GTM teams, agencies, founder-led sales. You bring a target you keep having to find; we run the search with you until the leads are ones you would actually call.",
   path: "/waitlist",
 });
 
+/** The engagement, in the order a design partner lives it. */
 const NEXT_STEPS = [
-  { n: "01", text: "You send one paragraph about who buys from you. That is the whole application." },
+  {
+    n: "01",
+    text: "The scouting interview: what you sell, who buys, who blocks, who you lose to — and what “done” means.",
+  },
   {
     n: "02",
-    text: "We build the brief by hand and send back a real list — named companies, the person who decides, and addresses with their states.",
+    text: "We run the search repeatedly; you mark which leads you would contact, and what happened when you did.",
   },
   {
     n: "03",
-    text: "You tell us where it is wrong. Right now that is the entire product roadmap, and it is worth more to us than a signature.",
+    text: "It earns its place — subscription plus per-goal usage, cost and expected yield shown before anything runs.",
   },
 ];
 
@@ -29,11 +33,11 @@ export default function WaitlistPage() {
     // A single band, no top rule and a shorter lead-in than the standard
     // section: this page opens the site rather than continuing it.
     <Section
-      label="Design partners"
+      label="Waitlist"
       rule={false}
       padding="clamp(48px,7vw,84px) clamp(20px,4.5vw,32px) clamp(64px,9vw,110px)"
     >
-      <Kicker>Design partners — a small number</Kicker>
+      <Kicker>Design partners — small sales teams, Sweden</Kicker>
       <h1
         data-reveal="1"
         style={{
@@ -42,10 +46,10 @@ export default function WaitlistPage() {
           letterSpacing: "-0.025em",
           lineHeight: 1.03,
           margin: "0 0 20px",
-          maxWidth: 940,
+          maxWidth: 900,
         }}
       >
-        Tell us who you sell to. We will build the first brief by hand.
+        Tell us what you sell, and who you sell to.
       </h1>
       <p
         data-reveal="2"
@@ -53,13 +57,13 @@ export default function WaitlistPage() {
           fontSize: 19,
           lineHeight: 1.55,
           margin: 0,
-          maxWidth: 760,
+          maxWidth: 740,
           color: "rgba(32,30,29,0.75)",
         }}
       >
-        Not a waitlist for a launch email. You write a paragraph; we do the work manually and send
-        back a real list you can judge. If it is bad, telling us why is the most useful thing anyone
-        can do for this product today.
+        We are onboarding 3–5 small sales teams in Sweden — B2B sales, GTM teams, agencies,
+        founder-led sales. You bring a target you keep having to find; we run the search with you
+        until the leads are ones you would actually call — and stay for what happens next.
       </p>
 
       <div
@@ -111,31 +115,13 @@ export default function WaitlistPage() {
             </div>
           ))}
 
-          <div
-            style={{
-              border: "1px solid rgba(32,30,29,0.35)",
-              padding: "20px 22px",
-              margin: "28px 0 0",
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-            }}
-          >
-            <div style={{ fontSize: 15, fontWeight: 800 }}>What we will not do with it</div>
-            <p style={{ fontSize: 14.5, lineHeight: 1.5, color: "rgba(32,30,29,0.72)", margin: 0 }}>
-              Your paragraph is used to build your brief and nothing else. We do not add you to a
-              database, we do not sell it, and we do not read your mailbox — none of which is true
-              of every company in this category.
-            </p>
-          </div>
-
           {/* The form is the slow path; the founder's inbox is the fast one. */}
           <div
             style={{
               border: `2px solid ${ACCENT}`,
               background: "#fff2ef",
               padding: "22px 24px",
-              margin: "20px 0 0",
+              margin: "28px 0 0",
               display: "flex",
               flexDirection: "column",
               gap: 10,
@@ -151,14 +137,14 @@ export default function WaitlistPage() {
                 margin: 0,
               }}
             >
-              We&rsquo;re in active development — a direct message beats any form. We reply to
-              every message.
+              We’re in active development — a direct message beats any form. We reply to every
+              message.
             </p>
             <a
               href={LINKEDIN_URL}
               target="_blank"
               rel="noopener"
-              className="btn btn-accent"
+              className="btn btn-accent-hover"
               style={{ gap: 10, fontSize: 15, padding: "12px 20px" }}
             >
               <span

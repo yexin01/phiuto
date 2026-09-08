@@ -1,11 +1,16 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { PhiutoMark } from "./PhiutoMark";
-import { CONTACT_LABEL, footerColumns, LINKEDIN_URL, routes } from "@/lib/site";
+import { CONTACT_LABEL, footerColumnsFor, LINKEDIN_URL, routes } from "@/lib/site";
 
 const INK = "#201e1d";
 
 /** Site footer — five link columns over a hairline and the legal line. */
 export function Footer() {
+  const columns = footerColumnsFor(usePathname());
+
   return (
     <div
       style={{
@@ -84,7 +89,7 @@ export function Footer() {
           data-foot-cols
           style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: "36px 40px" }}
         >
-          {footerColumns.map((col) => (
+          {columns.map((col) => (
             <div
               key={col.title}
               style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}

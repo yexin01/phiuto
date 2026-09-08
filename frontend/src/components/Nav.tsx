@@ -91,7 +91,10 @@ export function Nav() {
   );
 
   return (
-    <div style={{ position: "sticky", top: 0, zIndex: 60 }}>
+    // The sticky element must be a direct child of <body>, as it is in the
+    // prototypes. Wrapping it in a block box only as tall as the bar itself
+    // gives it zero travel and it scrolls away on the first flick.
+    <header style={{ position: "sticky", top: 0, zIndex: 60 }}>
       <div
         style={{
           position: "relative",
@@ -320,6 +323,6 @@ export function Nav() {
           </div>
         )}
       </div>
-    </div>
+    </header>
   );
 }

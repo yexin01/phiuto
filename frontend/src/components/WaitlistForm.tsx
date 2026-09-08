@@ -101,9 +101,8 @@ export function WaitlistForm() {
       >
         <div style={{ fontSize: 28, fontWeight: 800, margin: "0 0 12px" }}>Thank you.</div>
         <p style={{ fontSize: 17, lineHeight: 1.55, color: "rgba(32,30,29,0.8)", margin: 0 }}>
-          We read every application. If your problem fits the wedge — recurring, expensive, and
-          verification genuinely matters — we&apos;ll reply within a few days to scope one goal
-          together.
+          We read every application. If your target fits — Sweden, a search you keep repeating —
+          we&#39;ll reply within a few days to scope one search together.
         </p>
       </div>
     );
@@ -121,7 +120,7 @@ export function WaitlistForm() {
       `Company: ${company}`,
       `Email: ${email}`,
       "",
-      "Who buys from them:",
+      "What they sell, and who buys it:",
       problem,
     ].join("\n"),
   )}`;
@@ -186,14 +185,14 @@ export function WaitlistForm() {
       </div>
       <div className={styles.field}>
         <label htmlFor="wl-problem" style={LABEL}>
-          Who buys from you
+          What you sell, and who buys it
         </label>
         <textarea
           id="wl-problem"
           name="problem"
           className={styles.input}
           required
-          placeholder="e.g. We sell HIPAA-compliant scheduling to 5–30 provider dental groups in the US Midwest. Our best three customers are X, Y and Z."
+          placeholder="e.g. We sell a CSRD reporting tool to mid-sized Swedish companies. I need the person who owns reporting, roughly 40 new ones a month."
           value={problem}
           onChange={(e) => setProblem(e.target.value)}
           style={{ minHeight: 130, fontSize: 15, background: "#f3f2f2" }}
@@ -226,13 +225,13 @@ export function WaitlistForm() {
             lineHeight: 1.5,
           }}
         >
-          <strong style={{ display: "block", marginBottom: 6 }}>That didn&apos;t send.</strong>
+          <strong style={{ display: "block", marginBottom: 6 }}>That didn&#39;t send.</strong>
           <span style={{ color: "rgba(32,30,29,0.8)" }}>
             {error} Your answers are still here — try again, or{" "}
             <a href={mailto} style={{ color: ACCENT, fontWeight: 700 }}>
               send them to us by email
             </a>{" "}
-            and we&apos;ll pick it up from there.
+            and we&#39;ll pick it up from there.
           </span>
         </div>
       )}
@@ -253,6 +252,13 @@ export function WaitlistForm() {
       >
         {submitting ? "Sending…" : "Apply as a design partner"}
       </button>
+
+      {/* The prototype's fifth flex child. Its line ("not wired to a backend yet")
+          stopped being true the moment /api/waitlist existed, so the slot keeps the
+          panel's height and the eye-line under the button with a claim we can honour. */}
+      <span style={{ fontSize: 13, color: "rgba(32,30,29,0.5)" }}>
+        Goes straight to the founder&#39;s inbox — no mailing list, no automated sequence.
+      </span>
     </form>
   );
 }

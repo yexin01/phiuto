@@ -13,24 +13,11 @@ const BADGE_GROUND = "#26232f";
 export const metadata: Metadata = pageMetadata({
   title: "Identity",
   description:
-    "The Phiuto mark: a mosaic nose built pixel by pixel out of data — named for fiuto, the hunting dog\u2019s nose for what cannot be seen. The dark badge, the red tile, the lockups and the rules that govern them.",
+    "The mosaic nose: the Phiuto mark built pixel by pixel from data itself. The dark circular badge, the red square tile, the lockups and the rules that govern them.",
   path: "/identity",
 });
 
-/**
- * The two hero specimens are drawn inside a 180px square. The design puts the
- * mark on a 120-unit canvas inset by 4 on every side, so within that square the
- * red tile measures 168px and the badge circle 174px — which is why the mark is
- * 168 here rather than 180.
- */
-const HERO_BOX: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: 180,
-  height: 180,
-};
-
+/** The two locked presentations, side by side at 180px. */
 const HERO_PANEL: CSSProperties = {
   border: `2px solid ${INK}`,
   padding: "clamp(36px,5vw,64px) 32px",
@@ -50,6 +37,7 @@ const HERO_LABEL: CSSProperties = {
   color: "rgba(32,30,29,0.5)",
 };
 
+/** The three reduction specimens below the primary lockup. */
 const SPECIMEN_PANEL: CSSProperties = {
   padding: "36px 24px",
   display: "flex",
@@ -62,7 +50,16 @@ const SPECIMEN_PANEL: CSSProperties = {
 
 const SPECIMEN_LABEL: CSSProperties = { fontSize: 12, color: "rgba(32,30,29,0.5)" };
 
-/** Mark + wordmark at text size — the header lockup, on both grounds. */
+/** The archived board filenames. They are not links here (neither board has a route),
+    but the boards' own link CSS paints them ink + underlined against the 50%-opacity
+    sentence, and that emphasis is part of the design. */
+const ARCHIVE_REF: CSSProperties = {
+  color: INK,
+  textDecoration: "underline",
+  textUnderlineOffset: 3,
+};
+
+/** Mark + wordmark at text size — the header lockup, shown on both grounds. */
 const LOCKUP_ROW: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -74,11 +71,7 @@ const LOCKUP_ROW: CSSProperties = {
 
 export default function IdentityPage() {
   return (
-    <Section
-      label="Logo board"
-      rule={false}
-      padding="64px clamp(20px,4.5vw,32px) 96px"
-    >
+    <Section label="Logo board" rule={false} padding="64px clamp(20px,4.5vw,32px) 96px">
       <Kicker reveal={false} marginBottom={20}>
         Identity — the mark (locked)
       </Kicker>
@@ -103,16 +96,14 @@ export default function IdentityPage() {
           maxWidth: 800,
         }}
       >
-        <i>Fiuto</i> — the hunting dog&apos;s instinct for finding what can&apos;t be seen. The nose
-        is built pixel by pixel from the data itself, its edges dissolving into the fragments of a
-        trail it is still following. Two locked presentations: the dark circular badge and the red
-        square tile.
+        <i>Fiuto</i> — the hunting dog&#39;s instinct for finding what can&#39;t be seen. The nose
+        is built pixel by pixel from data itself, its wings dissolving into fragments still being
+        gathered. Two locked presentations: the dark circular badge and the red square tile.
       </p>
-      {/* The two boards named here live in the design set only — there is no
-          route for either, so they stay plain text rather than dead links. */}
       <p style={{ fontSize: 14, color: "rgba(32,30,29,0.5)", margin: "0 0 48px" }}>
-        Previous mark (the gather) archived in phiuto-logo-gather.dc.html · exploration in
-        phiuto-logo-brainstorm.dc.html
+        Previous mark (the gather) archived in{" "}
+        <span style={ARCHIVE_REF}>phiuto-logo-gather.dc.html</span> · exploration in{" "}
+        <span style={ARCHIVE_REF}>phiuto-logo-brainstorm.dc.html</span>
       </p>
 
       {/* ── The two locked presentations ───────────────────────────────── */}
@@ -125,15 +116,11 @@ export default function IdentityPage() {
         }}
       >
         <div style={HERO_PANEL}>
-          <span style={HERO_BOX}>
-            <PhiutoMark size={180} frame="full" shape="circle" tile={BADGE_GROUND} ink={GROUND} />
-          </span>
+          <PhiutoMark size={180} frame="full" shape="circle" tile={BADGE_GROUND} ink={GROUND} />
           <span style={HERO_LABEL}>The badge — dark circle, ground-white nose</span>
         </div>
         <div style={HERO_PANEL}>
-          <span style={HERO_BOX}>
-            <PhiutoMark size={180} frame="full" tile={ACCENT} ink={GROUND} />
-          </span>
+          <PhiutoMark size={180} frame="full" tile={ACCENT} ink={GROUND} />
           <span style={HERO_LABEL}>The tile — red square, app-icon ready</span>
         </div>
       </div>
@@ -151,7 +138,14 @@ export default function IdentityPage() {
           flexWrap: "wrap",
         }}
       >
-        <PhiutoMark size={96} frame="full" tile="none" ink={INK} midOpacity={0.55} farOpacity={0.28} />
+        <PhiutoMark
+          size={96}
+          frame="full"
+          tile="none"
+          ink={INK}
+          midOpacity={0.55}
+          farOpacity={0.28}
+        />
         <span
           style={{
             fontSize: "clamp(48px,7.5vw,92px)",
@@ -178,6 +172,7 @@ export default function IdentityPage() {
         }}
       >
         <div style={{ ...SPECIMEN_PANEL, border: "1px solid rgba(32,30,29,0.4)" }}>
+          {/* Baseline-aligned so the three tiles sit on one line, as drawn. */}
           <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 20 }}>
             <PhiutoMark size={32} frame="full" tileBleed tile={ACCENT} ink={GROUND} />
             <PhiutoMark size={20} frame="full" tileBleed tile={ACCENT} ink={GROUND} />
@@ -194,6 +189,8 @@ export default function IdentityPage() {
           <span style={SPECIMEN_LABEL}>Header lockup — the red tile at text size</span>
         </div>
 
+        {/* On ink the tile disappears and the faintest scatter ring is dropped —
+            at 26px on a dark ground it would only read as noise. */}
         <div style={{ ...SPECIMEN_PANEL, background: BADGE_GROUND }}>
           <span style={{ ...LOCKUP_ROW, color: GROUND }}>
             <PhiutoMark size={26} frame="full" tile="none" ink={GROUND} far={false} />

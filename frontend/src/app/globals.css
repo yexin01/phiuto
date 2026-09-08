@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────────────────────
    Phiuto — Modernist design system.
-   Ported from design-demo/phiuto-pitch-deck/project/modernist.css and the
+   Ported from demo-example/phiuto-pitch-deck/project/modernist.css and the
    per-page <helmet> styles of the Claude Design prototypes.
 
    The rules: Archivo only · #f3f2f2 ground · #201e1d ink · #ec3013 accent
@@ -83,8 +83,6 @@ body {
   line-height: 1.55;
   font-weight: 400;
   overflow-x: hidden;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -117,6 +115,14 @@ img {
 
 :focus {
   outline: none;
+}
+
+/* modernist.css declares this universally; the enumerated list below is the
+   home page's own 3px upgrade. Without the universal rule, anything outside
+   that list — <summary>, most notably — takes focus with no ring at all. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 a:focus-visible,
@@ -195,7 +201,6 @@ section[id] {
   font-weight: var(--font-heading-weight);
   border: none;
   border-radius: var(--radius-md);
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
 .btn-accent {
@@ -215,6 +220,13 @@ section[id] {
 }
 .btn-accent-press:active {
   background: var(--color-accent-700);
+}
+
+/* And the mirror of it: the waitlist's LinkedIn link declares a hover and no
+   press state, unlike the submit button beside it, which declares both. */
+.btn-accent-hover {
+  background: var(--color-accent);
+  color: var(--color-bg);
 }
 
 .btn-outline {
@@ -255,18 +267,11 @@ section[id] {
   background: rgba(243, 242, 242, 0.24);
 }
 
-.link-accent-hover {
-  transition: color 0.18s ease;
-}
-
-/* An accent link that deepens rather than changing hue on hover. */
-.link-deep-hover {
-  transition: color 0.18s ease;
-}
-
-.link-on-accent {
-  transition: opacity 0.18s ease;
-}
+/* .link-accent-hover / .link-deep-hover / .link-on-accent carry no declarations
+   of their own — they are bare hooks for the :hover rules further down. The
+   prototypes declare a transition on every element that should ease (the
+   how-it-works rows and the result-table rows below) and on none of these, so a
+   link flips colour on the frame the pointer arrives. */
 
 .row-hover {
   transition: background 0.25s ease;
@@ -276,15 +281,26 @@ section[id] {
   transition: background 0.2s ease;
 }
 
-.next-page {
-  transition: background 0.2s ease;
-}
 .next-page:active {
   background: var(--color-neutral-300);
 }
 
 .marquee-track {
   animation: phiuto-marquee 36s linear infinite;
+}
+/* Ungated on purpose: pausing the band is how a reader on a touchscreen gets
+   to the end of the list. The tinting rules below stay behind (hover: hover)
+   because a stuck tint reads as a selection; a paused ticker does not. */
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* The prototype ships a second, static markup for the band when it is not
+   animating: one copy, wrapping, inset 32px. Freezing the scrolling markup
+   instead would clip six of the nine sources off the right edge of a phone. */
+.marquee-static {
+  display: none;
+  padding: 14px 32px;
 }
 
 
@@ -294,6 +310,9 @@ section[id] {
    press state on touch. */
 @media (hover: hover) and (pointer: fine) {
   .btn-accent:hover {
+    background: var(--color-accent-600);
+  }
+  .btn-accent-hover:hover {
     background: var(--color-accent-600);
   }
   .btn-outline:hover {
@@ -322,9 +341,6 @@ section[id] {
   }
   .next-page:hover {
     background: var(--color-surface);
-  }
-  .marquee-track:hover {
-    animation-play-state: paused;
   }
   .btn-ink-outline:hover {
     background: var(--color-text);
@@ -460,7 +476,10 @@ section[id] {
     scroll-behavior: auto;
   }
   .marquee-track {
-    animation: none;
+    display: none;
+  }
+  .marquee-static {
+    display: block;
   }
   *,
   *::before,

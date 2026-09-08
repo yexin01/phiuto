@@ -6,6 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const priority: Record<string, number> = {
     [routes.home]: 1,
     [routes.product]: 0.9,
+    [routes.useCases]: 0.85,
     [routes.company]: 0.8,
     [routes.investors]: 0.7,
     [routes.waitlist]: 0.7,

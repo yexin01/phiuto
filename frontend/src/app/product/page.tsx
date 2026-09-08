@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
+import { ContactStates } from "@/components/ContactStates";
 import { Kicker, Section } from "@/components/Section";
-import { ProductSourceGraph } from "@/components/SourceGraph";
+import { MonitorTrace } from "@/components/MonitorTrace";
 import { NextPageLink } from "@/components/NextPageLink";
-import { ProductPlanBars } from "@/components/ProductPlanBars";
-import { ProductSystemTrace } from "@/components/ProductSystemTrace";
+import { ProductSourceGraph } from "@/components/SourceGraph";
+import { INTEGRATIONS, NOT_TOUCHED, SOURCES } from "@/lib/content";
 import { routes, pageMetadata } from "@/lib/site";
 
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
+const DEEP = "#ae1800";
 
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "Cost and expected coverage before execution; strategy changes until the criteria are met — or an honest account of why they can't be.",
+    "A saved brief that keeps running. Named companies, the person who decides, an address with a state rather than a checkmark, and a dated reason to write — under monitor for as long as you keep the account.",
   path: "/product",
 });
 
@@ -23,79 +25,63 @@ const H2: React.CSSProperties = {
   lineHeight: 1.06,
 };
 
-/** The old way: a fixed chain of steps, drawn as three flat boxes. */
-const OLD_BOX: React.CSSProperties = {
-  border: "1px solid rgba(32,30,29,0.35)",
-  padding: "12px 18px",
-  fontSize: 16,
-  fontWeight: 600,
-  color: "rgba(32,30,29,0.6)",
-};
-
-const OLD_ARROW: React.CSSProperties = {
-  fontSize: 15,
-  color: "rgba(32,30,29,0.45)",
-  paddingLeft: 18,
-};
-
-const NEW_BOX: React.CSSProperties = {
-  border: `2px solid ${INK}`,
-  padding: "12px 18px",
-  fontSize: 16,
-};
-
-const NON_NEGOTIABLES = [
-  "Provenance is part of the record, not a log.",
-  "Confidence is computed from corroboration — never asserted by a model.",
-  "Licence terms are checked in code, at acquisition and at delivery.",
-  "Budgets are hard ceilings — nothing spends past your approval.",
-  "Every run is replayable — auditable end to end.",
-  "“Could not obtain X, because Y” is an output type, not an exception.",
+/** What the send engine refuses to do. Leading with the refusals is the point. */
+const REFUSALS = [
+  "We will not start a sequence until SPF, DKIM, DMARC and PTR resolve on your domain.",
+  "We cap your daily volume, and you cannot raise the cap in week one.",
+  "The first message goes out with no tracking pixel, and we do not show you open rates.",
+  "One-click unsubscribe and a postal address are injected on every send and cannot be removed.",
+  "Every first touch needs your approval until the account has sent 200 messages.",
+  "Germany, Austria, Italy and Spain require prior consent for B2B cold email. We block. We do not warn.",
 ];
 
 const NOT_A = [
   {
     term: "Not a database.",
-    body: "We don't aim to own data — we aim to know how to reach it, and to be the layer that reaches it well.",
+    body: "We do not sell you access to rows. Rows are the thing that rots — the whole product is the part that happens after the row is wrong.",
   },
   {
-    term: "Not a scraper.",
-    body: "Scraping is one acquisition method among many, and usually not the first we reach for.",
+    term: "Not a sequencer.",
+    body: "We do not meter emails per month, and if you already own Instantly or Smartlead we will hand the monitored list to it rather than make you migrate.",
   },
   {
-    term: "Not a workflow builder.",
-    body: "No canvas of nodes to wire up. If you have to design the pipeline, we've failed at the core premise.",
+    term: "Not an AI SDR.",
+    body: "Nothing writes and sends on your behalf unsupervised. The model drafts; the model never asserts; every claim in a draft is footnoted to a stored fact with a timestamp.",
   },
   {
-    term: "Not a general-purpose agent.",
-    body: "Phiuto does one thing: acquire external data against an objective. It does not write your emails.",
+    term: "Not a table builder.",
+    body: "No canvas of enrichment columns to wire up. If you need a GTM engineer to operate it, we have failed at the premise.",
   },
   {
-    term: "Not a model company.",
-    body: "The model is a component. The intelligence is in source knowledge, strategy selection and evaluation.",
+    term: "Not a LinkedIn tool.",
+    body: "No extension, no session cookie, no connection requests, no InMail. A tool built on a platform that can switch it off is not infrastructure.",
   },
   {
-    term: "Not a replacement for the analyst.",
-    body: "Phiuto assembles and verifies the information; the human decides.",
+    term: "Not a replacement for you.",
+    body: "It decides who is worth writing to and why today. You decide what to say.",
   },
 ];
 
 const QUESTIONS = [
   {
-    q: "Isn't this just scraping?",
-    a: "Scraping is one method and usually not the first. The product is strategy selection and completion measurement.",
+    q: "Why are the lists so small?",
+    a: "Because the industry’s own data says small lists work and large ones do not — Saleshandy measured 15–20% reply rates under 200 prospects against 8% at 500–1,000, across 53.1 million emails. Small lists are also the only lists that fit inside real mailbox limits.",
   },
   {
-    q: "How do you know the data is right?",
-    a: "Confidence is computed from independent corroboration, not asserted, with provenance on every material field. We'd rather return 82% with a gap report than 100% that's quietly wrong.",
+    q: "Where does the contact data come from, if not LinkedIn?",
+    a: "Company websites, registries, public ATS job boards and press — read logged out — then a provider waterfall for the address itself, charged only when one matches. The person’s identity comes from public evidence we can cite back to you per field.",
   },
   {
-    q: "Won't the AI labs just do this?",
-    a: "Models improve reasoning, not access. Licences, credentials, source behaviour, entity resolution and verification are accumulated operational assets.",
+    q: "What happens when you cannot find something?",
+    a: "You get the gap rather than a guess. An address with no answer is marked unknown; a person we cannot resolve stays unresolved; a company with no qualifying event gets no invented one. The projected bounce is computed from that mix and shown before you export.",
   },
   {
-    q: "What happens when a goal can't be completed?",
-    a: "Phiuto says so: what it could not obtain, why, and what it would cost to close the gap. A system that can only succeed will fabricate.",
+    q: "Is this legal?",
+    a: "That question has three separate layers and any vendor answering it in one sentence is selling you something. Holding the data, sending to it, and the platform terms you touched to get it are different questions with different answers per country. What we can tell you is architectural: we collect logged out, we store provenance per field, retention expires on a clock that does not restart on refresh, and the send engine hard-blocks the countries that require prior consent.",
+  },
+  {
+    q: "What if you get acquired or shut down?",
+    a: "Continuous export is default-on and free, and you keep every record you pulled after you cancel, in writing. This is not hypothetical: in this category Proxycurl shut its API after LinkedIn sued, Persana sunset with a 30-day export window and then deleted what was left, and several signal vendors were acquired inside a year. That is the market this is being built in.",
   },
 ];
 
@@ -168,7 +154,7 @@ export default function ProductPage() {
             maxWidth: 960,
           }}
         >
-          A pipeline that builds itself around your goal.
+          A list that behaves like a subscription, not a download.
         </h1>
         <p
           data-reveal="2"
@@ -176,20 +162,147 @@ export default function ProductPage() {
             fontSize: 19,
             lineHeight: 1.55,
             margin: 0,
-            maxWidth: 760,
+            maxWidth: 780,
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          Cost and expected coverage before execution; strategy changes until the criteria are met
-          — or an honest account of why they can&apos;t be.
+          What the brief is, how a person becomes a contact, why an address has a state instead of a
+          checkmark, what the send engine refuses to do, and where every field came from.
         </p>
       </Section>
 
-      {/* ── Plan Mode ──────────────────────────────────────────────────── */}
-      <Section id="plan" label="Plan Mode">
-        <Kicker>Plan Mode</Kicker>
+      {/* ── The brief ──────────────────────────────────────────────────── */}
+      <Section id="brief" label="The brief">
+        <Kicker>The brief</Kicker>
         <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
-          See the cost before it is spent.
+          Your ICP as an object you can edit — not a prompt you retype.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 32px",
+            maxWidth: 820,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          We read your site, work out what you sell and who signs for it, and hand back a reviewable
+          brief: the segment, the size band, the geography, the trigger conditions, and eight to
+          twelve named example companies — each with the sentence that made it match. You correct it
+          in plain English. Every rejection teaches it.
+        </p>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 40px",
+            maxWidth: 820,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          Then it is saved, and it keeps running on its own schedule. That distinction is the whole
+          product: a search runs once, a brief runs forever. Everything below hangs off it.
+        </p>
+        <div
+          data-cols
+          data-reveal="3"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr auto 1fr",
+            alignItems: "stretch",
+            maxWidth: 1080,
+            gap: 0,
+          }}
+        >
+          <div
+            style={{
+              border: "1px solid rgba(32,30,29,0.4)",
+              padding: "26px 30px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "rgba(32,30,29,0.5)",
+                margin: "0 0 12px",
+              }}
+            >
+              A search
+            </div>
+            <div
+              style={{
+                fontSize: "clamp(34px,3.6vw,50px)",
+                fontWeight: 800,
+                letterSpacing: "-0.02em",
+                lineHeight: 1,
+                color: "rgba(32,30,29,0.5)",
+              }}
+            >
+              Runs once
+            </div>
+            <p style={{ fontSize: 15, lineHeight: 1.5, color: "rgba(32,30,29,0.6)", margin: "12px 0 0" }}>
+              You get rows. They are correct on the day you get them, and less correct every day
+              after.
+            </p>
+          </div>
+
+          <div data-hide-sm style={{ display: "flex", alignItems: "center", padding: "0 20px" }}>
+            <span style={{ fontSize: 30, fontWeight: 800, color: ACCENT }}>→</span>
+          </div>
+
+          <div
+            style={{
+              border: `2px solid ${ACCENT}`,
+              background: "#fff2ef",
+              padding: "26px 30px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: ACCENT,
+                margin: "0 0 12px",
+              }}
+            >
+              A brief
+            </div>
+            <div
+              style={{
+                fontSize: "clamp(34px,3.6vw,50px)",
+                fontWeight: 800,
+                letterSpacing: "-0.02em",
+                lineHeight: 1,
+              }}
+            >
+              Runs forever
+            </div>
+            <p style={{ fontSize: 15, lineHeight: 1.5, color: "rgba(32,30,29,0.7)", margin: "12px 0 0" }}>
+              You get a diff — who moved, which company entered, what expired. Never the same rows
+              re-rendered.
+            </p>
+          </div>
+        </div>
+      </Section>
+
+      {/* ── The system, as a trace ─────────────────────────────────────── */}
+      <Section id="system" label="The system">
+        <Kicker>The system</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 880 }}>
+          The same brief, nineteen weeks apart.
         </h2>
         <p
           data-reveal="2"
@@ -197,17 +310,17 @@ export default function ProductPage() {
             fontSize: 19,
             lineHeight: 1.55,
             margin: "0 0 56px",
-            maxWidth: 760,
+            maxWidth: 820,
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          Phiuto weighs acquisition strategies across public, customer-connected and commercial
-          sources — scored on coverage, quality, freshness, cost, speed, access and licensing. It
-          picks the best strategy for your objective, not the most complete one available: a fast
-          directional answer should not be sold a €300 path.
+          Run one builds the list. Run two is a diff: two companies you have never seen entered the
+          brief, one employment edge changed, and a person who now works somewhere else arrives back
+          at the top of the queue with her history attached. Watch the second run — the first is
+          what everyone else sells.
         </p>
 
-        <ProductPlanBars />
+        <MonitorTrace />
 
         <p
           data-reveal="0"
@@ -217,145 +330,154 @@ export default function ProductPage() {
             letterSpacing: "-0.01em",
             lineHeight: 1.35,
             margin: "56px 0 0",
-            maxWidth: 860,
+            maxWidth: 940,
           }}
-        >
-          If a goal needs paid access, a credential or a licence decision, Phiuto asks rather than
-          assuming.
-        </p>
-      </Section>
-
-      {/* ── Why it's different ─────────────────────────────────────────── */}
-      <Section id="idea" label="Why it's different">
-        <Kicker>Why it&apos;s different</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 56px" }}>
-          Goal-driven, not workflow-driven.
-        </h2>
-
-        <div
-          data-cols
-          data-reveal="2"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 64,
-            alignItems: "start",
-          }}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div
-              style={{
-                fontSize: 14,
-                fontWeight: 800,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: "rgba(32,30,29,0.55)",
-                margin: "0 0 8px",
-              }}
-            >
-              Traditional automation
-            </div>
-            <div style={OLD_BOX}>Input</div>
-            <div style={OLD_ARROW}>↓</div>
-            <div style={OLD_BOX}>Step 1 → Step 2 → Step 3</div>
-            <div style={OLD_ARROW}>↓</div>
-            <div style={OLD_BOX}>Done</div>
-            <p
-              style={{
-                fontSize: 17,
-                lineHeight: 1.5,
-                margin: "16px 0 0",
-                color: "rgba(32,30,29,0.62)",
-              }}
-            >
-              The pipeline is defined in advance. It stops when the steps are done — whether or not
-              you got what you needed.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div
-              style={{
-                fontSize: 14,
-                fontWeight: 800,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: ACCENT,
-                margin: "0 0 8px",
-              }}
-            >
-              Phiuto
-            </div>
-            <div style={NEW_BOX}>
-              <b style={{ fontWeight: 800 }}>Goal</b> — “Find 500 European manufacturers that meet
-              these requirements.”
-            </div>
-            <div style={OLD_ARROW}>↓</div>
-            <div style={{ ...NEW_BOX, fontWeight: 800 }}>Plan → Execute → Evaluate</div>
-            <div style={OLD_ARROW}>↓</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div style={{ border: `2px solid ${INK}`, padding: "12px 16px", fontSize: 15.5 }}>
-                <b style={{ fontWeight: 800 }}>Achieved?</b> Verify → deliver
-              </div>
-              <div
-                style={{
-                  border: `2px solid ${ACCENT}`,
-                  color: "#ae1800",
-                  padding: "12px 16px",
-                  fontSize: 15.5,
-                }}
-              >
-                <b style={{ fontWeight: 800 }}>Not yet?</b> Re-plan → execute again ↺
-              </div>
-            </div>
-            <p
-              style={{
-                fontSize: 17,
-                lineHeight: 1.5,
-                margin: "16px 0 0",
-                color: "rgba(32,30,29,0.62)",
-              }}
-            >
-              The pipeline is constructed around the objective. It stops when the objective is
-              satisfied — or is shown to be unattainable, and says so.
-            </p>
-          </div>
-        </div>
-
-        <div style={{ height: 2, background: "rgba(32,30,29,0.4)", margin: "64px 0 28px" }} />
-        <p
-          data-reveal="0"
-          style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.25, margin: 0 }}
         >
           <span style={{ color: "rgba(32,30,29,0.62)" }}>
-            Traditional automation executes a workflow.
+            The identity key is the person, never the work email.
           </span>{" "}
-          <span style={{ color: ACCENT }}>Phiuto pursues an objective.</span>
+          Change the key and you cannot detect that anyone moved — which is why nobody built this
+          into a contact database.
         </p>
       </Section>
 
-      {/* ── The system ─────────────────────────────────────────────────── */}
-      <Section id="system" label="The system">
-        <Kicker>The system</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 860 }}>
-          A completed goal is not one API call.
+      {/* ── Contact states ─────────────────────────────────────────────── */}
+      <Section id="contact" label="Contact states">
+        <Kicker>The address</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 880 }}>
+          “Verified” is not a yes or a no.
         </h2>
         <p
           data-reveal="2"
           style={{
             fontSize: 19,
             lineHeight: 1.55,
-            margin: "0 0 56px",
-            maxWidth: 800,
+            margin: "0 0 48px",
+            maxWidth: 840,
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          Between your objective and a verified answer sits a coordinated system of specialised
-          components — each one a real engineering problem. The agents are not the product; the
-          system that drives them toward the objective, and can prove how it got there, is.
+          A catch-all mail server accepts delivery for every possible address at the domain, so a
+          verifier receives no rejection signal and structurally cannot know whether the mailbox
+          exists. Publishing that as <b style={STRONG}>verified: true</b> is the lie the category
+          tells. You get the state, in the app and in the export.
         </p>
 
-        <ProductSystemTrace />
+        <ContactStates />
+      </Section>
+
+      {/* ── Sending ────────────────────────────────────────────────────── */}
+      <Section id="sending" label="Sending">
+        <Kicker>Sending</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 880 }}>
+          What the send engine refuses to do.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          You connect your own mailbox. We do not run a shared sending pool and we do not operate a
+          warmup network. Everything below is enforced, not configurable.
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column", maxWidth: 1000 }}>
+          {REFUSALS.map((r, i) => (
+            <div
+              key={r}
+              style={{
+                display: "flex",
+                gap: 18,
+                alignItems: "baseline",
+                padding: "16px 0",
+                borderTop:
+                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
+                ...(i === REFUSALS.length - 1
+                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
+                  : null),
+              }}
+            >
+              <span style={{ fontSize: 15, fontWeight: 800, color: ACCENT }}>
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span style={{ fontSize: 17.5, lineHeight: 1.5, color: "rgba(32,30,29,0.82)" }}>
+                {r}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <figure
+          data-reveal="0"
+          style={{
+            margin: "48px 0 0",
+            borderLeft: `2px solid ${ACCENT}`,
+            padding: "6px 0 6px 24px",
+            maxWidth: 860,
+          }}
+        >
+          <blockquote style={{ margin: 0, fontSize: 26, fontWeight: 800, lineHeight: 1.3 }}>
+            “…isn’t suited to accommodate bulk-mailing scenarios.”
+          </blockquote>
+          <figcaption
+            style={{
+              fontSize: 13,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              color: "rgba(32,30,29,0.5)",
+              marginTop: 10,
+            }}
+          >
+            Microsoft, about Exchange Online
+          </figcaption>
+        </figure>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "32px 0 0",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.8)",
+          }}
+        >
+          Google publishes a 0.3% spam-complaint ceiling and no bounce threshold at all — the 2% and
+          5% figures quoted at you elsewhere are vendor folklore. New and trial domains are capped at 500
+          sends a day, and the cap only rises once the domain has cumulatively paid $100 — which
+          can take up to 75 days to take effect. Which is the real reason we build
+          lists of two hundred: small lists are the only ones that fit inside the limits, and they
+          happen to be the ones that get replies.
+        </p>
+      </Section>
+
+      {/* ── Where the data comes from ──────────────────────────────────── */}
+      <Section id="sources" label="Where the data comes from">
+        <Kicker>Where the data comes from</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          Named sources. And a longer list of what we refuse to touch.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 32px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          Specific, checkable and unglamorous: {SOURCES.join(", ")}. All read logged out, all
+          timestamped, and every field carries where it came from, how, and when.
+        </p>
+
+        <ProductSourceGraph />
 
         <div
           data-reveal="0"
@@ -364,23 +486,93 @@ export default function ProductPage() {
             fontWeight: 800,
             letterSpacing: "0.14em",
             textTransform: "uppercase",
-            color: "rgba(32,30,29,0.55)",
-            margin: "72px 0 8px",
+            color: DEEP,
+            margin: "64px 0 8px",
           }}
         >
-          Non-negotiables — enforced in code
+          What we do not touch — and the specific way each one kills a company
         </div>
+        <div style={{ display: "flex", flexDirection: "column", maxWidth: 1000 }}>
+          {NOT_TOUCHED.map((n, i) => (
+            <div
+              key={n.thing}
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(220px,340px) 1fr",
+                gap: 28,
+                alignItems: "baseline",
+                padding: "20px 0",
+                borderTop:
+                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
+                ...(i === NOT_TOUCHED.length - 1
+                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
+                  : null),
+              }}
+            >
+              <span style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.3 }}>{n.thing}</span>
+              <span style={{ fontSize: 16.5, lineHeight: 1.55, color: "rgba(32,30,29,0.75)" }}>
+                {n.because}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.35,
+            margin: "48px 0 0",
+            maxWidth: 900,
+          }}
+        >
+          <span style={{ color: "rgba(32,30,29,0.62)" }}>Being late has one advantage.</span> We
+          watched what happened to the people who went first.
+        </p>
+      </Section>
+
+      {/* ── Compliance as capability ───────────────────────────────────── */}
+      <Section id="compliance" label="Compliance">
+        <Kicker>Compliance</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          We will not write “GDPR compliant” on this page.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 20px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          It is not a certification, and it collapses three separate questions — whether we may hold
+          the data, whether you may send to it, and whose terms were touched to get it — into one
+          adjective. Here is what the system actually does instead.
+        </p>
         <div
           data-cols
-          data-reveal="1"
+          data-reveal="3"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
             columnGap: 64,
             maxWidth: 1080,
+            margin: "32px 0 0",
           }}
         >
-          {NON_NEGOTIABLES.map((rule, i) => (
+          {[
+            "Provenance is per field, not per record — source, method, and the time it was collected.",
+            "Article 14 notice goes out at ingestion, in the recipient’s language, not four years late and not only in English.",
+            "Retention expires on a clock that does not restart when we refresh the record.",
+            "Opt-outs are stored as salted hashes, so they outlive the record they suppress and survive a re-collection.",
+            "The send engine knows the country and hard-blocks the ones that require prior consent.",
+            "A lawful basis to hold data is not permission to send it. Any vendor conflating those is describing the wrong layer.",
+          ].map((rule, i) => (
             <div
               key={rule}
               style={{
@@ -400,61 +592,25 @@ export default function ProductPage() {
             </div>
           ))}
         </div>
-
         <p
           data-reveal="0"
           style={{
-            fontSize: 24,
-            fontWeight: 800,
-            letterSpacing: "-0.01em",
-            lineHeight: 1.35,
-            margin: "56px 0 0",
-            maxWidth: 900,
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "40px 0 0",
+            maxWidth: 880,
+            color: "rgba(32,30,29,0.8)",
           }}
         >
-          <span style={{ color: "rgba(32,30,29,0.62)" }}>The models are rented.</span> The source
-          intelligence, the entity graph and the evaluation data are ours — and they compound with
-          every run.
+          Why this is a product decision and not a legal footnote: in December 2024 the French
+          regulator fined Kaspr €240,000 over a LinkedIn-harvesting extension — and in March 2026 it
+          closed the injunction because Kaspr had chosen to delete its database and stop collecting
+          altogether. The risk in this category is not a fine you can budget for. It is an order
+          that deletes the asset.
         </p>
       </Section>
 
       {/* ── In depth ───────────────────────────────────────────────────── */}
-      <Section id="graph" label="The source graph">
-        <Kicker>The source graph</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 900 }}>
-          The world&#39;s data, as a territory our agents navigate.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 18,
-            lineHeight: 1.55,
-            margin: "0 0 40px",
-            maxWidth: 800,
-            color: "rgba(32,30,29,0.75)",
-          }}
-        >
-          Every source we&#39;ve ever touched — registries, APIs, filings, sites — is a node in a
-          graph, connected by what links to what. Agents traverse it in parallel: reaching a node
-          probes it, a hit turns it red and opens its neighbours, a dead end is recorded so no
-          agent wastes time there again. The graph is live below.
-        </p>
-        <ProductSourceGraph />
-        <p
-          data-reveal="0"
-          style={{
-            fontSize: 15,
-            lineHeight: 1.55,
-            color: "rgba(32,30,29,0.62)",
-            margin: "20px 0 0",
-            maxWidth: 800,
-          }}
-        >
-          Every traversal leaves the graph smarter: which sources answer, what they cost, where
-          they fail. That map is the asset no competitor can copy by calling the same APIs.
-        </p>
-      </Section>
-
       <Section id="depth" label="In depth">
         <Kicker>In depth</Kicker>
         <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px" }}>
@@ -466,12 +622,12 @@ export default function ProductPage() {
             fontSize: 19,
             lineHeight: 1.5,
             margin: "0 0 48px",
-            maxWidth: 700,
+            maxWidth: 720,
             color: "rgba(32,30,29,0.62)",
           }}
         >
-          The core is above. The rest is here — positioning, trust, pricing — for whoever is looking
-          for it.
+          The core is above. The rest is here — boundaries, integrations, objections — for whoever
+          is looking for it.
         </p>
 
         <div style={{ display: "flex", flexDirection: "column", maxWidth: 980 }}>
@@ -482,7 +638,7 @@ export default function ProductPage() {
                 display: "flex",
                 flexDirection: "column",
                 gap: 14,
-                maxWidth: 860,
+                maxWidth: 880,
               }}
             >
               {NOT_A.map((n) => (
@@ -493,41 +649,48 @@ export default function ProductPage() {
             </div>
           </Disclosure>
 
-          <Disclosure title="Trust, provenance and licensing">
-            <div style={{ padding: "4px 0 32px", maxWidth: 860 }}>
-              <p style={{ ...PANEL_P, margin: "0 0 16px" }}>
-                For every material result, Phiuto can expose its <b style={STRONG}>source</b>,{" "}
-                <b style={STRONG}>retrieval time</b>, <b style={STRONG}>transformation history</b>,{" "}
-                <b style={STRONG}>verification</b>, <b style={STRONG}>confidence</b> — and its{" "}
-                <b style={STRONG}>limitations</b>: what remains uncertain or unobtainable.
+          <Disclosure title="Integrations, and when each one lands">
+            <div style={{ padding: "4px 0 32px", maxWidth: 880 }}>
+              <p style={{ ...PANEL_P, margin: "0 0 20px" }}>
+                No logo grid. A logo grid from a company with no customers is borrowed credibility —
+                here is the order things are actually built in, and what is honestly not there yet.
               </p>
-              <p style={{ ...PANEL_P, margin: "0 0 16px" }}>
-                Licence terms are enforced in code: retention, redistribution and rate limits are
-                attributes of each source, checked at acquisition and at delivery. Budgets are hard
-                ceilings — no goal spends past its authorised limit without a checkpoint.
-              </p>
-              <p style={PANEL_P}>
-                The goal isn&apos;t to pretend data is perfect. The goal is to make data — and its
-                uncertainty — transparent. In procurement and financial contexts, an unsourced
-                number is unusable regardless of whether it&apos;s correct.
-              </p>
-            </div>
-          </Disclosure>
-
-          <Disclosure title="How pricing works">
-            <div style={{ padding: "4px 0 32px", maxWidth: 860 }}>
-              <p style={{ ...PANEL_P, margin: "0 0 16px" }}>
-                <b style={STRONG}>Priced per completed goal where possible</b> — it matches the
-                product&apos;s own unit of execution, and it&apos;s the only pricing you can
-                evaluate before spending. Plan Mode shows estimated cost and expected coverage
-                before execution.
-              </p>
-              <p style={PANEL_P}>
-                Four layers, sequenced: <b style={STRONG}>SaaS</b> for teams through a focused
-                workflow · <b style={STRONG}>usage</b> per completed goal · a{" "}
-                <b style={STRONG}>developer API</b> for applications and AI agents ·{" "}
-                <b style={STRONG}>enterprise infrastructure</b> for high-volume acquisition. Land
-                with workflows; expand into infrastructure.
+              {INTEGRATIONS.map((t) => (
+                <div
+                  key={t.tier}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "8px 24px",
+                    alignItems: "baseline",
+                    padding: "14px 0",
+                    borderTop: "1px solid rgba(32,30,29,0.25)",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 800,
+                      letterSpacing: "0.1em",
+                      textTransform: "uppercase",
+                      color: ACCENT,
+                      minWidth: 130,
+                    }}
+                  >
+                    {t.tier}
+                  </span>
+                  <span style={{ fontSize: 16.5, flex: 1, minWidth: "min(280px,100%)" }}>
+                    {t.items.join(" · ")}
+                    {t.when && (
+                      <span style={{ color: "rgba(32,30,29,0.5)" }}> — {t.when}</span>
+                    )}
+                  </span>
+                </div>
+              ))}
+              <p style={{ ...PANEL_P, margin: "20px 0 0" }}>
+                Plus webhooks and a read/write REST API from day one, and an MCP server so it writes
+                into whatever agent you already use. If you already own a sending stack, we hand the
+                monitored list to it rather than force a migration.
               </p>
             </div>
           </Disclosure>
@@ -539,7 +702,7 @@ export default function ProductPage() {
                 display: "flex",
                 flexDirection: "column",
                 gap: 20,
-                maxWidth: 860,
+                maxWidth: 880,
               }}
             >
               {QUESTIONS.map((item) => (
@@ -553,7 +716,7 @@ export default function ProductPage() {
         </div>
       </Section>
 
-      <NextPageLink href={routes.company} label="Company" />
+      <NextPageLink href={routes.useCases} label="Use cases" />
     </>
   );
 }

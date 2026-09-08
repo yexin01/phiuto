@@ -7,15 +7,15 @@ const INK = "#201e1d";
 const DEEP = "#ae1800";
 
 type Key =
-  | "orchestrator"
-  | "requirements"
-  | "sourceintel"
-  | "strategy"
-  | "acquisition"
-  | "entity"
-  | "verification"
-  | "evaluator"
-  | "memory";
+  | "brief"
+  | "universe"
+  | "resolve"
+  | "contact"
+  | "verify"
+  | "signals"
+  | "send"
+  | "queue"
+  | "monitor";
 
 type Tone = "run" | "ok" | "warn";
 type Step = { k: Key; t: string; tone: Tone; arrow?: number };
@@ -24,43 +24,41 @@ type Run = { label: string; endLabel: string; steps: Step[] };
 const TONES: Record<Tone, string> = { run: ACCENT, ok: INK, warn: DEEP };
 
 /**
- * Two traces of the same goal class. Run one plans, falls short at 82%,
- * re-plans and delivers with a gap report; run two starts from what memory
- * learned and is satisfied on the first attempt — the compounding claim,
- * shown rather than asserted.
+ * Two runs of the same brief, nineteen weeks apart. Run one builds the list.
+ * Run two is a diff — two new companies, one employment edge changed, and a
+ * person who now works somewhere else arriving back at the top of the queue
+ * with her history attached. The second run is the product; the first is what
+ * everyone else sells.
  */
 const RUNS: Run[] = [
   {
-    label: "run 1 · first goal of this class — simulated trace",
-    endLabel: "run 1 complete — memory updated",
+    label: "week 1 · a new brief — simulated trace",
+    endLabel: "week 1 complete — 211 people now under monitor",
     steps: [
-      { k: "orchestrator", t: "goal accepted · ceiling €0", tone: "run" },
-      { k: "requirements", t: "7 criteria compiled", tone: "ok", arrow: 0 },
-      { k: "sourceintel", t: "34 candidate sources", tone: "ok" },
-      { k: "strategy", t: "path A — 4 public sources", tone: "ok" },
-      { k: "acquisition", t: "412 records", tone: "run" },
-      { k: "entity", t: "397 resolved · org.nr", tone: "ok" },
-      { k: "verification", t: "341 evidenced", tone: "run" },
-      { k: "evaluator", t: "82% — not satisfied", tone: "warn", arrow: 1 },
-      { k: "strategy", t: "re-plan → path B (+2 sources) ↺", tone: "warn" },
-      { k: "acquisition", t: "+61 records", tone: "run" },
-      { k: "verification", t: "corroborated ✓", tone: "ok" },
-      { k: "evaluator", t: "89% — deliver + gap report", tone: "ok" },
-      { k: "memory", t: "+6 sources · +397 entities · +2 strategies", tone: "run", arrow: 2 },
+      { k: "brief", t: "4 criteria · editable", tone: "ok" },
+      { k: "universe", t: "EDGAR · registries · ATS boards", tone: "run", arrow: 0 },
+      { k: "universe", t: "184 companies, each with its evidence", tone: "ok" },
+      { k: "resolve", t: "211 people — owner or practice manager", tone: "ok" },
+      { k: "contact", t: "waterfall · charged on match only", tone: "run" },
+      { k: "verify", t: "148 valid · 21 catch-all · 15 unknown", tone: "warn" },
+      { k: "signals", t: "31 dated events, each source-linked", tone: "ok" },
+      { k: "queue", t: "ordered by fit × recency × contactability", tone: "ok", arrow: 1 },
+      { k: "send", t: "SPF · DKIM · DMARC · PTR pass — 40/day", tone: "ok" },
+      { k: "monitor", t: "211 people under watch · per-field cadence", tone: "run", arrow: 2 },
     ],
   },
   {
-    label: "run 2 · same goal class — memory reused",
-    endLabel: "run 2 complete — fewer steps, lower cost",
+    label: "week 19 · the same brief, running itself",
+    endLabel: "week 19 — a diff, not a re-render",
     steps: [
-      { k: "orchestrator", t: "goal accepted · ceiling €0", tone: "run" },
-      { k: "requirements", t: "criteria template reused", tone: "ok", arrow: 0 },
-      { k: "strategy", t: "starts at path B — from memory", tone: "ok" },
-      { k: "acquisition", t: "473 records", tone: "run" },
-      { k: "entity", t: "84% of entities reused", tone: "ok" },
-      { k: "verification", t: "corroborated ✓", tone: "ok" },
-      { k: "evaluator", t: "91% — satisfied on the first attempt", tone: "ok", arrow: 1 },
-      { k: "memory", t: "source reuse rate ↑ · +1 strategy", tone: "run", arrow: 2 },
+      { k: "monitor", t: "the brief re-runs on its own schedule", tone: "run" },
+      { k: "universe", t: "+2 companies entered the brief", tone: "ok", arrow: 0 },
+      { k: "resolve", t: "1 employment edge changed", tone: "warn" },
+      { k: "signals", t: "job_change — Maya Ortiz → Cedar Dental", tone: "warn" },
+      { k: "contact", t: "address re-resolved at the new employer", tone: "ok" },
+      { k: "verify", t: "valid · re-checked, not assumed", tone: "ok" },
+      { k: "queue", t: "back at the top, with week 2 attached", tone: "run", arrow: 1 },
+      { k: "monitor", t: "nothing was re-sent and nothing was dropped", tone: "ok", arrow: 2 },
     ],
   },
 ];
@@ -155,68 +153,41 @@ function Icon({
 
 const CELLS: { k: Key; icon: ReactNode; title: string; desc: string }[] = [
   {
-    k: "requirements",
-    icon: (
-      <Icon>
-        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-        <path d="M10 9H8" />
-        <path d="M16 13H8" />
-        <path d="M16 17H8" />
-      </Icon>
-    ),
-    title: "Requirements",
-    desc: "natural language → measurable criteria; ambiguity is surfaced, never guessed",
-  },
-  {
-    k: "sourceintel",
+    k: "universe",
     icon: (
       <Icon>
         <circle cx="11" cy="11" r="8" />
         <path d="m21 21-4.3-4.3" />
       </Icon>
     ),
-    title: "Source intelligence",
-    desc: "what each source holds, how it's accessed, what it costs, when it breaks",
+    title: "Company universe",
+    desc: "registries, company sites, public ATS boards and press — read logged out, every one timestamped",
   },
   {
-    k: "strategy",
+    k: "resolve",
     icon: (
       <Icon>
-        <path d="M16 3h5v5" />
-        <path d="M8 3H3v5" />
-        <path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" />
-        <path d="m15 9 6-6" />
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
       </Icon>
     ),
-    title: "Strategy",
-    desc: "scores acquisition paths on coverage, quality, freshness, cost and licensing",
+    title: "Who decides",
+    desc: "the role that actually signs at this size of company — not a title filter that returns a VP who does not exist there",
   },
   {
-    k: "acquisition",
+    k: "contact",
     icon: (
       <Icon>
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="7 10 12 15 17 10" />
-        <line x1="12" x2="12" y1="15" y2="3" />
+        <rect width="20" height="16" x="2" y="4" rx="2" />
+        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
       </Icon>
     ),
-    title: "Acquisition & extraction",
-    desc: "APIs, websites, registries, documents → structured records",
+    title: "Address",
+    desc: "a waterfall across several providers, charged only when one matches — never per lookup",
   },
   {
-    k: "entity",
-    icon: (
-      <Icon>
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-      </Icon>
-    ),
-    title: "Entity resolution",
-    desc: "one company = one record, with stable identifiers across sources and languages",
-  },
-  {
-    k: "verification",
+    k: "verify",
     icon: (
       <Icon>
         <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1 1 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
@@ -224,7 +195,28 @@ const CELLS: { k: Key; icon: ReactNode; title: string; desc: string }[] = [
       </Icon>
     ),
     title: "Verification",
-    desc: "cross-checks against genuinely independent sources; circular corroboration is detected",
+    desc: "a state, never a boolean — valid, catch-all, role, disposable, unknown — with a projected bounce before you export",
+  },
+  {
+    k: "signals",
+    icon: (
+      <Icon>
+        <path d="M2 12h4l3 8 4-16 3 8h6" />
+      </Icon>
+    ),
+    title: "A reason to write",
+    desc: "events with a date, a source URL and an expiry — a hire, a round, a new executive. If there is none, we say so",
+  },
+  {
+    k: "send",
+    icon: (
+      <Icon>
+        <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+        <path d="m21.854 2.147-10.94 10.939" />
+      </Icon>
+    ),
+    title: "Sending",
+    desc: "your mailbox, not a pool. Refuses to start until SPF, DKIM, DMARC and PTR resolve, and paces to the published limits",
   },
 ];
 
@@ -248,12 +240,12 @@ const BOX_TITLE: CSSProperties = {
 const LEDE: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 10 };
 
 /**
- * The architecture, run as a trace. A step lights one component, dims the
+ * The system, run as a trace. A step lights one component, dims the
  * rest and prints that component's readout; the readouts accumulate so the
  * finished frame is the whole run at a glance. Driven while the section is
  * in view, paused when it is not — and left at rest for reduced motion.
  */
-export function ProductSystemTrace() {
+export function MonitorTrace() {
   const [s, setS] = useState<TraceState>(INITIAL);
   const grid = useRef<HTMLDivElement>(null);
 
@@ -310,7 +302,13 @@ export function ProductSystemTrace() {
     !s.started ? undefined : s.active ? (k === s.active ? 1 : 0.45) : 1;
 
   const bgOf = (k: Key) =>
-    s.active === k ? (k === "memory" ? "#ffe0d9" : "#fff2ef") : k === "memory" ? "#fff2ef" : undefined;
+    s.active === k
+      ? k === "monitor"
+        ? "#ffe0d9"
+        : "#fff2ef"
+      : k === "monitor"
+        ? "#fff2ef"
+        : undefined;
 
   const statusOf = (k: Key, style: CSSProperties, block = false) => {
     const st = s.statuses[k];
@@ -375,22 +373,23 @@ export function ProductSystemTrace() {
       <div ref={grid} style={{ display: "grid", gridTemplateColumns: "1fr", maxWidth: 1080 }}>
         <div
           data-reveal="0"
-          data-arch="orchestrator"
-          style={{ ...BOX, background: bgOf("orchestrator"), opacity: opacityOf("orchestrator") }}
+          data-arch="brief"
+          style={{ ...BOX, background: bgOf("brief"), opacity: opacityOf("brief") }}
         >
           <span style={LEDE}>
             <Icon size={19}>
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="6" />
-              <circle cx="12" cy="12" r="2" />
+              <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+              <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+              <path d="M16 13H8" />
+              <path d="M16 17H8" />
             </Icon>
-            <span style={BOX_TITLE}>Orchestrator</span>
+            <span style={BOX_TITLE}>The brief</span>
           </span>
           <span style={{ fontSize: 15, color: "rgba(32,30,29,0.7)", flex: 1, minWidth: "min(240px,100%)" }}>
-            owns the objective, the budget and the stopping rules — the only component that can
-            decide to stop
+            the saved object everything else hangs off — who you sell to, in plain English, edited
+            by you and re-run on its own schedule
           </span>
-          {statusOf("orchestrator", BOX_STATUS)}
+          {statusOf("brief", BOX_STATUS)}
         </div>
 
         {arrowOf(0, "0")}
@@ -441,34 +440,34 @@ export function ProductSystemTrace() {
 
         <div
           data-reveal="2"
-          data-arch="evaluator"
-          style={{ ...BOX, background: bgOf("evaluator"), opacity: opacityOf("evaluator") }}
+          data-arch="queue"
+          style={{ ...BOX, background: bgOf("queue"), opacity: opacityOf("queue") }}
         >
           <span style={LEDE}>
             <Icon size={19}>
               <path d="m12 14 4-4" />
               <path d="M3.34 19a10 10 0 1 1 17.32 0" />
             </Icon>
-            <span style={BOX_TITLE}>Goal evaluator</span>
+            <span style={BOX_TITLE}>Priority queue</span>
           </span>
           <span style={{ fontSize: 15, color: "rgba(32,30,29,0.7)", flex: 1, minWidth: "min(240px,100%)" }}>
-            satisfied → deliver · not satisfied → re-plan · unattainable within constraints → says
-            so
+            fit × recency-weighted signal × contactability — and it decays on its own, because a
+            queue that does not decay is just a list again
           </span>
-          {statusOf("evaluator", BOX_STATUS)}
+          {statusOf("queue", BOX_STATUS)}
         </div>
 
         {arrowOf(2, "2")}
 
         <div
           data-reveal="2"
-          data-arch="memory"
+          data-arch="monitor"
           style={{
             ...BOX,
             border: `2px solid ${ACCENT}`,
             justifyContent: "space-between",
-            background: bgOf("memory"),
-            opacity: opacityOf("memory"),
+            background: bgOf("monitor"),
+            opacity: opacityOf("monitor"),
           }}
         >
           <span style={LEDE}>
@@ -477,13 +476,13 @@ export function ProductSystemTrace() {
               <path d="M3 5V19A9 3 0 0 0 21 19V5" />
               <path d="M3 12A9 3 0 0 0 21 12" />
             </Icon>
-            <span style={{ ...BOX_TITLE, color: DEEP }}>Memory</span>
+            <span style={{ ...BOX_TITLE, color: DEEP }}>The monitor</span>
           </span>
           <span style={{ fontSize: 15, color: "rgba(32,30,29,0.75)", flex: 1, minWidth: "min(260px,100%)" }}>
-            every run writes back — strategies, failures, costs, source behaviour, resolved
-            entities. Run two starts smarter than run one.
+            the brief keeps running. Every field has its own refresh cadence, and every run returns
+            a diff — what moved, what entered, what expired — never the same rows again.
           </span>
-          {statusOf("memory", BOX_STATUS)}
+          {statusOf("monitor", BOX_STATUS)}
           <span
             style={{
               fontSize: 12,

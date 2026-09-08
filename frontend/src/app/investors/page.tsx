@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Kicker, Section } from "@/components/Section";
-import { routes, pageMetadata } from "@/lib/site";
+import { MarketModel } from "@/components/MarketModel";
+import { PriceAnchors } from "@/components/Numbers";
+import { NextPageLink } from "@/components/NextPageLink";
+import { CTA_LABEL, routes, pageMetadata } from "@/lib/site";
 
 const ACCENT = "#ec3013";
-const INK = "#201e1d";
 const DEEP = "#ae1800";
 const DIVIDER = "2px solid rgba(32,30,29,0.4)";
 const HAIRLINE = "1px solid rgba(32,30,29,0.25)";
@@ -13,253 +15,202 @@ const HAIRLINE = "1px solid rgba(32,30,29,0.25)";
 export const metadata: Metadata = pageMetadata({
   title: "Investors",
   description:
-    "Market and competitive analysis behind Phiuto, summarised from our research base. Every figure names its source; ranges are shown where sources disagree.",
+    "The audited numbers in this category say something different from the analyst reports. What the filings show, where the money actually went, and the seam we are building into.",
   path: "/investors",
 });
 
-/** The section heading; only its measure changes from section to section. */
-const H2: CSSProperties = {
-  fontSize: "clamp(34px,4.5vw,54px)",
+const H2: React.CSSProperties = {
+  fontSize: "clamp(32px,4.2vw,50px)",
   fontWeight: 800,
   letterSpacing: "-0.02em",
   lineHeight: 1.06,
-  margin: "0 0 20px",
 };
 
-const LEDE: CSSProperties = {
-  fontSize: 18,
-  lineHeight: 1.55,
-  margin: "0 0 48px",
-  color: "rgba(32,30,29,0.75)",
-};
-
-const COL_HEAD: CSSProperties = {
-  fontSize: 13,
-  fontWeight: 800,
-  letterSpacing: "0.12em",
-  textTransform: "uppercase",
-};
-
-/** The prototype's inline <b> — always 800, sometimes re-asserting full ink. */
-function Strong({ children, color }: { children: ReactNode; color?: string }) {
-  return <b style={{ fontWeight: 800, ...(color ? { color } : null) }}>{children}</b>;
-}
-
-const STAKES: {
-  value: string;
-  suffix?: string;
-  body: string;
-  source: string;
-  accent?: boolean;
-}[] = [
+/**
+ * The leader's own filings. Every figure here is from an SEC-filed 8-K or S-1
+ * and was independently re-checked against the filing text, because this is the
+ * one page where a wrong number is fatal.
+ */
+const FILED: { value: string; label: string; note: string; accent?: boolean }[] = [
   {
-    value: "€2T",
-    suffix: " / yr",
-    body: "EU public procurement — ~14% of EU GDP, across 250,000+ public authorities",
-    source: "European Commission · verified at source",
+    value: "$1,249.5M",
+    label: "ZoomInfo FY2025 revenue",
+    note: "+3% year over year",
+  },
+  {
+    value: "$1.207–1.217B",
+    label: "FY2026 revenue guidance",
+    note: "a ~3% decline at the midpoint — cut sharply in May, partly restored in August",
     accent: true,
   },
   {
-    value: "SEK 800B+",
-    suffix: " / yr",
-    body: "Swedish public procurement — roughly one fifth of GDP; ~4,000 procuring organisations",
-    source: "Upphandlingsmyndigheten · Konkurrensverket",
-  },
-  {
-    value: "$49.2B",
-    suffix: " 2025",
-    body: "Global financial market data spend, +6.5% YoY — a record every year for a decade",
-    source: "Burton-Taylor · verified at source",
-  },
-  {
-    value: "Weeks",
-    body: "of analyst work per sourcing decision today — ~18,500 procurements advertised per year in Sweden alone",
-    source: "The wedge problem",
-  },
-];
-
-/** Market table, rows 1–4. The SOM row spans both cases and is written out. */
-const MARKET_ROWS: { label: string; case1: ReactNode; case2: ReactNode }[] = [
-  {
-    label: "TAM today (2025)",
-    case1: (
-      <>
-        <Strong color={INK}>~$11B</Strong> — procurement software + analytics slice,
-        de-duplicated
-      </>
-    ),
-    case2: (
-      <>
-        <Strong color={INK}>~$30–35B</Strong> — adds company-data intelligence and the
-        external-data slice of integration
-      </>
-    ),
-  },
-  {
-    label: "TAM 2030–31",
-    case1: (
-      <>
-        <Strong color={INK}>~$23–30B</Strong> at ~9.5–11% category CAGR
-      </>
-    ),
-    case2: (
-      <>
-        <Strong color={INK}>~$60–80B</Strong>; the agentic-AI layer alone forecast at 40–46% CAGR
-      </>
-    ),
-  },
-  {
-    label: "SAM — Europe (2025)",
-    case1: (
-      <>
-        <Strong color={INK}>€2–4B</Strong> — supplier discovery, qualification and company data
-      </>
-    ),
-    case2: (
-      <>
-        <Strong color={INK}>€7–9B</Strong> core categories, → €16–20B by 2031
-      </>
-    ),
-  },
-  {
-    label: "Vision arena",
-    case1: <>€2T/yr EU public procurement — the spend our answers decide</>,
-    case2: (
-      <>
-        <Strong color={INK}>$350–400B/yr</Strong> external-data economy → $550–750B early 2030s.{" "}
-        <Strong color={DEEP}>The arena, not addressable revenue</Strong> — most of it is consumer
-        data today
-      </>
-    ),
-  },
-];
-
-const MARKET_SUMMARY: { label: string; value: string }[] = [
-  { label: "TAM", value: "~$30B → $60–80B by 2030" },
-  { label: "SAM", value: "€7–9B Europe · wedge €2–3B" },
-  { label: "SOM", value: "~€2.5M ARR · Nordics · 36 mo" },
-];
-
-const AGENT_SIGNALS: { value: string; body: ReactNode; source: string }[] = [
-  {
-    value: "15×",
-    body: (
-      <>
-        growth in AI &quot;user action&quot; crawling in 2025 — agents fetching pages to complete a user&#39;s
-        task.{" "}
-      </>
-    ),
-    source: "Cloudflare Radar, measured",
-  },
-  {
-    value: "$37B · 3×",
-    body: (
-      <>
-        enterprise generative-AI spend in 2025, tripled YoY — and the layer connecting models to
-        external systems and data is the least-built part: $1.5B of $18B infrastructure spend.
-        Small today means early, not absent.{" "}
-      </>
-    ),
-    source: "Menlo Ventures",
-  },
-  {
-    value: "40% by 2026",
-    body: (
-      <>
-        of enterprise applications will embed task-specific AI agents, up from under 5% in 2025; a
-        third of enterprise software agentic by 2028.{" "}
-      </>
-    ),
-    source: "Gartner",
-  },
-  {
-    value: "HTTP 402",
-    body: (
-      <>
-        the web is starting to meter and charge agents for access (pay-per-crawl). Free browsing is
-        ending — which converts scraping into exactly our problem: strategy across licensed,
-        priced, heterogeneous sources with cost accounting and provenance.{" "}
-      </>
-    ),
-    source: "Cloudflare, secondary",
-  },
-];
-
-const COMPETITORS: { category: string; names: ReactNode; sell: ReactNode; gap: ReactNode }[] = [
-  {
-    category: "Supplier discovery & data",
-    names: "Scoutbee→Coupa · Tealbook+Supplier.io · Veridion",
-    sell: "A pre-built supplier database with a search box",
-    gap: "Construct an acquisition strategy per objective; measure completion; report gaps",
-  },
-  {
-    category: "Nordic procurement tech",
-    names: "Sievo · Ignite · Kodiak Hub · Tendium",
-    sell: "Analytics on your own spend; SRM on existing suppliers; tender workflows",
-    gap: (
-      <>
-        Outside-in discovery and qualification of <i>new</i> suppliers, with evidence
-      </>
-    ),
-  },
-  {
-    category: "Nordic company data",
-    names: "Vainu · Roaring · D&B/Bisnode",
-    sell: "Registry-sourced firmographics for sales and CRM",
-    gap: "Qualification against technical and certification criteria; verification; per-field provenance",
-  },
-  {
-    category: "Agent-native web data",
-    names: "Parallel · Exa · Bright Data · Apify",
-    sell: (
-      <>
-        Search, extraction and proxy APIs — the <i>means</i> of acquisition
-      </>
-    ),
-    gap: "Own the objective: completion criteria, source strategy, cross-source verification, licensing per source",
-  },
-  {
-    category: "Incumbent suites",
-    names: "Coupa · SAP Ariba · JAGGAER · Ivalua",
-    sell: "End-to-end spend management for global enterprises",
-    gap: "Serve the mid-market; work outside their own network's transaction data",
-  },
-];
-
-const LANDSCAPE_NOTES: { value: string; body: string; accent?: boolean }[] = [
-  {
-    value: "$150M+",
-    body: "of VC validated buyer-side supplier discovery — then both leaders were absorbed within ~8 months (Coupa/Scoutbee, Tealbook/Supplier.io). The category earns exits; the independent field is momentarily empty.",
-  },
-  {
-    value: "$340M+ · $2B",
-    body: "raised in ~a year for agent-native web data (Parallel, Exa), at valuations to $2B. \"AI agents need a data layer\" is Sequoia's and Benchmark's priced position, not our speculation.",
-  },
-  {
-    value: "Unfunded",
-    body: "the middle of the stack: between the database companies and the retrieval APIs, nobody owns completion criteria, verification, provenance — and the honesty to deliver 43-of-50 with a gap report.",
+    value: "89%",
+    label: "Net revenue retention, Q2 2026",
+    note: "90% at Dec 2025 and Mar 2026. Below 100%, the installed base shrinks before a single new logo",
     accent: true,
   },
+  {
+    value: "$650.5M",
+    label: "GAAP goodwill impairment, Q2 2026",
+    note: "driving a GAAP operating loss of $622.0M in the quarter",
+  },
 ];
 
-/** Read down the columns: demo metrics left, business metrics right. */
-const METRICS: { kind: "demo" | "business"; term: string; gloss: string }[] = [
-  { kind: "demo", term: "Goal completion rate", gloss: " — finished without human rescue" },
-  { kind: "business", term: "Cost per completed goal", gloss: " — must trend down" },
-  { kind: "demo", term: "Accuracy", gloss: " — % of material fields correct on human audit" },
-  { kind: "business", term: "Human intervention rate", gloss: " — must trend down" },
-  { kind: "demo", term: "Coverage", gloss: " — % of the requested universe found" },
+/** The lesson in category TAM claims, told with the leader's own S-1. */
+const TAM_ROWS: { label: string; value: ReactNode; note: string }[] = [
   {
-    kind: "business",
-    term: "Source reuse rate",
-    gloss: " — must trend up: the flywheel, measured",
+    label: "Claimed TAM, 2020 S-1",
+    value: <>~$30B</>,
+    note: "built by counting companies in three employee-size bands and multiplying by observed contract value — the same method every analyst report in this category uses",
+  },
+  {
+    label: "Actual revenue, FY2025",
+    value: <>$1.25B</>,
+    note: "five years later, from the company that published the estimate",
+  },
+  {
+    label: "Realised share of its own TAM",
+    value: <span style={{ color: ACCENT }}>4.2%</span>,
+    note: "and now going backwards",
+  },
+];
+
+/** Where capital actually went while the incumbent contracted. */
+const ROUNDS: { co: string; rounds: string; note: string; accent?: boolean }[] = [
+  {
+    co: "Clay",
+    rounds: "$46M at $500M → $40M at $1.25B → $100M at $3.1B",
+    note: "Series B (Jun 2024), expansion at 2.5× seven months later, then a CapitalG-led Series C in Aug 2025 with 10,000+ customers and $204M raised in total. Employee tenders followed at $1.5B and, in Jan 2026, $5B",
+    accent: true,
+  },
+  {
+    co: "Unify",
+    rounds: "$6.6M → $12M → $40M at $260M",
+    note: "seeded by the OpenAI Startup Fund with Thrive and Emergence; Series A co-led by Emergence and Thrive; Series B led by Battery",
+  },
+  {
+    co: "Common Room",
+    rounds: "$32.3M at ~$300M",
+    note: "Series B led by Greylock, with Index, Madrona, Next Play and 01 Advisors",
+  },
+  {
+    co: "Warmly · Keyplay",
+    rounds: "$17M · $3M",
+    note: "the smaller signal and account-scoring companies — a Series A stack and a single seed respectively",
+  },
+  {
+    co: "Apollo",
+    rounds: "$100M at $1.6B",
+    note: "Series D led by Bain Capital Ventures in Aug 2023, ~$250M raised in total. No public valuation reset in the three years since; $150M ARR self-announced in May 2025",
+  },
+  {
+    co: "Dun & Bradstreet",
+    rounds: "$1,006.2M",
+    note: "FY2024 Sales & Marketing revenue — then taken private by Clearlake and delisted, so the category lost half of its audited visibility",
+  },
+];
+
+const STANCE = [
+  {
+    term: "No analyst TAM",
+    body: "The eight analyst estimates for this category span $3.65B to $4.85B for the same year, and their CAGRs run from 10% to 17.6% — while the audited leader grew 3% and now guides to a decline. Every one of those reports is sold by a firm that profits from the report. We will not put a number on this page that we would not defend in diligence — so the model in the next section is our own arithmetic, with its inputs and its caveats on the page.",
+  },
+  {
+    term: "What we will say instead",
+    body: "The identifiable revenue of the named sourcing and outreach vendors is a few billion dollars, most of it concentrated in two companies, one of which is shrinking. That is a real market. It is not a $60B one, and a company that needs it to be $60B is telling you something about itself.",
+  },
+  {
+    term: "Where the value is moving",
+    body: "Selling rows is commoditising — that is what 89% net revenue retention at the leader means. What is not commoditising is knowing when a row stopped being true. That capability is priced at $15,000 to $60,000 a year today and gated behind an installed base most companies do not have.",
+  },
+];
+
+/**
+ * The category's identifiable revenue, kept in two evidentiary tiers and never
+ * summed into a headline. Mixing an audited annual figure with a self-reported
+ * ARR milestone from a different month produces a number that cannot survive
+ * diligence, so we do not produce one.
+ */
+const REVENUE_TIERS: { tier: string; note: string; rows: { co: string; v: string; when: string }[] }[] = [
+  {
+    tier: "Audited — filed with the SEC",
+    note: "the only two figures in this category an auditor has ever signed",
+    rows: [
+      { co: "ZoomInfo", v: "$1,249.5M", when: "FY2025 revenue, +3%" },
+      { co: "Dun & Bradstreet", v: "$1,006.2M", when: "FY2024 Sales & Marketing — then taken private" },
+    ],
+  },
+  {
+    tier: "Company-disclosed — their own announcements",
+    note: "self-reported ARR milestones, unaudited, and each stated as of a different month",
+    rows: [
+      { co: "Gong", v: ">$500M", when: "ARR, May 2026, >55% year on year" },
+      { co: "Apollo", v: "$150M", when: "ARR, May 2025" },
+      { co: "Clay", v: "$100M", when: "ARR, Dec 2025 — enterprise net retention above 200%" },
+    ],
+  },
+];
+
+/** Dated changes that make this buildable now and not in 2023. */
+const WHY_NOW: { when: string; what: string; why: string }[] = [
+  {
+    when: "Mar 2023 → now",
+    what: "GPT-4 launched at $30 and $60 per million input and output tokens. gpt-5-nano is $0.05 and $0.40; Gemini 2.5 Flash-Lite is $0.10 and $0.40.",
+    why: "Reading and classifying every company website in a segment went from a budget line to a rounding error. The brief-from-a-URL step is the part that was not affordable before.",
+  },
+  {
+    when: "Still open",
+    what: "Greenhouse and Lever publish job postings over unauthenticated public endpoints; SEC EDGAR is free at ten requests a second with a declared user agent.",
+    why: "The hiring and filing signals we key on are free, timestamped and legitimately public — no platform relationship to lose.",
+  },
+  {
+    when: "No public API",
+    what: "The EU's Business Registers Interconnection System is portal-only.",
+    why: "European company data takes real work rather than a subscription, which is exactly why the incumbents' European coverage is weakest where our first users are.",
+  },
+  {
+    when: "1 Feb 2024",
+    what: "Google and Yahoo began requiring SPF, DKIM and DMARC and a spam-complaint rate under 0.30% from bulk senders. Google reported a 75% drop in unauthenticated messages.",
+    why: "Volume outbound stopped working as a strategy. Small, well-targeted lists went from a preference to the only thing that clears the filters.",
+  },
+  {
+    when: "Nov 2025",
+    what: "Gmail escalated enforcement from folder placement to temporary and then permanent rejection.",
+    why: "The cost of a bad list moved from a low reply rate to a dead domain — which is what makes a projected bounce figure worth paying for.",
+  },
+  {
+    when: "1 Aug 2026",
+    what: "California's DROP obligation takes effect: registered data brokers must poll consumer deletion requests and process them within 45 days.",
+    why: "Suppression, provenance and retention have to be in the schema before the first record is stored. Retrofitting them is what breaks incumbents.",
+  },
+];
+
+/** The cautionary tale, stated with its actual sourcing. */
+const ELEVEN_X = [
+  { k: "Raised", v: "$24M Series A led by Benchmark, then $50M at ~$350M led by a16z" },
+  {
+    k: "What an employee told TechCrunch",
+    v: "“We were losing 70–80% of customers that came through the door”",
+  },
+  { k: "What followed", v: "the founder stepped down as CEO on 5 May 2025, about six weeks after the story ran" },
+];
+
+const WHERE_WE_ARE = [
+  { term: "Product", gloss: "in active development. Nothing is generally available" },
+  { term: "Revenue", gloss: "none" },
+  { term: "Customers", gloss: "none. Design partners are being onboarded one at a time" },
+  { term: "Team", gloss: "founder-led, pre-seed" },
+  {
+    term: "The ask",
+    gloss: "design partners first, capital second — in that order, deliberately",
+    accent: true,
   },
 ];
 
 export default function InvestorsPage() {
   return (
     <>
-      {/* ── Investors intro ────────────────────────────────────────────── */}
+      {/* ── Intro ──────────────────────────────────────────────────────── */}
       <Section
         label="Investors intro"
         rule={false}
@@ -269,400 +220,525 @@ export default function InvestorsPage() {
         <h1
           data-reveal="1"
           style={{
-            fontSize: "clamp(38px,5vw,64px)",
+            fontSize: "clamp(36px,5vw,62px)",
             fontWeight: 800,
             letterSpacing: "-0.025em",
             lineHeight: 1.03,
             margin: "0 0 20px",
-            maxWidth: 960,
+            maxWidth: 1000,
           }}
         >
-          The case, with its sources.
+          The filings say something different from the analyst reports.
         </h1>
         <p
           data-reveal="2"
           style={{
             fontSize: 19,
             lineHeight: 1.55,
-            margin: "0 0 28px",
-            maxWidth: 800,
+            margin: "0 0 16px",
+            maxWidth: 820,
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          Market and competitive analysis behind Phiuto, summarised from our research base. Every
-          figure below names its source; ranges are shown where sources disagree; our own
-          constructions are labelled as such. The full memoranda — with links, verification tiers
-          and disclosed conflicts — are available on request.
+          This page has no analyst TAM and no customer logos, because we have no customers. What it
+          has: the audited position of the category leader, a bottom-up model with every input
+          showing, the funding that went somewhere else, and the dated reasons this is buildable
+          now and was not three years ago.
         </p>
-        <div data-reveal="3" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-          {[
-            "Early stage · in active development",
-            "Wedge locked: procurement · Sweden first",
-            "No paying customers yet — claims are hypotheses unless sourced",
-          ].map((tag) => (
-            <span
-              key={tag}
-              style={{
-                border: "1px solid rgba(32,30,29,0.4)",
-                padding: "8px 16px",
-                fontSize: 14,
-                fontWeight: 600,
-              }}
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 16.5,
+            lineHeight: 1.55,
+            margin: 0,
+            maxWidth: 820,
+            color: "rgba(32,30,29,0.6)",
+          }}
+        >
+          Every figure below was checked against the primary filing or the company&rsquo;s own
+          announcement. Where a widely repeated number failed that check, it is not here.
+        </p>
       </Section>
 
       {/* ── 01 The stakes ──────────────────────────────────────────────── */}
-      <Section label="01 The stakes">
-        <Kicker>01 — The stakes</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 860 }}>
-          The spend is already budgeted.
+      <Section id="stakes" label="The stakes">
+        <Kicker>01 — What is actually happening</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          The leader of this category is shrinking.
         </h2>
-        <p data-reveal="2" style={{ ...LEDE, maxWidth: 760 }}>
-          These are the stakes our answers decide — actual spend flowing through procurement and
-          external data. They are not our revenue.
-        </p>
-        <div
+        <p
+          data-reveal="2"
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(min(250px,100%),1fr))",
-            gap: 8,
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
           }}
         >
-          {STAKES.map((s) => (
+          ZoomInfo is the largest pure-play seller of B2B contact data, and the only one still
+          filing with the SEC after Dun &amp; Bradstreet went private. Its own numbers:
+        </p>
+
+        <div
+          data-reveal="3"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit,minmax(min(240px,100%),1fr))",
+            borderTop: DIVIDER,
+            borderBottom: DIVIDER,
+            maxWidth: 1120,
+          }}
+        >
+          {FILED.map((f, i) => (
             <div
-              key={s.value}
-              data-reveal="auto"
+              key={f.label}
               style={{
-                border: s.accent ? `2px solid ${ACCENT}` : "1px solid rgba(32,30,29,0.4)",
-                padding: "28px 26px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
+                padding:
+                  i === 0
+                    ? "26px 26px 26px 0"
+                    : i === FILED.length - 1
+                      ? "26px 0 26px 26px"
+                      : "26px",
+                borderRight: i < FILED.length - 1 ? HAIRLINE : undefined,
               }}
             >
+              <div
+                style={{
+                  fontSize: "clamp(26px,2.8vw,38px)",
+                  fontWeight: 800,
+                  letterSpacing: "-0.02em",
+                  lineHeight: 1.05,
+                  ...(f.accent ? { color: ACCENT } : null),
+                }}
+              >
+                {f.value}
+              </div>
+              <div style={{ fontSize: 15, fontWeight: 800, margin: "12px 0 6px" }}>{f.label}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: "rgba(32,30,29,0.62)" }}>
+                {f.note}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 13,
+            color: "rgba(32,30,29,0.5)",
+            margin: "14px 0 0",
+            maxWidth: 900,
+          }}
+        >
+          Source: ZoomInfo Technologies 8-K exhibits filed 2026-02-09 and 2026-08-05, and the 2020
+          Form S-1. Interim figures are unaudited.
+        </p>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.35,
+            margin: "48px 0 0",
+            maxWidth: 940,
+          }}
+        >
+          Net revenue retention below 100% is the whole thesis in one number.{" "}
+          <span style={{ color: ACCENT }}>
+            Customers who bought rows are buying fewer of them every year.
+          </span>
+        </p>
+      </Section>
+
+      {/* ── 02 What a TAM report is worth ──────────────────────────────── */}
+      <Section id="market" label="Market">
+        <Kicker>02 — What a market estimate is worth here</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          The best cautionary tale is the leader&rsquo;s own S-1.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 840,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          In 2020 ZoomInfo told public markets its addressable market was about thirty billion
+          dollars, and showed the arithmetic. Here is how that estimate aged:
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column", maxWidth: 1060 }}>
+          {TAM_ROWS.map((r, i) => (
+            <div
+              key={r.label}
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(200px,300px) minmax(120px,180px) 1fr",
+                gap: 28,
+                alignItems: "baseline",
+                padding: "20px 0",
+                borderTop: i === 0 ? DIVIDER : HAIRLINE,
+                ...(i === TAM_ROWS.length - 1 ? { borderBottom: DIVIDER } : null),
+              }}
+            >
+              <span style={{ fontSize: 16.5, fontWeight: 800 }}>{r.label}</span>
               <span
                 style={{
-                  fontSize: "clamp(36px,4vw,52px)",
+                  fontSize: "clamp(26px,2.6vw,34px)",
                   fontWeight: 800,
                   letterSpacing: "-0.02em",
                   lineHeight: 1,
                 }}
               >
-                {s.value}
-                {s.suffix ? (
-                  <span
-                    style={{ fontSize: "0.5em", fontWeight: 800, color: "rgba(32,30,29,0.55)" }}
-                  >
-                    {s.suffix}
-                  </span>
-                ) : null}
+                {r.value}
               </span>
-              <span style={{ fontSize: 15.5, lineHeight: 1.45, color: "rgba(32,30,29,0.8)" }}>
-                {s.body}
-              </span>
-              <span
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  letterSpacing: "0.06em",
-                  textTransform: "uppercase",
-                  color: "rgba(32,30,29,0.5)",
-                  marginTop: "auto",
-                }}
-              >
-                {s.source}
+              <span style={{ fontSize: 15.5, lineHeight: 1.5, color: "rgba(32,30,29,0.65)" }}>
+                {r.note}
               </span>
             </div>
           ))}
-        </div>
-      </Section>
-
-      {/* ── 02 Market ──────────────────────────────────────────────────── */}
-      <Section label="02 Market">
-        <Kicker>02 — Market</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 900 }}>
-          Two cases. Defended in that order.
-        </h2>
-        <p data-reveal="2" style={{ ...LEDE, maxWidth: 820 }}>
-          <Strong color={INK}>Case 1</Strong> — the core engine and the procurement wedge — is what
-          we defend in diligence. <Strong color={INK}>Case 2</Strong> — the full platform across
-          five applications — is why it&#39;s venture-scale. The beachhead is identical in both.
-        </p>
-
-        <div data-reveal="3" style={{ overflowX: "auto", margin: "0 0 40px" }}>
-          <div style={{ minWidth: 820, maxWidth: 1120 }}>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "190px 1fr 1fr",
-                gap: 24,
-                padding: "0 0 12px",
-                borderBottom: DIVIDER,
-              }}
-            >
-              <span style={{ ...COL_HEAD, color: "rgba(32,30,29,0.55)" }}>{" "}</span>
-              <span style={COL_HEAD}>Case 1 — engine + wedge</span>
-              <span style={{ ...COL_HEAD, color: ACCENT }}>Case 2 — full platform</span>
-            </div>
-            {MARKET_ROWS.map((r) => (
-              <div
-                key={r.label}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "190px 1fr 1fr",
-                  gap: 24,
-                  padding: "18px 0",
-                  borderBottom: HAIRLINE,
-                }}
-              >
-                <span style={{ fontSize: 15, fontWeight: 800 }}>{r.label}</span>
-                <span style={{ fontSize: 16, lineHeight: 1.45, color: "rgba(32,30,29,0.8)" }}>
-                  {r.case1}
-                </span>
-                <span style={{ fontSize: 16, lineHeight: 1.45, color: "rgba(32,30,29,0.8)" }}>
-                  {r.case2}
-                </span>
-              </div>
-            ))}
-            {/* The SOM row is the point of the table: one number, both cases. */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "190px 1fr 1fr",
-                gap: 24,
-                padding: "18px 0",
-                borderBottom: DIVIDER,
-              }}
-            >
-              <span style={{ fontSize: 15, fontWeight: 800, color: ACCENT }}>
-                SOM — Nordics, 36 mo
-              </span>
-              <span
-                style={{
-                  fontSize: 16,
-                  lineHeight: 1.45,
-                  color: "rgba(32,30,29,0.8)",
-                  gridColumn: "2/4",
-                }}
-              >
-                <Strong color={INK}>Identical in both cases: ~€2.5M ARR base case</Strong> — ~100
-                organisations from a ~10,000-organisation Nordic universe at ~1% penetration, €25k
-                ACV. Bottom-up, every assumption labelled; range €0.8–6M. The wedge is the entry
-                either way — Case 2 raises the ceiling, not the beachhead.
-              </span>
-            </div>
-          </div>
         </div>
 
         <div
+          data-cols
           data-reveal="0"
-          style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "stretch" }}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 64,
+            alignItems: "start",
+            margin: "48px 0 0",
+          }}
         >
-          {MARKET_SUMMARY.map((m) => (
-            <div
-              key={m.label}
-              style={{ flex: 1, minWidth: "min(220px,100%)", background: "#eae9e9", padding: "20px 24px" }}
-            >
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 800,
-                  letterSpacing: "0.12em",
-                  textTransform: "uppercase",
-                  color: "rgba(32,30,29,0.5)",
-                  margin: "0 0 6px",
-                }}
-              >
-                {m.label}
-              </div>
-              <div style={{ fontSize: 19, fontWeight: 800 }}>{m.value}</div>
-            </div>
-          ))}
-        </div>
-        <p data-reveal="0" style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)", margin: "16px 0 0" }}>
-          Sources: Apps Run The World, Mordor, Fortune BI, Grand View, MarketsandMarkets,
-          Burton-Taylor, Market Data Forecast. Research-firm sizings disagree — we present ranges
-          and name the spread; sums and de-duplications are our own construction, labelled in the
-          memorandum.
-        </p>
-      </Section>
-
-      {/* ── 03 Agent demand ────────────────────────────────────────────── */}
-      <Section label="03 Agent demand">
-        <Kicker>03 — The long-term customer</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 900 }}>
-          Agent demand is measured, not forecast.
-        </h2>
-        <p data-reveal="2" style={{ ...LEDE, maxWidth: 800 }}>
-          The eventual customer is the AI agent — and its consumption of external data is already
-          visible in infrastructure traffic and enterprise spend.
-        </p>
-        <div style={{ display: "flex", flexDirection: "column", maxWidth: 1080 }}>
-          {AGENT_SIGNALS.map((s, i) => (
-            <div
-              key={s.value}
-              data-reveal="auto"
-              data-stack-sm
-              style={{
-                display: "grid",
-                gridTemplateColumns: "200px 1fr",
-                gap: 20,
-                alignItems: "baseline",
-                padding: "18px 0",
-                borderTop: i === 0 ? DIVIDER : HAIRLINE,
-                ...(i === AGENT_SIGNALS.length - 1 ? { borderBottom: DIVIDER } : null),
-              }}
-            >
-              <span style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.01em" }}>
-                {s.value}
-              </span>
-              <span style={{ fontSize: 16.5, lineHeight: 1.5, color: "rgba(32,30,29,0.8)" }}>
+          {STANCE.map((s) => (
+            <div key={s.term} style={{ paddingTop: 20, borderTop: HAIRLINE }}>
+              <div style={{ fontSize: 17.5, fontWeight: 800, margin: "0 0 10px" }}>{s.term}</div>
+              <p style={{ fontSize: 16.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.75)" }}>
                 {s.body}
-                <span
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    letterSpacing: "0.06em",
-                    textTransform: "uppercase",
-                    color: "rgba(32,30,29,0.5)",
-                  }}
-                >
-                  {s.source}
-                </span>
-              </span>
+              </p>
             </div>
           ))}
         </div>
+
         <div
           data-reveal="0"
           style={{
-            border: `2px solid ${INK}`,
-            background: "#eae9e9",
-            padding: "26px 30px",
-            margin: "40px 0 0",
-            maxWidth: 1080,
+            fontSize: 14,
+            fontWeight: 800,
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
+            color: "rgba(32,30,29,0.55)",
+            margin: "64px 0 8px",
+          }}
+        >
+          What the category demonstrably earns — in two evidentiary tiers, never summed
+        </div>
+        {REVENUE_TIERS.map((t) => (
+          <div key={t.tier} style={{ maxWidth: 1000, margin: "0 0 28px" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "6px 18px",
+                alignItems: "baseline",
+                flexWrap: "wrap",
+                padding: "16px 0 10px",
+                borderBottom: DIVIDER,
+              }}
+            >
+              <span style={{ fontSize: 16.5, fontWeight: 800 }}>{t.tier}</span>
+              <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.55)" }}>{t.note}</span>
+            </div>
+            {t.rows.map((r) => (
+              <div
+                key={r.co}
+                data-stack-sm
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(150px,220px) minmax(110px,150px) 1fr",
+                  gap: 24,
+                  alignItems: "baseline",
+                  padding: "14px 0",
+                  borderBottom: HAIRLINE,
+                }}
+              >
+                <span style={{ fontSize: 17, fontWeight: 800 }}>{r.co}</span>
+                <span
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 800,
+                    letterSpacing: "-0.01em",
+                    fontFamily: "var(--font-mono)",
+                  }}
+                >
+                  {r.v}
+                </span>
+                <span style={{ fontSize: 15.5, color: "rgba(32,30,29,0.65)" }}>{r.when}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 16.5,
+            lineHeight: 1.55,
+            margin: "8px 0 0",
+            maxWidth: 900,
+            color: "rgba(32,30,29,0.7)",
+          }}
+        >
+          Vendors whose revenue exists only as a third-party estimate are excluded entirely. That
+          leaves roughly two and a quarter billion dollars of audited revenue and another
+          three-quarters of a billion self-reported — concentrated in five companies, one of which
+          is shrinking and one of which has been taken private.
+        </p>
+      </Section>
+
+      {/* ── 03 The model ───────────────────────────────────────────────── */}
+      <Section id="model" label="The model">
+        <Kicker>03 — The model, with its inputs showing</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 920 }}>
+          What this is worth if it works.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          Built from two anchors instead of a research report. The first is the business population,
+          computed from national statistics rather than quoted from a secondary source. The second
+          is the one that actually constrains the answer: what the most successful SMB go-to-market
+          platform ever built converted that population into.
+        </p>
+
+        <MarketModel />
+
+        <div
+          data-cols
+          data-reveal="0"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 64,
+            alignItems: "start",
+            margin: "48px 0 0",
+          }}
+        >
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            The base case is a business in the tens of millions of ARR, and the aggressive corner is
+            roughly $173M. That is a real company and a poor fit for anyone underwriting a
+            billion-dollar outcome on this wedge alone. We would rather say so here than in the
+            second meeting.
+          </p>
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            The expansion is not more rows, it is more objects under monitor — your own CRM
+            contacts, partners, candidates, portfolio companies. The monitor is the primitive under
+            anything where you have to follow up with a person over time, and that is where the
+            ceiling moves.
+          </p>
+        </div>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.35,
+            margin: "48px 0 0",
+            maxWidth: 940,
+          }}
+        >
+          <span style={{ color: "rgba(32,30,29,0.62)" }}>
+            One more number, because it cuts against us:
+          </span>{" "}
+          the US sales-representative occupation is 1,571,400 jobs and the Bureau of Labor Statistics
+          projects it{" "}
+          <span style={{ color: ACCENT }}>flat to slightly down through 2035</span>. Any model in
+          this category that assumes a growing pool of seats is assuming something the labour
+          statistics do not support.
+        </p>
+      </Section>
+
+      {/* ── 04 Where the money went ────────────────────────────────────── */}
+      <Section id="capital" label="Where the money went">
+        <Kicker>04 — Where the capital went instead</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 920 }}>
+          Not into more rows. Into what happens to them.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          While the incumbent wrote down goodwill, the money moved to orchestration and signals —
+          companies whose product is what to do with a contact rather than the contact itself. Each
+          round below is confirmed against the company&rsquo;s own announcement.
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column", maxWidth: 1120 }}>
+          {ROUNDS.map((r, i) => (
+            <div
+              key={r.co}
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(140px,190px) minmax(200px,330px) 1fr",
+                gap: 28,
+                alignItems: "baseline",
+                padding: "20px 0",
+                borderTop: i === 0 ? DIVIDER : HAIRLINE,
+                ...(i === ROUNDS.length - 1 ? { borderBottom: DIVIDER } : null),
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 18,
+                  fontWeight: 800,
+                  ...(r.accent ? { color: ACCENT } : null),
+                }}
+              >
+                {r.co}
+              </span>
+              <span
+                style={{
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 14.5,
+                  lineHeight: 1.5,
+                  fontWeight: 700,
+                }}
+              >
+                {r.rounds}
+              </span>
+              <span style={{ fontSize: 15.5, lineHeight: 1.5, color: "rgba(32,30,29,0.65)" }}>
+                {r.note}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div
+          data-reveal="0"
+          style={{
+            border: `2px solid ${DEEP}`,
+            padding: "26px 28px",
+            margin: "48px 0 0",
+            maxWidth: 1000,
           }}
         >
           <div
             style={{
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 800,
               letterSpacing: "0.14em",
               textTransform: "uppercase",
               color: DEEP,
-              margin: "0 0 8px",
+              margin: "0 0 16px",
             }}
           >
-            The counterweight, said before you ask
+            And the cautionary tale — 11x
           </div>
-          <p style={{ fontSize: 16.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.85)" }}>
-            Gartner also predicts over 40% of agentic-AI projects will be cancelled by end-2027.
-            Read correctly, that supports the thesis: agent <i>applications</i> will churn; the
-            layer they all depend on — reliable, verified external data — is where durable value
-            sits. Our plan is funded by the procurement wedge; the agent layer is upside timing,
-            not plan-critical revenue.
+          {ELEVEN_X.map((e, i) => (
+            <div
+              key={e.k}
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(180px,260px) 1fr",
+                gap: 24,
+                alignItems: "baseline",
+                padding: "12px 0",
+                borderTop: i === 0 ? undefined : HAIRLINE,
+              }}
+            >
+              <span style={{ fontSize: 15, fontWeight: 800, color: "rgba(32,30,29,0.6)" }}>
+                {e.k}
+              </span>
+              <span style={{ fontSize: 16.5, lineHeight: 1.5 }}>{e.v}</span>
+            </div>
+          ))}
+          <p
+            style={{
+              fontSize: 16.5,
+              lineHeight: 1.55,
+              margin: "20px 0 0",
+              color: "rgba(32,30,29,0.8)",
+            }}
+          >
+            This is why we do not use the phrase “AI SDR”, do not send unsupervised, and will not
+            publish a performance number before we publish the method that produced it. The category
+            spent 2025 learning that automating the sending was the easy half.
           </p>
         </div>
       </Section>
 
-      {/* ── 04 Competition ─────────────────────────────────────────────── */}
-      <Section label="04 Competition">
-        <Kicker>04 — Competitive landscape</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 920 }}>
-          Heavy capital at both ends. Nobody owns the objective.
+      {/* ── 05 Why now ─────────────────────────────────────────────────── */}
+      <Section id="whynow" label="Why now">
+        <Kicker>05 — Why now, and not in 2023</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 920 }}>
+          Six dated changes, three of them regulatory.
         </h2>
-        <p data-reveal="2" style={{ ...LEDE, maxWidth: 840 }}>
-          Procurement suites are buying supplier-discovery capabilities at the top; web-data APIs
-          for AI agents are raising at unicorn valuations at the bottom. In between, no company&#39;s
-          unit of execution is the completed, verified goal.
-        </p>
-
-        <div data-reveal="3" style={{ overflowX: "auto", margin: "0 0 40px" }}>
-          <div style={{ minWidth: 860, maxWidth: 1120 }}>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "230px 1fr 1.2fr",
-                gap: 24,
-                padding: "0 0 12px",
-                borderBottom: DIVIDER,
-              }}
-            >
-              <span style={{ ...COL_HEAD, color: "rgba(32,30,29,0.55)" }}>Category</span>
-              <span style={{ ...COL_HEAD, color: "rgba(32,30,29,0.55)" }}>What they sell</span>
-              <span style={{ ...COL_HEAD, color: ACCENT }}>What none of them do</span>
-            </div>
-            {COMPETITORS.map((c, i) => (
-              <div
-                key={c.category}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "230px 1fr 1.2fr",
-                  gap: 24,
-                  padding: "16px 0",
-                  borderBottom: i === COMPETITORS.length - 1 ? DIVIDER : HAIRLINE,
-                }}
-              >
-                <span style={{ fontSize: 15, fontWeight: 800 }}>
-                  {c.category}
-                  <span
-                    style={{
-                      display: "block",
-                      fontSize: 13,
-                      fontWeight: 400,
-                      color: "rgba(32,30,29,0.55)",
-                      marginTop: 3,
-                    }}
-                  >
-                    {c.names}
-                  </span>
-                </span>
-                <span style={{ fontSize: 15.5, lineHeight: 1.45, color: "rgba(32,30,29,0.75)" }}>
-                  {c.sell}
-                </span>
-                <span style={{ fontSize: 15.5, lineHeight: 1.45 }}>{c.gap}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div
+        <p
+          data-reveal="2"
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(min(250px,100%),1fr))",
-            gap: 8,
-            margin: "0 0 40px",
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.75)",
           }}
         >
-          {LANDSCAPE_NOTES.map((n) => (
+          Three made the product buildable at this price. Three made the old way stop working —
+          which is the more useful half, because a competitor cannot reverse them by raising a
+          round.
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column", maxWidth: 1120 }}>
+          {WHY_NOW.map((w, i) => (
             <div
-              key={n.value}
-              data-reveal="auto"
+              key={w.when}
+              data-stack-sm
               style={{
-                border: n.accent ? `2px solid ${ACCENT}` : "1px solid rgba(32,30,29,0.4)",
-                padding: "24px 26px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
+                display: "grid",
+                gridTemplateColumns: "minmax(120px,160px) 1.3fr 1fr",
+                gap: 28,
+                alignItems: "baseline",
+                padding: "22px 0",
+                borderTop: i === 0 ? DIVIDER : HAIRLINE,
+                ...(i === WHY_NOW.length - 1 ? { borderBottom: DIVIDER } : null),
               }}
             >
               <span
                 style={{
-                  fontSize: "clamp(30px,3.2vw,40px)",
+                  fontSize: 14,
                   fontWeight: 800,
-                  letterSpacing: "-0.015em",
-                  lineHeight: 1,
-                  ...(n.accent ? { color: ACCENT } : null),
+                  letterSpacing: "0.1em",
+                  textTransform: "uppercase",
+                  color: ACCENT,
                 }}
               >
-                {n.value}
+                {w.when}
               </span>
-              <span style={{ fontSize: 15, lineHeight: 1.45, color: "rgba(32,30,29,0.75)" }}>
-                {n.body}
+              <span style={{ fontSize: 17, lineHeight: 1.5 }}>{w.what}</span>
+              <span style={{ fontSize: 15.5, lineHeight: 1.5, color: "rgba(32,30,29,0.65)" }}>
+                {w.why}
               </span>
             </div>
           ))}
@@ -671,115 +747,171 @@ export default function InvestorsPage() {
         <p
           data-reveal="0"
           style={{
-            fontSize: 15,
-            lineHeight: 1.55,
-            margin: 0,
-            maxWidth: 860,
-            color: "rgba(32,30,29,0.62)",
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.35,
+            margin: "48px 0 0",
+            maxWidth: 940,
           }}
         >
-          Our capability comparison is design intent versus their shipped traction — we say so.
-          Full profiles, funding map with disclosed tracker conflicts, capability gap matrix and
-          threat postures are in the Competitive Landscape Memorandum.
+          Every one of those regulatory dates punishes volume and rewards precision.{" "}
+          <span style={{ color: ACCENT }}>
+            The product this market now permits is a small list, kept true.
+          </span>
         </p>
       </Section>
 
-      {/* ── 05 What we're proving ──────────────────────────────────────── */}
-      <Section label="05 What we're proving">
-        <Kicker>05 — Where we are</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, maxWidth: 860 }}>
-          What we&#39;re proving now.
+      {/* ── 06 The seam ────────────────────────────────────────────────── */}
+      <Section id="seam" label="The seam">
+        <Kicker>06 — The seam</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 940 }}>
+          A capability worth $30,000 a year, sold to nobody under ten thousand contacts.
         </h2>
-        <p data-reveal="2" style={{ ...LEDE, maxWidth: 800 }}>
-          We&#39;re an early-stage startup building Phase 0: one procurement goal type, end to
-          end, in Sweden. These are the numbers that decide everything — instrumented in the
-          product from run one.
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 860,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          Watching your buyers over time is already price-validated. It is not reachable below the
+          enterprise line, because every product that does it works by diffing an installed base:
         </p>
+
+        <PriceAnchors />
+
         <div
           data-cols
-          data-reveal="3"
+          data-reveal="0"
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
-            gap: "0 64px",
-            maxWidth: 1080,
+            gap: 64,
+            alignItems: "start",
+            margin: "48px 0 0",
           }}
         >
-          {METRICS.map((m, i) => (
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            The excluded segment is not a cheaper tier of the same customer. A company selling its
+            first ten deals has nothing to diff, so the tracked set has to be manufactured from a
+            description rather than imported from a CRM. That is a different product, and it is the
+            one we are building.
+          </p>
+          <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            The second structural opening is the incumbents&rsquo; own revenue model. They meter
+            refreshes, which puts it at war with data staying true — Clay&rsquo;s own documentation
+            advises turning auto-update off to conserve credits. Whatever we eventually charge for,
+            it cannot be the refresh, because the refresh is the product.
+          </p>
+        </div>
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 26,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.32,
+            margin: "48px 0 0",
+            maxWidth: 960,
+          }}
+        >
+          The rows business is commoditising in public, in audited filings.{" "}
+          <span style={{ color: ACCENT }}>Knowing when a row stopped being true is not.</span>
+        </p>
+      </Section>
+
+      {/* ── 07 Where we are ────────────────────────────────────────────── */}
+      <Section id="status" label="Where we are">
+        <Kicker>07 — Where we are</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 48px", maxWidth: 860 }}>
+          Early, and specific about it.
+        </h2>
+
+        <div data-reveal="2" style={{ display: "flex", flexDirection: "column", maxWidth: 1000 }}>
+          {WHERE_WE_ARE.map((w, i) => (
             <div
-              key={m.term}
+              key={w.term}
+              data-stack-sm
               style={{
-                display: "flex",
-                gap: 16,
+                display: "grid",
+                gridTemplateColumns: "minmax(160px,260px) 1fr",
+                gap: 24,
                 alignItems: "baseline",
-                padding: "15px 0",
-                borderTop: HAIRLINE,
-                ...(i >= METRICS.length - 2 ? { borderBottom: HAIRLINE } : null),
+                padding: "18px 0",
+                borderTop: i === 0 ? DIVIDER : HAIRLINE,
+                ...(i === WHERE_WE_ARE.length - 1 ? { borderBottom: DIVIDER } : null),
               }}
             >
               <span
                 style={{
-                  fontSize: 13,
+                  fontSize: 18,
                   fontWeight: 800,
-                  color: m.kind === "business" ? ACCENT : "rgba(32,30,29,0.45)",
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  ...(w.accent ? { color: ACCENT } : null),
                 }}
               >
-                {m.kind}
+                {w.term}
               </span>
-              <span style={{ fontSize: 16.5, lineHeight: 1.5, color: "rgba(32,30,29,0.85)" }}>
-                <Strong>{m.term}</Strong>
-                {m.gloss}
-              </span>
+              <span style={{ fontSize: 17.5, color: "rgba(32,30,29,0.72)" }}>{w.gloss}</span>
             </div>
           ))}
         </div>
+
         <p
           data-reveal="0"
           style={{
-            fontSize: 17,
-            lineHeight: 1.5,
-            margin: "28px 0 0",
-            maxWidth: 800,
-            color: "rgba(32,30,29,0.62)",
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "40px 0 0",
+            maxWidth: 880,
+            color: "rgba(32,30,29,0.8)",
           }}
         >
-          The demo metrics prove the system works. The business metrics prove it&#39;s a software
-          business — if cost per goal doesn&#39;t fall with volume, we&#39;d rather know in month six.
+          The next milestone is not revenue. It is five hundred hand-verified records against our
+          own target segments, with the method published before the result — including the parts
+          that look bad. In a category whose credibility problem is self-run benchmarks, that is the
+          asset worth having first.
         </p>
 
         <div
           data-reveal="0"
-          style={{
-            border: `2px solid ${INK}`,
-            padding: "clamp(24px,4vw,36px)",
-            margin: "48px 0 0",
-            maxWidth: 1080,
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 20,
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
+          style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "40px 0 0" }}
         >
-          <div style={{ maxWidth: 620 }}>
-            <div style={{ fontSize: 20, fontWeight: 800, margin: "0 0 8px" }}>
-              The investor pack
-            </div>
-            <p style={{ fontSize: 15.5, lineHeight: 1.5, margin: 0, color: "rgba(32,30,29,0.72)" }}>
-              12-slide deck · Market Opportunity Memorandum · Competitive Landscape Memorandum —
-              with sources, verification tiers and disclosed conflicts. We&#39;re not formally raising;
-              we talk early to investors who know this space.
-            </p>
-          </div>
           <Link
             href={routes.waitlist}
             className="btn btn-accent"
             style={{ fontSize: 16, padding: "14px 26px" }}
           >
-            Request the pack
+            {CTA_LABEL}
+          </Link>
+          <Link
+            href={routes.product}
+            className="btn btn-outline"
+            style={{ fontSize: 16, padding: "14px 26px" }}
+          >
+            How the product works
           </Link>
         </div>
+        <p
+          style={{
+            fontSize: 15,
+            lineHeight: 1.5,
+            margin: "20px 0 0",
+            color: "rgba(32,30,29,0.6)",
+          }}
+        >
+          Deck and memoranda on request. Sources for every figure on this page available in full —
+          ask and we will send the filings.
+        </p>
       </Section>
+
+      <NextPageLink href={routes.home} label="Back to the start" />
     </>
   );
 }

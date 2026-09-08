@@ -1,5 +1,6 @@
-const SOURCES =
-  "APIs · government portals · websites · registries · databases · PDFs · catalogues · financial filings · commercial providers ·";
+import { SOURCES } from "@/lib/content";
+
+const LINE = `${SOURCES.join(" · ")} ·`;
 
 const itemStyle: React.CSSProperties = {
   fontSize: 15,
@@ -11,8 +12,10 @@ const itemStyle: React.CSSProperties = {
 };
 
 /**
- * The band of source types under the hero. Two identical runs slide by
- * half their combined width, so the loop is seamless; hovering pauses it.
+ * The band of named sources under the hero. Two identical runs slide by half
+ * their combined width, so the loop is seamless; hovering pauses it. Every
+ * entry is a source we actually read, logged out — the list doubles as the
+ * claim that there is no LinkedIn in it.
  */
 export function SourcesMarquee() {
   return (
@@ -28,9 +31,9 @@ export function SourcesMarquee() {
         className="marquee-track"
         style={{ display: "flex", whiteSpace: "nowrap", width: "max-content", padding: "14px 0" }}
       >
-        <span style={itemStyle}>{SOURCES}</span>
+        <span style={itemStyle}>{LINE}</span>
         <span style={itemStyle} aria-hidden="true">
-          {SOURCES}
+          {LINE}
         </span>
       </div>
     </div>

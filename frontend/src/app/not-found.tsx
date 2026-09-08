@@ -10,11 +10,12 @@ export const metadata = {
 };
 
 const DESTINATIONS: { label: string; href: string; gloss: string }[] = [
-  { label: "Home", href: routes.home, gloss: "what Phiuto does, and a live run" },
-  { label: "Product", href: routes.product, gloss: "Plan Mode and the multi-agent system" },
+  { label: "Home", href: routes.home, gloss: "what Phiuto does, and a run you can watch" },
+  { label: "Product", href: routes.product, gloss: "the brief, the states, and what the send engine refuses" },
+  { label: "Use cases", href: routes.useCases, gloss: "the five seats, and which two we build for" },
   { label: "Company", href: routes.company, gloss: "who it is for, and where it goes" },
   { label: "Investors", href: routes.investors, gloss: "the market case, with its sources" },
-  { label: "Design partners", href: routes.waitlist, gloss: "bring us a recurring data problem" },
+  { label: "Design partners", href: routes.waitlist, gloss: "tell us who you sell to" },
 ];
 
 /**

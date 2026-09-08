@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Kicker, Section } from "@/components/Section";
 import { LogoMark } from "@/components/Logo";
+import { NextPageLink } from "@/components/NextPageLink";
 import { CTA_LABEL, LINKEDIN_URL, routes, pageMetadata } from "@/lib/site";
 import styles from "./page.module.css";
 
@@ -11,19 +12,23 @@ const INK = "#201e1d";
 export const metadata: Metadata = pageMetadata({
   title: "Company",
   description:
-    "Make the world's data discoverable, accessible and usable. Who Phiuto serves first, how we operate, and where it goes next.",
+    "Finding your next customer should run by itself. Who we serve first, how we operate, and where a monitored list goes next.",
   path: "/company",
 });
 
-/** Rollout order. Sweden is live; the rest are the same engine, more sources. */
+/** Segment order. The engine is general; the go-to-market is deliberately not. */
 const EXPANSION = [
-  { region: "Sweden", note: "now — structured, accessible, legally clear sources", live: true },
-  { region: "Nordics", note: "next — the same registry family", live: false },
-  { region: "Europe", note: "then", live: false },
-  { region: "Global", note: "the architecture doesn't change — the sources grow", live: false },
+  {
+    region: "Founder-led sales",
+    note: "now — the seat with no installed base, and therefore no incumbent",
+    live: true,
+  },
+  { region: "Small B2B teams", note: "next — the same brief, shared, and written into a CRM", live: false },
+  { region: "Agencies", note: "then — per-client isolation and reporting", live: false },
+  { region: "Everyone who follows up", note: "recruiting, partnerships, capital — the same primitives", live: false },
 ];
 
-/** The vertical modules stacked on the engine — weight tracks how near they are. */
+/** What gets stacked on the monitor. Weight tracks how near each one is. */
 const MODULES: {
   name: string;
   status: string;
@@ -32,40 +37,40 @@ const MODULES: {
   statusColor: string;
 }[] = [
   {
-    name: "Procurement",
+    name: "Monitored prospecting",
     status: "Live — the wedge",
     border: `2px solid ${ACCENT}`,
     statusColor: ACCENT,
   },
   {
-    name: "Financial intelligence",
-    status: "Next — shared source work",
+    name: "Job-change tracking on your own CRM",
+    status: "Next — the same diff, pointed at your contacts",
     border: "1px solid rgba(32,30,29,0.5)",
     statusColor: "rgba(32,30,29,0.6)",
   },
   {
-    name: "Supply chain",
+    name: "Partner and channel sourcing",
     status: "Later",
     border: "1px solid rgba(32,30,29,0.3)",
     color: "rgba(32,30,29,0.6)",
     statusColor: "rgba(32,30,29,0.45)",
   },
   {
-    name: "Compliance",
+    name: "Recruiting",
     status: "Later",
     border: "1px solid rgba(32,30,29,0.3)",
     color: "rgba(32,30,29,0.6)",
     statusColor: "rgba(32,30,29,0.45)",
   },
   {
-    name: "Market intelligence",
-    status: "Later",
+    name: "Local and offline SMB",
+    status: "Later — needs its own sourcing design",
     border: "1px solid rgba(32,30,29,0.3)",
     color: "rgba(32,30,29,0.6)",
     statusColor: "rgba(32,30,29,0.45)",
   },
   {
-    name: "Sales intelligence",
+    name: "Investor and capital sourcing",
     status: "Later",
     border: "1px solid rgba(32,30,29,0.3)",
     color: "rgba(32,30,29,0.6)",
@@ -75,87 +80,73 @@ const MODULES: {
 
 const PRINCIPLES = [
   {
-    title: "The objective is the contract",
-    body: "Every request becomes measurable completion criteria before work begins. If we can't state what “done” means, we don't start.",
+    title: "The brief is the contract",
+    body: "Every request becomes an editable object with named criteria before any work happens. If we cannot state who you are looking for in a sentence you would sign, we have not started yet.",
   },
   {
-    title: "Ask, don't assume",
-    body: "Paid access, credentials and licence decisions are surfaced to you — never spent or breached on your behalf.",
-  },
-  {
-    title: "Uncertainty is a first-class output",
-    body: "We report confidence, coverage, freshness and what remains unverified — not a full-looking table that is quietly wrong.",
+    title: "A state, not a checkmark",
+    body: "We report what we know, what we could not determine, and how sure we are. An address that cannot be verified says so. Uncertainty is an output, not an omission.",
   },
   {
     title: "Provenance always",
-    body: "Every material field traces back to a source, a retrieval time and a transformation history.",
+    body: "Every field traces to a source, a collection method and a time. Not because it is tidy, but because your buyer’s lawyer will eventually ask, and because a regulator once fined a company for using leads whose origin it could not evidence.",
+  },
+  {
+    title: "The method before the number",
+    body: "This category is full of vendors publishing self-run studies in which they beat their main competitor by fifty points. When we have numbers, we will publish how we got them first — including the parts that look bad.",
   },
 ];
 
 const VISION_ROWS = [
   { subject: "The internet", predicate: "made information accessible." },
   { subject: "Google", predicate: "made it discoverable." },
-  { subject: "Bloomberg", predicate: "made critical financial information usable." },
-  { subject: "The cloud", predicate: "made computing available on demand." },
+  { subject: "The CRM", predicate: "made the customers you already have legible." },
+  { subject: "Nobody", predicate: "did that for the ones you have not met yet." },
 ];
 
-const CONTACT: {
+type ContactCard = {
   title: string;
   body: string;
   href: string;
   cta: string;
-  border: string;
-  linkClass: string;
-  linkWeight: number;
-  linkColor: string;
   external?: boolean;
-}[] = [
+  accent?: boolean;
+};
+
+const CONTACT_CARDS: ContactCard[] = [
   {
-    title: "Buyers & sourcing teams",
-    body: "A recurring supplier-data problem, in Sweden or the Nordics.",
+    title: "Selling something to other businesses",
+    body: "Bring us a paragraph about who buys from you. We build the first brief by hand and send it back.",
     href: routes.waitlist,
-    cta: "Become a design partner →",
-    border: `2px solid ${ACCENT}`,
-    linkClass: styles.linkAccent,
-    linkWeight: 800,
-    linkColor: ACCENT,
+    cta: `${CTA_LABEL} →`,
+    accent: true,
   },
   {
     title: "Investors",
-    body: "Early stage, in active development. Market and competitive analysis on the investors page; deck and memoranda on request.",
+    body: "Early stage, in active development, no revenue. Market and competitive analysis on the investors page; deck and memoranda on request.",
     href: routes.investors,
     cta: "See the analysis →",
-    border: "1px solid rgba(32,30,29,0.4)",
-    linkClass: "link-accent-hover",
-    linkWeight: 700,
-    linkColor: INK,
   },
   {
     title: "Everyone else",
-    body: "Press, partnerships, or you just find the problem interesting — reach the founder directly.",
+    body: "Press, partnerships, or you just think the problem is interesting — reach the founder directly.",
     href: LINKEDIN_URL,
     external: true,
     cta: "Get in touch on LinkedIn →",
-    border: `2px solid ${ACCENT}`,
-    linkClass: "link-deep-hover",
-    linkWeight: 800,
-    linkColor: ACCENT,
   },
 ];
 
-/** The connector captions between the three layers of the stack diagram. */
-function StackJoin({ children }: { children: string }) {
-  return (
-    <div style={{ fontSize: 14, color: "rgba(32,30,29,0.45)", padding: "6px 0 6px 18px" }}>
-      {children}
-    </div>
-  );
-}
+const H2: React.CSSProperties = {
+  fontSize: "clamp(34px,4.5vw,54px)",
+  fontWeight: 800,
+  letterSpacing: "-0.02em",
+  lineHeight: 1.06,
+};
 
 export default function CompanyPage() {
   return (
     <>
-      {/* ── Intro ──────────────────────────────────────────────────────── */}
+      {/* ── Company intro ──────────────────────────────────────────────── */}
       <Section
         label="Company intro"
         rule={false}
@@ -170,10 +161,10 @@ export default function CompanyPage() {
             letterSpacing: "-0.025em",
             lineHeight: 1.03,
             margin: "0 0 20px",
-            maxWidth: 960,
+            maxWidth: 980,
           }}
         >
-          Make the world&apos;s data discoverable, accessible and usable.
+          Finding your next customer should run by itself.
         </h1>
         <p
           data-reveal="2"
@@ -181,247 +172,194 @@ export default function CompanyPage() {
             fontSize: 19,
             lineHeight: 1.55,
             margin: 0,
-            maxWidth: 760,
+            maxWidth: 780,
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          That is the mission. This page is who we serve first, how we operate, and where it goes.
+          That is the mission. This page is who we serve first, how we operate, and where a list
+          that never stops running goes next.
         </p>
       </Section>
 
       {/* ── Who it's for ───────────────────────────────────────────────── */}
       <Section id="start" label="Who it's for">
-        <Kicker>Who it&apos;s for</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 56px",
-          }}
-        >
-          Start narrow. Build universal.
+        <Kicker>Who it’s for</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          The seat with no installed base.
         </h2>
-
         <div
           data-cols
           data-reveal="2"
           style={{
             display: "grid",
-            gridTemplateColumns: "3fr 2fr",
+            gridTemplateColumns: "1fr 1fr",
             gap: 72,
+            alignItems: "start",
+            margin: "0 0 40px",
+          }}
+        >
+          <div>
+            <p
+              style={{
+                fontSize: 19,
+                lineHeight: 1.55,
+                margin: "0 0 20px",
+                color: "rgba(32,30,29,0.8)",
+              }}
+            >
+              Everything that keeps watching your buyers for you is priced for companies that
+              already have ten thousand contacts in a CRM. Below that line there is nothing — not a
+              cheaper tier, nothing at all — because those products work by diffing an installed
+              base, and a company selling its first ten deals does not have one.
+            </p>
+            <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+              That is not a smaller version of the enterprise customer. It is a different product:
+              the tracked set has to be manufactured rather than imported. Building it is the whole
+              company.
+            </p>
+          </div>
+          <div>
+            <p
+              style={{
+                fontSize: 19,
+                lineHeight: 1.55,
+                margin: "0 0 20px",
+                color: "rgba(32,30,29,0.8)",
+              }}
+            >
+              <b style={{ fontWeight: 800, color: INK }}>Why this one:</b> the entry price the
+              incumbents defend is two orders of magnitude above ours, the capability they gate is
+              tractable once the schema is right, and the excluded segment is documented in a
+              competitor’s own published guidance.
+            </p>
+            <Link
+              href={routes.useCases}
+              className="btn btn-ink-outline"
+              style={{ gap: 10, fontSize: 16, padding: "12px 22px" }}
+            >
+              The five seats, and which two we build for →
+            </Link>
+          </div>
+        </div>
+      </Section>
+
+      {/* ── Where it goes ──────────────────────────────────────────────── */}
+      <Section id="growth" label="Where it goes">
+        <Kicker>Where it goes</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          One engine. One segment at a time.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 820,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          A monitored set of people and companies, with per-field provenance and a diff on every
+          run, is not a sales primitive. It is the primitive under anything where you have to follow
+          up with someone over time. But go-to-market is not the same as architecture, so:
+        </p>
+
+        <div
+          data-cols
+          data-reveal="3"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 64,
             alignItems: "start",
           }}
         >
           <div>
             <div
               style={{
-                fontSize: 28,
-                fontWeight: 800,
-                letterSpacing: "-0.01em",
-                lineHeight: 1.2,
-                margin: "0 0 20px",
-              }}
-            >
-              Procurement — supplier discovery and qualification. Sweden first.
-            </div>
-            <p
-              style={{
-                fontSize: 18,
-                lineHeight: 1.55,
-                margin: "0 0 18px",
-                color: "rgba(32,30,29,0.8)",
-              }}
-            >
-              Buyers need manufacturers that meet technical, certification, financial and
-              geographic requirements. The data is fragmented across catalogues, registries,
-              certification bodies and filings — and it is needed repeatedly. Today it takes weeks
-              of analyst work.
-            </p>
-            <p style={{ fontSize: 18, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-              <b style={{ fontWeight: 800, color: INK }}>Why this one:</b> the pain is expensive,
-              the requirement recurs, verification genuinely matters, and the sources overlap
-              heavily within an industry — which is what makes our source knowledge compound.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div
-              style={{
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: 800,
                 letterSpacing: "0.14em",
                 textTransform: "uppercase",
-                color: "rgba(32,30,29,0.55)",
-                margin: "0 0 10px",
+                color: "rgba(32,30,29,0.5)",
+                margin: "0 0 12px",
               }}
             >
-              Geographic expansion — in order
+              Segments, in order
             </div>
             {EXPANSION.map((e, i) => (
               <div
                 key={e.region}
+                data-stack-sm
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
+                  display: "grid",
+                  gridTemplateColumns: "minmax(140px,1fr) 1.4fr",
+                  gap: 20,
                   alignItems: "baseline",
-                  gap: 16,
-                  padding: "13px 0",
-                  borderTop: "1px solid rgba(32,30,29,0.25)",
+                  padding: "15px 0",
+                  borderTop:
+                    i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
                   ...(i === EXPANSION.length - 1
-                    ? { borderBottom: "1px solid rgba(32,30,29,0.25)" }
+                    ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
                     : null),
                 }}
               >
                 <span
                   style={{
-                    fontSize: 19,
-                    fontWeight: e.live ? 800 : 600,
-                    color: e.live ? ACCENT : "rgba(32,30,29,0.62)",
+                    fontSize: 17,
+                    fontWeight: 800,
+                    ...(e.live ? { color: ACCENT } : null),
                   }}
                 >
                   {e.region}
                 </span>
-                <span
-                  style={{ fontSize: 14, color: "rgba(32,30,29,0.55)", textAlign: "right" }}
-                >
-                  {e.note}
-                </span>
+                <span style={{ fontSize: 15, color: "rgba(32,30,29,0.6)" }}>{e.note}</span>
               </div>
             ))}
-            <p
+          </div>
+
+          <div>
+            <div
               style={{
-                fontSize: 16,
-                lineHeight: 1.5,
-                margin: "18px 0 0",
-                color: "rgba(32,30,29,0.62)",
+                fontSize: 13,
+                fontWeight: 800,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+                color: "rgba(32,30,29,0.5)",
+                margin: "0 0 12px",
               }}
             >
-              Same engine, expanding source ecosystem.
-            </p>
-          </div>
-        </div>
-
-        {/* The stack: modules on the engine, the engine exposed as an API. */}
-        <div
-          id="growth"
-          data-reveal="0"
-          style={{
-            fontSize: 14,
-            fontWeight: 800,
-            letterSpacing: "0.14em",
-            textTransform: "uppercase",
-            color: "rgba(32,30,29,0.55)",
-            margin: "72px 0 14px",
-            scrollMarginTop: 90,
-          }}
-        >
-          One engine — products on top
-        </div>
-        <div data-reveal="1" style={{ display: "flex", flexDirection: "column", maxWidth: 1080 }}>
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 800,
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: "rgba(32,30,29,0.4)",
-              margin: "0 0 8px",
-            }}
-          >
-            Vertical modules
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit,minmax(min(170px,100%),1fr))",
-              gap: 8,
-            }}
-          >
-            {MODULES.map((m) => (
-              <div
-                key={m.name}
-                style={{
-                  border: m.border,
-                  padding: "14px 16px",
-                  ...(m.color ? { color: m.color } : null),
-                }}
-              >
-                <div style={{ fontSize: 16, fontWeight: 800, margin: "0 0 6px" }}>{m.name}</div>
-                <span
+              What stacks on the monitor
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {MODULES.map((m) => (
+                <div
+                  key={m.name}
                   style={{
-                    fontSize: 11,
-                    fontWeight: 800,
-                    letterSpacing: "0.1em",
-                    textTransform: "uppercase",
-                    color: m.statusColor,
+                    border: m.border,
+                    padding: "13px 18px",
+                    display: "flex",
+                    alignItems: "baseline",
+                    justifyContent: "space-between",
+                    gap: "8px 20px",
+                    flexWrap: "wrap",
                   }}
                 >
-                  {m.status}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <StackJoin>built on ↓</StackJoin>
-          <div
-            style={{
-              border: `2px solid ${INK}`,
-              background: "#eae9e9",
-              padding: "16px 22px",
-              display: "flex",
-              alignItems: "baseline",
-              gap: "12px 24px",
-              flexWrap: "wrap",
-            }}
-          >
-            <span
-              style={{
-                fontSize: 16,
-                fontWeight: 800,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-              }}
-            >
-              The engine
-            </span>
-            <span
-              style={{ fontSize: 15, color: "rgba(32,30,29,0.7)", flex: 1, minWidth: "min(240px,100%)" }}
-            >
-              goal-driven data acquisition — understands · plans · executes · evaluates · re-plans
-              · verifies · delivers
-            </span>
-          </div>
-
-          <StackJoin>exposed as ↓</StackJoin>
-          <div
-            style={{
-              border: "1px solid rgba(32,30,29,0.5)",
-              padding: "14px 22px",
-              display: "flex",
-              alignItems: "baseline",
-              gap: "12px 24px",
-              flexWrap: "wrap",
-            }}
-          >
-            <span
-              style={{
-                fontSize: 15,
-                fontWeight: 800,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                color: "rgba(32,30,29,0.7)",
-              }}
-            >
-              Developer API &amp; AI agents
-            </span>
-            <span
-              style={{ fontSize: 14.5, color: "rgba(32,30,29,0.55)", flex: 1, minWidth: "min(240px,100%)" }}
-            >
-              eventually, applications and agents call the same engine directly — no module needed
-            </span>
+                  <span
+                    style={{
+                      fontSize: 15.5,
+                      fontWeight: 800,
+                      letterSpacing: "0.04em",
+                      textTransform: "uppercase",
+                      ...(m.color ? { color: m.color } : null),
+                    }}
+                  >
+                    {m.name}
+                  </span>
+                  <span style={{ fontSize: 13.5, color: m.statusColor }}>{m.status}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -436,27 +374,17 @@ export default function CompanyPage() {
             maxWidth: 900,
           }}
         >
-          <span style={{ color: ACCENT }}>In order, not at once.</span> The engine is general; the
-          go-to-market is not — procurement until it&apos;s won, financial intelligence next, the
-          rest is upside rather than a launch promise.
+          <span style={{ color: ACCENT }}>In order, not at once.</span> The engine generalises; the
+          go-to-market does not — one seat until it is won, and the rest is upside rather than a
+          launch promise.
         </p>
       </Section>
 
       {/* ── How we operate ─────────────────────────────────────────────── */}
       <Section id="principles" label="How we operate">
         <Kicker>How we operate</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 56px",
-            maxWidth: 820,
-          }}
-        >
-          Built to be trusted with your data problem.
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 56px", maxWidth: 840 }}>
+          Built to be trusted with the list you sell from.
         </h2>
         <div
           style={{
@@ -499,12 +427,12 @@ export default function CompanyPage() {
             letterSpacing: "-0.01em",
             lineHeight: 1.35,
             margin: "56px 0 0",
-            maxWidth: 860,
+            maxWidth: 900,
           }}
         >
-          <span style={{ color: ACCENT }}>Failing honestly beats succeeding vaguely.</span> “82%
-          coverage, here&apos;s what&apos;s missing” is a better product than 100% that&apos;s
-          quietly wrong.
+          <span style={{ color: ACCENT }}>Failing honestly beats succeeding vaguely.</span> “We
+          could not find an address for these nineteen, and here is why” is a better product than a
+          full-looking column that quietly bounces.
         </p>
       </Section>
 
@@ -514,89 +442,56 @@ export default function CompanyPage() {
         <div
           data-cols
           data-reveal="2"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 72,
-            alignItems: "start",
-          }}
+          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 72, alignItems: "start" }}
         >
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {VISION_ROWS.map((r, i) => (
+          <div>
+            {VISION_ROWS.map((v, i) => (
               <div
-                key={r.subject}
+                key={v.subject}
                 data-stack-sm
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "minmax(110px,180px) 1fr",
+                  gridTemplateColumns: "minmax(120px,180px) 1fr",
                   gap: 20,
                   alignItems: "baseline",
-                  padding: "13px 0",
-                  borderTop: "1px solid rgba(32,30,29,0.25)",
+                  padding: "16px 0",
+                  borderTop:
+                    i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
                   ...(i === VISION_ROWS.length - 1
-                    ? { borderBottom: "1px solid rgba(32,30,29,0.25)" }
+                    ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
                     : null),
                 }}
               >
-                <span style={{ fontSize: 18, fontWeight: 800 }}>{r.subject}</span>
-                <span style={{ fontSize: 18, color: "rgba(32,30,29,0.62)" }}>{r.predicate}</span>
+                <span
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 800,
+                    ...(i === VISION_ROWS.length - 1 ? { color: ACCENT } : null),
+                  }}
+                >
+                  {v.subject}
+                </span>
+                <span style={{ fontSize: 18, color: "rgba(32,30,29,0.72)" }}>{v.predicate}</span>
               </div>
             ))}
-            <div
-              style={{
-                marginTop: 28,
-                display: "flex",
-                alignItems: "baseline",
-                gap: 16,
-                flexWrap: "wrap",
-              }}
-            >
-              <span style={{ fontSize: 16, color: "rgba(32,30,29,0.62)" }}>
-                Eventually an AI agent should simply say:
-              </span>
-              <span style={{ fontSize: 24, fontWeight: 800, color: ACCENT }}>
-                “I need this data.”
-              </span>
-            </div>
           </div>
-
           <div>
-            <p style={{ fontSize: 19, margin: "0 0 16px", color: "rgba(32,30,29,0.62)" }}>
-              Phiuto wants to make the world&apos;s data —
-            </p>
-            <h2
-              data-reveal="1"
+            <p
               style={{
-                fontSize: "clamp(38px,5vw,64px)",
+                fontSize: 26,
                 fontWeight: 800,
-                letterSpacing: "-0.02em",
-                lineHeight: 1.02,
+                letterSpacing: "-0.01em",
+                lineHeight: 1.3,
                 margin: "0 0 20px",
               }}
             >
-              <span data-reveal="auto" style={{ display: "block" }}>
-                Discoverable.
-              </span>
-              <span data-reveal="auto" style={{ display: "block" }}>
-                Accessible.
-              </span>
-              <span data-reveal="auto" style={{ display: "block" }}>
-                Usable.
-              </span>
-            </h2>
-            <p style={{ fontSize: 20, fontWeight: 600, margin: 0 }}>
-              For humans, companies and AI agents.
+              Every company has a list of people it should be talking to, and no way to keep it
+              true.
             </p>
-            <p
-              style={{
-                fontSize: 18,
-                lineHeight: 1.5,
-                margin: "18px 0 0",
-                color: "rgba(32,30,29,0.62)",
-              }}
-            >
-              In shorthand —{" "}
-              <span style={{ fontWeight: 800, color: INK }}>“Google + Bloomberg for data.”</span>
+            <p style={{ fontSize: 18, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.75)" }}>
+              The record of who they are, where they went and why today is the day — kept current,
+              with its sources attached. Start with the smallest teams, because they are the ones
+              nobody built it for.
             </p>
           </div>
         </div>
@@ -605,140 +500,67 @@ export default function CompanyPage() {
       {/* ── Contact ────────────────────────────────────────────────────── */}
       <Section id="contact" label="Contact">
         <Kicker>Contact</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 48px",
-            maxWidth: 860,
-          }}
-        >
-          Talk to us.
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 48px", maxWidth: 820 }}>
+          Three doors.
         </h2>
         <div
-          data-cols
-          data-reveal="2"
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 1fr 1fr",
+            gridTemplateColumns: "repeat(auto-fit,minmax(min(280px,100%),1fr))",
             gap: 24,
-            maxWidth: 1080,
           }}
         >
-          {CONTACT.map((c) => (
-            <div
-              key={c.title}
-              style={{
-                border: c.border,
-                padding: "26px 24px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                alignItems: "flex-start",
-              }}
-            >
-              <div style={{ fontSize: 18, fontWeight: 800 }}>{c.title}</div>
-              <p
+          {CONTACT_CARDS.map((c) => (
+            <div key={c.title} data-reveal="auto">
+              <div
+                className={styles.card}
                 style={{
-                  fontSize: 15,
-                  lineHeight: 1.5,
-                  color: "rgba(32,30,29,0.72)",
-                  margin: 0,
+                  background: c.accent ? "#fff2ef" : "#eae9e9",
+                  border: c.accent ? `2px solid ${ACCENT}` : "1px solid rgba(32,30,29,0.35)",
+                  padding: "28px 24px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 14,
+                  height: "100%",
+                  alignItems: "flex-start",
                 }}
               >
-                {c.body}
-              </p>
-              {"external" in c && c.external ? (
-                <a
-                  href={c.href}
-                  target="_blank"
-                  rel="noopener"
-                  className={c.linkClass}
+                <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.25 }}>{c.title}</div>
+                <div
                   style={{
-                    fontSize: 15,
-                    fontWeight: c.linkWeight,
-                    color: c.linkColor,
-                    textDecoration: "none",
-                    marginTop: "auto",
+                    fontSize: 15.5,
+                    lineHeight: 1.5,
+                    color: "rgba(32,30,29,0.72)",
+                    flex: 1,
                   }}
                 >
-                  {c.cta}
-                </a>
-              ) : (
-                <Link
-                  href={c.href}
-                  className={c.linkClass}
-                  style={{
-                    fontSize: 15,
-                    fontWeight: c.linkWeight,
-                    color: c.linkColor,
-                    textDecoration: "none",
-                    marginTop: "auto",
-                  }}
-                >
-                  {c.cta}
-                </Link>
-              )}
+                  {c.body}
+                </div>
+                {c.external ? (
+                  <a
+                    href={c.href}
+                    target="_blank"
+                    rel="noopener"
+                    className="link-accent-hover"
+                    style={{ fontSize: 15.5, fontWeight: 800, color: INK }}
+                  >
+                    {c.cta}
+                  </a>
+                ) : (
+                  <Link
+                    href={c.href}
+                    className="link-accent-hover"
+                    style={{ fontSize: 15.5, fontWeight: 800, color: INK }}
+                  >
+                    {c.cta}
+                  </Link>
+                )}
+              </div>
             </div>
           ))}
         </div>
-      </Section>
 
-      {/* ── Early access — the red poster field ────────────────────────── */}
-      <Section
-        id="access"
-        label="Early access"
-        rule={false}
-        background={ACCENT}
-        color="#f3f2f2"
-        padding="clamp(72px,10vw,120px) clamp(20px,4.5vw,32px)"
-      >
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(36px,5.4vw,68px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.04,
-            margin: "0 0 24px",
-            maxWidth: 1000,
-          }}
-        >
-          What could you build if the data were accessible?
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 20,
-            lineHeight: 1.5,
-            margin: "0 0 44px",
-            maxWidth: 640,
-            color: "rgba(243,242,242,0.85)",
-          }}
-        >
-          We are onboarding a small number of design partners in procurement — supplier discovery
-          and qualification, Sweden first.
-        </p>
-        <div
-          data-reveal="3"
-          style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}
-        >
-          <Link
-            href={routes.waitlist}
-            className="btn btn-ink"
-            style={{ fontSize: 16, padding: "15px 28px" }}
-          >
-            {CTA_LABEL}
-          </Link>
-          <span style={{ fontSize: 15, color: "rgba(243,242,242,0.8)" }}>
-            Two minutes — tell us your recurring data problem.
-          </span>
-        </div>
-
-        <div style={{ height: 2, background: "rgba(243,242,242,0.55)", margin: "72px 0 28px" }} />
+        <div style={{ height: 2, background: "rgba(32,30,29,0.4)", margin: "64px 0 24px" }} />
         <div
           style={{
             display: "flex",
@@ -749,7 +571,7 @@ export default function CompanyPage() {
           }}
         >
           <span style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.5 }}>
-            You focus on what you want to build. We focus on getting the data to you.
+            A list is a photograph of something that is moving. Ours keeps watching.
           </span>
           <span
             style={{
@@ -761,11 +583,13 @@ export default function CompanyPage() {
               letterSpacing: "0.06em",
             }}
           >
-            <LogoMark ink="#f3f2f2" accent="#f3f2f2" />
+            <LogoMark ink={INK} accent={ACCENT} />
             <span>PHIUTO</span>
           </span>
         </div>
       </Section>
+
+      <NextPageLink href={routes.investors} label="Investors" />
     </>
   );
 }

@@ -14,9 +14,9 @@ const archivo = Archivo({
   variable: "--font-archivo",
 });
 
-const TITLE = "Phiuto — Google + Bloomberg for data";
+const TITLE = "Phiuto — the lead list that keeps watching";
 const DESCRIPTION =
-  "Phiuto turns a data objective into verified data. You define the goal; our agents find, acquire and verify the data — and return it structured, with provenance.";
+  "One input — a URL, a sentence, your best customers — becomes a small verified list of named buyers: the person who decides, an address with a stated confidence, and a dated reason to write. Then it keeps watching them.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

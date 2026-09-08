@@ -121,7 +121,7 @@ export function WaitlistForm() {
       `Company: ${company}`,
       `Email: ${email}`,
       "",
-      "Recurring data problem:",
+      "Who buys from them:",
       problem,
     ].join("\n"),
   )}`;
@@ -186,14 +186,14 @@ export function WaitlistForm() {
       </div>
       <div className={styles.field}>
         <label htmlFor="wl-problem" style={LABEL}>
-          Your recurring data problem
+          Who buys from you
         </label>
         <textarea
           id="wl-problem"
           name="problem"
           className={styles.input}
           required
-          placeholder="e.g. We re-qualify ~80 suppliers every quarter across certifications, financials and delivery capacity."
+          placeholder="e.g. We sell HIPAA-compliant scheduling to 5–30 provider dental groups in the US Midwest. Our best three customers are X, Y and Z."
           value={problem}
           onChange={(e) => setProblem(e.target.value)}
           style={{ minHeight: 130, fontSize: 15, background: "#f3f2f2" }}

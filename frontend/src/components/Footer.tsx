@@ -56,7 +56,7 @@ export function Footer() {
                 maxWidth: 360,
               }}
             >
-              You define the goal. Our agents find, acquire and verify the data.
+              You describe who buys from you. The list finds them, and keeps watching.
             </p>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -137,7 +137,7 @@ export function Footer() {
           }}
         >
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            © 2026 Phiuto — goal-driven data acquisition
+            © 2026 Phiuto — monitored prospecting
           </span>
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
             Stockholm, Sweden · Early stage

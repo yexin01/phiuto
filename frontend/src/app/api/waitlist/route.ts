@@ -96,7 +96,7 @@ async function notify(data: WaitlistPayload): Promise<void> {
         `Company: ${data.company}`,
         `Email:   ${data.email}`,
         "",
-        "Recurring data problem:",
+        "Who buys from them:",
         data.problem,
       ].join("\n"),
     }),

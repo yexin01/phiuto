@@ -21,6 +21,7 @@ export const siteUrl =
 export const routes = {
   home: "/",
   product: "/product",
+  useCases: "/use-cases",
   company: "/company",
   investors: "/investors",
   waitlist: "/waitlist",
@@ -32,6 +33,7 @@ export type NavItem = { label: string; href: string };
 export const navItems: NavItem[] = [
   { label: "Home", href: routes.home },
   { label: "Product", href: routes.product },
+  { label: "Use cases", href: routes.useCases },
   { label: "Company", href: routes.company },
   { label: "Investors", href: routes.investors },
 ];
@@ -50,34 +52,36 @@ export const CONTACT_LABEL = "Get in touch";
  */
 export const CONTACT_EMAIL = "yexin@outlook.it";
 
-export const TAGLINE_A = "You focus on what you want to build.";
-export const TAGLINE_B = "We focus on getting the data to you.";
+export const TAGLINE_A = "A list is a photograph of something that is moving.";
+export const TAGLINE_B = "Ours keeps watching.";
 
 export const footerColumns: { title: string; links: (NavItem & { external?: boolean })[] }[] = [
   {
     title: "Product",
     links: [
       { label: "How it works", href: `${routes.home}#how` },
-      { label: "Plan Mode", href: `${routes.product}#plan` },
-      { label: "The system", href: `${routes.product}#system` },
-      { label: "The source graph", href: `${routes.product}#graph` },
-      { label: "What you get", href: `${routes.home}#results` },
+      { label: "The brief", href: `${routes.product}#brief` },
+      { label: "Contact states", href: `${routes.product}#contact` },
+      { label: "It does not stop", href: `${routes.home}#monitor` },
+      { label: "What you get", href: `${routes.home}#output` },
     ],
   },
   {
-    title: "Solutions",
+    title: "Use cases",
     links: [
-      { label: "Procurement & sourcing", href: `${routes.company}#start` },
-      { label: "Where it goes next", href: `${routes.company}#growth` },
-      { label: "Design partners", href: routes.waitlist },
+      { label: "Founder-led sales", href: `${routes.useCases}#founder` },
+      { label: "Small sales teams", href: `${routes.useCases}#team` },
+      { label: "Agencies", href: `${routes.useCases}#agency` },
+      { label: "All use cases", href: routes.useCases },
     ],
   },
   {
-    title: "Resources",
+    title: "How we work",
     links: [
-      { label: "In depth", href: `${routes.product}#depth` },
-      { label: "Market analysis", href: routes.investors },
-      { label: "Identity", href: routes.identity },
+      { label: "Where the data comes from", href: `${routes.product}#sources` },
+      { label: "Sending discipline", href: `${routes.product}#sending` },
+      { label: "Compliance", href: `${routes.product}#compliance` },
+      { label: "What it is not", href: `${routes.product}#depth` },
     ],
   },
   {
@@ -85,6 +89,7 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     links: [
       { label: "Get in touch — LinkedIn", href: LINKEDIN_URL, external: true },
       { label: "Contact", href: `${routes.company}#contact` },
+      { label: "Design partners", href: routes.waitlist },
     ],
   },
   {
@@ -92,7 +97,9 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     links: [
       { label: "About", href: routes.company },
       { label: "Vision", href: `${routes.company}#vision` },
-      { label: "Investors", href: routes.investors },
+      { label: "The market model", href: `${routes.investors}#model` },
+      { label: "Why now", href: `${routes.investors}#whynow` },
+      { label: "Identity", href: routes.identity },
     ],
   },
 ];

@@ -8,17 +8,16 @@ const STEPS = [
   { n: "01", label: "Brief" },
   { n: "02", label: "Plan" },
   { n: "03", label: "Search" },
-  { n: "04", label: "Extract" },
-  { n: "05", label: "Verify" },
-  { n: "↺", label: "Re-plan" },
+  { n: "04", label: "Verify" },
+  { n: "05", label: "Re-plan" },
+  { n: "✓", label: "Deliver" },
 ];
 
 /**
  * The six-cell loop diagram. Cells fill with the accent tint as the reader
  * scrolls through the section, so the diagram is walked rather than just
- * shown. The sixth cell is the one that matters: a search returns whatever it
- * found, while this stops only when the brief is satisfied — and the return
- * arm is what the reader should leave with.
+ * shown. The return arm is the point: the run stops on the goal being
+ * satisfied, not on the steps being finished.
  */
 export function HowItWorksLoop() {
   const [lit, setLit] = useState(0);
@@ -119,7 +118,7 @@ export function HowItWorksLoop() {
                 textAlign: "center",
               }}
             >
-              leads do not hold up → re-plan and search again
+              not satisfied → re-plan and search again
             </div>
           </div>
           <div
@@ -132,7 +131,7 @@ export function HowItWorksLoop() {
               padding: "0 2px",
             }}
           >
-            leads hold up → deliver
+            satisfied → pipeline
           </div>
         </div>
       </div>

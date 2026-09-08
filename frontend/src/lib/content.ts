@@ -96,6 +96,23 @@ export const EMAIL_STATES: { state: string; means: string; tone: "ok" | "warn" |
     { state: "invalid", means: "rejected — excluded from export", tone: "bad" },
   ];
 
+/**
+ * The band under the hero: the classes of public source a scouting run walks,
+ * in the order the prototype sets them. Kept apart from `SOURCES` below, which
+ * names specific services for the product page's provenance section.
+ */
+export const MARQUEE_SOURCES = [
+  "company registers",
+  "websites",
+  "team pages",
+  "press",
+  "filings",
+  "job posts",
+  "public reports",
+  "event pages",
+  "tender notices",
+];
+
 /** Where the data comes from. Named, checkable, unglamorous. */
 export const SOURCES = [
   "SEC EDGAR",

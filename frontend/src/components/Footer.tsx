@@ -56,19 +56,8 @@ export function Footer() {
                 maxWidth: 360,
               }}
             >
-              You describe who you sell to. We go and search for the leads that fit — and keep
-              searching.
-            </p>
-            <p
-              style={{
-                fontSize: 14,
-                lineHeight: 1.5,
-                color: "rgba(32,30,29,0.5)",
-                margin: "14px 0 0",
-                maxWidth: 360,
-              }}
-            >
-              From <i>fiuto</i> — the hunting dog&rsquo;s nose for what cannot be seen.
+              Goal-driven lead generation and pipeline for sales teams — the person, the reason to
+              call, and the evidence behind both.
             </p>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -83,8 +72,8 @@ export function Footer() {
             </a>
             <Link
               href={routes.waitlist}
-              className="btn btn-outline"
-              style={{ fontSize: 15, padding: "12px 22px" }}
+              className="btn btn-ink-outline"
+              style={{ fontSize: 15, padding: "10px 20px" }}
             >
               Design partners
             </Link>
@@ -149,10 +138,10 @@ export function Footer() {
           }}
         >
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            © 2026 Phiuto — sales leads, searched for you
+            © 2026 Phiuto — goal-driven sales scouting
           </span>
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            Stockholm, Sweden · Early stage
+            Stockholm, Sweden · Pre-seed
           </span>
         </div>
       </div>

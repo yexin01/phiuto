@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Phiuto — sales leads searched for you, not sold from a database";
+export const alt = "Phiuto — a scouting team for every seller";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -93,7 +93,7 @@ export default async function OpengraphImage() {
               display: "flex",
             }}
           >
-            SALES LEADS
+            SALES SCOUTING
           </div>
         </div>
 
@@ -109,9 +109,8 @@ export default async function OpengraphImage() {
               flexDirection: "column",
             }}
           >
-            <div style={{ display: "flex" }}>Every lead tool sells you</div>
-            <div style={{ display: "flex" }}>a limited, general database.</div>
-            <div style={{ display: "flex", color: ACCENT }}>This one searches for yours.</div>
+            <div style={{ display: "flex" }}>Every seller deserves a scout.</div>
+            <div style={{ display: "flex", color: ACCENT }}>Here’s yours.</div>
           </div>
         </div>
 
@@ -135,8 +134,9 @@ export default async function OpengraphImage() {
                 display: "flex",
               }}
             >
-              Goal-driven search that comes back with the leads that actually fit you — named, with
-              an address state and a source on every field. Not a slice of someone else’s database.
+              Goal-driven lead generation for sales teams — qualified leads with the person, the
+              reason to call and the evidence behind both. Stop building lists. Start booking
+              meetings.
             </div>
           </div>
         </div>

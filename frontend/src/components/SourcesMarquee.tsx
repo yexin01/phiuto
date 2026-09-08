@@ -1,6 +1,6 @@
-import { SOURCES } from "@/lib/content";
+import { MARQUEE_SOURCES } from "@/lib/content";
 
-const LINE = `${SOURCES.join(" · ")} ·`;
+const LINE = `${MARQUEE_SOURCES.join(" · ")} ·`;
 
 const itemStyle: React.CSSProperties = {
   fontSize: 15,
@@ -12,10 +12,9 @@ const itemStyle: React.CSSProperties = {
 };
 
 /**
- * The band of named sources under the hero. Two identical runs slide by half
- * their combined width, so the loop is seamless; hovering pauses it. Every
- * entry is a source we actually read, logged out — the list doubles as the
- * claim that there is no LinkedIn in it.
+ * The band of sources under the hero. Two identical runs slide by half their
+ * combined width, so the loop is seamless; hovering pauses it. Every entry is
+ * a class of public source a scouting run actually walks.
  */
 export function SourcesMarquee() {
   return (

@@ -121,7 +121,7 @@ export function Nav() {
             display: "flex",
             alignItems: "center",
             gap: 28,
-            padding: "15px clamp(20px,4vw,32px)",
+            padding: "11px clamp(20px,4vw,32px)",
           }}
         >
           <Link
@@ -178,7 +178,6 @@ export function Nav() {
             onClick={() => setOpen((v) => !v)}
             aria-label="Menu"
             aria-expanded={open}
-            className="burger"
             style={{
               display: "none",
               flexDirection: "column",
@@ -283,7 +282,7 @@ export function Nav() {
                 target="_blank"
                 rel="noopener"
                 onClick={() => setOpen(false)}
-                className="btn btn-accent"
+                className="btn btn-accent-press"
                 style={{ alignSelf: "flex-start", marginTop: 28, fontSize: 17, padding: "14px 24px" }}
               >
                 {CONTACT_LABEL}

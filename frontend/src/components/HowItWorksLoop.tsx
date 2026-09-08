@@ -5,20 +5,20 @@ import { useEffect, useState } from "react";
 const ACCENT = "#ec3013";
 
 const STEPS = [
-  { n: "01", label: "Describe" },
-  { n: "02", label: "Match" },
-  { n: "03", label: "Resolve" },
-  { n: "04", label: "Verify" },
-  { n: "05", label: "Reach" },
-  { n: "↺", label: "Watch" },
+  { n: "01", label: "Objective" },
+  { n: "02", label: "Plan" },
+  { n: "03", label: "Search" },
+  { n: "04", label: "Extract" },
+  { n: "05", label: "Verify" },
+  { n: "↺", label: "Re-plan" },
 ];
 
 /**
  * The six-cell loop diagram. Cells fill with the accent tint as the reader
  * scrolls through the section, so the diagram is walked rather than just
- * shown. The sixth cell is the one that matters: every other product in this
- * category ends at the fifth, and the return arm is what the reader should
- * leave with.
+ * shown. The sixth cell is the one that matters: a search returns whatever it
+ * found, while this stops only when the objective is satisfied — and the return
+ * arm is what the reader should leave with.
  */
 export function HowItWorksLoop() {
   const [lit, setLit] = useState(0);
@@ -119,7 +119,7 @@ export function HowItWorksLoop() {
                 textAlign: "center",
               }}
             >
-              someone moved, or a new company matched → back to the top
+              not satisfied → re-plan and search again
             </div>
           </div>
           <div
@@ -132,7 +132,7 @@ export function HowItWorksLoop() {
               padding: "0 2px",
             }}
           >
-            and it keeps running
+            satisfied → deliver
           </div>
         </div>
       </div>

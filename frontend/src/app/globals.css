@@ -433,6 +433,15 @@ section[id] {
   [data-nav-cta] {
     display: none !important;
   }
+  /* The hero sets its own line breaks so the three-part claim lands as three
+     lines on a wide screen. Below this width those breaks fight the natural
+     wrap and leave orphans ("wrong", "it."), so let the sentence reflow. */
+  [data-hero-lines] > span {
+    display: inline !important;
+  }
+  [data-hero-lines] > span + span::before {
+    content: " ";
+  }
 }
 
 @media (max-width: 559px) {

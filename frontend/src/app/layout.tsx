@@ -14,9 +14,9 @@ const archivo = Archivo({
   variable: "--font-archivo",
 });
 
-const TITLE = "Phiuto — sales leads that don’t go stale";
+const TITLE = "Phiuto — sales leads searched for you, not sold from a database";
 const DESCRIPTION =
-  "A sales lead platform for people who do their own selling. One input — a URL, a sentence, your best customers — becomes a small verified list of B2B leads: named companies, the person who decides, a verified address and a dated reason to write. Then it keeps watching them, so a lead never quietly goes stale.";
+  "Every lead tool sells you a limited, general database. Phiuto is a sales lead platform built on goal-driven search: describe who you sell to and it goes out across the open web and comes back with the leads that actually fit you — named B2B buyers, verified, with a source on every field. Not a slice of somebody else\u2019s database, and not stale the day it arrives.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Phiuto — the lead list that keeps watching";
+export const alt = "Phiuto — sales leads searched for you, not sold from a database";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -93,7 +93,7 @@ export default async function OpengraphImage() {
               display: "flex",
             }}
           >
-            SALES LEADS, MONITORED
+            SALES LEADS
           </div>
         </div>
 
@@ -101,7 +101,7 @@ export default async function OpengraphImage() {
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div
             style={{
-              fontSize: 68,
+              fontSize: 58,
               fontWeight: 800,
               letterSpacing: "-0.03em",
               lineHeight: 1.03,
@@ -109,9 +109,9 @@ export default async function OpengraphImage() {
               flexDirection: "column",
             }}
           >
-            <div style={{ display: "flex" }}>Describe what you sell.</div>
-            <div style={{ display: "flex" }}>Get the people who buy it.</div>
-            <div style={{ display: "flex", color: ACCENT }}>Then it keeps watching them.</div>
+            <div style={{ display: "flex" }}>Every lead tool sells you</div>
+            <div style={{ display: "flex" }}>a limited, general database.</div>
+            <div style={{ display: "flex", color: ACCENT }}>This one searches for yours.</div>
           </div>
         </div>
 
@@ -135,8 +135,8 @@ export default async function OpengraphImage() {
                 display: "flex",
               }}
             >
-              Named buyers, an address with a stated confidence, and a dated reason to write —
-              kept true after you stop looking.
+              Goal-driven search that comes back with the leads that actually fit you — named,
+              verified, with a source on every field. Not a slice of someone else’s database.
             </div>
           </div>
         </div>

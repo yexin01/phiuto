@@ -56,7 +56,8 @@ export function Footer() {
                 maxWidth: 360,
               }}
             >
-              You describe who buys from you. The list finds them, and keeps watching.
+              You describe who you sell to. We go and search for the leads that fit — and keep
+              searching.
             </p>
             <p
               style={{
@@ -148,7 +149,7 @@ export function Footer() {
           }}
         >
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
-            © 2026 Phiuto — sales leads, monitored
+            © 2026 Phiuto — sales leads, searched for you
           </span>
           <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
             Stockholm, Sweden · Early stage

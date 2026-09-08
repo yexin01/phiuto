@@ -158,7 +158,7 @@ export default function ProductPage() {
             maxWidth: 960,
           }}
         >
-          A list that behaves like a subscription, not a download.
+          Sales leads that are searched for, not looked up.
         </h1>
         <p
           data-reveal="2"
@@ -170,8 +170,9 @@ export default function ProductPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          What the brief is, how a person becomes a contact, why an address has a state instead of a
-          checkmark, what the send engine refuses to do, and where every field came from.
+          How a description of your buyer becomes a plan, how a plan becomes verified leads, why an
+          address carries a state instead of a checkmark, what the send engine refuses to do, and
+          where every field came from.
         </p>
       </Section>
 

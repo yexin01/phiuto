@@ -12,7 +12,7 @@ const INK = "#201e1d";
 export const metadata: Metadata = pageMetadata({
   title: "Company",
   description:
-    "Finding your next customer should run by itself. Who we build sales leads for first, how we operate, and where a monitored list goes next.",
+    "Make the world\u2019s data reachable — by people and by the agents working for them. Who we serve first, how we operate, and where a goal-driven search engine goes next.",
   path: "/company",
 });
 
@@ -164,7 +164,7 @@ export default function CompanyPage() {
             maxWidth: 980,
           }}
         >
-          Finding your next customer should run by itself.
+          Finding your next customer should not start with a stale database.
         </h1>
         <p
           data-reveal="2"
@@ -176,8 +176,9 @@ export default function CompanyPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          That is the mission. This page is who we serve first, how we operate, and where a list
-          that never stops running goes next.
+          That is the mission. The engine underneath is a goal-driven search — it goes out and
+          establishes what has to be true rather than reading it off a stored row. This page is who
+          we serve first, how we operate, and where it goes next.
         </p>
       </Section>
 
@@ -571,7 +572,7 @@ export default function CompanyPage() {
           }}
         >
           <span style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.5 }}>
-            A list is a photograph of something that is moving. Ours keeps watching.
+            A list is a photograph of something that is moving. Ours keeps up.
           </span>
           <span
             style={{

@@ -161,10 +161,10 @@ export default function UseCasesPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          Every product that keeps watching your buyers needs an installed base to diff against. If
-          you do not have one, you are not a smaller version of that customer — you need the tracked
-          set built rather than imported. Two of the five below are what we are building for now.
-          The other three say so.
+          Every product that keeps your buyers current needs an installed base to diff against. If
+          you do not have one, you are not a smaller version of that customer — the list has to be
+          searched for rather than imported. Two of the five below are what we build for now. The
+          other three say so.
         </p>
       </Section>
 

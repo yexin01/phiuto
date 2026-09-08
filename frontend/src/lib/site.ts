@@ -52,8 +52,8 @@ export const CONTACT_LABEL = "Get in touch";
  */
 export const CONTACT_EMAIL = "yexin@outlook.it";
 
-export const TAGLINE_A = "A list is a photograph of something that is moving.";
-export const TAGLINE_B = "Ours keeps watching.";
+export const TAGLINE_A = "Every lead tool sells you a limited, general database.";
+export const TAGLINE_B = "This one searches for yours.";
 
 export const footerColumns: { title: string; links: (NavItem & { external?: boolean })[] }[] = [
   {

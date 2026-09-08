@@ -228,7 +228,7 @@ export default function InvestorsPage() {
             maxWidth: 1000,
           }}
         >
-          The filings say something different from the analyst reports.
+          The lead database is a depreciating asset.
         </h1>
         <p
           data-reveal="2"
@@ -240,10 +240,11 @@ export default function InvestorsPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          This page has no analyst TAM and no customer logos, because we have no customers. What it
-          has: the audited position of the category leader, a bottom-up model with every input
-          showing, the funding that went somewhere else, and the dated reasons this is buildable
-          now and was not three years ago.
+          Phiuto sells sales leads, and gets them by searching rather than by storing — which is
+          the whole thesis, because the stored asset is the thing losing value. This page has no
+          analyst TAM and no customer logos, because we have no customers. What it has: the audited
+          position of the incumbent whose database that is, a bottom-up model with every input
+          showing, where the capital actually went, and the dated reasons this is buildable now.
         </p>
         <p
           data-reveal="2"
@@ -537,16 +538,17 @@ export default function InvestorsPage() {
           }}
         >
           <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-            The base case is a business in the tens of millions of ARR, and the aggressive corner is
-            roughly $173M. That is a real company and a poor fit for anyone underwriting a
-            billion-dollar outcome on this wedge alone. We would rather say so here than in the
+            The base case is a business in the tens of millions of ARR, and the aggressive corner
+            is roughly $173M. That is a real company on the wedge alone, and a poor fit for anyone
+            underwriting a billion-dollar outcome on it. We would rather say so here than in the
             second meeting.
           </p>
           <p style={{ fontSize: 18.5, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-            The expansion is not more rows, it is more objects under monitor — your own CRM
-            contacts, partners, candidates, portfolio companies. The monitor is the primitive under
-            anything where you have to follow up with a person over time, and that is where the
-            ceiling moves.
+            The expansion is not more rows and not more seats. The same search engine answers a
+            different definition of a good lead — supplier qualification, candidate search, partner
+            and channel sourcing. We are not sizing that here, because a company with no customers
+            sizing its second market is how these pages lose credibility. It is why the wedge is
+            worth taking, not a number we are asking anyone to underwrite.
           </p>
         </div>
 

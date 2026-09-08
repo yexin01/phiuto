@@ -16,50 +16,50 @@ import { CTA_LABEL, routes } from "@/lib/site";
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
 
-/** Input to output, in the order it happens. This is documentation, not a pitch. */
+/** What the engine does between an objective and an answer. */
 const STEPS = [
   {
     n: "01",
-    term: "Describe",
+    term: "Understands",
     gloss:
-      "paste your URL, write a sentence, or hand us your three best customers. No filters, no Boolean, no table to build",
+      "turns “who buys from us” into criteria a lead can be checked against — what has to be true before this one counts",
   },
   {
     n: "02",
-    term: "Correct the brief",
+    term: "Plans",
     gloss:
-      "we read the site and hand back a brief you can edit in plain English — the segment, the size, the geography, the triggers, and named examples with the sentence that matched each one",
+      "works out which sources could hold those companies, what each costs to reach, and the order to try them in",
   },
   {
     n: "03",
-    term: "Get companies",
+    term: "Searches",
     gloss:
-      "sixty to two hundred and fifty, each carrying its evidence. Deliberately not ten thousand",
+      "registries, filings, company sites, public job boards and press — read logged out, in parallel, timestamped",
   },
   {
     n: "04",
-    term: "Get the person",
-    gloss:
-      "the role that actually signs at that size of company — the owner of a twelve-person practice, not a VP of Marketing who does not exist there",
+    term: "Extracts",
+    gloss: "the company, the person who decides and the evidence — one company resolved to one record",
   },
   {
     n: "05",
-    term: "Get an address with a state",
+    term: "Verifies",
     gloss:
-      "valid, catch-all, role, unknown — never a checkmark — with the projected bounce shown before the run costs you anything",
+      "the role, the address, the trigger — cross-checked against independent sources, and marked unknown rather than guessed",
     accent: true,
   },
   {
     n: "06",
-    term: "Get a reason to write",
+    term: "Re-plans",
     gloss:
-      "the most recent qualifying event, its date and its source URL. If there is not one, we say so instead of inventing one",
+      "goes back out when the list does not meet your criteria. A database returns whatever it stored; this stops only when the leads hold up",
+    accent: true,
   },
   {
     n: "07",
-    term: "Send, or take it with you",
+    term: "Delivers",
     gloss:
-      "your own mailbox, paced and gated — or export it and use the sending stack you already own",
+      "named buyers with a source on every field — as a table you work from, or a call your agent makes",
   },
 ];
 
@@ -96,21 +96,22 @@ export default function HomePage() {
                 margin: "0 0 28px",
               }}
             >
-              Sales leads, monitored
+              Sales leads
             </div>
             <h1
               data-reveal="1"
+              data-hero-lines
               style={{
-                fontSize: "clamp(36px,5vw,62px)",
+                fontSize: "clamp(32px,4vw,50px)",
                 fontWeight: 800,
                 letterSpacing: "-0.025em",
                 lineHeight: 1.04,
                 margin: "0 0 28px",
               }}
             >
-              <span style={{ display: "block" }}>Describe what you sell.</span>
-              <span style={{ display: "block" }}>Get the people who buy it.</span>
-              <span style={{ display: "block", color: ACCENT }}>Then it keeps watching them.</span>
+              <span style={{ display: "block" }}>Every lead tool sells you</span>
+              <span style={{ display: "block" }}>a limited, general database.</span>
+              <span style={{ display: "block", color: ACCENT }}>This one searches for yours.</span>
             </h1>
             <p
               data-reveal="2"
@@ -122,10 +123,11 @@ export default function HomePage() {
                 color: "rgba(32,30,29,0.75)",
               }}
             >
-              A sales lead platform for people who do their own selling. One input — a URL, a
-              sentence, your best customers — becomes a small verified list of B2B leads: named
-              companies, the person who decides, an address with a stated confidence, and a dated
-              reason to write. Then it keeps watching, so a lead never quietly goes stale.
+              A sales lead platform built on goal-driven search. Describe who you sell to and it
+              goes out across the open web — registries, filings, company sites, job boards — and
+              comes back with the leads that actually fit you: named buyers, verified, with a
+              source on every field. Not a slice of somebody else’s database, and not stale the day
+              it arrives.
             </p>
             <div data-reveal="3" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <Link
@@ -155,8 +157,8 @@ export default function HomePage() {
       <SourcesMarquee />
 
       {/* ── The arithmetic ─────────────────────────────────────────────── */}
-      <Section id="problem" label="The arithmetic" rule={false}>
-        <Kicker>The arithmetic</Kicker>
+      <Section id="problem" label="Why databases fail">
+        <Kicker>Why the database model fails</Kicker>
         <h2
           data-reveal="1"
           style={{
@@ -168,8 +170,8 @@ export default function HomePage() {
             maxWidth: 900,
           }}
         >
-          <span style={{ display: "block" }}>A list is a photograph</span>
-          <span style={{ display: "block" }}>of something that is moving.</span>
+          <span style={{ display: "block" }}>Everyone is selling from</span>
+          <span style={{ display: "block" }}>the same general database.</span>
         </h2>
         <p
           data-reveal="2"
@@ -181,8 +183,10 @@ export default function HomePage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          None of the numbers below are ours. We have not sent anything yet, so we have not earned
-          the right to publish one. These are the three that make the case anyway.
+          The same rows, collected once, resold to you and to everyone selling near you, ageing
+          from the day they were written. Two problems, not one: it is general, so most of it was
+          never about your business — and it is a store, so it is out of date by construction.
+          None of the numbers below are ours; we have not earned one yet.
         </p>
 
         <ProofNumbers />
@@ -224,6 +228,114 @@ export default function HomePage() {
           Every lead tool you have used ships a sequence that ends.{" "}
           <span style={{ color: ACCENT }}>This one does not have an end.</span>
         </p>
+      </Section>
+
+      {/* ── How it works ───────────────────────────────────────────────── */}
+      <Section id="how" label="Why it is different">
+        <Kicker>Why it is different</Kicker>
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(34px,4.5vw,54px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.06,
+            margin: "0 0 20px",
+            maxWidth: 900,
+          }}
+        >
+          It searches. It does not look things up.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.5,
+            margin: "0 0 56px",
+            color: "rgba(32,30,29,0.62)",
+            maxWidth: 760,
+          }}
+        >
+          A general database was already out of date when it was written, and most of it was never
+          about your business anyway. A search is only as old as the moment you ran it, and it is
+          only about what you asked for. You tell Phiuto what makes a good lead for you; it goes out
+          and establishes it, or reports honestly what it could not.
+        </p>
+
+        <div data-reveal="3" style={{ display: "flex", flexDirection: "column" }}>
+          {STEPS.map((c, i) => (
+            <div
+              key={c.term}
+              className="row-hover"
+              data-stack-sm
+              style={{
+                display: "grid",
+                gridTemplateColumns: "44px minmax(150px,240px) 1fr",
+                gap: 24,
+                alignItems: "baseline",
+                padding: "16px 0",
+                borderTop:
+                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
+                ...(i === STEPS.length - 1
+                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
+                  : null),
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 800, color: ACCENT }}>{c.n}</span>
+              <span
+                style={{
+                  fontSize: 19,
+                  fontWeight: 800,
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                  ...(c.accent ? { color: ACCENT } : null),
+                }}
+              >
+                {c.term}
+              </span>
+              <span style={{ fontSize: 18, color: "rgba(32,30,29,0.72)" }}>{c.gloss}</span>
+            </div>
+          ))}
+        </div>
+
+        <HowItWorksLoop />
+      </Section>
+
+      {/* ── What you get ───────────────────────────────────────────────── */}
+      <Section id="output" label="One contract, two readers">
+        <Kicker>One contract, two readers</Kicker>
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(34px,4.5vw,54px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.06,
+            margin: "0 0 20px",
+            maxWidth: 860,
+          }}
+        >
+          The same answer, for a person and for an agent.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 56px",
+            maxWidth: 800,
+            color: "rgba(32,30,29,0.75)",
+          }}
+        >
+          A person needs a table they can sort, argue with and act on. An agent needs a record with
+          stable field names, a confidence it can reason about and a source it can cite. Most tools
+          treat one of those as an export of the other. Here they are the same object, and every
+          field carries where it came from, how, and when — which is what makes the answer usable
+          by something that cannot go and check for itself. Export is default-on and free,
+          including after you cancel.
+        </p>
+
+        <OutputViews />
       </Section>
 
       {/* ── The stack you already have ─────────────────────────────────── */}
@@ -275,75 +387,6 @@ export default function HomePage() {
           sequencer you have warmed up and the CRM your deals live in, and the other four collapse
           into one object that stays true.
         </p>
-      </Section>
-
-      {/* ── How it works ───────────────────────────────────────────────── */}
-      <Section id="how" label="How it works">
-        <Kicker>How it works</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 20px",
-            maxWidth: 900,
-          }}
-        >
-          From lead to sale, in seven steps.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.5,
-            margin: "0 0 56px",
-            color: "rgba(32,30,29,0.62)",
-            maxWidth: 760,
-          }}
-        >
-          Everything between “who should I be talking to” and a reply worth having. No table to
-          build, no enrichment columns to wire, no GTM engineer to hire.
-        </p>
-
-        <div data-reveal="3" style={{ display: "flex", flexDirection: "column" }}>
-          {STEPS.map((c, i) => (
-            <div
-              key={c.term}
-              className="row-hover"
-              data-stack-sm
-              style={{
-                display: "grid",
-                gridTemplateColumns: "44px minmax(150px,240px) 1fr",
-                gap: 24,
-                alignItems: "baseline",
-                padding: "16px 0",
-                borderTop:
-                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
-                ...(i === STEPS.length - 1
-                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
-                  : null),
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 800, color: ACCENT }}>{c.n}</span>
-              <span
-                style={{
-                  fontSize: 19,
-                  fontWeight: 800,
-                  letterSpacing: "0.04em",
-                  textTransform: "uppercase",
-                  ...(c.accent ? { color: ACCENT } : null),
-                }}
-              >
-                {c.term}
-              </span>
-              <span style={{ fontSize: 18, color: "rgba(32,30,29,0.72)" }}>{c.gloss}</span>
-            </div>
-          ))}
-        </div>
-
-        <HowItWorksLoop />
       </Section>
 
       {/* ── It does not stop — the section the site is built around ────── */}
@@ -520,40 +563,6 @@ export default function HomePage() {
             We charge for the monitor, so refreshing is free by construction.
           </span>
         </p>
-      </Section>
-
-      {/* ── What you get ───────────────────────────────────────────────── */}
-      <Section id="output" label="What you get">
-        <Kicker>What you get</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 20px",
-            maxWidth: 860,
-          }}
-        >
-          Your leads, as a file, a CRM, or a webhook.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: "0 0 56px",
-            maxWidth: 800,
-            color: "rgba(32,30,29,0.75)",
-          }}
-        >
-          The same list as a working surface you run your outreach from, as a flat file that lands
-          in HubSpot or Pipedrive without mapping, or as a record your own agent can read. Export is
-          default-on and free — including after you cancel.
-        </p>
-
-        <OutputViews />
       </Section>
 
       {/* ── Connects to ────────────────────────────────────────────────── */}
@@ -790,7 +799,7 @@ export default function HomePage() {
           }}
         >
           <span style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.5 }}>
-            A list is a photograph of something that is moving. Ours keeps watching.
+            A list is a photograph of something that is moving. Ours keeps up.
           </span>
           <span
             style={{
@@ -807,6 +816,8 @@ export default function HomePage() {
           </span>
         </div>
       </Section>
+
+
 
       <NextPageLink href={routes.product} label="The product" />
     </>

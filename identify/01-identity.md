@@ -1,6 +1,6 @@
 # 01 — Identity
 
-**v2.1 — rewritten 2026-09-08 for the sales pivot; coherence pass same day. Locked as the v2 baseline.** Every worked lead count in this doc is *illustrative*.
+**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: the seller-supplied (processor) data flow named in "what we are not". Locked as the v2 baseline.** Every worked lead count in this doc is *illustrative*.
 
 ## What Phiuto is
 

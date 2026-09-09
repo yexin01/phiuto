@@ -1,6 +1,6 @@
 # 06 — Roadmap, Validation & Open Questions
 
-**v2.1 — rewritten 2026-09-08 for the sales pivot; coherence pass same day.** Living doc — update it freely and bump the version. When reality contradicts a plan, update this file *before* updating the pitch.
+**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: Phase 0 restated as AP1's scope; team-slide status and the `12` §6.5 pointer corrected.** Living doc — update it freely and bump the version. When reality contradicts a plan, update this file *before* updating the pitch.
 
 ## Geographic sequencing: Sweden first
 
@@ -55,7 +55,7 @@ The five bets stated in `02-product.md`, each mapped to an experiment in `08` an
 ## Phased plan
 
 **Phase 0 — Prove the loop (now)**
-One canonical goal *shape* (defined in `08`), in Sweden, over a hand-curated set of public sources, exercised with briefs from at least two sectors. End to end: scouting interview → editable plan → search → company and person resolution (profiles confirm, never discover) → signals → verification → evaluation → delivery with provenance and a role re-check → a pipeline table where the seller marks outcomes, with an opener draft per lead. Sheet and JSON export. Success = the loop completes without human rescue, and a real seller marks most of the leads as ones they'd contact.
+One canonical goal *shape* (defined in `08`; the same scope `13` calls AP1), in Sweden, over a two-layer source registry — shared sources plus the tenant's own — with bounded exploration only where the curated layers leave a deficit. Exercised with briefs from at least two sectors. End to end: seller material → derived Product Model → reflection → interview → plan with a real-numbers preview, editable → search → company and person resolution (profiles confirm, never discover) → signals → verification → evaluation → delivery with provenance and a conditional role re-check → a pipeline table of lead dossiers with confidence, gaps, routing and the visible rejected set, where the seller marks outcomes, with an opener draft per lead, plus one tailored analytics view. Sheet and JSON export. Success = the loop completes without human rescue, and a real seller marks most of the leads as ones they'd contact.
 
 **Phase 1 — Design partners and the working surface**
 3–5 small sales teams with a recurring outbound need, across at least two sectors, running searches repeatedly. The suite becomes a working surface: stages, notes, follow-up drafts the seller approves, re-checks before contact, "what's working." Instrument everything in the metrics table. Success = they run a second search unprompted, work the leads in Phiuto, and would pay.

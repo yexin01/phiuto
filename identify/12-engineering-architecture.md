@@ -1,6 +1,6 @@
 # 12 — Engineering Architecture
 
-**v1.3 — living doc. Rewritten 2026-09-08 for the sales pivot; two coherence passes and one engineering review the same day (changelog at the end).** This is the buildable counterpart to `03-architecture.md`. `03` says what the system *is*; this doc says how the pipeline is *organised in code* — modules, data contracts, state machines, execution model — concretely for the first build (AP1, per `13`), with the growth path to the target system. It must never contradict `03`; where it refines `03`, it says so. Backend language is Python; store is Postgres. Every worked lead count in this doc is *illustrative*.
+**v1.4 — living doc. Rewritten 2026-09-08 for the sales pivot; two coherence passes and one engineering review the same day (changelog at the end); v1.4 2026-09-09, set-wide coherence pass.** This is the buildable counterpart to `03-architecture.md`. `03` says what the system *is*; this doc says how the pipeline is *organised in code* — modules, data contracts, state machines, execution model — concretely for the first build (AP1, per `13`), with the growth path to the target system. It must never contradict `03`; where it refines `03`, it says so. Backend language is Python; store is Postgres. Every worked lead count in this doc is *illustrative*.
 
 **Vocabulary:** `03`'s *scouting agent* is the **scout** (or *compiler*) here; `03`'s *acquisition swarm* is the **connectors + task runner**. Phases are as locked in `08`: Phase 0–1 public sources only; Phase 2 seller-connected tools; Phase 3 commercial data. The build brief `13` calls the first build **AP1** = docs Phase 0 + the fundraising demo.
 
@@ -117,7 +117,7 @@ A professional network is admitted only as a public-page source with `role: conf
 **TenantSource (tenant layer)** — immutable versions in a table. `tenant_source_id · version · tenant_id · created_by · descriptor (same shape as above, restricted: kind ∈ {data, manual}, no credentials) · checks { robots_ok, terms_lookup, licence_flags (conservative defaults), personal_data_class (sample-based, via seam 2 on a bounded sample), fetched_at } · state (pending_checks | active | blocked(reason)) · supersedes`
 Precedence: a tenant source naming a domain already covered by a shared `domain_class` descriptor inherits the shared licence stance and adds only its `provides` and priority. Tenant sources and anything found through them never enter shared memory.
 
-**Capability ↔ task ↔ source map** (the registry's index; this table is the canonical capability vocabulary — `13` §4 points here):
+**Capability ↔ task ↔ source map** (the registry's index. This table is the **implemented** vocabulary — what AP1 binds to a task kind and a source. The **design** catalogue, including capabilities not yet bound here, is `14` §3; `14` §12 lists the gap. `13` §4 points here for what is built.):
 
 | Capability | Task kind | Backing |
 |---|---|---|

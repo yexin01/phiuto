@@ -1,6 +1,6 @@
 # 03 — Architecture
 
-**v2.1 — rewritten 2026-09-08 for the sales pivot; coherence pass same day.** This is the target architecture, not the build order — see "Build-order implication" at the end and the Phase 0 spec in `08-north-star.md`. The buildable counterpart is `12-engineering-architecture.md`.
+**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: constraint 8 amended for the seller-supplied (processor) flow.** This is the target architecture, not the build order — see "Build-order implication" at the end and the Phase 0 spec in `08-north-star.md`. The buildable counterpart is `12-engineering-architecture.md`.
 
 > The agents are not the product. The product is the coordinated system that drives them toward a sales objective — and learns the seller along the way.
 

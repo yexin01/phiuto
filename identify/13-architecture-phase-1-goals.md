@@ -1,8 +1,8 @@
 # 13 — Architecture Phase 1: Goals, Decisions, Scope
 
-**v0.3 — 2026-09-08. Living doc.** The brief for the first real build (AP1). It turns the target architecture (`03`) and the engineering spec (`12`) into a scoped, dated set of goals for a 2–3 engineer team, with the kickoff decisions recorded so they don't get re-argued. It does not replace `12` — engineers build from `12`; this doc says what gets built, in what order, to what standard, and why.
+**v0.4 — 2026-09-09. Living doc.** (v0.3 2026-09-08.) The brief for the first real build (AP1). It turns the target architecture (`03`) and the engineering spec (`12`) into a scoped, dated set of goals for a 2–3 engineer team, with the kickoff decisions recorded so they don't get re-argued. It does not replace `12` — engineers build from `12`; this doc says what gets built, in what order, to what standard, and why.
 
-**v0.3** applies an independent engineering review (29 findings, 5 blockers — summarised in §0.2) and the founder's decisions on the six questions it raised. Horizon extended to ~18–20 weeks; nothing cut.
+**v0.3** applies an independent engineering review (29 findings, 6 blockers — summarised in §0.2) and the founder's decisions on the six questions it raised. Horizon extended to ~18–20 weeks; nothing cut.
 
 **Naming:** AP1 = docs Phase 0 (prove the loop) + the fundraising demo. Not docs Phase 1 (design partners).
 
@@ -205,3 +205,4 @@ Folded into `12` v1.3. Remaining: `02` (material/curation/opinion slots; seed mo
 | 2026-09-08 | 0.1 | Created from the architecture kickoff Q&A. |
 | 2026-09-08 | 0.2 | Product review: co-curated search, tailored analytics, product → leads → customer-success arc; web app raised in priority; risk register. |
 | 2026-09-08 | 0.3 | Engineering review applied (§0.2) with `12` v1.3; decisions: non-EU model endpoints under DPA, seller lists may include people (Phiuto as processor), warm cache disclosed in the demo, audits off-path, register evaluated in M0, horizon ~18–20 weeks with nothing cut. Goals renumbered (G8 security floor, G12 operability added); envelope section rebuilt around the critical path; exploration contract made enforceable; milestones re-cut; risks updated. |
+| 2026-09-09 | 0.4 | Set-wide coherence pass. Added §13 (constraint→enforcement table and the ADR register discipline), carried over from the withdrawn pre-pivot backend spec before archiving it. Blocker count corrected to six, per `12`'s enumerated changelog. `08` now states Phase 0 = AP1's scope; the two open reconciliations this doc still owes are recorded there — a second sector's brief, and what happens when pooled accuracy falls below the bar. |

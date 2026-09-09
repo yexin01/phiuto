@@ -1,6 +1,6 @@
 # 07 — Investor Pitch Deck
 
-**Version:** v2.1 — rewritten 2026-09-08 for the sales pivot; coherence pass same day
+**Version:** v2.2 — 2026-09-09; rewritten 2026-09-08 for the sales pivot, coherence pass same day (v2.1). v2.2: annex A6 gained the seller-supplied (processor) flow
 **Market figures:** none yet. The previous evidence base was built for a different wedge and is superseded. No market number goes on a slide until the new `09-market-research.md` exists — the problem slide uses the seller's own numbers instead, which is stronger anyway.
 **Worked numbers:** every lead count in this document — slides, annexes and presentation notes — is *illustrative* and labelled as such. Replace with measured results from Phase 0 the moment they exist.
 **Structure:** 12-slide main deck + 7 annexes

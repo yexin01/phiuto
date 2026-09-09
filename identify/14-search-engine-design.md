@@ -1,6 +1,6 @@
 # 14 — The Personalised Search Engine: Design
 
-**v0.1 — 2026-09-08. Living doc.** `12` says how the machine is built; `13` says what gets built first. This doc says **what the machine actually does** — the tools it needs, the pipeline shapes it can compose, how it works *with* a sales team rather than for them, and how a lead is presented so a seller can act on it in thirty seconds. It is the design behind `02-product.md`'s loop, at the level an engineer or a designer can build from.
+**v0.2 — 2026-09-09. Living doc.** (v0.1 2026-09-08; v0.2 renumbered the archetypes `AR1`–`AR7` to stop colliding with `02`/`12`'s rungs A–D, fixed the §7 heading level, and split the capability vocabulary: `12` holds what is *implemented*, §3 here holds the *design*.) `12` says how the machine is built; `13` says what gets built first. This doc says **what the machine actually does** — the tools it needs, the pipeline shapes it can compose, how it works *with* a sales team rather than for them, and how a lead is presented so a seller can act on it in thirty seconds. It is the design behind `02-product.md`'s loop, at the level an engineer or a designer can build from.
 
 Everything here is per-tenant unless marked shared. Phase labels follow `08`/`13`: **AP1** = the first build; **P1/P2/P3** = docs Phases 1–3.
 
@@ -165,15 +165,17 @@ A plan is not a fixed pipeline and not an improvising agent. It is **one or two 
 
 ### 4.1 The seven seed archetypes
 
+*Archetypes are numbered `AR1`–`AR7`, deliberately **not** lettered: `02` and `12` already use rungs **A–D** (seed / find people / signals / verify) for a different thing, and an archetype is not a rung. One archetype composes into several rungs; the qualification spine in §4.2 is what fills rungs B–D.*
+
 | # | Archetype | Shape | Use when | Yield / risk |
 |---|---|---|---|---|
-| **A** | **Enumerate → Qualify** | Register enumeration → cheap structured filters → enrich survivors | The ICP is expressible in structured attributes (sector, size, region, legal scope) | High recall, low precision; cheapest seed; the default in Sweden |
-| **B** | **Seed → Lookalike** | Customers/won deals → similarity on sector, size, region, signal profile → rank | The seller has traction but can't articulate the ICP | Precision follows the seed's quality; explainable, not a black box |
-| **C** | **Signal-first** | Events (job posts, tenders, funding, regulation, launches) → resolve to companies → qualify | Timing matters more than fit; "who is in market now" | Small, hot sets; the highest reply rates; naturally recurring |
-| **D** | **List → Enrich** | Seller's list → resolve → qualify → find people | The seller already has targets and wants them worked properly | Zero discovery cost; the fastest first value |
-| **E** | **Graph walk** | Known customer/company → partners, integrations, case-study subjects, suppliers, portfolio → related companies | Ecosystem-shaped markets; "who else is in this orbit" | Great precision; depth-limited or it explodes; needs a stop rule |
-| **F** | **Person-first** | People (speakers, authors, community members in a function) → their company → qualify | The persona is more findable than the company | **Legally the most delicate.** Gated: only from sources whose terms permit and where the person is professionally public in that capacity. Off by default |
-| **G** | **Watch** | A standing universe → periodic diff → alert on change | Continuous coverage; customer success; competitive monitoring | Not a search; a subscription. P1 |
+| **AR1** | **Enumerate → Qualify** | Register enumeration → cheap structured filters → enrich survivors | The ICP is expressible in structured attributes (sector, size, region, legal scope) | High recall, low precision; cheapest seed; the default in Sweden |
+| **AR2** | **Seed → Lookalike** | Customers/won deals → similarity on sector, size, region, signal profile → rank | The seller has traction but can't articulate the ICP | Precision follows the seed's quality; explainable, not a black box |
+| **AR3** | **Signal-first** | Events (job posts, tenders, funding, regulation, launches) → resolve to companies → qualify | Timing matters more than fit; "who is in market now" | Small, hot sets; the highest reply rates; naturally recurring |
+| **AR4** | **List → Enrich** | Seller's list → resolve → qualify → find people | The seller already has targets and wants them worked properly | Zero discovery cost; the fastest first value |
+| **AR5** | **Graph walk** | Known customer/company → partners, integrations, case-study subjects, suppliers, portfolio → related companies | Ecosystem-shaped markets; "who else is in this orbit" | Great precision; depth-limited or it explodes; needs a stop rule |
+| **AR6** | **Person-first** | People (speakers, authors, community members in a function) → their company → qualify | The persona is more findable than the company | **Legally the most delicate.** Gated: only from sources whose terms permit and where the person is professionally public in that capacity. Off by default |
+| **AR7** | **Watch** | A standing universe → periodic diff → alert on change | Continuous coverage; customer success; competitive monitoring | Not a search; a subscription. P1 |
 
 ### 4.2 The qualification spine (shared by all archetypes)
 
@@ -262,7 +264,7 @@ This is the difference between a system that feels like a colleague and one that
 
 A run **never stalls on a human** except at a real boundary. Everything else is offered, batched, and skippable.
 
-### 7. What Phiuto must find out, and how
+## 7. What Phiuto must find out, and how
 
 The information model behind the questions. Each item lists where it comes from *first* — asking is the last resort.
 
@@ -385,11 +387,11 @@ A seller's advantage compounds inside their tenant; the engine's competence comp
 
 ## 11. Phasing
 
-**AP1 (the demo):** loop 1 with website + document ingestion and the reflection step; archetypes **A, B, D** plus **C** as an ordering weight; the qualification spine per company; plan preview; the full Lead Dossier with three-dial confidence, rejected set, and routing; outcome marks; the analytics compiler; hypothesis support.
+**AP1 (the demo):** loop 1 with website + document ingestion and the reflection step; archetypes **AR1, AR2, AR4** plus **AR3** as an ordering weight; the qualification spine per company; plan preview; the full Lead Dossier with three-dial confidence, rejected set, and routing; outcome marks; the analytics compiler; hypothesis support.
 
-**P1:** watch goals and diffs; archetypes **E** and **G**; `person.recheck`; signal-response time series; the working surface (stages, notes, follow-up drafts); tender and financial signals.
+**P1:** watch goals and diffs; archetypes **AR5** and **AR7**; `person.recheck`; signal-response time series; the working surface (stages, notes, follow-up drafts); tender and financial signals.
 
-**P2:** connected tier — CRM and inbox replace uploads and self-report; account-intelligence template; archetype **F** only if a reviewed legal basis exists.
+**P2:** connected tier — CRM and inbox replace uploads and self-report; account-intelligence template; archetype **AR6** only if a reviewed legal basis exists.
 
 **P3:** commercial data behind the taint gate; customer-success template with health and renewal signals; cohort and benchmark analytics where the data honestly supports them.
 
@@ -404,7 +406,7 @@ A seller's advantage compounds inside their tenant; the engine's competence comp
 
 ## 13. Open decisions (founder)
 
-1. **Archetype F (person-first)** — in the library at all, or excluded until a reviewed basis exists? Recommendation: excluded from AP1, designed for.
+1. **Archetype AR6 (person-first)** — in the library at all, or excluded until a reviewed basis exists? Recommendation: excluded from AP1, designed for.
 2. **Capacity as a required input** — ask every seller, or optional? It changes routing from advice into a weekly plan; recommendation: ask, one question, default 20.
 3. **Does the seller act inside Phiuto or export?** Routing is more useful if the board is where they work; `13` defers integrations, so AP1 is board + export. Confirm that's the demo story.
 4. **Confidence floor for automation** — a product default (recommendation: 0.8 on person identification) or per-tenant from the start?

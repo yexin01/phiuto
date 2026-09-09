@@ -1,6 +1,6 @@
 # 02 — Product
 
-**v2.1 — rewritten 2026-09-08 for the sales pivot; coherence pass same day.** The loop and its guarantees below are the product's identity; the first implementation is specified in `08-north-star.md`. Every worked number in this doc is *illustrative* unless stated otherwise.
+**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: Phase 0 suite and access tiers reconciled with `08`/`13`/`14`.** The loop and its guarantees below are the product's identity; the first implementation is specified in `08-north-star.md`. Every worked number in this doc is *illustrative* unless stated otherwise.
 
 ## The loop
 
@@ -123,7 +123,7 @@ Each attempt writes back into memory: what the source yielded for this kind of t
 
 For every goal, Phiuto evaluates paths across three tiers:
 
-**Public / free** (Phase 0–1) — company registers, company websites, news, job boards, published reports, filings, open datasets; publicly visible professional profiles read within platform terms to confirm roles
+**Public / free** (Phase 0–1) — company registers, company websites, news, job boards, published reports, filings, open datasets; publicly visible professional profiles read within platform terms to confirm roles. Alongside it, **the seller's own uploaded material** (site, documents, lists — which may name people, processed under the seller's basis) is available from Phase 0; *connected* tools are not
 **Seller-connected** (Phase 2) — the seller's CRM, inbox and calendar (for exclusions, history and outcomes), and the seller's own accounts on professional networks with explicit consent and within those platforms' terms
 **Commercial** (Phase 3) — licensed B2B contact and firmographic data, intent data
 
@@ -153,7 +153,7 @@ The whole set is available as a Phiuto pipeline view, a spreadsheet or JSON (Pha
 
 The search is the wedge; the suite is the retention. It arrives in two steps.
 
-**Phase 0 — outcome marks and the opener draft.** Leads sit in a pipeline table with their opener drafts; the seller marks each one *contact* or *skip*, and later *replied*, *meeting*, *opportunity*, *won* or *lost*. Every mark is an observation about *what a good lead looks like for this seller*. That is the whole suite in Phase 0, and it is enough to run experiment E4.
+**Phase 0 — the dossier, outcome marks and the opener draft.** Leads sit in a pipeline table with their opener drafts; the seller marks each one *contact* or *skip*, and later *replied*, *meeting*, *opportunity*, *won* or *lost*. Every mark is an observation about *what a good lead looks like for this seller*. Alongside them the seller gets the rejected set, a routing recommendation per lead, and one tailored analytics view they ask for in their own words (`14` §8, §11). That is the whole suite in Phase 0, and it is enough to run experiment E4.
 
 **Phase 1 onward — the working surface.**
 - **Pipeline** — seller-defined stages (default: new → contacted → replied → meeting → opportunity → won / lost / skipped).

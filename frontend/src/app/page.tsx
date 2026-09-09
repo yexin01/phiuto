@@ -1,6 +1,4 @@
 import Link from "next/link";
-import { HomeSourceGraph } from "@/components/SourceGraph";
-import { HowItWorksLoop } from "@/components/HowItWorksLoop";
 import { Kicker, Section } from "@/components/Section";
 import { LogoMark } from "@/components/Logo";
 import { NextPageLink } from "@/components/NextPageLink";
@@ -8,7 +6,7 @@ import { OutputViews } from "@/components/OutputViews";
 import { PlanModeDemo } from "@/components/PlanModeDemo";
 import { ResultStats } from "@/components/ResultStats";
 import { SourcesMarquee } from "@/components/SourcesMarquee";
-import { CTA_LABEL, routes } from "@/lib/site";
+import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
 
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
@@ -16,64 +14,31 @@ const INK = "#201e1d";
 /** Who this is built for, as the hero states it. */
 const AUDIENCES = ["B2B sales", "GTM & revenue teams", "Agencies", "Founder-led sales"];
 
-/** The work a seller does by hand before a conversation ever starts. */
-const BY_HAND = [
-  { term: "Targeting", gloss: "which companies actually fit what you sell" },
-  { term: "Listing", gloss: "built by hand, or bought stale" },
-  { term: "The person", gloss: "who inside the company owns the problem" },
-  { term: "Qualifying", gloss: "is there any reason to call them now" },
-  { term: "Opening", gloss: "something true to say in the first line" },
-];
-
-/** Why the search is curated around one business rather than filled in from a template. */
-const YOURS = [
-  {
-    n: "01",
-    title: "The search is designed with you",
-    body: "We interview you first, then propose the plan — sources, order, expected yield, cost. Bring your own list, your own target accounts, your own hunches and we follow them. Bring nothing and we propose the whole thing. You edit either way.",
-  },
-  {
-    n: "02",
-    title: "Your leads, your criteria",
-    body: "Fit is defined by you, not by whatever the database happens to filter on. Exclusions, competitors, personas and the freshness bar are yours — and the leads come back measured against them, not against a generic score.",
-  },
-  {
-    n: "03",
-    title: "Analytics on your data, not a dashboard",
-    body: "Which segments, signals and personas actually convert to meetings — for you, with sample sizes shown, tracked as a trend rather than a snapshot. Reported in the units you already manage: conversations per week, hours back, cost per qualified lead.",
-  },
-];
-
-/** What the system does between the brief and the pipeline. */
+/**
+ * How it works, in three steps.
+ *
+ * The system actually runs seven — understand, plan, execute, verify, evaluate,
+ * re-plan, deliver. A stranger reading a home page does not need seven, so they
+ * are collapsed into the three the reader lives through, with the re-plan clause
+ * kept inside step three: the refusal is the brand, and quietly dropping it to
+ * make the pitch cleaner would be the one compression that costs something.
+ * The full sequence is on the product page.
+ */
 const STEPS = [
   {
-    term: "Understands",
-    gloss: "interviews you until its assumptions about your business are resolved",
-  },
-  {
-    term: "Plans",
+    term: "Brief the scout",
     gloss:
-      "proposes a search you edit and approve — sources, expected yield and cost, before anything is spent",
+      "You describe what you sell and who buys it. It interviews you until its assumptions about your business are resolved.",
   },
   {
-    term: "Executes",
-    gloss: "a swarm of agents searches public sources for the companies and the people",
-  },
-  { term: "Verifies", gloss: "cross-checks every material claim against an independent source" },
-  {
-    term: "Evaluates",
-    gloss: "measures the leads against the goal: fit, person, signal, confidence",
-  },
-  {
-    term: "Re-plans",
+    term: "Approve the plan",
     gloss:
-      "changes strategy when the goal is not yet satisfied — or says honestly why it can't be",
-    accent: true,
+      "It proposes a search you edit and approve — sources, expected yield and cost, shown before anything is spent.",
   },
   {
-    term: "Delivers & learns",
+    term: "Work the pipeline",
     gloss:
-      "a pipeline of people worth talking to — and what happens next feeds the next search",
+      "Agents search public sources for the companies and the people, and cross-check every material claim against an independent source. You get a pipeline of people worth talking to — and when the goal cannot be met, it says so.",
   },
 ];
 
@@ -153,16 +118,22 @@ export default function HomePage() {
               pipeline — and stay with you from first contact to customer success.
             </p>
             <div data-reveal="3" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-              <Link
-                href={routes.waitlist}
+              <a
+                href={LINKEDIN_URL}
+                target="_blank"
+                rel="noopener"
                 className="btn btn-accent"
                 style={{ fontSize: 16, padding: "14px 26px" }}
               >
-                {CTA_LABEL}
-              </Link>
-              <a href="#how" className="btn btn-outline" style={{ fontSize: 16, padding: "14px 26px" }}>
-                See how it works
+                {CONTACT_LABEL}
               </a>
+              <Link
+                href={routes.product}
+                className="btn btn-outline"
+                style={{ fontSize: 16, padding: "14px 26px" }}
+              >
+                See the product
+              </Link>
             </div>
             <div
               data-reveal="3"
@@ -186,8 +157,8 @@ export default function HomePage() {
               data-reveal="3"
               style={{ marginTop: 16, fontSize: 14.5, color: "rgba(32,30,29,0.55)" }}
             >
-              Built and proven first with small sales teams in Sweden — onboarding 3–5 design
-              partners now.
+              Built first with small sales teams in Sweden. Early, and plain about what it will not
+              do.
             </div>
           </div>
 
@@ -225,49 +196,16 @@ export default function HomePage() {
             alignItems: "start",
           }}
         >
-          <div>
-            <p
-              style={{
-                fontSize: 19,
-                lineHeight: 1.55,
-                margin: "0 0 20px",
-                color: "rgba(32,30,29,0.8)",
-              }}
-            >
-              A B2B seller at a small company does the work before the conversation by hand: decide
-              who to target, build the list, find the actual person, check they are still relevant,
-              read enough to open well.
-            </p>
-            <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
-              The tools that exist assume the seller already knows the answer. Databases sell a
-              filter. Workflow builders need someone to wire them up. Outreach tools send more
-              messages to the same bad list.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {BY_HAND.map((r, i) => (
-              <div
-                key={r.term}
-                data-stack-sm
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "140px 1fr",
-                  gap: 20,
-                  alignItems: "baseline",
-                  padding: "14px 0",
-                  borderTop:
-                    i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
-                  ...(i === BY_HAND.length - 1
-                    ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
-                    : null),
-                }}
-              >
-                <span style={{ fontSize: 18, fontWeight: 800 }}>{r.term}</span>
-                <span style={{ fontSize: 15, color: "rgba(32,30,29,0.55)" }}>{r.gloss}</span>
-              </div>
-            ))}
-          </div>
+          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            A B2B seller at a small company does the work before the conversation by hand: decide
+            who to target, build the list, find the actual person, check they are still relevant,
+            read enough to open well.
+          </p>
+          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+            The tools that exist assume the seller already knows the answer. Databases sell a
+            filter. Workflow builders need someone to wire them up. Outreach tools send more
+            messages to the same bad list.
+          </p>
         </div>
 
         <p
@@ -283,113 +221,6 @@ export default function HomePage() {
         >
           The list is the problem. Everyone else is selling a faster way to send to it.
         </p>
-      </Section>
-
-      {/* ── Built around your pipeline ─────────────────────────────────── */}
-      <Section id="yours" label="Built around you">
-        <Kicker>Built around your pipeline</Kicker>
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(34px,4.5vw,54px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.06,
-            margin: "0 0 20px",
-            maxWidth: 900,
-          }}
-        >
-          Not a tool you configure. A search built with you.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: "0 0 48px",
-            maxWidth: 820,
-            color: "rgba(32,30,29,0.75)",
-          }}
-        >
-          Every sales team sells something different to someone different. So the search
-          architecture isn&#39;t a template you fill in — it is curated around your offer, your
-          ICP, your exclusions and your definition of a good lead, and it sharpens every time you
-          tell us what happened.
-        </p>
-
-        <div
-          data-reveal="3"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))",
-            gap: 8,
-            margin: "0 0 40px",
-          }}
-        >
-          {YOURS.map((c) => (
-            <div
-              key={c.n}
-              data-reveal="auto"
-              style={{
-                border: "1px solid rgba(32,30,29,0.4)",
-                padding: "28px 26px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.12em", color: ACCENT }}>
-                {c.n}
-              </span>
-              <span
-                style={{
-                  fontSize: 21,
-                  fontWeight: 800,
-                  letterSpacing: "-0.01em",
-                  lineHeight: 1.2,
-                }}
-              >
-                {c.title}
-              </span>
-              <span style={{ fontSize: 15.5, lineHeight: 1.55, color: "rgba(32,30,29,0.75)" }}>
-                {c.body}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div
-          data-reveal="0"
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "12px 18px",
-            borderTop: "2px solid rgba(32,30,29,0.4)",
-            padding: "24px 0 0",
-          }}
-        >
-          <span
-            style={{
-              fontSize: 13,
-              fontWeight: 800,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              color: "rgba(32,30,29,0.55)",
-            }}
-          >
-            One system, end to end
-          </span>
-          <span
-            style={{
-              fontSize: "clamp(20px,2.4vw,28px)",
-              fontWeight: 800,
-              letterSpacing: "-0.01em",
-            }}
-          >
-            Your product → the right leads → the meeting → the win → customer success
-          </span>
-        </div>
       </Section>
 
       {/* ── How it works ───────────────────────────────────────────────── */}
@@ -418,7 +249,7 @@ export default function HomePage() {
             color: "rgba(32,30,29,0.62)",
           }}
         >
-          A goal-driven multi-agent system for sales.
+          Three steps. Nothing runs until you approve it.
         </p>
 
         <div data-reveal="3" style={{ display: "flex", flexDirection: "column" }}>
@@ -432,7 +263,7 @@ export default function HomePage() {
                 gridTemplateColumns: "minmax(150px,260px) 1fr",
                 gap: 24,
                 alignItems: "baseline",
-                padding: "16px 0",
+                padding: "22px 0",
                 borderTop:
                   i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
                 ...(i === STEPS.length - 1
@@ -446,206 +277,34 @@ export default function HomePage() {
                   fontWeight: 800,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",
-                  ...(c.accent ? { color: ACCENT } : null),
                 }}
               >
                 {c.term}
               </span>
-              <span style={{ fontSize: 18, color: "rgba(32,30,29,0.72)" }}>{c.gloss}</span>
+              <span style={{ fontSize: 18, lineHeight: 1.5, color: "rgba(32,30,29,0.72)" }}>
+                {c.gloss}
+              </span>
             </div>
           ))}
         </div>
 
-        <HowItWorksLoop />
-
-        {/* the week, before and after */}
-        <div
-          data-cols
+        <p
           data-reveal="0"
           style={{
-            display: "grid",
-            gridTemplateColumns: "1fr auto 1fr",
-            alignItems: "stretch",
-            margin: "64px 0 0",
-            maxWidth: 1080,
-            gap: 0,
+            fontSize: 17,
+            lineHeight: 1.55,
+            margin: "28px 0 0",
+            maxWidth: 780,
+            color: "rgba(32,30,29,0.6)",
           }}
         >
-          <div
-            style={{
-              border: "1px solid rgba(32,30,29,0.4)",
-              padding: "26px 30px",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-            }}
-          >
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: "rgba(32,30,29,0.5)",
-                margin: "0 0 12px",
-              }}
-            >
-              Today
-            </div>
-            <div
-              style={{
-                fontSize: "clamp(40px,4.2vw,58px)",
-                fontWeight: 800,
-                letterSpacing: "-0.02em",
-                lineHeight: 1,
-                color: "rgba(32,30,29,0.5)",
-              }}
-            >
-              Most of the week
-            </div>
-            <p
-              style={{
-                fontSize: 15,
-                lineHeight: 1.5,
-                color: "rgba(32,30,29,0.6)",
-                margin: "12px 0 0",
-              }}
-            >
-              not selling — building the list, hunting for the person, checking relevance, guessing
-              an angle
-            </p>
-          </div>
-
-          <div data-hide-sm style={{ display: "flex", alignItems: "center", padding: "0 20px" }}>
-            <span style={{ fontSize: 30, fontWeight: 800, color: ACCENT }}>→</span>
-          </div>
-
-          <div
-            style={{
-              border: `2px solid ${ACCENT}`,
-              background: "#fff2ef",
-              padding: "26px 30px",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-            }}
-          >
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: ACCENT,
-                margin: "0 0 12px",
-              }}
-            >
-              With Phiuto
-            </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-              <span
-                style={{
-                  fontSize: "clamp(40px,4.2vw,58px)",
-                  fontWeight: 800,
-                  letterSpacing: "-0.02em",
-                  lineHeight: 1,
-                }}
-              >
-                Minutes
-              </span>
-              <span style={{ fontSize: 15, color: "rgba(32,30,29,0.65)" }}>
-                to an approved plan, with cost and expected yield shown
-              </span>
-            </div>
-            <div
-              style={{
-                height: 1,
-                background: "rgba(32,30,29,0.2)",
-                alignSelf: "stretch",
-                margin: "16px 0",
-              }}
-            />
-            <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
-              <span
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  letterSpacing: "-0.01em",
-                  lineHeight: 1,
-                }}
-              >
-                Hours
-              </span>
-              <span style={{ fontSize: 15, color: "rgba(32,30,29,0.65)" }}>
-                to a pipeline of verified people, with the reason to call
-              </span>
-            </div>
-          </div>
-        </div>
-      </Section>
-
-      {/* ── Under the hood ─────────────────────────────────────────────── */}
-      <Section id="graph" label="Live graph">
-        <div
-          data-cols
-          style={{
-            display: "grid",
-            gridTemplateColumns: "5fr 7fr",
-            gap: 48,
-            alignItems: "center",
-          }}
-        >
-          <div>
-            <Kicker>Under the hood</Kicker>
-            <h2
-              data-reveal="1"
-              style={{
-                fontSize: "clamp(32px,4vw,48px)",
-                fontWeight: 800,
-                letterSpacing: "-0.02em",
-                lineHeight: 1.06,
-                margin: "0 0 18px",
-              }}
-            >
-              Agents exploring the source territory. Right now.
-            </h2>
-            <p
-              data-reveal="2"
-              style={{
-                fontSize: 17.5,
-                lineHeight: 1.55,
-                color: "rgba(32,30,29,0.75)",
-                margin: "0 0 14px",
-              }}
-            >
-              Every source we touch becomes a node in a graph our agents traverse in parallel — a
-              team page that names the right person turns red, a dead end gets mapped so no agent
-              wastes time there twice.
-            </p>
-            <p
-              data-reveal="2"
-              style={{
-                fontSize: 17.5,
-                lineHeight: 1.55,
-                color: "rgba(32,30,29,0.75)",
-                margin: "0 0 26px",
-              }}
-            >
-              Every run leaves the map smarter, and every outcome you mark sharpens the model of
-              your business. That is the moat.
-            </p>
-            <Link
-              data-reveal="3"
-              href={`${routes.product}#pipeline`}
-              className="btn btn-ink-outline"
-              style={{ gap: 10, fontSize: 16, padding: "12px 22px" }}
-            >
-              See the pipeline and the analytics →
-            </Link>
-          </div>
-
-          <HomeSourceGraph />
-        </div>
+          The whole sequence — how the plan is chosen, what the agents actually do, and where the
+          data comes from — is on{" "}
+          <Link href={routes.product} className="link-accent-hover" style={{ color: INK }}>
+            the product page
+          </Link>
+          .
+        </p>
       </Section>
 
       {/* ── What you get ───────────────────────────────────────────────── */}
@@ -675,9 +334,8 @@ export default function HomePage() {
           }}
         >
           What the €0 demo run above hands back: qualified leads gathered over free public routes —
-          the company, the person who owns the problem, the signal that makes now the moment, and an
-          honest account of the ones we could not complete. Hours of research back, and a reason to
-          call attached to every name.
+          the company, the person who owns the problem, the signal that makes now the moment, and
+          the evidence behind each one. Plus an honest account of the ones we could not complete.
         </p>
 
         <ResultStats />
@@ -699,10 +357,10 @@ export default function HomePage() {
         </p>
       </Section>
 
-      {/* ── Early access — the red poster field ────────────────────────── */}
+      {/* ── Get in touch — the red poster field ────────────────────────── */}
       <Section
-        id="access"
-        label="Early access"
+        id="contact"
+        label="Get in touch"
         rule={false}
         background={ACCENT}
         color="#f3f2f2"
@@ -719,7 +377,7 @@ export default function HomePage() {
             maxWidth: 1000,
           }}
         >
-          Ready for the most powerful tool a seller can have?
+          Tell us what you sell and who you sell to.
         </h2>
         <p
           data-reveal="2"
@@ -731,23 +389,24 @@ export default function HomePage() {
             color: "rgba(243,242,242,0.85)",
           }}
         >
-          We are onboarding a small number of design partners: small sales teams in Sweden — B2B
-          sales, GTM teams, agencies, founder-led sales.
+          We are early, and working with a small number of teams first — B2B sales, GTM and revenue
+          teams, agencies, founder-led sales.
         </p>
         <div
           data-reveal="3"
           style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}
         >
-          <Link
-            href={routes.waitlist}
+          <a
+            href={LINKEDIN_URL}
+            target="_blank"
+            rel="noopener"
             className="btn btn-ink"
             style={{ fontSize: 16, padding: "15px 28px" }}
           >
-            {CTA_LABEL}
-          </Link>
+            {CONTACT_LABEL}
+          </a>
           <span style={{ fontSize: 15, color: "rgba(243,242,242,0.8)" }}>
-            Two minutes — tell us what you sell and who you sell to. We build the first search with
-            you.
+            Message the founder on LinkedIn. We build the first search with you.
           </span>
         </div>
 

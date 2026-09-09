@@ -21,10 +21,6 @@ export const siteUrl =
 export const routes = {
   home: "/",
   product: "/product",
-  company: "/company",
-  investors: "/investors",
-  waitlist: "/waitlist",
-  identity: "/identity",
 } as const;
 
 export type NavItem = { label: string; href: string };
@@ -32,89 +28,42 @@ export type NavItem = { label: string; href: string };
 export const navItems: NavItem[] = [
   { label: "Home", href: routes.home },
   { label: "Product", href: routes.product },
-  { label: "Company", href: routes.company },
-  { label: "Investors", href: routes.investors },
 ];
 
-export const CTA_LABEL = "Become a design partner";
-
-/** The founder's LinkedIn — the primary "reach us" route across the site. */
+/** The founder's LinkedIn — the only place the site asks anyone to go. */
 export const LINKEDIN_URL = "https://www.linkedin.com/in/yexin01";
 export const CONTACT_LABEL = "Get in touch";
-
-/**
- * Where a waitlist application goes when the API cannot take it. Used only to build
- * the mailto: escape hatch in WaitlistForm's error state, so it ships in the client
- * bundle and is therefore harvestable — swap it for a forwarding address on the
- * domain when one exists. WAITLIST_NOTIFY_TO on the server is set separately.
- */
-export const CONTACT_EMAIL = "yexin@outlook.it";
 
 export const TAGLINE_A = "Every seller deserves a scout.";
 export const TAGLINE_B = "Stop building lists. Start booking meetings.";
 
+/**
+ * Two pages means the old five-column sitemap footer was mostly pointing at
+ * itself. What is left is the two routes, the section anchors worth deep-
+ * linking, and the one way to reach us.
+ */
 export const footerColumns: { title: string; links: (NavItem & { external?: boolean })[] }[] = [
+  {
+    title: "Site",
+    links: [
+      { label: "Home", href: routes.home },
+      { label: "Product", href: routes.product },
+    ],
+  },
   {
     title: "Product",
     links: [
       { label: "How it works", href: `${routes.home}#how` },
-      { label: "Plan Mode", href: `${routes.product}#plan` },
       { label: "The pipeline", href: `${routes.product}#pipeline` },
       { label: "The system", href: `${routes.product}#system` },
       { label: "The source graph", href: `${routes.product}#graph` },
-      { label: "What you get", href: `${routes.home}#results` },
     ],
   },
   {
-    title: "Solutions",
-    links: [
-      { label: "Sales scouting", href: `${routes.company}#start` },
-      { label: "Where it goes next", href: `${routes.company}#growth` },
-      { label: "Design partners", href: routes.waitlist },
-    ],
-  },
-  {
-    title: "Resources",
-    links: [
-      { label: "In depth", href: `${routes.product}#depth` },
-      // Relabelled per route by footerColumnsFor() below.
-      { label: "Investor material", href: routes.investors },
-      { label: "Identity", href: routes.identity },
-    ],
-  },
-  {
-    title: "Support",
-    links: [
-      { label: "Get in touch — LinkedIn", href: LINKEDIN_URL, external: true },
-      { label: "Contact", href: `${routes.company}#contact` },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "About", href: routes.company },
-      { label: "Vision", href: `${routes.company}#vision` },
-      { label: "Investors", href: routes.investors },
-    ],
+    title: "Contact",
+    links: [{ label: "LinkedIn", href: LINKEDIN_URL, external: true }],
   },
 ];
-
-/**
- * The one footer link the prototypes word differently per page: the home page
- * calls it "Market analysis", the other four call it "Investor material".
- * The app renders one shared footer, so the label is resolved from the route.
- */
-export function footerColumnsFor(pathname: string) {
-  const label = pathname === routes.home ? "Market analysis" : "Investor material";
-  return footerColumns.map((col) =>
-    col.title === "Resources"
-      ? {
-          ...col,
-          links: col.links.map((l) => (l.href === routes.investors ? { ...l, label } : l)),
-        }
-      : col,
-  );
-}
 
 /** Favicon: the Phiuto mark, inlined exactly as the prototypes emit it. */
 export const FAVICON =

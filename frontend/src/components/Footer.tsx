@@ -1,15 +1,15 @@
-"use client";
-
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { PhiutoMark } from "./PhiutoMark";
-import { CONTACT_LABEL, footerColumnsFor, LINKEDIN_URL, routes } from "@/lib/site";
+import { CONTACT_LABEL, footerColumns, LINKEDIN_URL } from "@/lib/site";
 
 const INK = "#201e1d";
 
-/** Site footer — five link columns over a hairline and the legal line. */
+/**
+ * Site footer — three link columns over a hairline and the legal line.
+ * Nothing here needs the current route any more, so it renders on the server.
+ */
 export function Footer() {
-  const columns = footerColumnsFor(usePathname());
+  const columns = footerColumns;
 
   return (
     <div
@@ -75,19 +75,12 @@ export function Footer() {
             >
               {CONTACT_LABEL}
             </a>
-            <Link
-              href={routes.waitlist}
-              className="btn btn-ink-outline"
-              style={{ fontSize: 15, padding: "10px 20px" }}
-            >
-              Design partners
-            </Link>
           </div>
         </div>
 
         <div
           data-foot-cols
-          style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: "36px 40px" }}
+          style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: "36px 40px" }}
         >
           {columns.map((col) => (
             <div

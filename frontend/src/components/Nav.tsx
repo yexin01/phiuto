@@ -5,15 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { PhiutoMark } from "./PhiutoMark";
-import {
-  CONTACT_LABEL,
-  CTA_LABEL,
-  LINKEDIN_URL,
-  navItems,
-  routes,
-  TAGLINE_A,
-  TAGLINE_B,
-} from "@/lib/site";
+import { CONTACT_LABEL, LINKEDIN_URL, navItems, routes, TAGLINE_A, TAGLINE_B } from "@/lib/site";
 
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
@@ -290,21 +282,6 @@ export function Nav() {
               >
                 {CONTACT_LABEL}
               </a>
-              <Link
-                href={routes.waitlist}
-                onClick={() => setOpen(false)}
-                className="btn"
-                style={{
-                  alignSelf: "flex-start",
-                  marginTop: 14,
-                  border: `2px solid ${INK}`,
-                  color: INK,
-                  fontSize: 17,
-                  padding: "12px 22px",
-                }}
-              >
-                {CTA_LABEL}
-              </Link>
             </div>
 
             <div

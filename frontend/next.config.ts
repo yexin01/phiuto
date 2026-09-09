@@ -22,11 +22,27 @@ const securityHeaders = [
   },
 ];
 
+/**
+ * The site was five pages plus a waitlist; it is now two. These four routes
+ * were public, so anything already linking or indexing them gets sent to the
+ * page that absorbed the content rather than a 404. Permanent, because the
+ * pages are not coming back.
+ */
+const removedRoutes = [
+  { source: "/company", destination: "/", permanent: true },
+  { source: "/investors", destination: "/", permanent: true },
+  { source: "/identity", destination: "/", permanent: true },
+  { source: "/waitlist", destination: "/", permanent: true },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  async redirects() {
+    return removedRoutes;
   },
 };
 

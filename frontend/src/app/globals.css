@@ -222,13 +222,6 @@ section[id] {
   background: var(--color-accent-700);
 }
 
-/* And the mirror of it: the waitlist's LinkedIn link declares a hover and no
-   press state, unlike the submit button beside it, which declares both. */
-.btn-accent-hover {
-  background: var(--color-accent);
-  color: var(--color-bg);
-}
-
 .btn-outline {
   border: 1px solid var(--color-divider);
   color: var(--color-text);
@@ -246,29 +239,8 @@ section[id] {
   background: var(--color-neutral-900);
 }
 
-/* Heavy ink outline that inverts on hover — the "See how the system works"
-   affordance beside the live graph. */
-.btn-ink-outline {
-  border: 2px solid var(--color-text);
-  color: var(--color-text);
-  background: transparent;
-}
-.btn-ink-outline:active {
-  background: var(--color-text);
-  color: var(--color-bg);
-}
-
-.btn-on-accent-outline {
-  border: 1px solid rgba(243, 242, 242, 0.55);
-  color: var(--color-bg);
-  background: transparent;
-}
-.btn-on-accent-outline:active {
-  background: rgba(243, 242, 242, 0.24);
-}
-
-/* .link-accent-hover / .link-deep-hover / .link-on-accent carry no declarations
-   of their own — they are bare hooks for the :hover rules further down. The
+/* .link-accent-hover carries no declarations of its own — it is a bare hook
+   for the :hover rule further down. The
    prototypes declare a transition on every element that should ease (the
    how-it-works rows and the result-table rows below) and on none of these, so a
    link flips colour on the frame the pointer arrives. */
@@ -312,26 +284,14 @@ section[id] {
   .btn-accent:hover {
     background: var(--color-accent-600);
   }
-  .btn-accent-hover:hover {
-    background: var(--color-accent-600);
-  }
   .btn-outline:hover {
     background: rgba(32, 30, 29, 0.07);
   }
   .btn-ink:hover {
     background: var(--color-neutral-800);
   }
-  .btn-on-accent-outline:hover {
-    background: rgba(243, 242, 242, 0.14);
-  }
   .link-accent-hover:hover {
     color: var(--color-accent);
-  }
-  .link-deep-hover:hover {
-    color: var(--color-accent-700);
-  }
-  .link-on-accent:hover {
-    opacity: 0.72;
   }
   .row-hover:hover {
     background: rgba(32, 30, 29, 0.05);
@@ -341,10 +301,6 @@ section[id] {
   }
   .next-page:hover {
     background: var(--color-surface);
-  }
-  .btn-ink-outline:hover {
-    background: var(--color-text);
-    color: var(--color-bg);
   }
 }
 
@@ -377,13 +333,6 @@ section[id] {
     height: auto !important;
     min-height: 100px;
   }
-}
-
-/* Grid and flex items default to min-width:auto and refuse to shrink below
-   their content, which pushes a track past the viewport. Opt an item in
-   where its content must be allowed to wrap instead. */
-[data-fit] {
-  min-width: 0;
 }
 
 /* A scrollable region is a tab stop, so it needs a focus ring like any other.
@@ -424,12 +373,6 @@ section[id] {
    Same breakpoints as the prototypes.
    ───────────────────────────────────────────────────────────────────────── */
 
-@media (max-width: 1279px) {
-  [data-rail] {
-    display: none !important;
-  }
-}
-
 @media (max-width: 1023px) {
   [data-nav-links] {
     display: none !important;
@@ -441,9 +384,6 @@ section[id] {
     grid-template-columns: 1fr !important;
     gap: 44px !important;
   }
-  [data-hide-sm] {
-    display: none !important;
-  }
   [data-foot-cols] {
     grid-template-columns: 1fr 1fr !important;
     gap: 36px !important;
@@ -453,15 +393,6 @@ section[id] {
 @media (max-width: 719px) {
   [data-nav-cta] {
     display: none !important;
-  }
-  /* The hero sets its own line breaks so the three-part claim lands as three
-     lines on a wide screen. Below this width those breaks fight the natural
-     wrap and leave orphans ("wrong", "it."), so let the sentence reflow. */
-  [data-hero-lines] > span {
-    display: inline !important;
-  }
-  [data-hero-lines] > span + span::before {
-    content: " ";
   }
 }
 

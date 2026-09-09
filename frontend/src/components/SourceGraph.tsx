@@ -267,38 +267,6 @@ const CAPS: React.CSSProperties = {
   color: "rgba(32,30,29,0.55)",
 };
 
-/** Compact panel for the home page: one live counter above the canvas. */
-export function HomeSourceGraph() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const { probed, hits } = useSourceGraph(canvas);
-
-  return (
-    <div data-reveal="2" style={{ border: `2px solid ${INK}`, background: "#f7f6f6" }}>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "10px 16px",
-          borderBottom: "1px solid rgba(32,30,29,0.3)",
-        }}
-      >
-        <span style={{ ...CAPS, fontSize: 11.5 }}>Source graph — live</span>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: "rgba(32,30,29,0.65)" }}>
-          <span style={{ color: ACCENT, fontWeight: 800 }}>{hits}</span> hits · {probed} probed
-        </span>
-      </div>
-      <canvas
-        ref={canvas}
-        role="img"
-        aria-label={`Live source graph: ${hits} hits across ${probed} probed sources.`}
-        style={{ display: "block", width: "100%", height: "min(48vh,400px)" }}
-      />
-    </div>
-  );
-}
-
 const LEGEND: { label: string; swatch: React.CSSProperties }[] = [
   { label: "hit", swatch: { background: ACCENT } },
   { label: "probed", swatch: { background: INK } },

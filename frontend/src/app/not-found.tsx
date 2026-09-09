@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Section } from "@/components/Section";
-import { routes } from "@/lib/site";
+import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
 
 // Next emits its own `noindex` for a not-found render, so this deliberately
 // does not add a second robots tag.
@@ -11,10 +11,11 @@ export const metadata = {
 
 const DESTINATIONS: { label: string; href: string; gloss: string }[] = [
   { label: "Home", href: routes.home, gloss: "what Phiuto does, and a run you can watch" },
-  { label: "Product", href: routes.product, gloss: "the brief, the states, and what the send engine refuses" },
-  { label: "Company", href: routes.company, gloss: "who it is for, and where it goes" },
-  { label: "Investors", href: routes.investors, gloss: "the market case, with its sources" },
-  { label: "Design partners", href: routes.waitlist, gloss: "tell us who you sell to" },
+  {
+    label: "Product",
+    href: routes.product,
+    gloss: "the pipeline, the system behind it, and where the data comes from",
+  },
 ];
 
 /**
@@ -73,8 +74,8 @@ export default function NotFound() {
               color: "rgba(32,30,29,0.75)",
             }}
           >
-            Nothing is served at this address — the link is either stale or mistyped. Everything
-            the site does have is listed here.
+            Nothing is served at this address — the link is either stale or mistyped. The site is
+            two pages, and both are listed here.
           </p>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
             <Link
@@ -84,13 +85,15 @@ export default function NotFound() {
             >
               Back to the home page
             </Link>
-            <Link
-              href={routes.waitlist}
+            <a
+              href={LINKEDIN_URL}
+              target="_blank"
+              rel="noopener"
               className="btn btn-outline"
               style={{ fontSize: 16, padding: "14px 26px" }}
             >
-              Become a design partner
-            </Link>
+              {CONTACT_LABEL}
+            </a>
           </div>
         </div>
 

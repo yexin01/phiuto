@@ -1,23 +1,20 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Kicker, Section } from "@/components/Section";
 import { LeadInspector } from "@/components/LeadInspector";
-import { NextPageLink } from "@/components/NextPageLink";
-import { PlanStrategyTable } from "@/components/PlanStrategyTable";
 import { ProductSourceGraph } from "@/components/SourceGraph";
 import { SystemArchitecture } from "@/components/SystemArchitecture";
-import { pageMetadata, routes } from "@/lib/site";
+import { CONTACT_LABEL, LINKEDIN_URL, pageMetadata } from "@/lib/site";
 
 const ACCENT = "#ec3013";
 const INK = "#201e1d";
-const DEEP = "#ae1800";
 const DIVIDER = "rgba(32,30,29,0.4)";
 const HAIRLINE = "rgba(32,30,29,0.25)";
 
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "From “this is what I sell” to a working pipeline: an interview that gets your business, a search architecture curated around it, a plan you approve with the cost shown — and a place to work the leads from first contact through to customer success, with the analytics built on your own outcomes.",
+    "The pipeline a search hands back, the system that produces it, and the source territory it navigates — from first contact through to customer success, with the evidence behind every claim.",
   path: "/product",
 });
 
@@ -133,11 +130,6 @@ const TIMELINE: { day: string; title: string; body: string; accent?: boolean }[]
   },
 ];
 
-/* ── #idea ─────────────────────────────────────────────────────────────────── */
-
-/** What a database asks of you, in the order it asks it. */
-const DATABASE_STEPS = ["Pick filters", "Search → Export", "Done — the thinking is still yours"];
-
 /* ── #system ───────────────────────────────────────────────────────────────── */
 
 /** The rules that are not a policy page — they are checks in the code path. */
@@ -150,99 +142,7 @@ const NON_NEGOTIABLES = [
   "“No decision-maker is publicly identifiable, because Y” is an output type, not an exception.",
 ];
 
-/* ── #depth ────────────────────────────────────────────────────────────────── */
-
-/** Each refusal, and why it is a refusal rather than a missing feature. */
-const NOT_A: { lead: string; rest: string }[] = [
-  {
-    lead: "Not a contact database.",
-    rest: "We don't sell a pre-built list with a search box. We find, for your goal, the people who fit — and show our work.",
-  },
-  {
-    lead: "Not an AI SDR.",
-    rest: "Phiuto does not blast sequences. It prepares the conversation; you decide to have it. Nothing is ever sent without you.",
-  },
-  {
-    lead: "Not a workflow builder.",
-    rest: "No canvas of nodes to wire up. The plan is proposed by the system and edited by you, not authored from scratch.",
-  },
-  {
-    lead: "Not a scraper of private data.",
-    rest: "Nothing from behind our own logins, nothing a person hasn't made publicly and professionally visible, nothing that breaches a platform's terms.",
-  },
-  {
-    lead: "Not a model company.",
-    rest: "The model is a component. The intelligence is in understanding the seller, source knowledge, strategy selection and evaluation.",
-  },
-  {
-    lead: "Not a replacement for the seller.",
-    rest: "Phiuto assembles and verifies the context; you have the conversation.",
-  },
-];
-
-const QUESTIONS: { q: string; a: string }[] = [
-  {
-    q: "Isn't this just scraping LinkedIn?",
-    a: "No. People are found from public evidence across many sources; profiles only confirm a role, within terms. Later, your own account — as an explicitly consented, scoped connection. It is the only posture that survives enforcement.",
-  },
-  {
-    q: "How do you know the data is right?",
-    a: "Confidence is computed from independent corroboration, not asserted, with provenance on every material claim and a date on every role. We'd rather deliver 41 of 50 with a gap report than 50 with 12 guesses.",
-  },
-  {
-    q: "Won't the AI labs just do this?",
-    a: "Models improve reasoning, not access, consent, source knowledge, verification, or your outcome history. Those are accumulated operational assets, and one of them is a model of your business that a competitor would have to be re-taught.",
-  },
-  {
-    q: "What happens when a goal can't be completed?",
-    a: "Phiuto says so: which companies fit but have no publicly identifiable decision-maker, why, and what it would cost to close the gap. A system that can only succeed will pad the list.",
-  },
-];
-
 const BODY_BOLD: CSSProperties = { fontWeight: 800, color: INK };
-const DEPTH_P: CSSProperties = { fontSize: 16.5, lineHeight: 1.55, color: "rgba(32,30,29,0.8)" };
-
-/** One row of the closing accordion: the rule is heavy above the first and
- *  below the last, hairline in between, so the stack reads as one block. */
-function DepthItem({
-  title,
-  first,
-  last,
-  children,
-}: {
-  title: string;
-  first?: boolean;
-  last?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <details
-      style={{
-        borderTop: first ? `2px solid ${DIVIDER}` : `1px solid ${HAIRLINE}`,
-        ...(last ? { borderBottom: `2px solid ${DIVIDER}` } : null),
-      }}
-    >
-      <summary
-        className="link-accent-hover"
-        style={{
-          display: "flex",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 24,
-          padding: "22px 0",
-          cursor: "pointer",
-          listStyle: "none",
-          fontSize: 20,
-          fontWeight: 800,
-        }}
-      >
-        <span>{title}</span>
-        <span style={{ color: ACCENT, fontSize: 22 }}>+</span>
-      </summary>
-      {children}
-    </details>
-  );
-}
 
 export default function ProductPage() {
   return (
@@ -277,41 +177,9 @@ export default function ProductPage() {
             color: "rgba(32,30,29,0.75)",
           }}
         >
-          From “this is what I sell” to a working pipeline: an interview that gets your business, a
-          search architecture curated around it, a plan you approve with the cost shown — and a
-          place to work the leads from first contact through to customer success, with the analytics
-          built on your own outcomes.
-        </p>
-      </Section>
-
-      {/* ── Plan Mode ──────────────────────────────────────────────────── */}
-      <Section id="plan" label="Plan Mode">
-        <Kicker>Plan Mode</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
-          See the plan — and the cost — before it is spent.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: "0 0 56px",
-            maxWidth: 760,
-            color: "rgba(32,30,29,0.75)",
-          }}
-        >
-          Phiuto weighs search strategies across public, seller-connected and commercial sources —
-          scored on yield, fit quality, freshness, cost, speed, access and compliance. It picks the
-          best path for your goal, not the most complete one available: a founder who wants twenty
-          good conversations this month should not be sold a paid-data path. You can remove a
-          source, add your own list, tighten a criterion or cap the budget before anything runs.
-        </p>
-
-        <PlanStrategyTable />
-
-        <p data-reveal="0" style={{ ...CODA, margin: "56px 0 0", maxWidth: 860 }}>
-          If a goal needs paid access, your own connected account, or personal data beyond the
-          public professional baseline, Phiuto asks rather than assuming.
+          Three things, in order: the pipeline a search hands back and how it is worked from first
+          contact through to customer success, the system that produces it, and the source territory
+          it navigates. Every material claim carries the evidence behind it.
         </p>
       </Section>
 
@@ -744,121 +612,6 @@ export default function ProductPage() {
         </p>
       </Section>
 
-      {/* ── Why it's different ─────────────────────────────────────────── */}
-      <Section id="idea" label="Why it's different">
-        <Kicker>Why it&#39;s different</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 56px" }}>
-          Goal-driven, not filter-driven.
-        </h2>
-
-        <div
-          data-cols
-          data-reveal="2"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 64,
-            alignItems: "start",
-          }}
-        >
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ ...LABEL, margin: "0 0 8px" }}>A database with filters</div>
-            {DATABASE_STEPS.map((s, i) => (
-              <Fragment key={s}>
-                {i > 0 ? (
-                  <div style={{ fontSize: 15, color: "rgba(32,30,29,0.45)", paddingLeft: 18 }}>
-                    ↓
-                  </div>
-                ) : null}
-                <div
-                  style={{
-                    border: "1px solid rgba(32,30,29,0.35)",
-                    padding: "12px 18px",
-                    fontSize: 16,
-                    fontWeight: 600,
-                    color: "rgba(32,30,29,0.6)",
-                  }}
-                >
-                  {s}
-                </div>
-              </Fragment>
-            ))}
-            <p
-              style={{
-                fontSize: 17,
-                lineHeight: 1.5,
-                margin: "16px 0 0",
-                color: "rgba(32,30,29,0.62)",
-              }}
-            >
-              The list is whatever matched the filters. It stops when the export finishes — whether
-              or not anyone in it is worth calling.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ ...LABEL, color: ACCENT, margin: "0 0 8px" }}>Phiuto</div>
-            <div style={{ border: `2px solid ${INK}`, padding: "12px 18px", fontSize: 16 }}>
-              <b style={{ fontWeight: 800 }}>Goal</b> — “50 Swedish companies in CSRD scope, the
-              person who owns reporting at each, none of my customers.”
-            </div>
-            <div style={{ fontSize: 15, color: "rgba(32,30,29,0.45)", paddingLeft: 18 }}>↓</div>
-            <div
-              style={{
-                border: `2px solid ${INK}`,
-                padding: "12px 18px",
-                fontSize: 16,
-                fontWeight: 800,
-              }}
-            >
-              Understand → Plan → Search → Verify → Evaluate
-            </div>
-            <div style={{ fontSize: 15, color: "rgba(32,30,29,0.45)", paddingLeft: 18 }}>↓</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div style={{ border: `2px solid ${INK}`, padding: "12px 16px", fontSize: 15.5 }}>
-                <b style={{ fontWeight: 800 }}>Achieved?</b> Deliver the pipeline
-              </div>
-              <div
-                style={{
-                  border: `2px solid ${ACCENT}`,
-                  color: DEEP,
-                  padding: "12px 16px",
-                  fontSize: 15.5,
-                }}
-              >
-                <b style={{ fontWeight: 800 }}>Not yet?</b> Re-plan → search again ↺
-              </div>
-            </div>
-            <p
-              style={{
-                fontSize: 17,
-                lineHeight: 1.5,
-                margin: "16px 0 0",
-                color: "rgba(32,30,29,0.62)",
-              }}
-            >
-              The search is constructed around the goal. It stops when the goal is satisfied — or
-              when it can honestly say what it would take, and what it could not verify.
-            </p>
-          </div>
-        </div>
-
-        <div style={{ height: 2, background: DIVIDER, margin: "64px 0 28px" }} />
-        <p
-          data-reveal="0"
-          style={{
-            fontSize: 30,
-            fontWeight: 800,
-            letterSpacing: "-0.01em",
-            lineHeight: 1.25,
-            margin: 0,
-          }}
-        >
-          <span style={{ color: "rgba(32,30,29,0.62)" }}>A database executes a filter.</span>{" "}
-          <span style={{ color: ACCENT }}>Phiuto pursues a goal.</span>
-        </p>
-      </Section>
-
       {/* ── The system ─────────────────────────────────────────────────── */}
       <Section id="system" label="The system">
         <Kicker>The system</Kicker>
@@ -964,111 +717,59 @@ export default function ProductPage() {
         </p>
       </Section>
 
-      {/* ── In depth ───────────────────────────────────────────────────── */}
-      <Section id="depth" label="In depth">
-        <Kicker>In depth</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px" }}>
-          If you want the detail.
+      {/* ── Get in touch — the red poster field ────────────────────── */}
+      <Section
+        id="contact"
+        label="Get in touch"
+        rule={false}
+        background={ACCENT}
+        color="#f3f2f2"
+        padding="clamp(72px,10vw,120px) clamp(20px,4.5vw,32px)"
+      >
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(36px,5.4vw,68px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.04,
+            margin: "0 0 24px",
+            maxWidth: 1000,
+          }}
+        >
+          Tell us what you sell and who you sell to.
         </h2>
         <p
           data-reveal="2"
           style={{
-            fontSize: 19,
+            fontSize: 20,
             lineHeight: 1.5,
-            margin: "0 0 48px",
-            maxWidth: 700,
-            color: "rgba(32,30,29,0.62)",
+            margin: "0 0 44px",
+            maxWidth: 640,
+            color: "rgba(243,242,242,0.85)",
           }}
         >
-          The core is above. The rest is here — positioning, personal data, pricing — for whoever is
-          looking for it.
+          We are early, and working with a small number of teams first — B2B sales, GTM and revenue
+          teams, agencies, founder-led sales.
         </p>
-
-        <div style={{ display: "flex", flexDirection: "column", maxWidth: 980 }}>
-          <DepthItem title="What Phiuto is not" first>
-            <div
-              style={{
-                padding: "4px 0 32px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 14,
-                maxWidth: 860,
-              }}
-            >
-              {NOT_A.map((n) => (
-                <p key={n.lead} style={{ ...DEPTH_P, margin: 0 }}>
-                  <b style={BODY_BOLD}>{n.lead}</b> {n.rest}
-                </p>
-              ))}
-            </div>
-          </DepthItem>
-
-          <DepthItem title="Trust, provenance and personal data">
-            <div style={{ padding: "4px 0 32px", maxWidth: 860 }}>
-              <p style={{ ...DEPTH_P, margin: "0 0 16px" }}>
-                For every material result, Phiuto can expose its <b style={BODY_BOLD}>source</b>,{" "}
-                <b style={BODY_BOLD}>retrieval time</b>,{" "}
-                <b style={BODY_BOLD}>transformation history</b>,{" "}
-                <b style={BODY_BOLD}>verification</b>, <b style={BODY_BOLD}>confidence</b> — and its{" "}
-                <b style={BODY_BOLD}>limitations</b>: what remains uncertain or unobtainable.
-              </p>
-              <p style={{ ...DEPTH_P, margin: "0 0 16px" }}>
-                Licence terms are enforced in code: retention, redistribution and rate limits are
-                attributes of each source, checked at acquisition and at delivery. Budgets are hard
-                ceilings — no goal spends past its authorised limit without a checkpoint.
-              </p>
-              <p style={{ ...DEPTH_P, margin: 0 }}>
-                People are found from public evidence — company websites, press, filings, registers.
-                Public professional profiles are read within platform terms only to confirm and date
-                a role we already found elsewhere; never from behind our own logins, never as a bulk
-                crawl. Lawful basis is recorded per field, private contact details and anything
-                about private life are blocked at extraction, retention and erasure run in code, and
-                your person data is isolated from every other seller&#39;s. A seller should never be
-                embarrassed on a call by something we said.
-              </p>
-            </div>
-          </DepthItem>
-
-          <DepthItem title="How pricing works">
-            <div style={{ padding: "4px 0 32px", maxWidth: 860 }}>
-              <p style={{ ...DEPTH_P, margin: "0 0 16px" }}>
-                <b style={BODY_BOLD}>Subscription plus usage per completed goal</b> — the
-                subscription covers the pipeline and small public-source searches; larger searches
-                are priced on the plan you approved. Never per record, which rewards padding the
-                list, and never per message sent.
-              </p>
-              <p style={{ ...DEPTH_P, margin: 0 }}>
-                Four layers, sequenced: <b style={BODY_BOLD}>SaaS per seller</b> — the pipeline, the
-                seller model, follow-up and tracking · <b style={BODY_BOLD}>usage</b> per completed
-                goal · <b style={BODY_BOLD}>CRM connection, then a team tier</b> · a{" "}
-                <b style={BODY_BOLD}>developer API</b>, only once goals complete unattended. Land
-                with the seller. Expand to the team. Then to the stack.
-              </p>
-            </div>
-          </DepthItem>
-
-          <DepthItem title="Questions we get" last>
-            <div
-              style={{
-                padding: "4px 0 32px",
-                display: "flex",
-                flexDirection: "column",
-                gap: 20,
-                maxWidth: 860,
-              }}
-            >
-              {QUESTIONS.map((q) => (
-                <div key={q.q}>
-                  <p style={{ fontSize: 17, fontWeight: 800, margin: "0 0 6px" }}>{q.q}</p>
-                  <p style={{ ...DEPTH_P, margin: 0 }}>{q.a}</p>
-                </div>
-              ))}
-            </div>
-          </DepthItem>
+        <div
+          data-reveal="3"
+          style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}
+        >
+          <a
+            href={LINKEDIN_URL}
+            target="_blank"
+            rel="noopener"
+            className="btn btn-ink"
+            style={{ fontSize: 16, padding: "15px 28px" }}
+          >
+            {CONTACT_LABEL}
+          </a>
+          <span style={{ fontSize: 15, color: "rgba(243,242,242,0.8)" }}>
+            Message the founder on LinkedIn. We build the first search with you.
+          </span>
         </div>
       </Section>
-
-      <NextPageLink href={routes.company} label="Company" />
     </>
   );
 }

@@ -34,18 +34,19 @@ npm run lint         # eslint
 
 ## Routes
 
-| Route        | Prototype it implements    |
-| ------------ | -------------------------- |
-| `/`          | `phiuto-home.dc.html`      |
-| `/product`   | `phiuto-product.dc.html`   |
-| `/company`   | `phiuto-company.dc.html`   |
-| `/investors` | `phiuto-investors.dc.html` |
-| `/waitlist`  | `phiuto-waitlist.dc.html`  |
-| `/identity`  | `phiuto-logo.dc.html`      |
+| Route      | Prototype it implements  |
+| ---------- | ------------------------ |
+| `/`        | `phiuto-home.dc.html`    |
+| `/product` | `phiuto-product.dc.html` |
 
-Contact routes through the founder's LinkedIn (`LINKEDIN_URL` in
-`src/lib/site.ts`); the waitlist form is the slower, structured path. Both are
-offered side by side in the nav, the mobile menu and the footer.
+Two public pages: the home page is the pitch, the product page is the detail
+for whoever wants it. `/company`, `/investors`, `/waitlist` and `/identity`
+were removed and are permanently redirected to `/` in `next.config.ts`; their
+content is in git history if it is ever wanted back.
+
+Contact is the founder's LinkedIn (`LINKEDIN_URL` in `src/lib/site.ts`) — the
+only call to action on the site, in the nav, the mobile menu, both red poster
+fields, the footer and the 404.
 
 ## The design system
 
@@ -54,10 +55,11 @@ poster field, never as decoration · 2px rules and 1px hairlines · zero radius 
 flush left · numbers over adjectives.
 
 The mark is `PhiutoMark` — a pixel "gather" glyph on the design's 7px grid,
-with every presentation the identity board locks: the red tile, the dark badge
-circle, and the naked ink mark. `/identity` is the full spec. The previous
-stroke mark survives as `LogoMark`, used only on the accent poster band where a
-red tile cannot sit.
+with every presentation the identity board locked: the red tile, the dark badge
+circle, and the naked ink mark. The full spec used to live at `/identity`; that
+page is gone, so `PhiutoMark` itself is now the reference. The previous stroke
+mark survives as `LogoMark`, used only on the accent poster band where a red
+tile cannot sit.
 
 All of it lives as tokens and interaction classes in
 [`frontend/src/app/globals.css`](frontend/src/app/globals.css), ported from
@@ -71,9 +73,9 @@ Pages are server components. Motion is isolated into a few client components:
 | `RevealController`   | staged scroll reveals for every `[data-reveal]` element, site-wide  |
 | `Nav`                | read-progress rule, scroll shadow, full-screen menu under 1024px    |
 | `PlanModeDemo`       | the hero's looping goal → plan → run → re-plan → deliver sequence   |
-| `HowItWorksLoop`     | six-cell loop diagram that fills as you scroll through the section  |
 | `ResultStats`        | the four headline numbers, counted up on first view                 |
-| `ResultViews`        | the same dataset as a table, as JSON, as an agent response          |
+| `OutputViews`        | the same dataset as a pipeline, as an export, as a gap report       |
+| `LeadInspector`      | one lead opened up — evidence, provenance, confidence               |
 | `SourceGraph`        | the live source-intelligence graph — 130 nodes, six crawling agents |
 
 Every one of them settles straight to its end state under
@@ -85,7 +87,6 @@ Verified with no horizontal overflow on every route from **320px to 1920px**.
 
 | Breakpoint | What changes |
 | ---------- | ------------ |
-| `≤ 1279px` | side rails drop |
 | `≤ 1023px` | `[data-cols]` grids collapse to one column; nav links become the full-screen menu |
 | `≤ 719px`  | `[data-stack-sm]` label/description rows stack, so the text keeps a full measure instead of being squeezed into a narrow column |
 | `≤ 559px`  | the footer drops to a single column |
@@ -129,8 +130,6 @@ pushes about 20px past the viewport. 320px is the supported floor.
   `aria-controls` points at an element that exists.
 - Horizontally scrollable regions are tab stops, so `[data-scroll-x]` gives them
   a visible focus ring.
-- The waitlist confirmation is a `role="status"` live region and takes focus on
-  submit; fields carry `autocomplete` tokens.
 
 **Known, and a design decision rather than a bug:** the brand palette does not
 meet WCAG AA for normal-size text. White on the `#ec3013` accent measures

@@ -300,7 +300,7 @@ export default function HomePage() {
         >
           The whole sequence — how the plan is chosen, what the agents actually do, and where the
           data comes from — is on{" "}
-          <Link href={routes.product} className="link-accent-hover" style={{ color: INK }}>
+          <Link href={routes.product} className="link-accent-hover">
             the product page
           </Link>
           .

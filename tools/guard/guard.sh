@@ -108,7 +108,7 @@ path_allowed() {
 # future npm install, including Vercel's, at an attacker-controlled mirror.
 # .claude/settings.json and .vscode/tasks.json are code-execution config - the
 # same class of threat, and this repo has a .claude/ directory.
-FORBID_RE='(^|/)node_modules/|(^|/)\.env($|\.)|(^|/)\.npmrc$|(^|/)\.yarnrc(\.yml)?$|(^|/)\.pnpmfile\.cjs$|(^|/)\.netrc$|(^|/)\.pypirc$|(^|/)\.htpasswd$|(^|/)\.aws/|(^|/)\.ssh/|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.vscode/tasks\.json$|(^|/)npm-shrinkwrap\.json$|(^|/)pnpm-lock\.yaml$|(^|/)yarn\.lock$|(^|/)bun\.lockb$'
+FORBID_RE='(^|/)node_modules/|(^|/)\.env($|\.)|(^|/)\.npmrc$|(^|/)\.yarnrc(\.yml)?$|(^|/)\.pnpmfile\.cjs$|(^|/)\.netrc$|(^|/)\.pypirc$|(^|/)\.htpasswd$|(^|/)\.aws/|(^|/)\.ssh/|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.vscode/tasks\.json$|(^|/)npm-shrinkwrap\.json$|(^|/)pnpm-lock\.yaml$|(^|/)yarn\.lock$|(^|/)bun\.lockb$|(^|/)poetry\.lock$|(^|/)Pipfile\.lock$|(^|/)pdm\.lock$'
 ALLOW_RE='(^|/)\.env\.(example|sample|template|defaults)$|(^|/)\.env-example$'
 # Credential/keystore material with no .pem/.key extension - .gitignore covers
 # neither. .crt/.cer/.asc are deliberately ABSENT: they are public material.
@@ -228,6 +228,55 @@ while IFS= read -r -d '' -u 3 lock; do
     fi
   fi
 done 3< "$TMP/locks.z"
+
+# ------------------------------------------ 4b. uv.lock / pyproject.toml ===
+# The Python counterpart to the block above, same shape: enumerate every
+# tracked uv.lock, read the BLOB being committed (never the working tree), and
+# hand the pair to a scanner that imports nothing and makes no network call.
+# PyPI has no install-script field - the install-time execution risk is an
+# sdist, whose setup.py / PEP 517 hooks run on install, so uvlockscan.mjs
+# blocks those by exact name@version instead. fd 4: fd 3 belongs to the loop
+# above and reusing it here would truncate one of the two silently.
+git ls-files -z -- '*uv.lock' 2>/dev/null > "$TMP/uvlocks.z" || :
+while IFS= read -r -d '' -u 4 lock; do
+  dir="$(dirname "$lock")"; [ "$dir" = "." ] && dir=""
+  pyp="${dir:+$dir/}pyproject.toml"
+
+  if [ "$MODE" = tracked ]; then
+    cp "$lock" "$TMP/new.uv.lock" 2>/dev/null || continue
+    cp "$pyp"  "$TMP/new.py.toml" 2>/dev/null || true
+    OLD_LOCK="-"; OLD_PY="-"
+  else
+    blob "$HEAD_REF" "$lock" > "$TMP/new.uv.lock" 2>/dev/null
+    blob "$HEAD_REF" "$pyp"  > "$TMP/new.py.toml" 2>/dev/null
+    [ -s "$TMP/new.uv.lock" ] || continue
+    if blob "$BASE_REF" "$lock" > "$TMP/old.uv.lock" 2>/dev/null && [ -s "$TMP/old.uv.lock" ]; then
+      OLD_LOCK="$TMP/old.uv.lock"
+    else OLD_LOCK="-"; fi
+    if blob "$BASE_REF" "$pyp" > "$TMP/old.py.toml" 2>/dev/null && [ -s "$TMP/old.py.toml" ]; then
+      OLD_PY="$TMP/old.py.toml"
+    else OLD_PY="-"; fi
+  fi
+  [ -s "$TMP/new.py.toml" ] || cp /dev/null "$TMP/new.py.toml"
+
+  node "$GUARD_DIR/uvlockscan.mjs" \
+       "$OLD_LOCK" "$TMP/new.uv.lock" \
+       "$OLD_PY"   "$TMP/new.py.toml" \
+       "$GUARD_DIR/cooldown-ack.txt" \
+       "$GUARD_DIR/allow-install-scripts.txt" \
+       "${dir:-.}" "$MODE" \
+    || FAILED=1
+
+  # sloppiness check: manifest staged without its lockfile
+  if [ "$MODE" = staged ]; then
+    if git diff --cached --name-only --diff-filter=ACMR | grep -qx "$pyp" \
+    && ! git diff --cached --name-only --diff-filter=ACMR | grep -qx "$lock"; then
+      note_fail "$pyp is staged but $lock is not."
+      say "         Regenerate the lockfile WITHOUT installing anything:"
+      say "           (cd ${dir:-.} && uv lock) && git add $lock"
+    fi
+  fi
+done 4< "$TMP/uvlocks.z"
 
 # =========================================================== 5. secrets =====
 : > "$TMP/scanlist.z"

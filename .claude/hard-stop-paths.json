@@ -26,10 +26,12 @@
       "approval_flag": ".claude/.deps-approved",
       "skill": "pipeline-dependency-freeze",
       "mode": "block",
-      "why": "The dependency surface, under a standing freeze since 2026-09-09: exactly three runtime deps, and a lockfile that lock-cooldown.mjs and lock-signatures.mjs must re-check forever. Hand-editing package-lock.json is always wrong — npm writes it, via the freeze skill's procedure.",
+      "why": "The dependency surface, under a standing freeze since 2026-09-09: exactly three runtime deps, and a lockfile that lock-cooldown.mjs and lock-signatures.mjs must re-check forever. Hand-editing package-lock.json is always wrong — npm writes it, via the freeze skill's procedure. The backend pair is listed before any Python exists (ADR-0008): uv.lock is audited by tools/guard/uvlockscan.mjs, and hand-editing it is wrong for the same reason — uv writes it, via `uv lock`.",
       "paths": [
         "frontend/package.json",
-        "frontend/package-lock.json"
+        "frontend/package-lock.json",
+        "backend/pyproject.toml",
+        "backend/uv.lock"
       ]
     },
     "agent_harness": {

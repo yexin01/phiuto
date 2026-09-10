@@ -225,6 +225,26 @@ shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretsca
     install command on the builder. Stopping a build means suspending the app.
     Runbook, Phase 1.
 
+17. **The Python lockfile gets no signature check, because PyPI has none to
+    give.** `lock-signatures.mjs` verifies npm's ECDSA signature over
+    `name@version:integrity`; PyPI retired PGP signing in 2023 and PEP 740
+    attestations cover only projects published through Trusted Publishing. So
+    `uvlockscan.mjs` pins sha256 for every artifact — which detects a **tampered
+    lockfile** — but nothing here proves a PyPI artifact came from the
+    maintainer it claims. A compromised maintainer account publishing a
+    correctly-formed release is invisible to every check in this repo. The
+    14-day cooldown is what covers that window, and it is a delay, not a proof.
+18. **`uvlockscan.mjs`'s cooldown trusts a timestamp inside the file it is
+    auditing**, and the scanner has no test coverage in this repo. `upload-time`
+    is read straight from `uv.lock`, so an attacker who can edit the lockfile can
+    also age it — the offline check is a first line, not a proof, and CI should
+    cross-check against PyPI's JSON API (`upload_time_iso_8601`) before that
+    claim is load-bearing. Separately, ADR-0003 records that this repo has no
+    test suite: the scanner's own TOML parser was exercised against a real
+    51-package lockfile and ~25 adversarial cases at the time it was written
+    (2026-09-10), but **none of that runs in CI**, so a later edit that breaks
+    the parser would fail open — a mis-parsed package is a package not checked.
+
 **Honest summary:** this takes the deploy path from *uncontrolled* to *pinned and
 script-free*, makes dependency changes a deliberate act rather than a side
 effect, and gives a repeatable way to prove the tree on disk is what npm shipped.

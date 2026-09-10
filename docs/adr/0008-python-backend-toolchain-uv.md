@@ -8,6 +8,22 @@
 — it is the whole reason this record exists. Revisit sooner if `uv` changes `uv.lock`'s format
 incompatibly, and again when Python 3.13 leaves security support (Oct 2029).
 
+> **Update 2026-09-10 (same day):** the guard gap described under *Consequences* is **closed**.
+> `tools/guard/uvlockscan.mjs` now audits `uv.lock` from inside `guard.sh`, so it runs on every
+> commit, every push and in CI without a workflow change. Decisions 3 and 4 above are no longer
+> comments. What closed it: registry-source enforcement, sha256 pinning on every artifact,
+> `SDIST_ONLY` as the install-script analogue, an **offline** 14-day cooldown read from the
+> lockfile's own `upload-time`, same-version-different-hash detection, new-direct-dep and
+> lockfile-delta review. What did **not** close, by decision: signature verification (no PyPI
+> equivalent exists — see *Consequences*) and a blocking advisory audit. Both remain open and
+> are recorded as residual risk in [`../SUPPLY-CHAIN.md`](../SUPPLY-CHAIN.md).
+>
+> The gap was not theoretical. A `uv lock` of this project's own intended stack (FastAPI,
+> psycopg, uvicorn, pydantic-settings, structlog — 51 packages) resolved **11 packages inside
+> the 14-day cooldown window, one published five hours earlier**. Had the guard landed after the
+> backend rather than before it, those eleven would already have been pinned, and a cooldown
+> that only examines newly-introduced versions would never have looked at them again.
+
 ## Context
 
 `identity/12-engineering-architecture.md` line 3 states the constraint and nothing more:

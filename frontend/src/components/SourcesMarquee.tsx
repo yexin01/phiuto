@@ -39,7 +39,7 @@ export function SourcesMarquee() {
     >
       <div
         className="marquee-track"
-        style={{ display: "flex", whiteSpace: "nowrap", width: "max-content", padding: "14px 0" }}
+        style={{ whiteSpace: "nowrap", width: "max-content", padding: "14px 0" }}
       >
         <span style={itemStyle}>{LOOP}</span>
         <span style={itemStyle} aria-hidden="true">

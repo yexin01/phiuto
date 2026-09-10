@@ -1,0 +1,156 @@
+---
+name: phiuto-site-patterns
+description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind, no component library), app/ vs components/ vs lib/, the inline-style + globals.css token convention, where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
+---
+
+# phiuto — repo orientation
+
+phiuto today is a **static two-page marketing site** and nothing else. `/` is the pitch,
+`/product` is the detail. There is no backend, no database, no auth, no API routes, no test
+suite. If you are looking for one of those, it is not here — see *Where authority lives*.
+
+## The stack, exactly
+
+- **Next.js 15.5.25 App Router**, **React 19.1.1** / react-dom 19.1.1 — those three are the
+  *entire* runtime dependency list in `frontend/package.json`.
+- **TypeScript ^5.8**, `strict: true`, `noEmit`. Path alias `@/*` → `frontend/src/*`
+  (`frontend/tsconfig.json`).
+- **Node 24.x** (`engines` in `package.json`, `frontend/.nvmrc`).
+- ESLint 9 flat config extending `next/core-web-vitals` + `next/typescript`
+  (`frontend/eslint.config.mjs`). No Prettier.
+- Deployed on **Vercel** with Root Directory `frontend`; `frontend/vercel.json` pins the install
+  to `npm ci --ignore-scripts --no-audit --no-fund`. Security headers and the four permanent
+  redirects for deleted routes live in `frontend/next.config.ts`. Deploy mechanics and build
+  triage are **`pipeline-deploy-vercel`**.
+
+**No Tailwind, no CSS-in-JS, no CSS modules, no component library.** Do not reach for one.
+
+## How styling actually works
+
+Three layers, and only three:
+
+1. **CSS custom properties** in `frontend/src/app/globals.css` — `--color-bg`, `--color-accent`,
+   the neutral/accent ramps, `--font-heading`, `--space-*`, `--page-max`, `--section-pad`. This
+   file is the design system. Change a token here, never a hard-coded value in a component.
+2. **A tiny set of global classes**, also in `globals.css`, applied via `className`: `.btn` plus
+   `.btn-accent` / `.btn-accent-press` / `.btn-outline` / `.btn-ink`, `.link-accent-hover`,
+   `.row-hover`, `.table-row`, `.next-page`, `.marquee-track` / `.marquee-static`, `.skip-link`.
+   They exist because hover and press states cannot be expressed inline.
+3. **Everything else is an inline `style={{ … }}` object** in the component. That is the
+   convention, ported from the design prototypes — a new section is inline styles referencing
+   the tokens, not a new stylesheet.
+
+Responsive behaviour is driven by **data-attribute hooks** that `globals.css` targets at
+breakpoints: `data-cols` (collapses a grid to one column ≤1023px), `data-stack-sm` (≤719px),
+`data-foot-cols`, `data-nav-links` / `data-nav-cta` / `data-nav-burger`, `data-scroll-x`
+(scrollable + focus ring), `data-fluid-h` (≤359px). Scroll entrances use `data-reveal="<n>"`,
+read by `frontend/src/components/RevealController.tsx`. Use the existing hooks rather than
+adding a media query. README's *Responsive behaviour* section gives the three grid conventions
+that keep the site from overflowing — read it before adding a grid.
+
+## Folder geometry
+
+```
+frontend/src/
+  app/         routes + Next conventions only: layout.tsx, page.tsx, product/page.tsx,
+               globals.css, error.tsx, global-error.tsx, not-found.tsx,
+               robots.ts, sitemap.ts, opengraph-image.tsx
+  components/  FLAT — no subdirectories. PascalCase.tsx, named exports.
+  lib/         site.ts (routes, nav, footer, LinkedIn, per-page metadata), content.ts
+```
+
+- Pages are **server components** with a `default` export. Motion and interactivity are isolated
+  into `"use client"` components: `Nav`, `RevealController`, `PlanModeDemo`, `ResultStats`,
+  `OutputViews`, `LeadInspector`, `SourceGraph`, `SystemArchitecture`. Keep it that way — a
+  `"use client"` on a page would drag the whole tree client-side.
+- `Section.tsx` exports `Section` (the ruled full-bleed band every content block uses) and
+  `Kicker` (the uppercase accent label that opens one). A new section is a `<Section>`, not a
+  bare `<section>`.
+- `Logo.tsx` exports `LogoMark` and `Wordmark`; the current mark is `PhiutoMark.tsx`.
+  `SourceGraph.tsx` exports `ProductSourceGraph` — filename and export name differ, so grep for
+  the export, not the file.
+
+## Where copy lives
+
+Mostly **inline in the component or page that renders it**. `frontend/src/lib/content.ts` holds
+only `MARQUEE_SOURCES`. `frontend/src/lib/site.ts` holds the structural strings: `routes`,
+`navItems`, `footerColumns`, `LINKEDIN_URL`, `CONTACT_LABEL`, `TAGLINE_A` / `TAGLINE_B`,
+`siteUrl`, `FAVICON`, and the `pageMetadata()` helper.
+
+So: **changing nav, footer or the CTA means editing `lib/site.ts`; changing body copy means
+editing the page or component itself.** There is no i18n and no CMS — one language, one copy of
+each string. Grep for the sentence before assuming where it lives.
+
+One standing content rule: the site publishes **no first-party performance numbers**. Figures on
+the page are illustrative demo data inside the visual components. If a real metric is proposed,
+it ships with its source or it does not ship (`content.ts` records why).
+
+## The two-page rule
+
+The site is `/` and `/product`. `/company`, `/investors`, `/identity` and `/waitlist` were
+deleted and permanently redirect to `/` in `frontend/next.config.ts`. The waitlist form and
+its API route are gone. **LinkedIn is the only call to action anywhere, and there are no forms.**
+
+"Add a signup form", "add a pricing page", "add an email capture", "put a contact form in the
+footer" — these are **product decisions for the user, not coding tasks to just do**. Say what it
+would cost (a new route, a form, likely a dependency, a server surface where there is none) and
+ask. The same goes for moving depth onto the home page: home stays hero → problem → how →
+what you get → red CTA; product stays pipeline → system → source graph → red CTA.
+
+## Where authority lives
+
+- `identity/*.md` is the **product and architecture authority**. `identity/00-README.md` routes
+  between them; `identity/01-identity.md` is the positioning and the voice,
+  `identity/02-product.md` the loop. The backend plan is
+  `identity/12-engineering-architecture.md`, `identity/13-architecture-phase-1-goals.md` and
+  `identity/14-search-engine-design.md`. **The backend is not built.**
+- Anything under `docs/backend/` is **withdrawn** — a dead DBOS + Bedrock stack from the
+  pre-pivot procurement product, kept only as archive. Do not build from it or cite it.
+- `docs/SUPPLY-CHAIN.md` is the rationale and residual-risk inventory for the guard.
+- `README.md` owns the operational detail this skill deliberately does not repeat: *Running the
+  frontend*, *Routes*, *The design system* values, *Responsive behaviour*, *Error pages*,
+  *Accessibility*, *Deploying to Vercel*, *What is committed and what is not*. Read the relevant
+  section rather than reconstructing it.
+- README's *Working from the design* section points at a `design-demo/` bundle that is **not in
+  this repo**. Do not go looking for it; `globals.css` and `PhiutoMark.tsx` are the live
+  reference.
+
+## Known state — do not "fix" these
+
+- **`/product` overflows horizontally by ~13px at exactly 320px** (scrollWidth 333). Pre-existing,
+  caused by min-content floors inside `LeadInspector` and `SystemArchitecture`, and left unfixed
+  on purpose. Every other width is clean. Do not flag it as a bug, do not fix it uninvited — and
+  do not repeat README's claim that the site is 320px-clean.
+- **The brand palette does not meet WCAG AA for normal-size text.** Inherited from the design and
+  accepted; see README's *Accessibility* section.
+- **The SEO/metadata surface breaks silently**: `app/sitemap.ts`, `app/robots.ts`,
+  `app/opengraph-image.tsx`, and `pageMetadata()` in `lib/site.ts`. Adding or renaming a route
+  means updating `routes` in `lib/site.ts` (the sitemap derives from it) and giving the page its
+  own `pageMetadata()` — a page that declares `openGraph` replaces the parent's wholesale, so
+  without it the link preview silently degrades. Nothing fails the build when you forget.
+- `siteUrl` derives from `NEXT_PUBLIC_SITE_URL`, else `VERCEL_PROJECT_PRODUCTION_URL`, else
+  localhost. Add the *name* of any new env var to `.env.example`.
+
+## Verify every change
+
+No test suite, so the local build is the gate. CI runs the same three steps but **reports rather
+than gates** (private repo, Free plan; Vercel deploys on push regardless):
+
+```bash
+cd frontend
+npm run typecheck   # tsc --noEmit
+npm run lint        # eslint
+npm run build       # next build — must prerender every route
+```
+
+`build` is not optional: a prerender failure (a client hook in a server component, a bad metadata
+shape) surfaces only there. Installing is `npm ci --ignore-scripts` — never `npm install`, which
+re-resolves the `^` ranges and rewrites the lockfile.
+
+## Standing constraints
+
+The three non-negotiables — **no new npm dependencies**, **never commit/stage/push unprompted**,
+**never create a branch** — are stated once in `.claude/CLAUDE.md` and are not repeated here.
+Their owning skills: `pipeline-dependency-freeze`, `pipeline-commit-guard`. If `guard.sh` refuses,
+or you touched anything under `tools/guard/`, go to `pipeline-supply-chain-guard` — never improvise
+around a block.

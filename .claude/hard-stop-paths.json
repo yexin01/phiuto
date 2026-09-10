@@ -1,0 +1,47 @@
+{
+  "$comment": "Canonical HARD STOP path list — the single source of truth, read at runtime by .claude/hooks/hard-stop-guard.sh. ONLY this file is enforced. Files that point at it and must not drift: .claude/CLAUDE.md (HARD STOPs section — points, never restates), .claude/APPROVAL-FLOW.md (flags, TTL, revoke), .claude/settings.json (SessionStart banner), .claude/agents/_shared/hard-stop-paths.md (agent-side detection), docs/SUPPLY-CHAIN.md (why these files are load-bearing). Per category: mode block = refuse and route to skill; ask = prompt the user for that one write; warn = allow, print a notice, log it (skill is \"-\", unused). approval_flag is repo-relative; touching it bypasses that category for 4h (APPROVAL_TTL_SECONDS in the hook). Editing this file widens or narrows the safety floor — surface the change to the user first.",
+  "version": "2.0.0",
+  "categories": {
+    "supply_chain_guard": {
+      "approval_flag": ".claude/.guard-approved",
+      "skill": "pipeline-supply-chain-guard",
+      "mode": "block",
+      "why": "The guard itself: guard.sh, its helpers, its data files (allowlist, cooldown-ack, secret-patterns) and the git hooks that call them. An edit here silently weakens every other control — and any edit without regenerating tools/guard/SHA256SUMS in the same commit turns CI's \"The guard has not been tampered with\" step red.",
+      "paths": [
+        "tools/guard/**",
+        ".githooks/**"
+      ]
+    },
+    "ci_cd": {
+      "approval_flag": ".claude/.ci-approved",
+      "skill": "pipeline-supply-chain-guard",
+      "mode": "block",
+      "why": "Pipeline definitions: ci.yml's verify job, the weekly audit, and the SHA-pinned actions that check-action-pins.sh enforces. A change here disables the pipeline invisibly — CI stays green while checking nothing. dependabot.yml carries the deliberate decision to leave the npm ecosystem disabled.",
+      "paths": [
+        ".github/workflows/**",
+        ".github/dependabot.yml"
+      ]
+    },
+    "dependencies": {
+      "approval_flag": ".claude/.deps-approved",
+      "skill": "pipeline-dependency-freeze",
+      "mode": "block",
+      "why": "The dependency surface, under a standing freeze since 2026-09-09: exactly three runtime deps, and a lockfile that lock-cooldown.mjs and lock-signatures.mjs must re-check forever. Hand-editing package-lock.json is always wrong — npm writes it, via the freeze skill's procedure.",
+      "paths": [
+        "frontend/package.json",
+        "frontend/package-lock.json"
+      ]
+    },
+    "agent_harness": {
+      "approval_flag": ".claude/.harness-approved",
+      "skill": "-",
+      "mode": "warn",
+      "why": "The enforcement machinery itself. Warn, not block: an agent must be able to repair its own harness, and .claude/ is gitignored so nothing here ships. The stderr notice plus the .claude/.audit.log entry make a self-edit visible instead of silent, which is the real protection — a narrowed category or an unhooked guard would otherwise leave no trace.",
+      "paths": [
+        ".claude/hard-stop-paths.json",
+        ".claude/hooks/**",
+        ".claude/settings.json"
+      ]
+    }
+  }
+}

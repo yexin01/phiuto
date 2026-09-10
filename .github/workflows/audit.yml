@@ -1,0 +1,55 @@
+name: Lockfile audit
+
+# Nothing here builds and nothing here installs. It re-asks the advisory
+# database about the tree that is already committed, so a disclosure published
+# against a version pinned months ago surfaces without a code change.
+#
+# KNOWN SILENT FAILURE: GitHub disables scheduled workflows after 60 days with
+# no repository activity, and emails you once. On a repo that goes quiet this
+# stops running exactly when it is most needed. That is why the same audit also
+# runs on every push in ci.yml, and why workflow_dispatch exists.
+
+on:
+  schedule:
+    # Mondays 06:17 UTC. Off the hour on purpose: the :00 slot is contended and
+    # GitHub can delay a queued scheduled run by up to an hour.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # No setup-node: the runner ships node and npm, and one fewer action is
+      # one fewer thing that can be repointed.
+
+      - name: The guard has not been tampered with
+        run: shasum -a 256 -c tools/guard/SHA256SUMS
+
+      - name: Advisories against the committed lockfile (production tree)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high --package-lock-only
+
+      - name: Advisories, full tree (informational)
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --audit-level=moderate --package-lock-only
+
+      - name: Lockfile shape and install-script allowlist
+        run: bash tools/guard/guard.sh tracked
+
+      - name: Registry signatures
+        run: node tools/guard/lock-signatures.mjs frontend/package-lock.json

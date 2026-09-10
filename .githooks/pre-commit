@@ -1,0 +1,3 @@
+#!/bin/bash
+# Wired by:  git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/tools/guard/guard.sh" staged

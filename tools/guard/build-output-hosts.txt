@@ -1,0 +1,5 @@
+github.com
+nextjs.org
+react.dev
+www.linkedin.com
+www.w3.org

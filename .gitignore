@@ -79,11 +79,66 @@ Thumbs.db
 # ─── Local agent / assistant state (machine-local, never shared) ──────────
 .remember/
 .playwright-mcp/
-.claude/settings.local.json
-.claude/local/
-.claude/logs/
+# .claude/ is PARTLY shared. The harness listed below is committed so every
+# developer gets the same guards, review agents, skills and hard-stop rules.
+# Everything else stays machine-local, because .claude/ is also agent scratch
+# space: session registries, audit logs, approval flags and agent worktrees are
+# written here at runtime, and a stray worktree has twice dragged hundreds of MB
+# of an unrelated repo into this tree.
+#
+# NEVER committable, and not a matter of taste: tools/guard/guard.sh FORBID_RE
+# refuses .claude/settings.json and .claude/settings.local.json outright, and
+# allowlist.txt cannot exempt them (that check consults ALLOW_RE only). After
+# cloning: cp .claude/settings.example.json .claude/settings.json
+#
+# Every .*-approved flag must stay ignored - each one is a 4h HARD STOP bypass,
+# and committing one would disarm that category for everyone (APPROVAL-FLOW.md).
+#
+# The pattern is .claude/* and not .claude/ because git cannot re-include a file
+# that sits inside an excluded directory.
+.claude/*
+!.claude/CLAUDE.md
+!.claude/APPROVAL-FLOW.md
+!.claude/hard-stop-paths.json
+!.claude/settings.example.json
+!.claude/statusline.sh
+!.claude/agents/
+!.claude/commands/
+!.claude/hooks/
+!.claude/output-styles/
+!.claude/skills/
+# ...except graphify's skill: installed here but a measured net token loss on a
+# 26-file repo, so it stays machine-local rather than shipping to every developer.
+.claude/skills/graphify/
 CLAUDE.local.md
+# A root CLAUDE.md is plugin-generated (graphify writes one advertising a graphify-out/
+# tree this repo does not have). Ignored rather than deleted because the plugin recreates
+# it. Consistent with the line above: the Claude setup is machine-local. The COMMITTED,
+# tool-agnostic entry point is AGENTS.md, which is tracked on purpose.
+/CLAUDE.md
 *.local.md
 scratch/
 tmp/
 .gstack/
+
+# ─── Package-manager config (supply-chain) ────────────────────────────────
+# A committed .npmrc is a registry-substitution backdoor: it can silently
+# repoint installs at another registry or carry an auth token. Same for the
+# yarn/pnpm equivalents. Keep these machine-local; the install policy lives
+# in frontend/vercel.json and .github/workflows/ci.yml where it is visible.
+.npmrc
+.yarnrc
+.yarnrc.yml
+.pnpmfile.cjs
+.netrc
+
+# Alternate lockfiles. npm silently PREFERS npm-shrinkwrap.json over
+# package-lock.json, and Vercel switches package manager if it finds a
+# pnpm/yarn/bun lockfile - either way every npm-specific control is bypassed.
+npm-shrinkwrap.json
+pnpm-lock.yaml
+yarn.lock
+bun.lockb
+
+# Untracked reference copy of another repo (425MB, 17k files) — never commit
+repo-example/

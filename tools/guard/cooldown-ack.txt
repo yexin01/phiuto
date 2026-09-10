@@ -1,0 +1,6 @@
+# Package versions deliberately accepted despite being younger than the cooldown
+# floor. Format: name@version, one per line. Adding a line here is a decision
+# that shows up in:  git log -p tools/guard/cooldown-ack.txt
+#
+# Only add a line when you have a reason you could say out loud - typically an
+# urgent security patch. "The build was red and I wanted to ship" is not one.

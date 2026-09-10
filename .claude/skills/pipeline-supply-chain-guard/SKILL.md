@@ -49,6 +49,7 @@ credential ever committed here?* Three deeper checks sit outside `guard.sh`, run
 node tools/guard/verify-installed-tree.js frontend        # is node_modules byte-identical to what npm shipped?
 node tools/guard/lock-signatures.mjs frontend/package-lock.json
 node tools/guard/lock-cooldown.mjs - frontend/package-lock.json 14 tools/guard/cooldown-ack.txt
+node tools/guard/uvlockscan.mjs - backend/uv.lock - backend/pyproject.toml tools/guard/cooldown-ack.txt tools/guard/allow-install-scripts.txt backend staged
 ```
 
 Do **not** run `npm cache verify` before `verify-installed-tree.js` - it garbage-collects
@@ -92,6 +93,35 @@ regeneration, stop and investigate rather than routing around it.
   `URL_NAME_MISMATCH` are the hatch cases below. `LOCK_DELTA` blocks only in `staged` mode
   - in `range`/`tracked` it is `info`, since blocking there would refuse every legitimate
   dependency commit for ever.
+
+### From `uvlockscan.mjs` (the Python lockfile)
+
+Same shape as `lockscan.js`, different registry. `UVLOCK_PARSE`, `UVLOCK_VERSION`,
+`UVLOCK_EMPTY`, `UVLOCK_SHRANK`, `NO_HASH`, `WEAK_HASH` and `NO_ARTIFACT` mean the lockfile is
+structurally wrong or tampered with and have **no hatch** - regenerate with `uv lock`.
+
+- `BAD_SOURCE` - a `git`/`directory`/`url` source routes around hash pinning and release
+  history, exactly as a `git+`/`file:` npm specifier does. Use a plain registry requirement.
+- `SDIST_ONLY` - the package ships no wheel, so installing it runs its `setup.py` / PEP 517
+  build hooks. **This is the `INSTALL_SCRIPT` analogue**: PyPI has no scripts field, the sdist
+  *is* the execution surface. Inspect it without installing
+  (`uv pip download --no-deps --no-binary :all: <name>==<version>`), then add the exact line
+  `sdist:<name>@<version>` to **`tools/guard/allow-install-scripts.txt`** - the hashed file, so
+  the manifest must be regenerated in the same commit - or pin a version that ships a wheel.
+  Note the deliberate split: a `COOLDOWN` ack costs a delay and lives in the unhashed
+  `cooldown-ack.txt`; an `SDIST_ONLY` ack costs code execution and lives in the hashed one.
+  The install-time defence is `uv sync --no-build`, the `--ignore-scripts` analogue.
+- `COOLDOWN` - a version published inside the 14-day window. Unlike the npm cooldown this runs
+  **offline**, from `upload-time` inside the lockfile itself, so it fires at commit time rather
+  than only in CI. Because that timestamp is self-reported by the file under audit, it is a
+  first line and not a proof - see `docs/SUPPLY-CHAIN.md`. Ack with `pypi:<name>@<version>`.
+  On a **first** commit of a `uv.lock` every pin is aged, which is the point: that commit lands
+  a whole tree at once and is the only one a baseline-diff would never examine.
+- `UVLOCK_REHASH` - same version, different artifact hashes. PyPI does not permit re-uploading
+  a file, so this is a delete-and-republish or an edited lockfile. **Do not ack it.**
+- `UVLOCK_DESYNC` - `pyproject.toml` requires a package the lock does not have. Run `uv lock`.
+- `NEW_DIRECT_DEP` and `UVLOCK_DELTA` reuse `GUARD_ALLOW_NEW` / `GUARD_ALLOW_LOCK`; as with npm,
+  `UVLOCK_DELTA` blocks only in `staged` mode.
 
 ### From `secretscan.sh` + `triage.js`
 
@@ -140,17 +170,18 @@ hook *and* the workflow, with a green check.
 Run from the repo root:
 
 ```bash
-shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretscan.sh \
+shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/uvlockscan.mjs \
+  tools/guard/secretscan.sh \
   tools/guard/secret-patterns.txt tools/guard/triage.js tools/guard/check-action-pins.sh \
   tools/guard/lock-cooldown.mjs tools/guard/lock-signatures.mjs tools/guard/verify-build-output.sh \
   tools/guard/allow-install-scripts.txt tools/guard/allowlist.txt \
   .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push > tools/guard/SHA256SUMS
 ```
 
-Then run `shasum -a 256 -c tools/guard/SHA256SUMS` - exactly what CI runs. All 14 lines
+Then run `shasum -a 256 -c tools/guard/SHA256SUMS` - exactly what CI runs. All 15 lines
 must say `OK`.
 
-That command list *is* the manifest - 14 files, complete; keep the order so the diff stays
+That command list *is* the manifest - 15 files, complete; keep the order so the diff stays
 readable. Three guard files sit deliberately outside it and need no regeneration when
 edited: `cooldown-ack.txt`, `build-output-hosts.txt` and `verify-installed-tree.js`. Note
 the asymmetry - acking a young version costs nothing, but **allowlisting a path or an

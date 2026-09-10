@@ -145,7 +145,6 @@ export function Nav() {
                   style={{
                     fontSize: 15,
                     fontWeight: 600,
-                    color: current ? ACCENT : INK,
                     textDecoration: "none",
                   }}
                 >

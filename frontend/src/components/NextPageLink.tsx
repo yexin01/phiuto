@@ -16,7 +16,6 @@ export function NextPageLink({ href, label }: { href: string; label: string }) {
         color: "#201e1d",
         textDecoration: "none",
         borderTop: "2px solid rgba(32,30,29,0.4)",
-        background: "#f3f2f2",
       }}
     >
       <div

@@ -239,11 +239,22 @@ section[id] {
   background: var(--color-neutral-900);
 }
 
-/* .link-accent-hover carries no declarations of its own — it is a bare hook
-   for the :hover rule further down. The
+/* .link-accent-hover owns BOTH states. It used to be a bare hook with the base
+   colour set inline on every link — but an inline style outranks a class rule,
+   so the :hover below could never win and ten links site-wide had a dead hover
+   state. The base colour lives here now; [aria-current] carries the current
+   page. Do not move either back inline. The
    prototypes declare a transition on every element that should ease (the
    how-it-works rows and the result-table rows below) and on none of these, so a
    link flips colour on the frame the pointer arrives. */
+
+.link-accent-hover {
+  color: var(--color-text);
+}
+
+.link-accent-hover[aria-current="page"] {
+  color: var(--color-accent);
+}
 
 .row-hover {
   transition: background 0.25s ease;
@@ -253,11 +264,18 @@ section[id] {
   transition: background 0.2s ease;
 }
 
+/* Base background lives here, not inline, so :hover and :active can win. */
+.next-page {
+  background: var(--color-bg);
+}
+
 .next-page:active {
   background: var(--color-neutral-300);
 }
 
 .marquee-track {
+  /* display lives here so the reduced-motion display:none below can win. */
+  display: flex;
   animation: phiuto-marquee 36s linear infinite;
 }
 /* Ungated on purpose: pausing the band is how a reader on a touchscreen gets

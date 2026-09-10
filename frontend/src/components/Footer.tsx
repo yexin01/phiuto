@@ -106,7 +106,7 @@ export function Footer() {
                     target="_blank"
                     rel="noopener"
                     className="link-accent-hover"
-                    style={{ fontSize: 15, color: INK, textDecoration: "none" }}
+                    style={{ fontSize: 15, textDecoration: "none" }}
                   >
                     {link.label}
                   </a>
@@ -115,7 +115,7 @@ export function Footer() {
                     key={`${col.title}-${link.label}`}
                     href={link.href}
                     className="link-accent-hover"
-                    style={{ fontSize: 15, color: INK, textDecoration: "none" }}
+                    style={{ fontSize: 15, textDecoration: "none" }}
                   >
                     {link.label}
                   </Link>

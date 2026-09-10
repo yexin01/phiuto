@@ -15,13 +15,29 @@ phiuto/
 └── .gitignore
 ```
 
+## After cloning
+
+```bash
+git config core.hooksPath .githooks   # required - arms the commit guard
+```
+
+Hooks live in `.git/config`, which is not part of the repository, so a fresh
+clone is unguarded until that line is run. CI re-runs the identical checks, so
+an unwired clone loses fast feedback, not coverage.
+
 ## Running the frontend
 
 ```bash
 cd frontend
-npm install
-npm run dev          # http://localhost:3000
+npm ci --ignore-scripts   # NOT `npm install` - see docs/SUPPLY-CHAIN.md
+npm run dev               # http://localhost:3000
 ```
+
+`npm ci` installs exactly the versions in `package-lock.json` and fails if the
+lockfile and `package.json` disagree. `npm install` re-resolves the `^` ranges
+against the live registry and rewrites the lockfile. `--ignore-scripts` blocks
+install-time code execution; verified safe here, because every native binary in
+this tree is a plain `optionalDependency` with no install script.
 
 Other scripts:
 
@@ -78,8 +94,13 @@ Pages are server components. Motion is isolated into a few client components:
 | `LeadInspector`      | one lead opened up — evidence, provenance, confidence               |
 | `SourceGraph`        | the live source-intelligence graph — 130 nodes, six crawling agents |
 
-Every one of them settles straight to its end state under
-`prefers-reduced-motion: reduce`.
+Under `prefers-reduced-motion: reduce` all of them settle straight to their end
+state, with one deliberate exception: `SourceGraph` slows its crawling agents to
+35% rather than freezing, because a graph stopped dead reads as broken rather
+than as still. `SourcesMarquee` (not a table entry — it has no state) swaps its
+scrolling track for the static list; the track's `display` lives in
+`.marquee-track` in `globals.css`, not inline, because an inline value would
+outrank the media query and render both copies at once.
 
 ## Responsive behaviour
 
@@ -167,13 +188,30 @@ material; nothing in `frontend/` imports from them.
 
 ## What is committed and what is not
 
-Committed: application source, configuration, the design bundle, this README.
+Committed: application source, configuration, the design bundle, this README, and
+the shared agent harness under `.claude/`.
 
 Never committed (see [`.gitignore`](.gitignore)): `.env` files and any real
 credentials, `node_modules/`, `.next/` and other build output, Python virtualenvs
 and caches, coverage and test artefacts, `.vercel/`, editor and OS files, and
-local assistant state (`.remember/`, `.claude/settings.local.json`,
-`CLAUDE.local.md`).
+local assistant state (`.remember/`, `CLAUDE.local.md`).
+
+`.claude/` is **partly committed** (ADR-0007). Shared, so every developer gets the
+same setup: `CLAUDE.md`, `hooks/`, `agents/`, `commands/`, `skills/`,
+`hard-stop-paths.json`, `statusline.sh`. Machine-local, and ignored: `logs/`,
+`agent-sessions/`, `worktrees/`, `.audit.log`, and every `.*-approved` flag - each
+one a four-hour HARD STOP bypass that must never reach a clone.
+
+`.claude/settings.json` can never be committed: `tools/guard/guard.sh` refuses it
+by name, and `allowlist.txt` cannot exempt it. After cloning:
+
+```bash
+cp .claude/settings.example.json .claude/settings.json
+git config core.hooksPath .githooks
+```
+
+Adding a file under `.claude/`? `.gitignore` is deny-by-default there, so add the
+matching `!` re-include line in the same commit or it silently will not ship.
 
 Secrets go in `frontend/.env.local`, which is ignored. Add the *name* of any new
 variable to `.env.example` so the next person knows it exists.

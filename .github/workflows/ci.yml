@@ -1,0 +1,142 @@
+name: CI
+
+# Every install this project needs happens here, in a container GitHub destroys
+# when the job ends - not on a laptop that also holds SSH keys, browser
+# sessions and the source tree.
+#
+# HONEST SCOPE: this workflow REPORTS. It does not GATE. The repo is private on
+# a Free plan, so required status checks are unavailable, and Vercel deploys on
+# push regardless of this job's result. A red run here means "go and look", not
+# "the bad thing was stopped".
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Deny everything at the top level. A job added later must name what it needs,
+# so over-privilege cannot creep in by inheritance.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      # SHA-pinned, not tag-pinned. A git tag is a mutable ref anyone with push
+      # rights can move (tj-actions/changed-files, March 2025). Re-resolve with:
+      #   git ls-remote https://github.com/actions/checkout 'refs/tags/v4^{}' refs/tags/v4 | awk 'END{print $1}'
+      # The trailing "# v4" comment is load-bearing: Dependabot parses it.
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          # By default checkout leaves GITHUB_TOKEN in .git/config as an
+          # http.extraheader, readable by every later step including npm.
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: frontend/.nvmrc
+          # No cache. `cache: npm` would be safe (npm ci verifies every tarball
+          # against the lockfile integrity hash) but saves ~10s on 363 packages.
+          # node_modules is NEVER cached: it restores extracted, executable
+          # files with no verification at all, and one poisoned default-branch
+          # run would poison every later build.
+
+      # --- integrity of the guard itself --------------------------------
+      # Without this, editing tools/guard/guard.sh to `exit 0` silently
+      # disables BOTH the local hook and this workflow, with a green check.
+      - name: The guard has not been tampered with
+        run: shasum -a 256 -c tools/guard/SHA256SUMS
+
+      - name: Every action is pinned to a commit SHA
+        run: bash tools/guard/check-action-pins.sh
+
+      # --- checks that read files only, BEFORE anything is installed ----
+      - name: Determine baseline
+        id: base
+        env:
+          EV: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          ZERO=0000000000000000000000000000000000000000
+          if [ "$EV" = "pull_request" ]; then
+            B="$PR_BASE"
+          else
+            B="$BEFORE"
+          fi
+          if [ -z "$B" ] || [ "$B" = "$ZERO" ] || ! git cat-file -e "$B^{commit}" 2>/dev/null; then
+            B=""
+          fi
+          echo "sha=$B" >> "$GITHUB_OUTPUT"
+
+      - name: Guard (lockfile shape, forbidden paths, secrets, root scripts)
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            bash tools/guard/guard.sh range "$BASE" "$GITHUB_SHA"
+          else
+            echo "No usable baseline - auditing every tracked file instead (stricter)."
+            bash tools/guard/guard.sh tracked
+          fi
+
+      - name: Minimum release age (the zero-day window)
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git show "$BASE:frontend/package-lock.json" > /tmp/old-lock.json 2>/dev/null || echo '{}' > /tmp/old-lock.json
+          else
+            echo '{}' > /tmp/old-lock.json
+          fi
+          node tools/guard/lock-cooldown.mjs /tmp/old-lock.json frontend/package-lock.json 14 tools/guard/cooldown-ack.txt
+
+      - name: Lockfile integrity matches an npm-signed registry manifest
+        run: node tools/guard/lock-signatures.mjs frontend/package-lock.json
+
+      # --- now install ---------------------------------------------------
+      - name: Install exactly the lockfile, no lifecycle scripts
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: npm ci did not rewrite the lockfile
+        run: git diff --exit-code -- frontend/package-lock.json
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Shipped bundle gained no network destination
+        working-directory: frontend
+        run: sh ../tools/guard/verify-build-output.sh
+
+      # Production tree only (15 packages). A moderate advisory in the eslint
+      # chain must not stand between this repo and a copy fix.
+      - name: Audit production dependencies (blocking)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high --package-lock-only
+
+      - name: Audit full tree (informational)
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --audit-level=moderate --package-lock-only

@@ -1,0 +1,4 @@
+#!/bin/bash
+# git does NOT run pre-commit for merge commits - it dispatches this hook
+# instead. Without this file, `git merge` lands anything, unscanned.
+exec "$(git rev-parse --show-toplevel)/tools/guard/guard.sh" staged

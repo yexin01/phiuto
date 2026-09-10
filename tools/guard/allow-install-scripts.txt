@@ -1,0 +1,27 @@
+# Packages permitted to run preinstall / install / postinstall scripts.
+# Format: name@version  (EXACT - a version bump re-triggers the gate on purpose,
+# because the hook body is what changes between versions, and a compromised
+# release of an allowlisted package is the single most likely way this repo gets
+# hit). Anything not listed here fails both the pre-commit hook and CI.
+#
+# THIS IS THE ONLY ALLOWLIST. CI and the hook read this same file.
+#
+# Regenerate the current inventory (reads the lockfile, installs nothing):
+#   node -e 'const l=require("./frontend/package-lock.json");for(const[k,v] of Object.entries(l.packages))if(v.hasInstallScript)console.log(k.split("node_modules/").pop()+"@"+v.version)'
+#
+# Inspect a hook WITHOUT executing it:
+#   npm view <pkg>@<version> scripts
+#   npm pack <pkg>@<version> && tar -xzOf <pkg>-<version>.tgz package/package.json
+# (npm pack downloads a tarball but runs none of its code.)
+#
+# ---------------------------------------------------------------------------
+# unrs-resolver - NAPI binding selector. devDependency only, reached via
+#   eslint-config-next > eslint-import-resolver-typescript. Its postinstall is
+#   "node postinstall.js" -> napi-postinstall.checkAndPreparePackage, a fallback
+#   for when npm cannot resolve the platform binding. npm resolves
+#   @unrs/resolver-binding-* as ordinary scriptless optionalDependencies with
+#   their own integrity hashes, so on both macOS and Vercel's Linux builder the
+#   hook is a no-op. Note it internally shells out to `npm install <pkg>` if it
+#   DOES fire - which is itself an argument for --ignore-scripts.
+#   Reviewed 2026-09-09.
+unrs-resolver@1.12.2

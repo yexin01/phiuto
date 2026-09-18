@@ -2,8 +2,9 @@ import type { NextConfig } from "next";
 
 /**
  * Baseline hardening for a public marketing site. A strict Content-Security-
- * Policy is deliberately absent: the reveal bootstrap in the root layout is an
- * inline script, so a real CSP needs per-request nonces, and that turns every
+ * Policy is deliberately absent: Next itself inlines the RSC payload as a
+ * couple of dozen `self.__next_f.push(...)` scripts in every prerendered page,
+ * so any real script-src would need per-request nonces — which turns every
  * page dynamic and gives up static prerendering. Worth revisiting if the site
  * ever serves user content.
  */

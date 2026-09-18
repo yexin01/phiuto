@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
+import { ACCENT, INK, ink } from "@/lib/tokens";
 
 /** The four numbers a finished €0 run reports — including the two it could not close. */
 const STATS: { to: number; label: string; render?: (n: number) => string }[] = [
@@ -84,7 +83,7 @@ export function ResultStats() {
           key={s.label}
           style={{
             padding: i === 0 ? "26px 28px 26px 0" : "26px 28px",
-            borderRight: "1px solid rgba(32,30,29,0.25)",
+            borderRight: `1px solid ${ink(0.25)}`,
           }}
         >
           <div
@@ -97,7 +96,7 @@ export function ResultStats() {
           >
             {s.render ? s.render(value(s.to)) : value(s.to)}
           </div>
-          <div style={{ fontSize: 14, color: "rgba(32,30,29,0.62)", marginTop: 10 }}>{s.label}</div>
+          <div style={{ fontSize: 14, color: ink(0.62), marginTop: 10 }}>{s.label}</div>
         </div>
       ))}
       <div style={{ padding: "26px 0 26px 28px" }}>
@@ -112,8 +111,8 @@ export function ResultStats() {
         >
           €0
         </div>
-        <div style={{ fontSize: 14, color: "rgba(32,30,29,0.62)", marginTop: 10 }}>
-          spent — {value(41)} of 50, gap reported
+        <div style={{ fontSize: 14, color: ink(0.62), marginTop: 10 }}>
+          spent — {value(STATS[0].to)} of 50, gap reported
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 ---
 name: _meta
-description: 'Authoring and reviewing phiuto''s own Claude skills. Fires on "add a skill for X", "create a new skill", "review this skill", "audit the <name> skill", "why does this skill never fire", and on deciding whether guidance belongs in a skill, a command, an agent, a hook or CLAUDE.md. Carries the local contract (one directory per skill, frontmatter is exactly name plus description, .claude/skills/ is committed and shared with the team), the description house style, references/skill-rubric.md, and scripts/check-skills.py, which verifies it. Not another repo''s or a plugin''s skills, and not reviewing site code (eng-senior-standards).'
+description: 'Authoring and reviewing phiuto''s own Claude skills. Fires on "add a skill for X", "create a new skill", "review this skill", "audit the <name> skill", "why does this skill never fire", and on deciding whether guidance belongs in a skill, a command, an agent, a hook or CLAUDE.md. Carries the local contract (one directory per skill, frontmatter is exactly name plus description, .claude/skills/ is committed and shared), the description house style, references/skill-rubric.md, and scripts/check-skills.py. Not another repo''s or a plugin''s skills, and not reviewing site code (eng-senior-standards).'
 ---
 
 # Authoring and reviewing phiuto's skills

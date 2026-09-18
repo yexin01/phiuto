@@ -1,12 +1,9 @@
 import { ImageResponse } from "next/og";
+import { ACCENT, BG, INK, ink } from "@/lib/tokens";
 
 export const alt = "Phiuto — a scouting team for every seller";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
-
-const BG = "#f3f2f2";
-const INK = "#201e1d";
-const ACCENT = "#ec3013";
 
 /**
  * Archivo, fetched from Google Fonts as TrueType because Satori cannot parse
@@ -129,7 +126,7 @@ export default async function OpengraphImage() {
               style={{
                 fontSize: 27,
                 lineHeight: 1.4,
-                color: "rgba(32,30,29,0.72)",
+                color: ink(0.72),
                 maxWidth: 900,
                 display: "flex",
               }}

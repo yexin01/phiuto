@@ -1,4 +1,5 @@
 import { MARQUEE_SOURCES } from "@/lib/content";
+import { ink } from "@/lib/tokens";
 
 /** The scrolling copy ends on a separator, so the loop seam reads as one list. */
 const LOOP = `${MARQUEE_SOURCES.join(" · ")} ·`;
@@ -10,7 +11,7 @@ const type: React.CSSProperties = {
   fontWeight: 600,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
-  color: "rgba(32,30,29,0.6)",
+  color: ink(0.6),
 };
 
 const itemStyle: React.CSSProperties = { ...type, paddingRight: 48 };
@@ -31,8 +32,8 @@ export function SourcesMarquee() {
   return (
     <div
       style={{
-        borderTop: "2px solid rgba(32,30,29,0.4)",
-        borderBottom: "2px solid rgba(32,30,29,0.4)",
+        borderTop: `2px solid ${ink(0.4)}`,
+        borderBottom: `2px solid ${ink(0.4)}`,
         overflow: "hidden",
         fontFamily: "var(--font-heading)",
       }}

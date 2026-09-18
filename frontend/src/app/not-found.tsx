@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Section } from "@/components/Section";
 import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
+import { ACCENT, INK, ink } from "@/lib/tokens";
 
 // Next emits its own `noindex` for a not-found render, so this deliberately
 // does not add a second robots tag.
@@ -46,7 +47,7 @@ export default function NotFound() {
               fontWeight: 800,
               letterSpacing: "0.16em",
               textTransform: "uppercase",
-              color: "#ec3013",
+              color: ACCENT,
               margin: "0 0 24px",
             }}
           >
@@ -71,7 +72,7 @@ export default function NotFound() {
               lineHeight: 1.55,
               margin: "0 0 40px",
               maxWidth: 560,
-              color: "rgba(32,30,29,0.75)",
+              color: ink(0.75),
             }}
           >
             Nothing is served at this address — the link is either stale or mistyped. The site is
@@ -104,7 +105,7 @@ export default function NotFound() {
               fontWeight: 800,
               letterSpacing: "0.12em",
               textTransform: "uppercase",
-              color: "rgba(32,30,29,0.45)",
+              color: ink(0.45),
               margin: "0 0 14px",
             }}
           >
@@ -123,16 +124,16 @@ export default function NotFound() {
                 alignItems: "baseline",
                 padding: "14px 0",
                 textDecoration: "none",
-                color: "#201e1d",
+                color: INK,
                 borderTop:
-                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
+                  i === 0 ? `2px solid ${ink(0.4)}` : `1px solid ${ink(0.25)}`,
                 ...(i === DESTINATIONS.length - 1
-                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
+                  ? { borderBottom: `2px solid ${ink(0.4)}` }
                   : null),
               }}
             >
               <span style={{ fontSize: 18, fontWeight: 800 }}>{d.label}</span>
-              <span style={{ fontSize: 15, color: "rgba(32,30,29,0.55)" }}>{d.gloss}</span>
+              <span style={{ fontSize: 15, color: ink(0.55) }}>{d.gloss}</span>
             </Link>
           ))}
         </div>

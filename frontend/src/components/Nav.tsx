@@ -6,9 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { PhiutoMark } from "./PhiutoMark";
 import { CONTACT_LABEL, LINKEDIN_URL, navItems, routes, TAGLINE_A, TAGLINE_B } from "@/lib/site";
-
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
+import { ACCENT, BG, ink, INK } from "@/lib/tokens";
 
 /**
  * Sticky masthead. Carries three behaviours from the prototype:
@@ -90,11 +88,11 @@ export function Nav() {
       <div
         style={{
           position: "relative",
-          background: "#f3f2f2",
-          borderBottom: "2px solid rgba(32,30,29,0.4)",
+          background: BG,
+          borderBottom: `2px solid ${ink(0.4)}`,
           fontFamily: "var(--font-heading)",
           transition: "box-shadow 0.3s",
-          boxShadow: scrolled ? "0 3px 10px rgba(45,43,43,0.16)" : "none",
+          boxShadow: scrolled ? "var(--shadow-md)" : "none",
         }}
       >
         <div
@@ -133,7 +131,11 @@ export function Nav() {
             <Wordmark />
           </Link>
 
-          <div data-nav-links style={{ display: "flex", alignItems: "center", gap: 32 }}>
+          <nav
+            data-nav-links
+            aria-label="Main"
+            style={{ display: "flex", alignItems: "center", gap: 32 }}
+          >
             {navItems.map((item) => {
               const current = isCurrent(item.href);
               return (
@@ -152,7 +154,7 @@ export function Nav() {
                 </Link>
               );
             })}
-          </div>
+          </nav>
 
           <a
             data-nav-cta
@@ -181,7 +183,7 @@ export function Nav() {
               width: 42,
               height: 42,
               background: "transparent",
-              border: "1px solid rgba(32,30,29,0.4)",
+              border: `1px solid ${ink(0.4)}`,
               cursor: "pointer",
               padding: 0,
             }}
@@ -202,7 +204,7 @@ export function Nav() {
               position: "fixed",
               inset: 0,
               zIndex: 80,
-              background: "#f3f2f2",
+              background: BG,
               display: "flex",
               flexDirection: "column",
             }}
@@ -213,7 +215,7 @@ export function Nav() {
                 alignItems: "center",
                 justifyContent: "space-between",
                 padding: "15px 20px",
-                borderBottom: "2px solid rgba(32,30,29,0.4)",
+                borderBottom: `2px solid ${ink(0.4)}`,
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
@@ -230,7 +232,7 @@ export function Nav() {
                   width: 42,
                   height: 42,
                   background: "transparent",
-                  border: "1px solid rgba(32,30,29,0.4)",
+                  border: `1px solid ${ink(0.4)}`,
                   cursor: "pointer",
                   fontSize: 17,
                   fontWeight: 800,
@@ -264,7 +266,7 @@ export function Nav() {
                       color: current ? ACCENT : INK,
                       textDecoration: "none",
                       padding: "18px 0",
-                      borderBottom: "1px solid rgba(32,30,29,0.25)",
+                      borderBottom: `1px solid ${ink(0.25)}`,
                     }}
                   >
                     {item.label}
@@ -287,10 +289,10 @@ export function Nav() {
               style={{
                 marginTop: "auto",
                 padding: 20,
-                borderTop: "1px solid rgba(32,30,29,0.25)",
+                borderTop: `1px solid ${ink(0.25)}`,
                 fontSize: 14,
                 lineHeight: 1.5,
-                color: "rgba(32,30,29,0.6)",
+                color: ink(0.6),
               }}
             >
               <span style={{ display: "block" }}>{TAGLINE_A}</span>

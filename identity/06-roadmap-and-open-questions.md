@@ -1,6 +1,6 @@
 # 06 — Roadmap, Validation & Open Questions
 
-**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: Phase 0 restated as AP1's scope; team-slide status and the `12` §6.5 pointer corrected.** Living doc — update it freely and bump the version. When reality contradicts a plan, update this file *before* updating the pitch.
+**v2.3 — 2026-09-12.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2 (2026-09-09): Phase 0 restated as AP1's scope; team-slide status and the `12` §6.5 pointer corrected. v2.3: self-serve onboarding split out of Phase 2 into Phase 1 on its own — evidence in `11` §3 is that every self-serve competitor in the pass has zero-friction entry, and bundling it with CRM/inbox connections was holding it hostage to a later, unrelated tier; Phase 2 narrowed to the connected-tools tier alone. Resolution recorded in `14` §13. Living doc — update it freely and bump the version. When reality contradicts a plan, update this file *before* updating the pitch.
 
 ## Geographic sequencing: Sweden first
 
@@ -58,10 +58,10 @@ The five bets stated in `02-product.md`, each mapped to an experiment in `08` an
 One canonical goal *shape* (defined in `08`; the same scope `13` calls AP1), in Sweden, over a two-layer source registry — shared sources plus the tenant's own — with bounded exploration only where the curated layers leave a deficit. Exercised with briefs from at least two sectors. End to end: seller material → derived Product Model → reflection → interview → plan with a real-numbers preview, editable → search → company and person resolution (profiles confirm, never discover) → signals → verification → evaluation → delivery with provenance and a conditional role re-check → a pipeline table of lead dossiers with confidence, gaps, routing and the visible rejected set, where the seller marks outcomes, with an opener draft per lead, plus one tailored analytics view. Sheet and JSON export. Success = the loop completes without human rescue, and a real seller marks most of the leads as ones they'd contact.
 
 **Phase 1 — Design partners and the working surface**
-3–5 small sales teams with a recurring outbound need, across at least two sectors, running searches repeatedly. The suite becomes a working surface: stages, notes, follow-up drafts the seller approves, re-checks before contact, "what's working." Instrument everything in the metrics table. Success = they run a second search unprompted, work the leads in Phiuto, and would pay.
+3–5 small sales teams with a recurring outbound need, across at least two sectors, running searches repeatedly. **Self-serve onboarding and interview move here**, ahead of any connected tool — a seller reaches the reflection step and an approved plan without us in the room. The suite becomes a working surface: stages, notes, follow-up drafts the seller approves, re-checks before contact, "what's working." Instrument everything in the metrics table. Success = they self-serve to a second search unprompted, work the leads in Phiuto, and would pay.
 
 **Phase 2 — Productise the wedge and connect the seller's tools**
-Self-serve onboarding and interview; CRM push and pull (HubSpot, Pipedrive); the seller's inbox and own professional-network account as consented, scoped connections; one Nordic neighbour as a stress test. Success = a seller runs a goal and works a pipeline without us in the room.
+CRM push and pull (HubSpot, Pipedrive); the seller's inbox and own professional-network account as consented, scoped connections; one Nordic neighbour as a stress test. Success = a seller's connected tools replace manual export, import and exclusion lists, without us in the room.
 
 **Phase 3 — Expand sources and geography**
 Nordics, then DACH/Benelux. Commercial B2B data behind the licence and taint machinery. Success = cost per qualified lead falls as volume rises within a market.

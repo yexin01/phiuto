@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { INK, ink } from "@/lib/tokens";
+
 /**
  * The full-width "Continue →" bar that closes every page and hands the
  * reader to the next one in the narrative order.
@@ -13,9 +15,9 @@ export function NextPageLink({ href, label }: { href: string; label: string }) {
       style={{
         display: "block",
         fontFamily: "var(--font-heading)",
-        color: "#201e1d",
+        color: INK,
         textDecoration: "none",
-        borderTop: "2px solid rgba(32,30,29,0.4)",
+        borderTop: `2px solid ${ink(0.4)}`,
       }}
     >
       <div
@@ -36,7 +38,7 @@ export function NextPageLink({ href, label }: { href: string; label: string }) {
             fontWeight: 800,
             letterSpacing: "0.14em",
             textTransform: "uppercase",
-            color: "rgba(32,30,29,0.5)",
+            color: ink(0.5),
           }}
         >
           Continue

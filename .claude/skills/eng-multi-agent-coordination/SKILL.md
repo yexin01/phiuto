@@ -1,6 +1,6 @@
 ---
 name: eng-multi-agent-coordination
-description: 'Coordinating concurrent Claude Code sessions on this repo: one working tree, one branch, no worktrees, so every safeguard is advisory. Fires on a "⚠️ MULTI-AGENT" warning before a Write or Edit, "who else is working on this", "another session is running", "split this across two sessions", "hand this off", or a confusing entry under .claude/agent-sessions/. Covers what the session hooks record and where it misleads, the surfaces two sessions must never share (tools/guard plus SHA256SUMS, the lockfile), and how to hand over. Not subagents in one session (superpowers:dispatching-parallel-agents) or worktrees (superpowers:using-git-worktrees), which this repo forbids.'
+description: 'Coordinating concurrent Claude Code sessions on this repo: one working tree, one branch, no worktrees, so every safeguard is advisory. Fires on a "⚠️ MULTI-AGENT" warning before a Write or Edit, "who else is working on this", "another session is running", "split this across two sessions", "hand this off", or a confusing entry under .claude/agent-sessions/. Covers what the session hooks record, where it misleads, the surfaces two sessions must never share, and how to hand over. Not subagents in one session (superpowers:dispatching-parallel-agents) or worktrees (superpowers:using-git-worktrees), which this repo forbids.'
 ---
 
 # Concurrent sessions on one working tree

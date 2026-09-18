@@ -4,24 +4,20 @@ For anyone, human or agent, about to make a first edit here. [`README.md`](READM
 scripts, the design system and Vercel; this file covers the rules that are not visible in the code
 and not enforceable from a fresh clone.
 
-## Why this file is deliberately vague in places
+## Why this file names no lists
 
-The enforced rules live under `.claude/`, which since ADR-0007 is **partly in the clone**: the
-harness ships, its runtime state does not. This file is still a second copy of *intent* — and a second copy of a
-**list** drifts silently, as this repo has already paid to learn, when a directory was renamed and
-stale references to the old name survived in files nothing checks. So it states rules and names
-categories, and never restates a path list, a glob, a dependency roster or a count. Where the
-authoritative answer is in a file, it links that file rather than summarising it. Keep it that way:
-if you are about to add a list here that already exists somewhere, add a pointer instead.
+A second copy of a **list** drifts silently — this repo has already paid for that, when a rename left
+stale references in files nothing checks. So this file states rules and names categories, and never
+restates a path list, a glob, a dependency roster or a count; where a file is authoritative, it links
+that file. If you are about to add a list here that exists elsewhere, add a pointer instead.
 
-**The asymmetry, which is the subtlest thing about this repo.** On a machine running Claude Code,
-`.claude/CLAUDE.md` loads automatically and hooks enforce the stop rules below at write time. On a
-fresh clone the harness is present but inert until `git config core.hooksPath .githooks` runs, and
-under any other agent (Codex, Cursor, Copilot, Gemini CLI) the hooks never fire at all — this file is
-all you get, and the rules bind anyway. Note also that `.gitignore`-aware search — `rg`, `git grep`,
-editor search, and the `grep` a Claude Code shell actually runs — **still skips the ignored parts of
-`.claude/`** (`logs/`, `agent-sessions/`, `worktrees/`). Name that directory explicitly, or search
-with system `grep -r`, or miss it.
+**The asymmetry.** Under Claude Code, `.claude/CLAUDE.md` loads automatically and hooks enforce the
+stop rules at write time. On a fresh clone the harness is inert until `git config core.hooksPath
+.githooks` runs, and under any other agent (Codex, Cursor, Copilot, Gemini CLI) the hooks never fire
+at all — this file is all you get, and the rules bind anyway. Note too that `.gitignore`-aware search
+— `rg`, `git grep`, editor search, and the `grep` a Claude Code shell actually runs — **still skips
+the ignored parts of `.claude/`** (`logs/`, `agent-sessions/`, `worktrees/`). Name that directory
+explicitly, or search with system `grep -r`, or miss it.
 
 ## 1. What this is
 
@@ -94,22 +90,25 @@ already shipped. Surgical edits only — fix the root cause, change nothing you 
 - `frontend/src/components/` — one component per file, PascalCase, named exports, imported as
   `@/components/X`. Pages are server components; only components needing motion or state carry
   `"use client"`, and under `prefers-reduced-motion: reduce` every animated one must settle to its
-  end state (`README.md` documents the single deliberate exception and why).
+  end state (`README.md` documents the single deliberate exception).
 - `frontend/src/lib/` — `site.ts` (routes, nav, footer, the LinkedIn CTA, per-page metadata) and
   `content.ts` (copy shared by both pages). `routes` is the single source the sitemap derives from;
   never introduce a second list of routes anywhere.
 - **Copy** lives in the page file that renders it, as `const` data at the top with a comment saying
   why it says what it says; promote to `lib/` only when both pages use it. Match the voice — numbers
   over adjectives, no marketing filler.
-- **Styling is plain CSS.** Design tokens and interaction classes live in
-  `frontend/src/app/globals.css` — change a value there, not in a component; per-element layout is
-  inline `style` objects in the components. No Tailwind, no CSS modules, no CSS-in-JS, and
-  `globals.css` is the only stylesheet, so that one path is the whole styling surface.
+- **Styling is plain CSS.** `frontend/src/app/globals.css` is the only stylesheet and holds the
+  design tokens and interaction classes; per-element layout is inline `style` objects. No Tailwind,
+  no CSS modules, no CSS-in-JS.
+- **Colours come from `frontend/src/lib/tokens.ts`.** Never retype a hex literal in a component, and
+  never retype the ink RGB triple — use `ink(alpha)`. The module explains why the palette exists in
+  both CSS and TS (canvas, Satori and SVG attributes cannot resolve `var()`);
+  `tools/checks/check-token-parity.mjs` fails if the two copies drift.
 - `components/Section.tsx` is the structural unit for every content band — use it, not a bare
   `<section>`, or the page stops scanning as one ruled sheet.
-- The responsive conventions in `README.md` (`minmax(min(Npx, 100%), 1fr)`, `minWidth:
-  "min(Npx, 100%)"`, `data-stack-sm`) are not preferences — they are how 320px stays overflow-free.
-  Known and accepted, not a bug: `/product` overflows 13px at 320px; leave it.
+- The responsive conventions in `README.md` (`minmax(min(Npx, 100%), 1fr)`, `minWidth: "min(Npx,
+  100%)"`, `data-stack-sm`) are how 320px stays overflow-free. Known and accepted, not a bug:
+  `/product` overflows 13px at 320px; leave it.
 - `frontend/next.config.ts` holds the security headers and the permanent redirects for retired
   routes — the only place that list lives. The absent CSP there is a documented decision.
 

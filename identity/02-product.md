@@ -1,6 +1,6 @@
 # 02 — Product
 
-**v2.2 — 2026-09-09.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2: Phase 0 suite and access tiers reconciled with `08`/`13`/`14`.** The loop and its guarantees below are the product's identity; the first implementation is specified in `08-north-star.md`. Every worked number in this doc is *illustrative* unless stated otherwise.
+**v2.3 — 2026-09-12.** Rewritten 2026-09-08 for the sales pivot; coherence pass same day (v2.1). v2.2 (2026-09-09): Phase 0 suite and access tiers reconciled with `08`/`13`/`14`. v2.3: the delivered **contact route** — observed where the employer published it, never derived — and `unreachable` as its own lead class; triggered by `11` §2 and recorded in `00-README.md`'s changelog. The loop and its guarantees below are the product's identity; the first implementation is specified in `08-north-star.md`. Every worked number in this doc is *illustrative* unless stated otherwise.
 
 ## The loop
 
@@ -70,7 +70,7 @@ Before execution, Phiuto proposes a search plan the seller can inspect, edit and
 - **D — Verify.** Corroborate critical fields (company fit, current role) from a second independent source.
 - **Later rungs** (Phase 2+, checkpoint): seller's connected tools — CRM for exclusions and wins, own network account with consent for warm paths; (Phase 3) paid B2B data.
 
-**What won't be attempted** — anything behind Phiuto's own logins, personal contact details not published professionally by the employer, paid data (unless the seller enables it at a checkpoint)
+**What won't be attempted** — anything behind Phiuto's own logins; any contact route that would have to be *derived* rather than read (no email-pattern guessing, no purchased or appended contact data, no mobile numbers); personal contact details not published professionally by the employer; paid data (unless the seller enables it at a checkpoint)
 
 **Output** — a proposed plan: `Sources → Agents → Criteria → Verification → Goal`, with estimated leads, cost and time per rung.
 
@@ -87,6 +87,7 @@ A goal is only useful if the system can tell whether it has been met. Every obje
 **Required conditions:**
 - 50 companies matching all hard filters, none excluded
 - A named decision-maker or influencer identified for each, with a role dated by a public professional source
+- A work contact route for each, read from where the employer published it — or an explicit statement that none is published
 - ≥90% confidence on the critical attributes (company fit, person's current role)
 - At least one signal, with evidence, for each lead marked "warm"
 - Freshness: role confirmed within 6 months; company data within 12
@@ -95,7 +96,9 @@ A goal is only useful if the system can tell whether it has been met. Every obje
 `complete` · `missing` · `uncertain` · `contradictory` · `unverified`
 
 **and every lead as:**
-`qualifying` (company fits, person found, criteria met) · `company_only` (company fits, no person publicly identifiable) · `disqualified` (fails a hard filter or is excluded) · `undecidable` (blocked by an untestable or unverified criterion)
+`qualifying` (company fits, person found, a published contact route read, criteria met) · `company_only` (company fits, no person publicly identifiable) · `unreachable` (company fits and the person is identified, but no work contact route is published) · `disqualified` (fails a hard filter or is excluded) · `undecidable` (blocked by an untestable or unverified criterion)
+
+**Why `unreachable` is its own class and not a footnote.** `08`'s economic north star is *cost per qualified lead delivered*. A lead the seller cannot contact is not one they can act on, so counting it as `qualifying` would make the central metric measure the wrong thing and flatter every run. Reachability is a completeness question, not a confidence question — it does not belong as a fourth dial in `14` §8.2, because our confidence in what we found is unaffected by the employer's choice not to publish an address. So it splits the class instead, and the gap report carries `contact_route_not_published` next to `person_not_publicly_identifiable`. An `unreachable` lead is still delivered, still counted, and still often useful — a seller can reach a switchboard or a colleague — but it is counted honestly and separately.
 
 Completion is a measurable state. Not *"the agents have finished"* but *"the objective has been satisfied."*
 
@@ -141,6 +144,7 @@ A lead is not a row. For each lead Phiuto delivers:
 
 - **Company** — identity (organisationsnummer), size, sector, what they do in their own words, recent events
 - **Person** — name, current role, tenure, public professional profile link — the professional fields only, each dated and sourced
+- **Contact route** — the work contact route *where the employer published one*, on a page the search already read, recorded with its source like any other field. Where none is published, the lead says so: *"no work contact route published"* is a delivered fact, not a blank. Phiuto never derives a route it could not read (`14` §3.4) — a guessed address is exactly the confident fabrication the rest of this doc exists to prevent. Without this field a delivered lead is research rather than a lead, and the seller has to buy the same person again from a contact database
 - **Why this lead** — the criteria it meets, the signals found, the evidence for each
 - **Team map** — other publicly visible people in the buying group (decision-maker, influencer, blocker, sponsor) where identifiable
 - **Competitor view** — which of the seller's named competitors have a visible footprint at this company (case studies, integrations, job posts naming the tool, public statements, partner listings), each with confidence, and the angle that follows from it
@@ -206,7 +210,7 @@ This is a product feature, not a disclaimer. A seller who opens a call with a wr
 Written plainly, because these are the real bets:
 
 1. A seller's brief can be turned, through a short interview, into criteria precise enough to evaluate against — without the seller feeling interrogated.
-2. Public data in Sweden is rich enough to identify the *person*, not just the company, for a useful share of B2B targets — with profiles used only to confirm.
+2. Public data in Sweden is rich enough to identify the *person*, not just the company, for a useful share of B2B targets — with profiles used only to confirm — **and, for a useful share of those, to read a work contact route the employer has published.** If the second half fails, the seller still needs a contact database alongside Phiuto and the pricing story changes; E2 measures both rates.
 3. Source and seller knowledge accumulated across runs meaningfully improves later runs — cost per qualified lead falls.
 4. Verification can be automated well enough that the seller doesn't re-check every lead — otherwise we've moved the work, not removed it.
 5. Outcome data from follow-up is captured with low enough friction that the learning loop actually turns.

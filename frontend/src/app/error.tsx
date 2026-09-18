@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { Section } from "@/components/Section";
 import { routes } from "@/lib/site";
+import { ACCENT, ink } from "@/lib/tokens";
 
 /**
  * Route-level error boundary. Catches a render or data failure anywhere under
@@ -36,7 +37,7 @@ export default function Error({
           fontWeight: 800,
           letterSpacing: "0.16em",
           textTransform: "uppercase",
-          color: "#ec3013",
+          color: ACCENT,
           margin: "0 0 24px",
         }}
       >
@@ -61,7 +62,7 @@ export default function Error({
           lineHeight: 1.55,
           margin: "0 0 40px",
           maxWidth: 560,
-          color: "rgba(32,30,29,0.75)",
+          color: ink(0.75),
         }}
       >
         Trying again usually clears it. If it keeps happening, tell us what you were doing and we
@@ -90,7 +91,7 @@ export default function Error({
             marginTop: 32,
             fontFamily: "var(--font-mono)",
             fontSize: 13,
-            color: "rgba(32,30,29,0.5)",
+            color: ink(0.5),
           }}
         >
           reference {error.digest}

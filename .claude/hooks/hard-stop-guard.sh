@@ -55,11 +55,57 @@ case "$tool_name" in
   *) exit 0 ;;
 esac
 
+# Collapse '.', '..' and duplicate slashes WITHOUT touching the filesystem: the
+# file being written may not exist yet, so `realpath -e` is out, and shelling out
+# to realpath/python3 would give this fail-closed hook a second prerequisite
+# beyond jq. Pure parameter expansion, bash 3.2 compatible (macOS ships 3.2, so
+# no `unset arr[-1]` and no `${arr[-1]}` here).
+#
+# This is load-bearing, not hygiene. Without it a plain prefix strip leaves any
+# non-canonical path unmatchable, and `<root>/./frontend/package.json` sails past
+# EVERY category - no block, no warning, and no .claude/.audit.log line, which is
+# the sole compensating control for the `warn` categories.
+canonicalize() {
+  local p="$1" seg stack="" oldIFS="$IFS" had_f=""
+  case "$p" in /*) ;; *) p="$PROJECT_ROOT/$p" ;; esac
+  case "$-" in *f*) had_f=1 ;; esac
+  set -f                       # a literal '*' in a path must not glob below
+  IFS='/'
+  # shellcheck disable=SC2086  # deliberate split on '/', globbing disabled above
+  set -- $p
+  IFS="$oldIFS"
+  [ -n "$had_f" ] || set +f
+  for seg in "$@"; do
+    case "$seg" in
+      ''|.) ;;                       # '//' and '/./' collapse away
+      ..)   stack="${stack%/*}" ;;   # pop; clamps at root rather than escaping
+      *)    stack="$stack/$seg" ;;
+    esac
+  done
+  printf '%s' "${stack:-/}"
+}
+
 # Normalize to a repo-relative path. Strip the ACTUAL project root, never a
 # fixed marker: a worktree path can repeat the repo name above its real root and
-# a marker-based strip would leave an unmatchable rel — silently bypassing every
-# HARD STOP.
-rel="${file_path#"$PROJECT_ROOT"/}"
+# a marker-based strip would leave an unmatchable rel - silently bypassing every
+# HARD STOP. Both sides are canonicalized first, so the strip cannot be defeated
+# by a '.' or '..' segment on either the payload path or CLAUDE_PROJECT_DIR.
+ROOT_CANON="$(canonicalize "$PROJECT_ROOT")"
+if [[ -n "$file_path" ]]; then
+  FILE_CANON="$(canonicalize "$file_path")"
+else
+  FILE_CANON=""
+fi
+rel="${FILE_CANON#"$ROOT_CANON"/}"
+
+# Belt and braces: canonicalize() cannot emit these, so if one survives, the
+# assumption above is broken and the safe answer is to refuse, not to guess.
+case "$rel" in
+  ./*|../*|*/../*|*/./*)
+    echo "hard-stop-guard.sh: could not canonicalize '$file_path' - blocking tool call as a safety fallback." >&2
+    exit 2
+    ;;
+esac
 
 # Glob match. Bash `case` is anchored to the whole string and its `*` crosses
 # `/`, so `tools/guard/**` and `tools/guard/*` both mean "anything under it".

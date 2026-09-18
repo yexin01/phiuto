@@ -4,6 +4,7 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 import { RevealController } from "@/components/RevealController";
 import { FAVICON, siteUrl } from "@/lib/site";
+import { BG } from "@/lib/tokens";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     url: "/",
-    locale: "en",
+    locale: "en_US",
   },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
   // No `robots` here on purpose. Indexing is the default, so an explicit
@@ -39,7 +40,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f3f2f2",
+  themeColor: BG,
   width: "device-width",
   initialScale: 1,
 };

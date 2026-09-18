@@ -1,6 +1,6 @@
 ---
 name: phiuto-site-patterns
-description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind, no component library), app/ vs components/ vs lib/, the inline-style + globals.css token convention, where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
+description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind), app/ vs components/ vs lib/, the lib/tokens.ts + globals.css colour convention, where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
 ---
 
 # phiuto — repo orientation
@@ -27,8 +27,14 @@ suite. If you are looking for one of those, it is not here — see *Where author
 
 ## How styling actually works
 
-Three layers, and only three:
+Four layers, and only four:
 
+0. **The palette in TypeScript**, `frontend/src/lib/tokens.ts` — `INK`, `ACCENT`, `BG`, the
+   washes, and the alpha helpers `ink()` / `bg()` / `accent()`. **Import these; never retype a
+   hex literal or an `rgba()` triple in a component.** It exists because three surfaces cannot
+   resolve `var()`: the `SourceGraph` canvas, the Satori-rendered `opengraph-image`, and SVG
+   presentation attributes. `node tools/checks/check-token-parity.mjs` fails if it and
+   `globals.css` disagree, so a colour change means editing both files in the same commit.
 1. **CSS custom properties** in `frontend/src/app/globals.css` — `--color-bg`, `--color-accent`,
    the neutral/accent ramps, `--font-heading`, `--space-*`, `--page-max`, `--section-pad`. This
    file is the design system. Change a token here, never a hard-coded value in a component.

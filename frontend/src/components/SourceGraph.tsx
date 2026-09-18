@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
+import { ACCENT, INK, SURFACE_SOFT, accent, ink } from "@/lib/tokens";
 
 /** Node states, in the order a source moves through them. */
 const UNKNOWN = 0;
@@ -104,13 +103,44 @@ function useSourceGraph(canvas: React.RefObject<HTMLCanvasElement | null>) {
     let lastProbed = 0;
     let stall = 0;
 
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    /**
+     * Run the traversal to its settled state in a single pass, without
+     * animating: the frontier spreads outward from `start` and every node it
+     * reaches is probed on the same odds the agents use, until the territory is
+     * as exhausted as a live run lets it get before resetting. The agents are
+     * then parked on the last nodes reached, so they read as a stopped frontier
+     * rather than six markers stacked on the start node. This is the frame
+     * reduced motion gets.
+     */
+    const settle = () => {
+      const order = [start];
+      for (let head = 0; head < order.length && probed <= N * 0.92; head++) {
+        for (const j of adj[order[head]]) {
+          const n = nodes[j];
+          if (n.state !== UNKNOWN) continue;
+          probed++;
+          if (Math.random() < 0.3) {
+            n.state = HIT;
+            hits++;
+          } else if (Math.random() < 0.14) {
+            n.state = DEAD;
+            dead++;
+          } else {
+            n.state = PROBED;
+          }
+          order.push(j);
+          if (probed > N * 0.92) break;
+        }
+      }
+      agents.forEach((ag, a) => {
+        const at = order[Math.max(0, order.length - 1 - a)];
+        ag.at = at;
+        ag.to = adj[at][0];
+        ag.p = 0;
+      });
+    };
 
-    let visible = false;
-    const io = new IntersectionObserver((en) => (visible = en[0].isIntersecting), {
-      threshold: 0.05,
-    });
-    io.observe(cv);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const ctx = cv.getContext("2d");
     if (!ctx) return;
@@ -127,10 +157,94 @@ function useSourceGraph(canvas: React.RefObject<HTMLCanvasElement | null>) {
       cv.height = H * dpr;
     };
     resize();
-    addEventListener("resize", resize, { passive: true });
 
     const px = (n: Node) => PAD + n.x * (W - PAD * 2);
     const py = (n: Node) => PAD + n.y * (H - PAD * 2);
+
+    /** Paint the whole graph once: edges, then nodes, then the agent cursors. */
+    const draw = () => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.lineWidth = 1;
+
+      for (const [i, j] of edges) {
+        const a = nodes[i];
+        const b = nodes[j];
+        ctx.strokeStyle = a.state > UNKNOWN && b.state > UNKNOWN ? ink(0.3) : ink(0.1);
+        ctx.beginPath();
+        ctx.moveTo(px(a), py(a));
+        ctx.lineTo(px(b), py(b));
+        ctx.stroke();
+      }
+
+      for (const n of nodes) {
+        const x = px(n);
+        const y = py(n);
+        if (n.t > 0) {
+          // the probe pulse: a square expanding out of the node as it resolves
+          ctx.strokeStyle = accent(0.5 * n.t);
+          ctx.lineWidth = 1.5;
+          const r = 5 + (1 - n.t) * 14;
+          ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+          n.t = Math.max(0, n.t - 0.03);
+          ctx.lineWidth = 1;
+        }
+        if (n.state === HIT) {
+          ctx.fillStyle = ACCENT;
+          ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+        } else if (n.state === PROBED) {
+          ctx.fillStyle = INK;
+          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        } else if (n.state === DEAD) {
+          ctx.strokeStyle = ink(0.55);
+          ctx.beginPath();
+          ctx.moveTo(x - 3, y - 3);
+          ctx.lineTo(x + 3, y + 3);
+          ctx.moveTo(x + 3, y - 3);
+          ctx.lineTo(x - 3, y + 3);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = ink(0.35);
+          ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
+        }
+      }
+
+      for (const ag of agents) {
+        const a = nodes[ag.at];
+        const b = nodes[ag.to];
+        const x = px(a) + (px(b) - px(a)) * ag.p;
+        const y = py(a) + (py(b) - py(a)) * ag.p;
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 5, y - 5, 10, 10);
+        ctx.fillStyle = ACCENT;
+        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+        ctx.lineWidth = 1;
+      }
+    };
+
+    const onResize = () => {
+      resize();
+      // Resizing the backing store clears it. The animated path repaints on its
+      // next frame; the static one has no next frame, so it repaints here.
+      if (reduced) draw();
+    };
+    addEventListener("resize", onResize, { passive: true });
+
+    // Reduced motion: no continuous motion of any kind — no rAF chain, no
+    // interval. The graph is drawn once, already settled, and left alone.
+    if (reduced) {
+      settle();
+      setStats({ probed, hits, dead });
+      draw();
+      return () => removeEventListener("resize", onResize);
+    }
+
+    let visible = false;
+    const io = new IntersectionObserver((en) => (visible = en[0].isIntersecting), {
+      threshold: 0.05,
+    });
+    io.observe(cv);
 
     let raf = 0;
     const step = () => {
@@ -138,7 +252,7 @@ function useSourceGraph(canvas: React.RefObject<HTMLCanvasElement | null>) {
       if (!visible || W === 0) return;
 
       for (const ag of agents) {
-        ag.p += ag.speed * (reduced ? 0.35 : 1);
+        ag.p += ag.speed;
         if (ag.p >= 1) {
           const arrived = ag.to;
           const n = nodes[arrived];
@@ -167,65 +281,7 @@ function useSourceGraph(canvas: React.RefObject<HTMLCanvasElement | null>) {
       statTick++;
       if (statTick % 30 === 0) setStats({ probed, hits, dead });
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.lineWidth = 1;
-
-      for (const [i, j] of edges) {
-        const a = nodes[i];
-        const b = nodes[j];
-        ctx.strokeStyle =
-          a.state > UNKNOWN && b.state > UNKNOWN ? "rgba(32,30,29,0.3)" : "rgba(32,30,29,0.1)";
-        ctx.beginPath();
-        ctx.moveTo(px(a), py(a));
-        ctx.lineTo(px(b), py(b));
-        ctx.stroke();
-      }
-
-      for (const n of nodes) {
-        const x = px(n);
-        const y = py(n);
-        if (n.t > 0) {
-          // the probe pulse: a square expanding out of the node as it resolves
-          ctx.strokeStyle = `rgba(236,48,19,${0.5 * n.t})`;
-          ctx.lineWidth = 1.5;
-          const r = 5 + (1 - n.t) * 14;
-          ctx.strokeRect(x - r, y - r, r * 2, r * 2);
-          n.t = Math.max(0, n.t - 0.03);
-          ctx.lineWidth = 1;
-        }
-        if (n.state === HIT) {
-          ctx.fillStyle = ACCENT;
-          ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
-        } else if (n.state === PROBED) {
-          ctx.fillStyle = INK;
-          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
-        } else if (n.state === DEAD) {
-          ctx.strokeStyle = "rgba(32,30,29,0.55)";
-          ctx.beginPath();
-          ctx.moveTo(x - 3, y - 3);
-          ctx.lineTo(x + 3, y + 3);
-          ctx.moveTo(x + 3, y - 3);
-          ctx.lineTo(x - 3, y + 3);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = "rgba(32,30,29,0.35)";
-          ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
-        }
-      }
-
-      for (const ag of agents) {
-        const a = nodes[ag.at];
-        const b = nodes[ag.to];
-        const x = px(a) + (px(b) - px(a)) * ag.p;
-        const y = py(a) + (py(b) - py(a)) * ag.p;
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x - 5, y - 5, 10, 10);
-        ctx.fillStyle = ACCENT;
-        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
-        ctx.lineWidth = 1;
-      }
+      draw();
 
       if (statTick % 90 === 0) {
         if (probed === lastProbed) stall++;
@@ -253,7 +309,7 @@ function useSourceGraph(canvas: React.RefObject<HTMLCanvasElement | null>) {
     return () => {
       cancelAnimationFrame(raf);
       io.disconnect();
-      removeEventListener("resize", resize);
+      removeEventListener("resize", onResize);
     };
   }, [canvas]);
 
@@ -264,13 +320,13 @@ const CAPS: React.CSSProperties = {
   fontWeight: 800,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
-  color: "rgba(32,30,29,0.55)",
+  color: ink(0.55),
 };
 
 const LEGEND: { label: string; swatch: React.CSSProperties }[] = [
   { label: "hit", swatch: { background: ACCENT } },
   { label: "probed", swatch: { background: INK } },
-  { label: "unknown", swatch: { border: "1px solid rgba(32,30,29,0.45)", boxSizing: "border-box" } },
+  { label: "unknown", swatch: { border: `1px solid ${ink(0.45)}`, boxSizing: "border-box" } },
 ];
 
 /** Full panel for the product page: legend above, four counters below. */
@@ -288,7 +344,7 @@ export function ProductSourceGraph() {
   return (
     <div
       data-reveal="3"
-      style={{ border: `2px solid ${INK}`, background: "#f7f6f6", position: "relative" }}
+      style={{ border: `2px solid ${INK}`, background: SURFACE_SOFT, position: "relative" }}
     >
       <div
         style={{
@@ -298,7 +354,7 @@ export function ProductSourceGraph() {
           gap: 12,
           flexWrap: "wrap",
           padding: "12px 18px",
-          borderBottom: "1px solid rgba(32,30,29,0.3)",
+          borderBottom: `1px solid ${ink(0.3)}`,
         }}
       >
         <span style={{ ...CAPS, fontSize: 12 }}>Source intelligence graph — live traversal</span>
@@ -312,7 +368,7 @@ export function ProductSourceGraph() {
                 gap: 6,
                 fontSize: 12.5,
                 fontWeight: 600,
-                color: "rgba(32,30,29,0.65)",
+                color: ink(0.65),
               }}
             >
               <span style={{ width: 9, height: 9, display: "inline-block", ...l.swatch }} />
@@ -331,7 +387,7 @@ export function ProductSourceGraph() {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(4,minmax(0,1fr))",
-          borderTop: "1px solid rgba(32,30,29,0.3)",
+          borderTop: `1px solid ${ink(0.3)}`,
         }}
       >
         {tiles.map((t, i) => (
@@ -339,10 +395,10 @@ export function ProductSourceGraph() {
             key={t.label}
             style={{
               padding: "12px 18px",
-              borderRight: i < tiles.length - 1 ? "1px solid rgba(32,30,29,0.2)" : undefined,
+              borderRight: i < tiles.length - 1 ? `1px solid ${ink(0.2)}` : undefined,
             }}
           >
-            <div style={{ ...CAPS, fontSize: 11, letterSpacing: "0.1em", color: "rgba(32,30,29,0.5)" }}>
+            <div style={{ ...CAPS, fontSize: 11, letterSpacing: "0.1em", color: ink(0.5) }}>
               {t.label}
             </div>
             <div

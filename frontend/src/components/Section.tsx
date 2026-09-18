@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
+import { ACCENT, INK, ink } from "@/lib/tokens";
+
 /**
  * The page's structural unit: a full-bleed band with a top rule, holding a
  * 1280px column with the standard vertical rhythm. Every content section on
@@ -11,7 +13,7 @@ export function Section({
   children,
   rule = true,
   background,
-  color = "#201e1d",
+  color = INK,
   padding = "clamp(64px,9vw,110px) clamp(20px,4.5vw,32px)",
   style,
   innerStyle,
@@ -36,7 +38,7 @@ export function Section({
       style={{
         fontFamily: "var(--font-heading)",
         color,
-        ...(rule ? { borderTop: "2px solid rgba(32,30,29,0.4)" } : null),
+        ...(rule ? { borderTop: `2px solid ${ink(0.4)}` } : null),
         ...(background ? { background } : null),
         ...style,
       }}
@@ -50,7 +52,7 @@ export function Section({
 export function Kicker({
   children,
   reveal = "0",
-  color = "#ec3013",
+  color = ACCENT,
   marginBottom = 24,
 }: {
   children: ReactNode;

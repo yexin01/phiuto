@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { PhiutoMark } from "./PhiutoMark";
 import { CONTACT_LABEL, footerColumns, LINKEDIN_URL } from "@/lib/site";
-
-const INK = "#201e1d";
+import { BG, ink, INK } from "@/lib/tokens";
 
 /**
  * Site footer — three link columns over a hairline and the legal line.
@@ -16,8 +15,8 @@ export function Footer() {
       style={{
         fontFamily: "var(--font-heading)",
         color: INK,
-        borderTop: "2px solid rgba(32,30,29,0.4)",
-        background: "#f3f2f2",
+        borderTop: `2px solid ${ink(0.4)}`,
+        background: BG,
       }}
     >
       <div
@@ -56,7 +55,7 @@ export function Footer() {
               style={{
                 fontSize: 15,
                 lineHeight: 1.55,
-                color: "rgba(32,30,29,0.62)",
+                color: ink(0.62),
                 margin: 0,
                 maxWidth: 360,
               }}
@@ -78,8 +77,9 @@ export function Footer() {
           </div>
         </div>
 
-        <div
+        <nav
           data-foot-cols
+          aria-label="Footer"
           style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: "36px 40px" }}
         >
           {columns.map((col) => (
@@ -93,7 +93,7 @@ export function Footer() {
                   fontWeight: 800,
                   letterSpacing: "0.12em",
                   textTransform: "uppercase",
-                  color: "rgba(32,30,29,0.45)",
+                  color: ink(0.45),
                 }}
               >
                 {col.title}
@@ -123,9 +123,9 @@ export function Footer() {
               )}
             </div>
           ))}
-        </div>
+        </nav>
 
-        <div style={{ height: 1, background: "rgba(32,30,29,0.25)", margin: "44px 0 20px" }} />
+        <div style={{ height: 1, background: ink(0.25), margin: "44px 0 20px" }} />
         <div
           style={{
             display: "flex",
@@ -135,10 +135,10 @@ export function Footer() {
             gap: 12,
           }}
         >
-          <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
+          <span style={{ fontSize: 13.5, color: ink(0.5) }}>
             © 2026 Phiuto — goal-driven sales scouting
           </span>
-          <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.5)" }}>
+          <span style={{ fontSize: 13.5, color: ink(0.5) }}>
             Stockholm, Sweden · Pre-seed
           </span>
         </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { ACCENT, BG, INK, ink } from "@/lib/tokens";
+
 /**
  * Last resort: an error thrown by the root layout itself, before the nav,
  * footer or stylesheet exist. It must render its own <html> and <body> and
@@ -18,8 +20,8 @@ export default function GlobalError({
       <body
         style={{
           margin: 0,
-          background: "#f3f2f2",
-          color: "#201e1d",
+          background: BG,
+          color: INK,
           fontFamily: "Archivo, system-ui, sans-serif",
         }}
       >
@@ -30,7 +32,7 @@ export default function GlobalError({
               fontWeight: 800,
               letterSpacing: "0.16em",
               textTransform: "uppercase",
-              color: "#ec3013",
+              color: ACCENT,
               margin: "0 0 24px",
             }}
           >
@@ -53,7 +55,7 @@ export default function GlobalError({
               lineHeight: 1.55,
               margin: "0 0 40px",
               maxWidth: 560,
-              color: "rgba(32,30,29,0.75)",
+              color: ink(0.75),
             }}
           >
             Reloading usually clears it.
@@ -62,8 +64,8 @@ export default function GlobalError({
             type="button"
             onClick={reset}
             style={{
-              background: "#ec3013",
-              color: "#f3f2f2",
+              background: ACCENT,
+              color: BG,
               border: "none",
               cursor: "pointer",
               fontFamily: "inherit",
@@ -80,7 +82,7 @@ export default function GlobalError({
                 marginTop: 32,
                 fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
                 fontSize: 13,
-                color: "rgba(32,30,29,0.5)",
+                color: ink(0.5),
               }}
             >
               reference {error.digest}

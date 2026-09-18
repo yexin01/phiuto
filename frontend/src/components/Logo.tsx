@@ -1,3 +1,5 @@
+import { ACCENT, INK } from "@/lib/tokens";
+
 import { PhiutoMark } from "./PhiutoMark";
 
 /**
@@ -8,8 +10,8 @@ import { PhiutoMark } from "./PhiutoMark";
  */
 export function LogoMark({
   size = 22,
-  ink = "#201e1d",
-  accent = "#ec3013",
+  ink = INK,
+  accent = ACCENT,
 }: {
   size?: number;
   ink?: string;

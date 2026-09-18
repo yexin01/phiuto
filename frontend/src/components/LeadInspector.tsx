@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
-const DEEP = "#ae1800";
-const DIVIDER = "rgba(32,30,29,0.4)";
-const HAIRLINE = "rgba(32,30,29,0.25)";
+import { ACCENT, ACCENT_DEEP, ACCENT_TINT, BG, INK, SURFACE, SURFACE_SOFT, ink } from "@/lib/tokens";
+
+/** Local alias kept so the many call sites below read unchanged. */
+const DEEP = ACCENT_DEEP;
+
+const DIVIDER = ink(0.4);
+const HAIRLINE = ink(0.25);
 
 type Lead = {
   name: string;
@@ -106,7 +108,7 @@ const CAPS: React.CSSProperties = {
   fontWeight: 800,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
-  color: "rgba(32,30,29,0.55)",
+  color: ink(0.55),
 };
 
 const BLOCK: React.CSSProperties = {
@@ -143,7 +145,7 @@ export function LeadInspector() {
       <div
         style={{
           border: `2px solid ${INK}`,
-          background: "#f3f2f2",
+          background: BG,
           display: "flex",
           flexDirection: "column",
         }}
@@ -158,6 +160,9 @@ export function LeadInspector() {
             <button
               key={l.name}
               type="button"
+              // Selection is otherwise carried by background colour and weight
+              // alone, neither of which reaches a screen reader.
+              aria-pressed={on}
               onClick={() => setPicked(i)}
               onMouseEnter={() => setHovered(i)}
               onMouseLeave={() => setHovered((h) => (h === i ? null : h))}
@@ -166,7 +171,7 @@ export function LeadInspector() {
                 cursor: "pointer",
                 border: "none",
                 borderBottom: `1px solid ${i === LEADS.length - 1 ? "transparent" : HAIRLINE}`,
-                background: on ? "#fff2ef" : hovered === i ? "#eae9e9" : "#f3f2f2",
+                background: on ? ACCENT_TINT : hovered === i ? SURFACE : BG,
                 fontFamily: "var(--font-heading)",
                 padding: "16px 18px",
                 display: "grid",
@@ -188,7 +193,7 @@ export function LeadInspector() {
               >
                 {l.fit}
               </span>
-              <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.62)" }}>{l.company}</span>
+              <span style={{ fontSize: 13.5, color: ink(0.62) }}>{l.company}</span>
               <span
                 style={{
                   fontSize: 11.5,
@@ -196,7 +201,7 @@ export function LeadInspector() {
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",
                   textAlign: "right",
-                  color: l.stage === "gap report" ? DEEP : "rgba(32,30,29,0.5)",
+                  color: l.stage === "gap report" ? DEEP : ink(0.5),
                 }}
               >
                 {l.stage}
@@ -210,7 +215,7 @@ export function LeadInspector() {
             padding: "14px 18px",
             fontSize: 13.5,
             lineHeight: 1.5,
-            color: "rgba(32,30,29,0.55)",
+            color: ink(0.55),
           }}
         >
           Fit is measured against <i>your</i> criteria — not a vendor&#39;s generic score. Click a
@@ -221,7 +226,7 @@ export function LeadInspector() {
       <div
         style={{
           border: `2px solid ${INK}`,
-          background: "#f7f6f6",
+          background: SURFACE_SOFT,
           display: "flex",
           flexDirection: "column",
         }}
@@ -239,7 +244,7 @@ export function LeadInspector() {
         >
           <span>
             <b style={{ fontSize: 20, fontWeight: 800, display: "block" }}>{lead.name}</b>
-            <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.7)" }}>
+            <span style={{ fontSize: 14.5, color: ink(0.7) }}>
               {lead.role} · {lead.company}
             </span>
           </span>
@@ -260,7 +265,7 @@ export function LeadInspector() {
                 fontWeight: 800,
                 letterSpacing: "0.08em",
                 textTransform: "uppercase",
-                color: "rgba(32,30,29,0.5)",
+                color: ink(0.5),
               }}
             >
               fit · {lead.prov} sources
@@ -283,8 +288,8 @@ export function LeadInspector() {
                 padding: "7px 0",
               }}
             >
-              <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.85)" }}>{w.t}</span>
-              <span style={{ fontSize: 12.5, color: "rgba(32,30,29,0.5)" }}>{w.ev}</span>
+              <span style={{ fontSize: 14.5, color: ink(0.85) }}>{w.t}</span>
+              <span style={{ fontSize: 12.5, color: ink(0.5) }}>{w.ev}</span>
               <span
                 style={{
                   fontSize: 14,
@@ -299,7 +304,7 @@ export function LeadInspector() {
           ))}
         </div>
 
-        <div style={{ ...BLOCK, background: "#f3f2f2" }}>
+        <div style={{ ...BLOCK, background: BG }}>
           <div style={{ ...CAPS, color: DEEP, margin: "0 0 10px" }}>
             Why not — what we could not stand behind
           </div>
@@ -314,8 +319,8 @@ export function LeadInspector() {
                 padding: "6px 0",
               }}
             >
-              <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.85)" }}>{n.t}</span>
-              <span style={{ fontSize: 12.5, color: "rgba(32,30,29,0.5)" }}>{n.ev}</span>
+              <span style={{ fontSize: 14.5, color: ink(0.85) }}>{n.t}</span>
+              <span style={{ fontSize: 12.5, color: ink(0.5) }}>{n.ev}</span>
             </div>
           ))}
         </div>
@@ -330,11 +335,11 @@ export function LeadInspector() {
                   key={s.t}
                   style={{
                     border: `1px solid ${strong ? ACCENT : DIVIDER}`,
-                    background: strong ? "#fff2ef" : "transparent",
+                    background: strong ? ACCENT_TINT : "transparent",
                     padding: "7px 12px",
                     fontSize: 13,
                     fontWeight: 700,
-                    color: strong ? DEEP : "rgba(32,30,29,0.75)",
+                    color: strong ? DEEP : ink(0.75),
                   }}
                 >
                   {s.t} <span style={{ fontWeight: 400, opacity: 0.7 }}>· {s.d}</span>
@@ -354,13 +359,13 @@ export function LeadInspector() {
         >
           <div>
             <div style={{ ...CAPS, margin: "0 0 8px" }}>Buying group</div>
-            <span style={{ fontSize: 14.5, lineHeight: 1.55, color: "rgba(32,30,29,0.8)" }}>
+            <span style={{ fontSize: 14.5, lineHeight: 1.55, color: ink(0.8) }}>
               {lead.team}
             </span>
           </div>
           <div>
             <div style={{ ...CAPS, margin: "0 0 8px" }}>Competitor view</div>
-            <span style={{ fontSize: 14.5, lineHeight: 1.55, color: "rgba(32,30,29,0.8)" }}>
+            <span style={{ fontSize: 14.5, lineHeight: 1.55, color: ink(0.8) }}>
               {lead.comp}
             </span>
           </div>

@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Kicker, Section } from "@/components/Section";
+import { ContactBand } from "@/components/ContactBand";
 import { LogoMark } from "@/components/Logo";
 import { NextPageLink } from "@/components/NextPageLink";
 import { OutputViews } from "@/components/OutputViews";
@@ -7,9 +9,22 @@ import { PlanModeDemo } from "@/components/PlanModeDemo";
 import { ResultStats } from "@/components/ResultStats";
 import { SourcesMarquee } from "@/components/SourcesMarquee";
 import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
+import { ACCENT, BG, INK, bg, ink } from "@/lib/tokens";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
+/**
+ * The home page's canonical, and nothing else.
+ *
+ * Four permanent redirects land here, so this URL — the site's highest-value
+ * one — needs a `<link rel="canonical">`. It does NOT call `pageMetadata()`
+ * like `/product` does: the root layout already sets this page's title,
+ * description, `openGraph` and twitter card, and a child that declares its own
+ * `openGraph` REPLACES the parent's wholesale, which would silently drop the
+ * root `opengraph-image`. Declaring only `alternates` adds the canonical and
+ * leaves everything else inherited.
+ */
+export const metadata: Metadata = {
+  alternates: { canonical: routes.home },
+};
 
 /** Who this is built for, as the hero states it. */
 const AUDIENCES = ["B2B sales", "GTM & revenue teams", "Agencies", "Founder-led sales"];
@@ -110,7 +125,7 @@ export default function HomePage() {
                 lineHeight: 1.5,
                 margin: "0 0 40px",
                 maxWidth: 560,
-                color: "rgba(32,30,29,0.75)",
+                color: ink(0.75),
               }}
             >
               Qualified leads with the person, the reason to call and the evidence behind both. You
@@ -143,7 +158,7 @@ export default function HomePage() {
                 <span
                   key={a}
                   style={{
-                    border: "1px solid rgba(32,30,29,0.4)",
+                    border: `1px solid ${ink(0.4)}`,
                     padding: "7px 14px",
                     fontSize: 13.5,
                     fontWeight: 700,
@@ -155,7 +170,7 @@ export default function HomePage() {
             </div>
             <div
               data-reveal="3"
-              style={{ marginTop: 16, fontSize: 14.5, color: "rgba(32,30,29,0.55)" }}
+              style={{ marginTop: 16, fontSize: 14.5, color: ink(0.55) }}
             >
               Built first with small sales teams in Sweden. Early, and plain about what it will not
               do.
@@ -196,12 +211,12 @@ export default function HomePage() {
             alignItems: "start",
           }}
         >
-          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: ink(0.8) }}>
             A B2B seller at a small company does the work before the conversation by hand: decide
             who to target, build the list, find the actual person, check they are still relevant,
             read enough to open well.
           </p>
-          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: "rgba(32,30,29,0.8)" }}>
+          <p style={{ fontSize: 19, lineHeight: 1.55, margin: 0, color: ink(0.8) }}>
             The tools that exist assume the seller already knows the answer. Databases sell a
             filter. Workflow builders need someone to wire them up. Outreach tools send more
             messages to the same bad list.
@@ -246,7 +261,7 @@ export default function HomePage() {
             fontSize: 19,
             lineHeight: 1.5,
             margin: "0 0 56px",
-            color: "rgba(32,30,29,0.62)",
+            color: ink(0.62),
           }}
         >
           Three steps. Nothing runs until you approve it.
@@ -264,11 +279,8 @@ export default function HomePage() {
                 gap: 24,
                 alignItems: "baseline",
                 padding: "22px 0",
-                borderTop:
-                  i === 0 ? "2px solid rgba(32,30,29,0.4)" : "1px solid rgba(32,30,29,0.25)",
-                ...(i === STEPS.length - 1
-                  ? { borderBottom: "2px solid rgba(32,30,29,0.4)" }
-                  : null),
+                borderTop: i === 0 ? `2px solid ${ink(0.4)}` : `1px solid ${ink(0.25)}`,
+                ...(i === STEPS.length - 1 ? { borderBottom: `2px solid ${ink(0.4)}` } : null),
               }}
             >
               <span
@@ -281,7 +293,7 @@ export default function HomePage() {
               >
                 {c.term}
               </span>
-              <span style={{ fontSize: 18, lineHeight: 1.5, color: "rgba(32,30,29,0.72)" }}>
+              <span style={{ fontSize: 18, lineHeight: 1.5, color: ink(0.72) }}>
                 {c.gloss}
               </span>
             </div>
@@ -295,7 +307,7 @@ export default function HomePage() {
             lineHeight: 1.55,
             margin: "28px 0 0",
             maxWidth: 780,
-            color: "rgba(32,30,29,0.6)",
+            color: ink(0.6),
           }}
         >
           The whole sequence — how the plan is chosen, what the agents actually do, and where the
@@ -330,7 +342,7 @@ export default function HomePage() {
             lineHeight: 1.55,
             margin: "0 0 56px",
             maxWidth: 780,
-            color: "rgba(32,30,29,0.75)",
+            color: ink(0.75),
           }}
         >
           What the €0 demo run above hands back: qualified leads gathered over free public routes —
@@ -357,60 +369,9 @@ export default function HomePage() {
         </p>
       </Section>
 
-      {/* ── Get in touch — the red poster field ────────────────────────── */}
-      <Section
-        id="contact"
-        label="Get in touch"
-        rule={false}
-        background={ACCENT}
-        color="#f3f2f2"
-        padding="clamp(72px,10vw,120px) clamp(20px,4.5vw,32px)"
-      >
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(36px,5.4vw,68px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.04,
-            margin: "0 0 24px",
-            maxWidth: 1000,
-          }}
-        >
-          Tell us what you sell and who you sell to.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 20,
-            lineHeight: 1.5,
-            margin: "0 0 44px",
-            maxWidth: 640,
-            color: "rgba(243,242,242,0.85)",
-          }}
-        >
-          We are early, and working with a small number of teams first — B2B sales, GTM and revenue
-          teams, agencies, founder-led sales.
-        </p>
-        <div
-          data-reveal="3"
-          style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}
-        >
-          <a
-            href={LINKEDIN_URL}
-            target="_blank"
-            rel="noopener"
-            className="btn btn-ink"
-            style={{ fontSize: 16, padding: "15px 28px" }}
-          >
-            {CONTACT_LABEL}
-          </a>
-          <span style={{ fontSize: 15, color: "rgba(243,242,242,0.8)" }}>
-            Message the founder on LinkedIn. We build the first search with you.
-          </span>
-        </div>
+      <ContactBand>
 
-        <div style={{ height: 2, background: "rgba(243,242,242,0.55)", margin: "72px 0 28px" }} />
+        <div style={{ height: 2, background: bg(0.55), margin: "72px 0 28px" }} />
         <div
           style={{
             display: "flex",
@@ -433,11 +394,11 @@ export default function HomePage() {
               letterSpacing: "0.06em",
             }}
           >
-            <LogoMark ink="#f3f2f2" accent="#f3f2f2" />
+            <LogoMark ink={BG} accent={BG} />
             <span>PHIUTO</span>
           </span>
         </div>
-      </Section>
+      </ContactBand>
 
       <NextPageLink href={routes.product} label="The product" />
     </>

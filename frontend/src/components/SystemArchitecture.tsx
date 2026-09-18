@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
-const DEEP = "#ae1800";
-const DIVIDER = "rgba(32,30,29,0.4)";
+import { ACCENT, ACCENT_DEEP, ACCENT_TINT, ACCENT_TINT_STRONG, INK, ink } from "@/lib/tokens";
+
+const DEEP = ACCENT_DEEP;
+const DIVIDER = ink(0.4);
 
 type Tone = "run" | "ok" | "warn";
 const TONES: Record<Tone, string> = { run: ACCENT, ok: INK, warn: DEEP };
@@ -81,6 +81,8 @@ function Icon({
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ display: "block", flex: "none" }}
+      aria-hidden="true"
+      focusable="false"
     >
       {children}
     </svg>
@@ -182,11 +184,11 @@ const BAND_NAME: CSSProperties = {
   textTransform: "uppercase",
 };
 
-const BAND_GLOSS: CSSProperties = { fontSize: 15, color: "rgba(32,30,29,0.7)", flex: 1 };
+const BAND_GLOSS: CSSProperties = { fontSize: 15, color: ink(0.7), flex: 1 };
 
 const ARROW: CSSProperties = {
   fontSize: 15,
-  color: "rgba(32,30,29,0.45)",
+  color: ink(0.45),
   padding: "5px 0 5px 22px",
   transition: "color 0.3s",
 };
@@ -266,7 +268,13 @@ export function SystemArchitecture() {
    *  reveal controller owns opacity, so leave it alone. */
   const dim = (k: string) => (active ? (k === active ? 1 : 0.45) : trace.started ? 1 : undefined);
   const bg = (k: string) =>
-    k === active ? (k === "memory" ? "#ffe0d9" : "#fff2ef") : k === "memory" ? "#fff2ef" : undefined;
+    k === active
+      ? k === "memory"
+        ? ACCENT_TINT_STRONG
+        : ACCENT_TINT
+      : k === "memory"
+        ? ACCENT_TINT
+        : undefined;
 
   const status = (k: string, style: CSSProperties) => {
     const s = trace.statuses[k];
@@ -312,7 +320,7 @@ export function SystemArchitecture() {
             animation: "phiuto-caret 1.1s step-end infinite",
           }}
         />
-        <span style={{ fontFamily: MONO, fontSize: 13, color: "rgba(32,30,29,0.6)" }}>
+        <span style={{ fontFamily: MONO, fontSize: 13, color: ink(0.6) }}>
           {trace.label}
         </span>
       </div>
@@ -372,7 +380,7 @@ export function SystemArchitecture() {
               >
                 {c.title}
               </div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: "rgba(32,30,29,0.65)" }}>
+              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: ink(0.65) }}>
                 {c.body}
               </div>
               {status(c.k, { display: "block", fontSize: 12, marginTop: 8, minHeight: 15 })}
@@ -420,7 +428,7 @@ export function SystemArchitecture() {
             </Icon>
             <span style={{ ...BAND_NAME, color: DEEP }}>Memory</span>
           </span>
-          <span style={{ ...BAND_GLOSS, color: "rgba(32,30,29,0.75)", minWidth: 260 }}>
+          <span style={{ ...BAND_GLOSS, color: ink(0.75), minWidth: 260 }}>
             every run and every outcome you mark writes back — the seller model, strategies,
             failures, costs, source behaviour, resolved companies. Your second search starts smarter
             than your first.

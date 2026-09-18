@@ -1,15 +1,15 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Kicker, Section } from "@/components/Section";
+import { ContactBand } from "@/components/ContactBand";
 import { LeadInspector } from "@/components/LeadInspector";
 import { ProductSourceGraph } from "@/components/SourceGraph";
 import { SystemArchitecture } from "@/components/SystemArchitecture";
-import { CONTACT_LABEL, LINKEDIN_URL, pageMetadata } from "@/lib/site";
+import { pageMetadata } from "@/lib/site";
+import { ACCENT, ACCENT_TINT, INK, SURFACE_SOFT, ink } from "@/lib/tokens";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
-const DIVIDER = "rgba(32,30,29,0.4)";
-const HAIRLINE = "rgba(32,30,29,0.25)";
+const DIVIDER = ink(0.4);
+const HAIRLINE = ink(0.25);
 
 export const metadata: Metadata = pageMetadata({
   title: "Product",
@@ -32,7 +32,7 @@ const LABEL: CSSProperties = {
   fontWeight: 800,
   letterSpacing: "0.14em",
   textTransform: "uppercase",
-  color: "rgba(32,30,29,0.55)",
+  color: ink(0.55),
 };
 
 /** The closing line each section lands on. */
@@ -174,7 +174,7 @@ export default function ProductPage() {
             lineHeight: 1.55,
             margin: 0,
             maxWidth: 760,
-            color: "rgba(32,30,29,0.75)",
+            color: ink(0.75),
           }}
         >
           Three things, in order: the pipeline a search hands back and how it is worked from first
@@ -196,7 +196,7 @@ export default function ProductPage() {
             lineHeight: 1.55,
             margin: "0 0 44px",
             maxWidth: 880,
-            color: "rgba(32,30,29,0.75)",
+            color: ink(0.75),
           }}
         >
           The search hands over a pipeline, not a spreadsheet. Every lead arrives with the evidence
@@ -208,7 +208,7 @@ export default function ProductPage() {
         {/* the 90-day funnel */}
         <div
           data-reveal="3"
-          style={{ border: `2px solid ${INK}`, background: "#f7f6f6", margin: "0 0 56px" }}
+          style={{ border: `2px solid ${INK}`, background: SURFACE_SOFT, margin: "0 0 56px" }}
         >
           <div
             style={{
@@ -227,12 +227,12 @@ export default function ProductPage() {
                 fontWeight: 800,
                 letterSpacing: "0.12em",
                 textTransform: "uppercase",
-                color: "rgba(32,30,29,0.55)",
+                color: ink(0.55),
               }}
             >
               Your pipeline — last 90 days, 9 searches
             </span>
-            <span style={{ fontSize: 12.5, color: "rgba(32,30,29,0.55)" }}>illustrative</span>
+            <span style={{ fontSize: 12.5, color: ink(0.55) }}>illustrative</span>
           </div>
           <div
             data-scroll-x
@@ -246,7 +246,7 @@ export default function ProductPage() {
                   padding: "16px 18px",
                   borderRight: i === FUNNEL.length - 1 ? "none" : `1px solid ${DIVIDER}`,
                   minWidth: 0,
-                  ...(f.won ? { background: "#fff2ef" } : null),
+                  ...(f.won ? { background: ACCENT_TINT } : null),
                 }}
               >
                 <div
@@ -255,7 +255,7 @@ export default function ProductPage() {
                     fontWeight: 800,
                     letterSpacing: "0.1em",
                     textTransform: "uppercase",
-                    color: f.won ? ACCENT : "rgba(32,30,29,0.55)",
+                    color: f.won ? ACCENT : ink(0.55),
                   }}
                 >
                   {f.label}
@@ -271,7 +271,7 @@ export default function ProductPage() {
                 >
                   {f.value}
                 </div>
-                <div style={{ fontSize: 12.5, color: "rgba(32,30,29,0.5)", marginTop: 2 }}>
+                <div style={{ fontSize: 12.5, color: ink(0.5), marginTop: 2 }}>
                   {f.sub}
                 </div>
               </div>
@@ -310,13 +310,13 @@ export default function ProductPage() {
                 Conversations and meetings per week
               </span>
               <span style={{ display: "inline-flex", gap: 16, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: "rgba(32,30,29,0.55)" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: ink(0.55) }}>
                   <span
                     style={{
                       display: "inline-block",
                       width: 14,
                       height: 2,
-                      background: "rgba(32,30,29,0.45)",
+                      background: ink(0.45),
                       verticalAlign: "middle",
                       marginRight: 6,
                     }}
@@ -353,7 +353,7 @@ export default function ProductPage() {
                     y1={g.y}
                     x2="600"
                     y2={g.y}
-                    stroke="rgba(32,30,29,0.15)"
+                    stroke={ink(0.15)}
                     strokeWidth="1"
                   />
                   <text
@@ -362,7 +362,7 @@ export default function ProductPage() {
                     textAnchor="end"
                     fontFamily="Archivo,sans-serif"
                     fontSize="11"
-                    fill="rgba(32,30,29,0.45)"
+                    fill={ink(0.45)}
                   >
                     {g.label}
                   </text>
@@ -371,7 +371,7 @@ export default function ProductPage() {
               <polyline
                 points={points(REPLIES_Y)}
                 fill="none"
-                stroke="rgba(32,30,29,0.45)"
+                stroke={ink(0.45)}
                 strokeWidth="2"
               />
               <polyline points={points(MEETINGS_Y)} fill="none" stroke={ACCENT} strokeWidth="2.5" />
@@ -383,7 +383,7 @@ export default function ProductPage() {
                 y="172"
                 fontFamily="Archivo,sans-serif"
                 fontSize="11"
-                fill="rgba(32,30,29,0.45)"
+                fill={ink(0.45)}
               >
                 w1
               </text>
@@ -393,7 +393,7 @@ export default function ProductPage() {
                 textAnchor="end"
                 fontFamily="Archivo,sans-serif"
                 fontSize="11"
-                fill="rgba(32,30,29,0.45)"
+                fill={ink(0.45)}
               >
                 w12
               </text>
@@ -409,10 +409,10 @@ export default function ProductPage() {
                 borderTop: `1px solid ${HAIRLINE}`,
               }}
             >
-              <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.75)" }}>
+              <span style={{ fontSize: 14.5, color: ink(0.75) }}>
                 Meetings <b style={BODY_BOLD}>8× in 12 weeks</b>
               </span>
-              <span style={{ fontSize: 14.5, color: "rgba(32,30,29,0.75)" }}>
+              <span style={{ fontSize: 14.5, color: ink(0.75) }}>
                 Research time <b style={BODY_BOLD}>−11 h/week</b> vs. your own baseline
               </span>
             </div>
@@ -429,7 +429,7 @@ export default function ProductPage() {
             <span style={{ fontSize: 17, fontWeight: 800, margin: "0 0 4px" }}>
               Cost per qualified lead
             </span>
-            <span style={{ fontSize: 13.5, color: "rgba(32,30,29,0.55)", margin: "0 0 14px" }}>
+            <span style={{ fontSize: 13.5, color: ink(0.55), margin: "0 0 14px" }}>
               The number that decides whether this is software or services.
             </span>
             {COST_RUNS.map((c) => (
@@ -443,15 +443,15 @@ export default function ProductPage() {
                   padding: "9px 0",
                 }}
               >
-                <span style={{ fontSize: 13, fontWeight: 800, color: "rgba(32,30,29,0.55)" }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: ink(0.55) }}>
                   {c.run}
                 </span>
-                <div style={{ height: 12, background: "rgba(32,30,29,0.12)" }}>
+                <div style={{ height: 12, background: ink(0.12) }}>
                   <div
                     style={{
                       height: 12,
                       width: c.width,
-                      background: c.accent ? ACCENT : "rgba(32,30,29,0.45)",
+                      background: c.accent ? ACCENT : ink(0.45),
                     }}
                   />
                 </div>
@@ -471,7 +471,7 @@ export default function ProductPage() {
               style={{
                 fontSize: 14,
                 lineHeight: 1.5,
-                color: "rgba(32,30,29,0.7)",
+                color: ink(0.7),
                 marginTop: 14,
                 paddingTop: 14,
                 borderTop: `1px solid ${HAIRLINE}`,
@@ -517,13 +517,13 @@ export default function ProductPage() {
                     borderTop: `1px solid ${HAIRLINE}`,
                   }}
                 >
-                  <span style={{ fontSize: 15.5, color: "rgba(32,30,29,0.82)" }}>{w.label}</span>
-                  <div style={{ height: 10, background: "rgba(32,30,29,0.12)" }}>
+                  <span style={{ fontSize: 15.5, color: ink(0.82) }}>{w.label}</span>
+                  <div style={{ height: 10, background: ink(0.12) }}>
                     <div
                       style={{
                         height: 10,
                         width: w.width,
-                        background: w.accent ? ACCENT : "rgba(32,30,29,0.45)",
+                        background: w.accent ? ACCENT : ink(0.45),
                       }}
                     />
                   </div>
@@ -534,7 +534,7 @@ export default function ProductPage() {
                         display: "block",
                         fontSize: 11.5,
                         fontWeight: 600,
-                        color: "rgba(32,30,29,0.45)",
+                        color: ink(0.45),
                       }}
                     >
                       {w.n}
@@ -547,7 +547,7 @@ export default function ProductPage() {
               style={{
                 fontSize: 16,
                 lineHeight: 1.55,
-                color: "rgba(32,30,29,0.75)",
+                color: ink(0.75),
                 margin: "20px 0 0",
               }}
             >
@@ -585,7 +585,7 @@ export default function ProductPage() {
                       fontWeight: 800,
                       letterSpacing: "0.06em",
                       textTransform: "uppercase",
-                      color: t.accent ? ACCENT : "rgba(32,30,29,0.5)",
+                      color: t.accent ? ACCENT : ink(0.5),
                     }}
                   >
                     {t.day}
@@ -593,7 +593,7 @@ export default function ProductPage() {
                   <span>
                     <b style={{ fontSize: 15.5, fontWeight: 800, display: "block" }}>{t.title}</b>
                     <span
-                      style={{ fontSize: 14.5, lineHeight: 1.5, color: "rgba(32,30,29,0.7)" }}
+                      style={{ fontSize: 14.5, lineHeight: 1.5, color: ink(0.7) }}
                     >
                       {t.body}
                     </span>
@@ -625,7 +625,7 @@ export default function ProductPage() {
             lineHeight: 1.55,
             margin: "0 0 56px",
             maxWidth: 800,
-            color: "rgba(32,30,29,0.75)",
+            color: ink(0.75),
           }}
         >
           Between “this is what I sell” and a person worth calling sits a coordinated system of
@@ -663,13 +663,13 @@ export default function ProductPage() {
               <span style={{ fontSize: 13, fontWeight: 800, color: ACCENT }}>
                 {String(i + 1).padStart(2, "0")}
               </span>
-              <span style={{ fontSize: 16, lineHeight: 1.5, color: "rgba(32,30,29,0.8)" }}>{n}</span>
+              <span style={{ fontSize: 16, lineHeight: 1.5, color: ink(0.8) }}>{n}</span>
             </div>
           ))}
         </div>
 
         <p data-reveal="0" style={{ ...CODA, margin: "56px 0 0", maxWidth: 900 }}>
-          <span style={{ color: "rgba(32,30,29,0.62)" }}>The models are rented.</span> The seller
+          <span style={{ color: ink(0.62) }}>The models are rented.</span> The seller
           models, the source intelligence, the company graph and the outcome data are ours — and
           they compound with every run.
         </p>
@@ -688,7 +688,7 @@ export default function ProductPage() {
             lineHeight: 1.55,
             margin: "0 0 40px",
             maxWidth: 800,
-            color: "rgba(32,30,29,0.75)",
+            color: ink(0.75),
           }}
         >
           Every source we&#39;ve ever touched — registers, team pages, press, filings, job boards —
@@ -705,7 +705,7 @@ export default function ProductPage() {
           style={{
             fontSize: 15,
             lineHeight: 1.55,
-            color: "rgba(32,30,29,0.62)",
+            color: ink(0.62),
             margin: "20px 0 0",
             maxWidth: 800,
           }}
@@ -717,59 +717,7 @@ export default function ProductPage() {
         </p>
       </Section>
 
-      {/* ── Get in touch — the red poster field ────────────────────── */}
-      <Section
-        id="contact"
-        label="Get in touch"
-        rule={false}
-        background={ACCENT}
-        color="#f3f2f2"
-        padding="clamp(72px,10vw,120px) clamp(20px,4.5vw,32px)"
-      >
-        <h2
-          data-reveal="1"
-          style={{
-            fontSize: "clamp(36px,5.4vw,68px)",
-            fontWeight: 800,
-            letterSpacing: "-0.02em",
-            lineHeight: 1.04,
-            margin: "0 0 24px",
-            maxWidth: 1000,
-          }}
-        >
-          Tell us what you sell and who you sell to.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 20,
-            lineHeight: 1.5,
-            margin: "0 0 44px",
-            maxWidth: 640,
-            color: "rgba(243,242,242,0.85)",
-          }}
-        >
-          We are early, and working with a small number of teams first — B2B sales, GTM and revenue
-          teams, agencies, founder-led sales.
-        </p>
-        <div
-          data-reveal="3"
-          style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "center" }}
-        >
-          <a
-            href={LINKEDIN_URL}
-            target="_blank"
-            rel="noopener"
-            className="btn btn-ink"
-            style={{ fontSize: 16, padding: "15px 28px" }}
-          >
-            {CONTACT_LABEL}
-          </a>
-          <span style={{ fontSize: 15, color: "rgba(243,242,242,0.8)" }}>
-            Message the founder on LinkedIn. We build the first search with you.
-          </span>
-        </div>
-      </Section>
+      <ContactBand />
     </>
   );
 }

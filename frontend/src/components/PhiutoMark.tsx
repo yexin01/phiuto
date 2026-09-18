@@ -5,6 +5,8 @@
  * size. Coordinates are the design's own, in a 4 4 112 112 viewBox.
  */
 
+import { ACCENT, BG } from "@/lib/tokens";
+
 /** The body of the glyph — 6px cells, full strength. */
 const SOLID: [number, number][] = [
   [42,30], [49,30], [56,30], [63,30], [70,30], [35,37], [42,37], [49,37], [56,37],
@@ -25,8 +27,8 @@ const FAR: [number, number][] = [
 
 export function PhiutoMark({
   size = 42,
-  tile = "#ec3013",
-  ink = "#f3f2f2",
+  tile = ACCENT,
+  ink = BG,
   shape = "square",
   /** "inset" crops to the glyph's own bounds; "full" keeps the 120-unit canvas. */
   frame = "inset",

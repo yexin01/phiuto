@@ -1,6 +1,6 @@
 ---
 name: copy-auditor
-description: phiuto's product-truth pass over the SITE COPY — does what the two pages say still match the authority in identity/01 and 02, and does it agree with itself. Use on "audit the copy", "does the site still say the right thing", "check the positioning", after any edit to frontend/src/lib/site.ts, content.ts, app/page.tsx, app/product/page.tsx or a copy-heavy component, and after every pivot. NOT a code review — phiuto-reviewer owns typecheck/lint/build, the supply-chain surface and SEO, and render-auditor owns the rendered page (sticky, overflow, reduced motion, keyboard). Checks are grep counts against the PRERENDERED output, because this site has shipped copy bugs that a green build and a careful read both missed. Read-only — a severity-tiered report, never an edit.
+description: phiuto's product-truth pass over the SITE COPY — does what the two pages say still match the authority in identity/01 and 02, and does it agree with itself. Use on "audit the copy", "does the site still say the right thing", "check the positioning", after any edit to frontend/src/lib/site.ts, content.ts, app/page.tsx, app/product/page.tsx or a copy-heavy component, and after every pivot. Checks are grep counts against the PRERENDERED output. NOT a code review (phiuto-reviewer) and not the rendered page (render-auditor). Read-only — never an edit.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

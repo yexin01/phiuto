@@ -1,6 +1,6 @@
 ---
 name: eng-senior-standards
-description: 'phiuto''s code-quality lens, applied WHILE writing and before calling anything done. Seven gates for this repo''s real failure modes: the green production build (there is no test suite), the Next 15 server/client boundary, silent responsive and a11y regressions, the route and metadata surface, copy and claims, edits to the guard machinery, and dead code. Fires on "am I missing anything", "is this the right approach", "before I call this done", and after any non-trivial edit under frontend/src or tools/guard. Not repo orientation (phiuto-site-patterns), not the pre-commit run (pipeline-commit-guard), and not the fresh-eyes pass over a finished diff — that is the phiuto-reviewer agent via /review.'
+description: 'phiuto''s code-quality lens, applied WHILE writing and before calling anything done. Seven gates for this repo''s real failure modes: the green production build (there is no test suite), the Next 15 server/client boundary, silent responsive and a11y regressions, the route and metadata surface, copy and claims, edits to the guard machinery, and dead code. Fires on "am I missing anything", "is this the right approach", "before I call this done", and after any non-trivial edit under frontend/src or tools/guard. Not repo orientation (phiuto-site-patterns), not the pre-commit run (pipeline-commit-guard), not the finished-diff pass (phiuto-reviewer via /review).'
 ---
 
 # The phiuto quality lens

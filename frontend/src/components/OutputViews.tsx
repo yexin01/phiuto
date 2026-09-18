@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 
-const INK = "#201e1d";
-const ACCENT = "#ec3013";
-const DEEP = "#ae1800";
-const MUTE = "rgba(32,30,29,0.55)";
+import { ACCENT, ACCENT_DEEP, ACCENT_ON_INK, ACCENT_TINT, BG, INK, SURFACE, bg, ink } from "@/lib/tokens";
+
+/** Local alias kept so the many call sites below read unchanged. */
+const DEEP = ACCENT_DEEP;
+
+const MUTE = ink(0.55);
 
 const PIPELINE_COLS = "2fr 1.5fr 1.4fr 1.5fr 0.8fr 1fr";
 const SHEET_COLS = "1.5fr 1fr 1fr 1.2fr 1fr 1fr 0.7fr 0.7fr";
@@ -214,7 +216,7 @@ const sheetHeaderCell: React.CSSProperties = {
 
 const sheetCell: React.CSSProperties = {
   fontSize: 13,
-  color: "rgba(32,30,29,0.85)",
+  color: ink(0.85),
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -229,20 +231,20 @@ const CAPS: React.CSSProperties = {
 };
 
 const FORMAT_CHIP: React.CSSProperties = {
-  border: "1px solid rgba(32,30,29,0.4)",
+  border: `1px solid ${ink(0.4)}`,
   padding: "5px 10px",
   fontSize: 11.5,
   fontWeight: 800,
 };
 
 const CRM_CHIP: React.CSSProperties = {
-  border: "1px solid rgba(32,30,29,0.4)",
+  border: `1px solid ${ink(0.4)}`,
   padding: "6px 12px",
   fontSize: 12.5,
   fontWeight: 800,
 };
 
-const comment = (text: string) => <span style={{ color: "rgba(243,242,242,0.45)" }}>{text}</span>;
+const comment = (text: string) => <span style={{ color: bg(0.45) }}>{text}</span>;
 
 /**
  * What a run hands back, in the three shapes it is read in: the pipeline the
@@ -264,7 +266,7 @@ export function OutputViews() {
         style={{
           display: "flex",
           flexWrap: "wrap",
-          border: "1px solid rgba(32,30,29,0.4)",
+          border: `1px solid ${ink(0.4)}`,
           borderBottom: 0,
           width: "max-content",
           maxWidth: "100%",
@@ -284,13 +286,13 @@ export function OutputViews() {
               style={{
                 cursor: "pointer",
                 border: "none",
-                borderLeft: i > 0 ? "1px solid rgba(32,30,29,0.4)" : undefined,
+                borderLeft: i > 0 ? `1px solid ${ink(0.4)}` : undefined,
                 fontFamily: "var(--font-heading)",
                 fontSize: 14,
                 fontWeight: 800,
                 padding: "11px 20px",
                 background: on ? INK : "transparent",
-                color: on ? "#f3f2f2" : INK,
+                color: on ? BG : INK,
                 transition: "background 0.2s, color 0.2s",
               }}
             >
@@ -308,7 +310,7 @@ export function OutputViews() {
         hidden={view !== "pipeline"}
         data-scroll-x
         tabIndex={0}
-        style={{ border: `2px solid ${INK}`, background: "#f3f2f2" }}
+        style={{ border: `2px solid ${INK}`, background: BG }}
       >
         <div role="table" aria-label="The pipeline — sample leads" style={{ minWidth: 900 }}>
           <div
@@ -318,7 +320,7 @@ export function OutputViews() {
               gridTemplateColumns: PIPELINE_COLS,
               gap: 16,
               padding: "12px 20px",
-              borderBottom: "2px solid rgba(32,30,29,0.4)",
+              borderBottom: `2px solid ${ink(0.4)}`,
             }}
           >
             {PIPELINE_HEADERS.map((h, i) => (
@@ -338,7 +340,7 @@ export function OutputViews() {
                 gap: 16,
                 padding: "13px 20px",
                 borderBottom:
-                  i < LEADS.length - 1 ? "1px solid rgba(32,30,29,0.25)" : undefined,
+                  i < LEADS.length - 1 ? `1px solid ${ink(0.25)}` : undefined,
               }}
             >
               <span role="cell" style={{ fontSize: 15, fontWeight: 700 }}>
@@ -347,8 +349,8 @@ export function OutputViews() {
               <span role="cell" style={{ fontSize: 14.5 }}>
                 {r.personGap ? <span style={{ color: DEEP }}>{r.person}</span> : r.person}
               </span>
-              <span role="cell" style={{ fontSize: 14, color: "rgba(32,30,29,0.75)" }}>
-                {r.role} <span style={{ color: "rgba(32,30,29,0.5)" }}>{r.confirmed}</span>
+              <span role="cell" style={{ fontSize: 14, color: ink(0.75) }}>
+                {r.role} <span style={{ color: ink(0.5) }}>{r.confirmed}</span>
               </span>
               <span role="cell" style={{ fontSize: 14 }}>
                 {r.signal}
@@ -383,7 +385,7 @@ export function OutputViews() {
         hidden={view !== "export"}
         style={{ display: view === "export" ? "flex" : undefined, flexDirection: "column", gap: 8 }}
       >
-        <div style={{ border: `2px solid ${INK}`, background: "#f3f2f2" }}>
+        <div style={{ border: `2px solid ${INK}`, background: BG }}>
           <div
             style={{
               display: "flex",
@@ -392,7 +394,7 @@ export function OutputViews() {
               gap: 12,
               flexWrap: "wrap",
               padding: "11px 16px",
-              borderBottom: "1px solid rgba(32,30,29,0.4)",
+              borderBottom: `1px solid ${ink(0.4)}`,
             }}
           >
             <span style={CAPS}>phiuto_csrd_sweden_2026-09.csv — 50 rows</span>
@@ -414,8 +416,8 @@ export function OutputViews() {
                   gridTemplateColumns: SHEET_COLS,
                   gap: 12,
                   padding: "10px 16px",
-                  borderBottom: "1px solid rgba(32,30,29,0.4)",
-                  background: "#eae9e9",
+                  borderBottom: `1px solid ${ink(0.4)}`,
+                  background: SURFACE,
                 }}
               >
                 {SHEET_HEADERS.map((h) => (
@@ -433,7 +435,7 @@ export function OutputViews() {
                     gridTemplateColumns: SHEET_COLS,
                     gap: 12,
                     padding: "10px 16px",
-                    borderBottom: "1px solid rgba(32,30,29,0.25)",
+                    borderBottom: `1px solid ${ink(0.25)}`,
                   }}
                 >
                   {row.map((cell, i) => (
@@ -459,7 +461,7 @@ export function OutputViews() {
                     role="cell"
                     style={{ ...sheetCell, ...(i >= 2 ? { color: DEEP } : null) }}
                   >
-                    {cell ?? <span style={{ color: "rgba(32,30,29,0.3)" }}>—</span>}
+                    {cell ?? <span style={{ color: ink(0.3) }}>—</span>}
                   </span>
                 ))}
               </div>
@@ -469,7 +471,7 @@ export function OutputViews() {
           <div
             style={{
               padding: "11px 16px",
-              borderTop: "1px solid rgba(32,30,29,0.4)",
+              borderTop: `1px solid ${ink(0.4)}`,
               fontSize: 12.5,
               color: MUTE,
             }}
@@ -494,7 +496,7 @@ export function OutputViews() {
               margin: 0,
               border: `2px solid ${INK}`,
               background: INK,
-              color: "#f3f2f2",
+              color: BG,
               padding: "24px 26px",
               fontFamily: "var(--font-mono)",
               fontSize: 13,
@@ -520,7 +522,7 @@ export function OutputViews() {
 
           <div
             style={{
-              border: "1px solid rgba(32,30,29,0.4)",
+              border: `1px solid ${ink(0.4)}`,
               padding: "20px 22px",
               display: "flex",
               flexDirection: "column",
@@ -528,7 +530,7 @@ export function OutputViews() {
             }}
           >
             <span style={CAPS}>CRM push — HubSpot · Pipedrive</span>
-            <span style={{ fontSize: 15, lineHeight: 1.55, color: "rgba(32,30,29,0.82)" }}>
+            <span style={{ fontSize: 15, lineHeight: 1.55, color: ink(0.82) }}>
               41 contacts and 41 companies created, deduplicated against what you already have.
               Evidence links and the confidence number land on the record, so the next person to
               open it sees why it&#39;s there.
@@ -538,7 +540,7 @@ export function OutputViews() {
                 style={{
                   ...CRM_CHIP,
                   border: `1px solid ${ACCENT}`,
-                  background: "#fff2ef",
+                  background: ACCENT_TINT,
                   color: DEEP,
                 }}
               >
@@ -557,13 +559,13 @@ export function OutputViews() {
         id="panel-gap"
         aria-labelledby="tab-gap"
         hidden={view !== "gap"}
-        style={{ border: `2px solid ${INK}`, background: "#f3f2f2" }}
+        style={{ border: `2px solid ${INK}`, background: BG }}
       >
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
-            borderBottom: "1px solid rgba(32,30,29,0.4)",
+            borderBottom: `1px solid ${ink(0.4)}`,
           }}
         >
           {GAP_TILES.map((t, i) => (
@@ -572,7 +574,7 @@ export function OutputViews() {
               style={{
                 padding: "16px 20px",
                 borderRight:
-                  i < GAP_TILES.length - 1 ? "1px solid rgba(32,30,29,0.25)" : undefined,
+                  i < GAP_TILES.length - 1 ? `1px solid ${ink(0.25)}` : undefined,
               }}
             >
               <div
@@ -606,7 +608,7 @@ export function OutputViews() {
             <div
               key={g.title}
               style={{
-                border: "1px solid rgba(32,30,29,0.4)",
+                border: `1px solid ${ink(0.4)}`,
                 padding: "20px 22px",
                 display: "grid",
                 gridTemplateColumns: "auto 1fr",
@@ -633,7 +635,7 @@ export function OutputViews() {
                   style={{
                     fontSize: 14.5,
                     lineHeight: 1.55,
-                    color: "rgba(32,30,29,0.78)",
+                    color: ink(0.78),
                     display: "block",
                   }}
                 >
@@ -659,7 +661,7 @@ export function OutputViews() {
                       lineHeight: 1.5,
                       display: "block",
                       marginTop: 8,
-                      borderTop: "1px solid rgba(32,30,29,0.25)",
+                      borderTop: `1px solid ${ink(0.25)}`,
                       paddingTop: 8,
                     }}
                   >
@@ -675,18 +677,18 @@ export function OutputViews() {
           style={{
             padding: "18px 20px",
             background: INK,
-            color: "#f3f2f2",
+            color: BG,
             fontSize: 16,
             fontWeight: 800,
             lineHeight: 1.45,
           }}
         >
           Failing honestly beats succeeding vaguely.{" "}
-          <span style={{ color: "#ff9783" }}>A padded list costs you the call.</span>
+          <span style={{ color: ACCENT_ON_INK }}>A padded list costs you the call.</span>
         </div>
       </div>
 
-      <p style={{ fontSize: 14, color: "rgba(32,30,29,0.5)", margin: "14px 0 0" }}>
+      <p style={{ fontSize: 14, color: ink(0.5), margin: "14px 0 0" }}>
         Illustrative leads, real structure. Every claim traces to a source and a retrieval time, and
         every role is dated — a wrong job title loses the call.
       </p>

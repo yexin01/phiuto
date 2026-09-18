@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-const ACCENT = "#ec3013";
-const INK = "#201e1d";
-const DEEP = "#ae1800";
+import { ACCENT, ACCENT_DEEP, BG, INK, SURFACE, ink } from "@/lib/tokens";
+
+const DEEP = ACCENT_DEEP;
 const MONO = "var(--font-mono)";
 
 type Phase =
@@ -264,7 +264,7 @@ const CAPS: React.CSSProperties = {
 };
 
 const CHIP: React.CSSProperties = {
-  border: "1px solid rgba(32,30,29,0.4)",
+  border: `1px solid ${ink(0.4)}`,
   padding: "8px 14px",
   fontFamily: MONO,
   fontSize: 13,
@@ -283,7 +283,7 @@ const BUDGET_LABEL: React.CSSProperties = {
   fontWeight: 800,
   letterSpacing: "0.1em",
   textTransform: "uppercase",
-  color: "rgba(32,30,29,0.55)",
+  color: ink(0.55),
 };
 
 /** The three artefacts a finished run hands back. */
@@ -295,14 +295,55 @@ const DELIVERABLES: { title: string; body: string; accent?: boolean }[] = [
 
 export function PlanModeDemo() {
   const [s, setS] = useState<State>(INITIAL);
+  const rootRef = useRef<HTMLDivElement>(null);
 
+  /**
+   * The run is a 25Hz state update over a large tree, so it is gated twice: it
+   * never starts under reduced motion, and otherwise only ticks while the demo
+   * is actually on screen and the tab is in the foreground.
+   */
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setS(RESTING);
       return;
     }
-    const id = setInterval(() => setS(tick), 40);
-    return () => clearInterval(id);
+
+    let id: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      if (id === undefined) id = setInterval(() => setS(tick), 40);
+    };
+    const stop = () => {
+      if (id !== undefined) {
+        clearInterval(id);
+        id = undefined;
+      }
+    };
+
+    const node = rootRef.current;
+    // No observer (or no element to observe) — fall back to running unconditionally.
+    if (typeof IntersectionObserver === "undefined" || !node) {
+      start();
+      return stop;
+    }
+
+    let onScreen = false;
+    const sync = () => {
+      if (onScreen && document.visibilityState !== "hidden") start();
+      else stop();
+    };
+
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) onScreen = e.isIntersecting;
+      sync();
+    });
+    io.observe(node);
+    document.addEventListener("visibilitychange", sync);
+
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+      stop();
+    };
   }, []);
 
   const preRun =
@@ -334,10 +375,11 @@ export function PlanModeDemo() {
 
   return (
     <div
+      ref={rootRef}
       data-reveal="2"
       style={{
         border: `2px solid ${INK}`,
-        background: "#eae9e9",
+        background: SURFACE,
         display: "flex",
         flexDirection: "column",
         boxShadow: "0 12px 32px rgba(45,43,43,0.16)",
@@ -350,7 +392,7 @@ export function PlanModeDemo() {
           alignItems: "center",
           justifyContent: "space-between",
           padding: "14px 20px",
-          borderBottom: "1px solid rgba(32,30,29,0.4)",
+          borderBottom: `1px solid ${ink(0.4)}`,
         }}
       >
         <span style={CAPS}>Plan mode</span>
@@ -362,7 +404,7 @@ export function PlanModeDemo() {
                 style={{
                   width: 8,
                   height: 8,
-                  background: i <= stageIdx ? ACCENT : "rgba(32,30,29,0.25)",
+                  background: i <= stageIdx ? ACCENT : ink(0.25),
                   transition: "background 0.3s",
                 }}
               />
@@ -373,7 +415,7 @@ export function PlanModeDemo() {
               ...CAPS,
               letterSpacing: "0.12em",
               textAlign: "right",
-              color: preRun ? "rgba(32,30,29,0.55)" : ACCENT,
+              color: preRun ? ink(0.55) : ACCENT,
             }}
           >
             {phaseLabel}
@@ -382,8 +424,8 @@ export function PlanModeDemo() {
       </div>
 
       {/* the goal — typed in, with a blinking caret */}
-      <div style={{ padding: 20, borderBottom: "1px solid rgba(32,30,29,0.25)" }}>
-        <div style={{ ...CAPS, color: "rgba(32,30,29,0.55)", margin: "0 0 10px" }}>Goal</div>
+      <div style={{ padding: 20, borderBottom: `1px solid ${ink(0.25)}` }}>
+        <div style={{ ...CAPS, color: ink(0.55), margin: "0 0 10px" }}>Goal</div>
         <div
           data-fluid-h
           style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.45, height: 100, overflow: "hidden" }}
@@ -413,7 +455,7 @@ export function PlanModeDemo() {
           height: 302,
         }}
       >
-        <div style={{ ...CAPS, color: "rgba(32,30,29,0.55)" }}>
+        <div style={{ ...CAPS, color: ink(0.55) }}>
           {preRun ? "Acquisition plan" : "Multi-agent run"}
         </div>
 
@@ -438,7 +480,7 @@ export function PlanModeDemo() {
                 fontFamily: MONO,
                 fontSize: 13,
                 lineHeight: 1.45,
-                color: "rgba(32,30,29,0.8)",
+                color: ink(0.8),
               }}
             >
               <span style={{ color: ACCENT }}>▸</span>
@@ -455,8 +497,8 @@ export function PlanModeDemo() {
           <div style={ROW}>
             <span style={BUDGET_LABEL}>Budget ceiling</span>
             <span style={CHIP}>€0 — public only</span>
-            <span style={{ ...CHIP, color: "rgba(32,30,29,0.55)" }}>€150</span>
-            <span style={{ ...CHIP, color: "rgba(32,30,29,0.55)" }}>€300</span>
+            <span style={{ ...CHIP, color: ink(0.55) }}>€150</span>
+            <span style={{ ...CHIP, color: ink(0.55) }}>€300</span>
           </div>
         )}
 
@@ -468,13 +510,13 @@ export function PlanModeDemo() {
                 ...CHIP,
                 border: `1px solid ${ACCENT}`,
                 background: ACCENT,
-                color: "#f3f2f2",
+                color: BG,
               }}
             >
               ✓ €0 — public only
             </span>
-            <span style={{ ...CHIP, color: "rgba(32,30,29,0.35)" }}>€150</span>
-            <span style={{ ...CHIP, color: "rgba(32,30,29,0.35)" }}>€300</span>
+            <span style={{ ...CHIP, color: ink(0.35) }}>€150</span>
+            <span style={{ ...CHIP, color: ink(0.35) }}>€300</span>
           </div>
         )}
 
@@ -484,7 +526,7 @@ export function PlanModeDemo() {
               style={{
                 display: "inline-flex",
                 background: ACCENT,
-                color: "#f3f2f2",
+                color: BG,
                 fontFamily: "var(--font-heading)",
                 fontWeight: 800,
                 fontSize: 14,
@@ -493,7 +535,7 @@ export function PlanModeDemo() {
             >
               Approve plan — €0 ceiling · est. 38–46 of 50
             </span>
-            <span style={{ fontSize: 12.5, color: "rgba(32,30,29,0.55)" }}>
+            <span style={{ fontSize: 12.5, color: ink(0.55) }}>
               nothing runs before approval
             </span>
           </div>
@@ -505,7 +547,7 @@ export function PlanModeDemo() {
               style={{
                 display: "inline-flex",
                 background: INK,
-                color: "#f3f2f2",
+                color: BG,
                 fontFamily: "var(--font-heading)",
                 fontWeight: 800,
                 fontSize: 14,
@@ -514,7 +556,7 @@ export function PlanModeDemo() {
             >
               ✓ Plan approved
             </span>
-            <span style={{ fontSize: 12.5, color: "rgba(32,30,29,0.55)" }}>
+            <span style={{ fontSize: 12.5, color: ink(0.55) }}>
               dispatching the scouting swarm…
             </span>
           </div>
@@ -528,7 +570,7 @@ export function PlanModeDemo() {
                 style={{
                   border: d.accent
                     ? `2px solid ${ACCENT}`
-                    : "1px solid rgba(32,30,29,0.4)",
+                    : `1px solid ${ink(0.4)}`,
                   padding: "10px 12px",
                   animation: "phiuto-rise 0.45s ease both",
                   animationDelay: `${i * 0.12}s`,
@@ -545,7 +587,7 @@ export function PlanModeDemo() {
                 >
                   {d.title}
                 </div>
-                <div style={{ fontSize: 12.5, color: "rgba(32,30,29,0.62)", marginTop: 4 }}>
+                <div style={{ fontSize: 12.5, color: ink(0.62), marginTop: 4 }}>
                   {d.body}
                 </div>
               </div>
@@ -558,7 +600,7 @@ export function PlanModeDemo() {
       <div
         style={{
           padding: "16px 20px",
-          borderTop: "2px solid rgba(32,30,29,0.4)",
+          borderTop: `2px solid ${ink(0.4)}`,
           display: "flex",
           flexDirection: "column",
           gap: 10,
@@ -571,7 +613,7 @@ export function PlanModeDemo() {
               fontWeight: 800,
               letterSpacing: "0.1em",
               textTransform: "uppercase",
-              color: "rgba(32,30,29,0.55)",
+              color: ink(0.55),
             }}
           >
             Coverage
@@ -587,7 +629,7 @@ export function PlanModeDemo() {
             {s.cov}%
           </span>
         </div>
-        <div style={{ height: 6, background: "rgba(32,30,29,0.15)" }}>
+        <div style={{ height: 6, background: ink(0.15) }}>
           <div
             style={{
               height: 6,
@@ -602,7 +644,7 @@ export function PlanModeDemo() {
             display: "flex",
             justifyContent: "space-between",
             fontSize: 13,
-            color: "rgba(32,30,29,0.55)",
+            color: ink(0.55),
           }}
         >
           <span>

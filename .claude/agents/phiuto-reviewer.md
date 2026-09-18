@@ -1,6 +1,6 @@
 ---
 name: phiuto-reviewer
-description: phiuto's fresh-eyes pass over a FINISHED diff — a static two-page Next.js site with no test suite. Use on "review my changes", "is this ready", "looks good?", "/review", and ALWAYS when a diff touches tools/guard/**, .githooks/**, .github/workflows/** or frontend/package.json — this repo's real blast radius, not application logic. Actually runs typecheck/lint/build, checks tools/guard/SHA256SUMS for staleness, and escalates two-page / LinkedIn-only-CTA / no-forms breaks to the human as product decisions. Read-only — a severity-tiered report, never an edit.
+description: phiuto's fresh-eyes pass over a FINISHED diff. Use on "review my changes", "is this ready", "looks good?", "/review", and ALWAYS when a diff touches tools/guard/**, .githooks/**, .github/workflows/** or frontend/package.json — this repo's real blast radius, not application logic. Runs typecheck/lint/build, checks tools/guard/SHA256SUMS for staleness, and escalates two-page / LinkedIn-only-CTA / no-forms breaks to the human as product decisions. Read-only — never an edit.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---

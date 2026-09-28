@@ -178,3 +178,4 @@ padding is visible to the reader and costs more trust than the padding buys atte
 | Date | Version | Change |
 |---|---|---|
 | 2026-09-12 | 1.0 | Created from pass 1 of the competitive review (`identity/11` §8.5, open action 7). Eight patterns, the invented-record constraint, the three missing pieces, and the anti-patterns. |
+| 2026-09-28 | 1.1 | Patterns 5 and 6 shipped, plus the demo-as-CTA half of 7: `SellingTimeCalculator` (home `#calculator`), `ParityBand` (home `#difference`), `BriefBuilder` (product `#brief`), and a `Faq` (product `#faq`) that answers the objections `identity/04` lists. All inside the two-page rule; no dependency, route or server surface. Pattern 3 (a panel that feels live, for watch goals) is still open. No selling-time statistic is published: the one widely quoted figure could not be traced to a primary source from this environment, and `content.ts` says a figure ships with its source or not at all. |

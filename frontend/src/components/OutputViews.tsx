@@ -16,7 +16,7 @@ type View = "pipeline" | "export" | "gap";
 
 const TABS: { id: View; label: string }[] = [
   { id: "pipeline", label: "Pipeline — the seller" },
-  { id: "export", label: "Export — sheet · JSON · CRM" },
+  { id: "export", label: "Export — sheet · JSON" },
   { id: "gap", label: "Gap report — the honest half" },
 ];
 
@@ -529,7 +529,7 @@ export function OutputViews() {
               gap: 12,
             }}
           >
-            <span style={CAPS}>CRM push — HubSpot · Pipedrive</span>
+            <span style={CAPS}>CRM push — HubSpot · Pipedrive · later phase, not yet built</span>
             <span style={{ fontSize: 15, lineHeight: 1.55, color: ink(0.82) }}>
               41 contacts and 41 companies created, deduplicated against what you already have.
               Evidence links and the confidence number land on the record, so the next person to

@@ -68,6 +68,9 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     title: "Product",
     links: [
       { label: "How it works", href: `${routes.home}#how` },
+      { label: "Your numbers", href: `${routes.home}#calculator` },
+      { label: "Write a brief", href: `${routes.product}#brief` },
+      { label: "Questions", href: `${routes.product}#faq` },
       { label: "The pipeline", href: `${routes.product}#pipeline` },
       { label: "The system", href: `${routes.product}#system` },
       { label: "The source graph", href: `${routes.product}#graph` },

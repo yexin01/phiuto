@@ -1,7 +1,9 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Kicker, Section } from "@/components/Section";
+import { BriefBuilder } from "@/components/BriefBuilder";
 import { ContactBand } from "@/components/ContactBand";
+import { Faq } from "@/components/Faq";
 import { LeadInspector } from "@/components/LeadInspector";
 import { ProductSourceGraph } from "@/components/SourceGraph";
 import { SystemArchitecture } from "@/components/SystemArchitecture";
@@ -14,7 +16,7 @@ const HAIRLINE = ink(0.25);
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "The pipeline a search hands back, the system that produces it, and the source territory it navigates — from first contact through to customer success, with the evidence behind every claim.",
+    "The pipeline a search hands back, the system that produces it and the source territory it navigates, with the evidence behind every claim. Write a brief and see what the scout would ask.",
   path: "/product",
 });
 
@@ -180,6 +182,14 @@ export default function ProductPage() {
           Three things, in order: the pipeline a search hands back and how it is worked from first
           contact through to customer success, the system that produces it, and the source territory
           it navigates. Every material claim carries the evidence behind it.
+        </p>
+        <p
+          data-reveal="3"
+          style={{ fontSize: 17, fontWeight: 700, margin: "24px 0 0" }}
+        >
+          <a href="#brief" className="link-accent-hover">
+            Or skip ahead and write a brief →
+          </a>
         </p>
       </Section>
 
@@ -716,6 +726,32 @@ export default function ProductPage() {
           shared.
         </p>
       </Section>
+
+      {/* ── The brief ──────────────────────────────────────────────────── */}
+      <Section id="brief" label="Write a brief">
+        <Kicker>Write a brief</Kicker>
+        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
+          Write the brief. See what the scout would ask.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 18,
+            lineHeight: 1.55,
+            margin: "0 0 48px",
+            maxWidth: 800,
+            color: ink(0.75),
+          }}
+        >
+          The first thing Phiuto does is interview you. Try the first half of it: tell it what you
+          sell and who buys it, and it builds the seller model — every field marked as something you
+          stated, something it inferred, or something it does not know — then asks about the gaps.
+        </p>
+
+        <BriefBuilder />
+      </Section>
+
+      <Faq />
 
       <ContactBand />
     </>

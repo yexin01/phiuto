@@ -93,6 +93,19 @@ Pages are server components. Motion is isolated into a few client components:
 | `OutputViews`        | the same dataset as a pipeline, as an export, as a gap report       |
 | `LeadInspector`      | one lead opened up — evidence, provenance, confidence               |
 | `SourceGraph`        | the live source-intelligence graph — 130 nodes, six crawling agents |
+| `SellingTimeCalculator` | home `#calculator` — the visitor's own hours and costs, run through visible arithmetic (`lib/roi.ts`); publishes no number of ours |
+| `BriefBuilder`       | product `#brief` — the first half of the scouting interview: a brief in, a stated / inferred / unknown seller model, questions and plan out (`lib/brief.ts`) |
+
+Two more are server components with no state: `ParityBand` (home `#difference`, the filter-versus-goal
+table with the table stakes conceded first) and `Faq` (product `#faq`, plain `<details>`).
+`ToolParts` holds the pieces the two tools share.
+
+The two tools run entirely in the browser and send nothing anywhere — the site still collects nothing
+from anyone. Their state lives in the component, in `localStorage` on the visitor's own device, and,
+only when the visitor presses *Copy share link*, in the URL fragment (`#calc=…`, `#brief=…`), which a
+server never receives. A link is applied once and then removed from the address bar
+(`consumeShareHash` in `lib/browser.ts`), so it cannot outrank the visitor's later edits. *Print* works
+through `data-print-area` and the `@media print` block in `globals.css`.
 
 Under `prefers-reduced-motion: reduce` all of them settle straight to their end
 state, with one deliberate exception: `SourceGraph` slows its crawling agents to

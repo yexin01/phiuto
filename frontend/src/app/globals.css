@@ -135,11 +135,14 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
-/* Anchor landings clear the sticky masthead. The prototypes declare 84px and
-   then override it to 72px further down the same sheet; 72px is what wins,
-   and what the anchored sections were laid out against. */
-section[id] {
-  scroll-margin-top: 72px;
+/* Anchor landings — and keyboard focus — clear the sticky masthead. The
+   prototypes declare 84px and then override it to 72px further down the same
+   sheet; 72px is what wins, and what the anchored sections were laid out against.
+   It is scroll-padding on the root, not scroll-margin on the sections, so it also
+   applies to a focused control: Shift+Tab used to leave inputs and chips hidden
+   under the header, and scroll-margin on a section never reached them. */
+html {
+  scroll-padding-top: 72px;
 }
 
 /* ── keyframes ─────────────────────────────────────────────────────────── */
@@ -455,5 +458,98 @@ section[id] {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* ── the interactive tools and the comparison band ─────────────────────────
+   Shared by SellingTimeCalculator, BriefBuilder, ParityBand and Faq. Nothing
+   here animates, so none of it needs a reduced-motion counterpart.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* A column label repeated inside each cell — only where the header row it
+   replaces is hidden (≤719px, when a comparison row stacks). */
+[data-mobile-label] {
+  display: none;
+}
+@media (max-width: 719px) {
+  [data-mobile-label] {
+    display: block;
+  }
+  [data-hide-sm] {
+    display: none !important;
+  }
+}
+
+/* FAQ: a <details> with the browser marker replaced by a +/– that matches the
+   site's type. `display: flex` on <summary> drops the marker in Chromium and
+   Firefox; the -webkit rule covers Safari. */
+.faq-item > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+.faq-mark {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+}
+.faq-mark::before {
+  content: "+";
+}
+.faq-item[open] .faq-mark::before {
+  content: "\2013";
+}
+
+/* Print: a tool marks its clean summary `data-print-area`. While the tool's own
+   Print button has set `body[data-printing]`, everything that neither is it,
+   sits inside it, nor contains it is removed — removed, not just hidden, or the
+   invisible page would still print as blank sheets. A plain Ctrl+P prints the
+   page as it is. */
+.print-only {
+  display: none;
+}
+@page {
+  margin: 16mm;
+}
+@media print {
+  body[data-printing] .print-only {
+    display: block !important;
+  }
+  body[data-printing]
+    *:not([data-print-area]):not([data-print-area] *):not(:has([data-print-area])) {
+    display: none !important;
+  }
+  body[data-printing] {
+    background: #fff;
+  }
+}
+
+/* Chips are small controls; under a finger they get the same 44px floor as .btn. */
+@media (pointer: coarse) {
+  .chip {
+    min-height: 44px;
+  }
+}
+
+/* The calculator's result card stays in view beside the sliders — but only on a
+   viewport tall enough to hold it (its box plus the 88px offset is ~1030px). On a
+   shorter one it would cover its own action buttons until the whole input column
+   had scrolled past. */
+.calc-sticky {
+  position: sticky;
+  top: 88px;
+}
+@media (max-height: 1040px) {
+  .calc-sticky {
+    position: static;
   }
 }

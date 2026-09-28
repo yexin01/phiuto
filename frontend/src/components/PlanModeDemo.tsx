@@ -289,7 +289,7 @@ const BUDGET_LABEL: React.CSSProperties = {
 /** The three artefacts a finished run hands back. */
 const DELIVERABLES: { title: string; body: string; accent?: boolean }[] = [
   { title: "Pipeline", body: "41 leads + opener drafts" },
-  { title: "Export sheet", body: "CSV · JSON · CRM push" },
+  { title: "Export sheet", body: "CSV · JSON" },
   { title: "Gap report", body: "9 company-only · ~€120 to close", accent: true },
 ];
 

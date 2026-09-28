@@ -5,8 +5,10 @@ import { ContactBand } from "@/components/ContactBand";
 import { LogoMark } from "@/components/Logo";
 import { NextPageLink } from "@/components/NextPageLink";
 import { OutputViews } from "@/components/OutputViews";
+import { ParityBand } from "@/components/ParityBand";
 import { PlanModeDemo } from "@/components/PlanModeDemo";
 import { ResultStats } from "@/components/ResultStats";
+import { SellingTimeCalculator } from "@/components/SellingTimeCalculator";
 import { SourcesMarquee } from "@/components/SourcesMarquee";
 import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
 import { ACCENT, BG, INK, bg, ink } from "@/lib/tokens";
@@ -175,6 +177,25 @@ export default function HomePage() {
               Built first with small sales teams in Sweden. Early, and plain about what it will not
               do.
             </div>
+            <div
+              data-reveal="3"
+              style={{
+                marginTop: 14,
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "6px 20px",
+                fontSize: 15.5,
+                fontWeight: 700,
+              }}
+            >
+              <span style={{ color: ink(0.55) }}>Try it in your browser:</span>
+              <a href="#calculator" className="link-accent-hover">
+                Run your numbers →
+              </a>
+              <Link href={`${routes.product}#brief`} className="link-accent-hover">
+                Write a brief →
+              </Link>
+            </div>
           </div>
 
           <PlanModeDemo />
@@ -237,6 +258,8 @@ export default function HomePage() {
           The list is the problem. Everyone else is selling a faster way to send to it.
         </p>
       </Section>
+
+      <ParityBand />
 
       {/* ── How it works ───────────────────────────────────────────────── */}
       <Section id="how" label="How it works">
@@ -366,6 +389,54 @@ export default function HomePage() {
         >
           A lead is not a row.{" "}
           <span style={{ color: ACCENT }}>If we can&#39;t verify it, we say so.</span>
+        </p>
+      </Section>
+
+      {/* ── Your numbers ───────────────────────────────────────────────── */}
+      <Section id="calculator" label="Your numbers">
+        <Kicker>Your numbers</Kicker>
+        <h2
+          data-reveal="1"
+          style={{
+            fontSize: "clamp(34px,4.5vw,54px)",
+            fontWeight: 800,
+            letterSpacing: "-0.02em",
+            lineHeight: 1.06,
+            margin: "0 0 20px",
+            maxWidth: 860,
+          }}
+        >
+          Your arithmetic, not ours.
+        </h2>
+        <p
+          data-reveal="2"
+          style={{
+            fontSize: 19,
+            lineHeight: 1.55,
+            margin: "0 0 56px",
+            maxWidth: 780,
+            color: ink(0.75),
+          }}
+        >
+          Fill in your own week. The sums are done in plain sight, and this calculator publishes no
+          number of its own — no benchmark, no price. What comes out is the price a scout has to beat for
+          your team.
+        </p>
+
+        <SellingTimeCalculator />
+
+        <p
+          data-reveal="0"
+          style={{
+            fontSize: 24,
+            fontWeight: 800,
+            letterSpacing: "-0.01em",
+            lineHeight: 1.35,
+            margin: "56px 0 0",
+            maxWidth: 900,
+          }}
+        >
+          If the number says no, <span style={{ color: ACCENT }}>believe it.</span>
         </p>
       </Section>
 

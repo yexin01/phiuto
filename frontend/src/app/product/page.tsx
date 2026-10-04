@@ -571,6 +571,7 @@ function Analytics() {
   return (
     <div style={{ margin: "0 0 clamp(80px, 9vw, 128px)" }}>
       <h3 style={{ ...H3, margin: "0 0 18px" }}>Planned: analytics built on your outcomes, not a benchmark</h3>
+      <p style={{ margin: "0 0 14px", fontFamily: "var(--font-sans)", fontSize: "var(--text-micro)", color: "var(--color-graphite)" }}>Illustrative demo data — not a Phiuto performance claim.</p>
       <div
         data-cols
         style={{

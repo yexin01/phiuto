@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { routes } from "@/lib/site";
+import { DemoNav } from "./DemoNav";
 import { DEEP_SEAGLASS, GRAPHITE, INK, SEAGLASS } from "@/lib/tokens";
 
 const DEMOS = [
@@ -29,6 +30,7 @@ export function DemoHub() {
 
   return (
     <div style={{ display: "grid", gap: "clamp(48px, 7vw, 88px)" }}>
+      <DemoNav active="hub" />
       <div style={{ display: "grid", gap: 18, maxWidth: 760 }}>
         <span className="stamp">Phiuto demos</span>
         <h1 style={{ margin: 0, maxWidth: "13ch", fontSize: "clamp(44px, 7vw, 88px)", lineHeight: 0.98, letterSpacing: "-0.045em", fontWeight: 540 }}>

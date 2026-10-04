@@ -1,1 +1,16 @@
-export { metadata, default } from "@/app/scout/run/page";
+import type { Metadata } from "next";
+import { MockScoutRun } from "../MockScoutRun";
+import { pageMetadata, routes } from "@/lib/site";
+
+export const metadata: Metadata = {
+  ...pageMetadata({
+    title: "Scout demo run",
+    description: "Watch a prepared Scout run move from discovery to a checked shortlist.",
+    path: `${routes.scout}/run`,
+  }),
+  robots: { index: false, follow: false },
+};
+
+export default function ScoutDemoRunPage() {
+  return <MockScoutRun />;
+}

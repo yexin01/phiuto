@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Section } from "@/components/Section";
 import { BetaBand } from "@/components/BetaBand";
 import { ContactBand } from "@/components/ContactBand";
-import { Wordmark } from "@/components/Logo";
 import { NextPageLink } from "@/components/NextPageLink";
 import { OutputViews } from "@/components/OutputViews";
 import { HeroGalley } from "@/components/HeroGalley";
@@ -425,7 +424,6 @@ export default function HomePage() {
           >
             Every seller deserves a scout. Here&#39;s yours.
           </p>
-          <Wordmark color={BG} />
         </div>
       </ContactBand>
 

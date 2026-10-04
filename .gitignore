@@ -49,6 +49,27 @@ htmlcov/
 .nox/
 .ipynb_checkpoints/
 
+# The backend demo's local state: a SQLite file holding fetched pages, run results and —
+# once it has been run live — REAL PEOPLE'S names, titles and work addresses. Personal
+# data. Never committable, not a matter of taste; erase per person via POST /api/erase.
+backend/var/
+
+# A filled-in hosted deployment file carries PHIUTO_SECRET — the key that signs every session
+# and peppers the erasure index. The ".env.*" rule above does not match "hosted.env"; this does.
+# The *.env.example templates stay committable. (backend/DEPLOY.md keeps the real file in
+# /etc/phiuto on the server, outside the checkout, for the same reason.)
+backend/deploy/*.env
+# The same file copied anywhere else in the tree (backend/hosted.env, deploy/hosted.env, a renamed
+# template) held the same secrets and was neither ignored nor scanned (audit 2026-09-28).
+*.env
+*.env.local
+!*.env.example
+
+# Machine-local design-tool session caches: session ids and absolute /Users/... paths. Not source.
+# (.impeccable/design.json is source and stays committable.)
+.impeccable/hook.cache.json
+frontend/.impeccable/
+
 # ─── Test & build artefacts ───────────────────────────────────────────────
 coverage/
 playwright-report/
@@ -111,15 +132,17 @@ Thumbs.db
 # 26-file repo, so it stays machine-local rather than shipping to every developer.
 .claude/skills/graphify/
 CLAUDE.local.md
-# A root CLAUDE.md is plugin-generated (graphify writes one advertising a graphify-out/
-# tree this repo does not have). Ignored rather than deleted because the plugin recreates
-# it. Consistent with the line above: the Claude setup is machine-local. The COMMITTED,
-# tool-agnostic entry point is AGENTS.md, which is tracked on purpose.
+# A root CLAUDE.md is plugin-generated (graphify writes one advertising the graphify-out/
+# tree, which now exists here and is ignored below). Ignored rather than deleted because
+# the plugin recreates it. Consistent with the line above: the Claude setup is machine-local.
+# The COMMITTED, tool-agnostic entry point is AGENTS.md, which is tracked on purpose.
 /CLAUDE.md
 *.local.md
 scratch/
 tmp/
 .gstack/
+
+.cursor/
 
 # ─── Package-manager config (supply-chain) ────────────────────────────────
 # A committed .npmrc is a registry-substitution backdoor: it can silently
@@ -142,3 +165,10 @@ bun.lockb
 
 # Untracked reference copy of another repo (425MB, 17k files) — never commit
 repo-example/
+
+# graphify's generated knowledge graph: tens of megabytes, several blobs over the guard's
+# 2MiB ceiling and several dotfiles that trip its "new dotfile" rule — so staging it does
+# not merely bloat the history, it makes the pre-commit guard refuse the commit outright.
+# No exact counts here: `graphify update .` rewrites the tree and would date them.
+# Regenerated from source on demand; never a source of truth.
+graphify-out/

@@ -43,6 +43,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any
 
 from pydantic import ValidationError
@@ -75,10 +76,13 @@ _MAX_PAGES = 9
 _PAGE_KINDS = ("material", "lost_deals")    # read as seller material; the list kinds never become pages
 _MAX_DOCUMENTS = 40                         # Hosting.max_documents; the server clamps, this is the backstop
 TRANSCRIPTION_SHARE = 0.30                  # of the run's budget: what reading PDFs may cost before the rest wait
-_SITE_CUSTOMERS = 25                        # named customers the site itself may contribute (as before documents)
+_SITE_CUSTOMERS = 60                        # named customers the site itself may contribute (as before documents)
 _MAX_CUSTOMERS = 500                        # …and the list's length once an uploaded list is merged in
 # ── the corpus one product.model call reads ──
 _CORPUS_CHARS = 26000
+_LOGO_CHARS = 700                           # the image names one page adds to the corpus: a customer wall, not a gallery
+_MAX_DISQUALIFIERS = 4                       # "not for" criteria in a goal: the seller's own first, then the model's
+_DISQUALIFIER_CHARS = 200
 _PAGE_FLOOR = 2500                          # what a page gets however many pages there are (as before documents)
 _DOCUMENT_SHARE = 0.4                       # of the corpus, for ALL documents together — a deck cannot starve the site
 _SHARED_PAGE_FLOOR, _DOCUMENT_FLOOR = 1200, 600
@@ -508,6 +512,25 @@ async def _transcribe(ctx: Ctx, doc: dict[str, Any], *, room: float = math.inf,
 # ── grounding ────────────────────────────────────────────────────────────────
 
 
+_CUSTOMER_WORDS = re.compile(r"(?i)\b(trusted by|used by|our customers?|our clients?|customers? (?:include|like)|"
+                             r"våra kunder|kunder som|referenser|vi arbetar med|case studies)\b")
+_NOT_CUSTOMER_PATH = re.compile(r"(?i)/(vs|versus|compare|comparison|alternatives?|competitors?|partners?|press|news)\b")
+
+
+def customer_page(page: FetchResult) -> bool:
+    """Could the images of ``page`` be its customers? Only a page that says so — a customers or case-study address, or a
+    "trusted by" / "our customers" line — and never a comparison, partner or press page: an image's alt text names
+    whoever it shows, and a partner, an investor or a competitor shown beside the seller's own pitch is not a customer
+    (a customer becomes an exclusion and the seed of the lookalike search, so a wrong one costs real leads)."""
+    path = urlparse(page.final_url).path
+    if _NOT_CUSTOMER_PATH.search(path):
+        return False
+    return bool(any(word in path.lower() for word in _CUSTOMER_PATH_WORDS) or _CUSTOMER_WORDS.search(page.page.text))
+
+
+_CUSTOMER_PATH_WORDS = ("customer", "client", "case", "kunder", "kund", "referens", "reference")
+
+
 class _Corpus:
     """The pages a Product Model is grounded against, each normalised ONCE. ``htmltext.is_grounded``
     normalises the whole page for every quote it is asked about; with a seller's documents among the
@@ -522,6 +545,13 @@ class _Corpus:
         if index not in self._normalised:
             self._normalised[index] = normalise(self.pages[index].page.text)
         return self._normalised[index]
+
+    def has_logo(self, name: str) -> bool:
+        """Is ``name`` what an image on one of the pages calls itself? Only the seller-customer read accepts this: a
+        logo wall prints no sentence, and a customer there is real. A quote about anything else needs the page's text."""
+        needle = normalise(name).strip(" .,:;\"'")
+        return len(needle) >= 2 and any(needle == normalise(logo) for p in self.pages if customer_page(p)
+                                        for logo in p.page.logo_names)
 
     def find(self, quote: str, prefer_url: str = "", *, min_len: int = 3, whole_word: bool = False) -> FetchResult | None:
         """The page that prints ``quote``, the one the model named first — or None. ``whole_word``: a
@@ -553,6 +583,7 @@ def _ground(field: FieldOut, pages: list[FetchResult] | _Corpus) -> tuple[str, l
     if page is None:
         return ("inferred" if field.status == "stated" else field.status), []
     return field.status, [_evidence(page, field.quote)]
+
 
 
 def _mf(field: FieldOut, pages: list[FetchResult] | _Corpus) -> ModelField:
@@ -613,7 +644,15 @@ def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen:
                  if documents.is_lost_deals(page) else
                  f"=== DOCUMENT: {title} ===" if documents.is_upload_url(page.final_url)
                  else f"=== PAGE: {page.final_url} ===\nTITLE: {title}")
-        parts.append(f"{label}\n{screen.text(clip(page.page.main_text, budget))}")
+        # one at a time: a name a model would read as an instruction is withheld on its own, not with the rest of the wall
+        names = [n for n in page.page.logo_names] if customer_page(page) else []
+        clean = [name for name in (screen.value(n, 60) for n in names) if name]
+        wall = ", ".join(clean)[:_LOGO_CHARS]
+        # and the wall as a whole, read as running text (the commas of the list would hide a phrase): an instruction can be
+        # split across neighbouring names, each harmless on its own
+        logos = wall if wall and screen.value(" ".join(clean), 4 * _LOGO_CHARS) else ""
+        parts.append(f"{label}\n{screen.text(clip(page.page.main_text, budget))}"
+                     + (f"\nIMAGES ON THIS PAGE (alt text — often customer logos): {logos}" if logos else ""))
     with_documents = any(documents.is_upload_url(p.final_url) for p in pages)
     lost_deals = any(documents.is_lost_deals(p) for p in pages)
     brief = f"\n\nThe seller also told us: {options.brief}" if options.brief else ""
@@ -884,6 +923,18 @@ def model_for_approved_playbook(ctx: Ctx, model: ProductModel) -> ProductModel:
     return enrich_model(read, strategy)
 
 
+def _emit_coverage(ctx: Ctx, pages: list[FetchResult]) -> None:
+    """Say how much of the seller's material the one model call is shown: the corpus is bounded, so a long customers
+    or case-study page is read in part, and a seller deserves to know which pages were cut and by how much."""
+    cut = [(p.final_url, len(p.page.main_text), budget) for p, budget in zip(pages, _budgets(pages))
+           if len(p.page.main_text) > budget]
+    if not cut:
+        return
+    seen, shown = (sum(length for _, length, _ in cut), sum(budget for _, _, budget in cut))
+    ctx.emit("info", f"{len(cut)} of {len(pages)} pages are longer than the model reads — "
+                     f"{round(100 * shown / seen)} % of those pages were read.", pages_cut=len(cut))
+
+
 async def _read_model(ctx: Ctx, website: str, pages: list[FetchResult], options: RunOptions,
                       listed: _Listed) -> ProductModel:
     """The one model call, then the gates — off the event loop: grounding normalises every page. The prompt is built
@@ -891,6 +942,7 @@ async def _read_model(ctx: Ctx, website: str, pages: list[FetchResult], options:
     screen = UntrustedText()
     system, user = await asyncio.to_thread(_prompt, website, pages, options, screen)
     ctx.untrusted.add(screen)
+    _emit_coverage(ctx, pages)
     out = await ctx.llm.structured("product.model", system, user, ProductModelOut, tier="strong")
     return await asyncio.to_thread(_assemble, out, website, pages, listed, people=ctx.s.people)
 
@@ -940,8 +992,15 @@ def _assemble(out: ProductModelOut, website: str, site_and_documents: list[Fetch
     # and the lookalike seed. A lost-deals list prints the companies that said NO: it cannot vouch for one.
     buyers = (pages if not any(documents.is_lost_deals(p) for p in site_and_documents)
               else _Corpus([p for p in site_and_documents if not documents.is_lost_deals(p)]))
+    own = {model.seller_name.casefold(), domain.split(".")[0].casefold()}      # its own header logo is not a customer
+    own = {name for name in own if len(name) >= 3}
+
+    def is_the_seller(customer: str) -> bool:
+        folded = customer.strip().casefold()
+        return any(folded == name or (len(folded) >= 3 and (folded in name or name in folded)) for name in own)
     model.named_customers = [c.strip() for c in out.named_customers
-                             if c.strip() and buyers.find(c) is not None][:_SITE_CUSTOMERS]
+                             if c.strip() and not is_the_seller(c)
+                             and (buyers.find(c) is not None or buyers.has_logo(c))][:_SITE_CUSTOMERS]
     _merge_listed_customers(model, listed)
     _flag_gaps(model, people=people)
     return model
@@ -1028,6 +1087,9 @@ def _flag_gaps(model: ProductModel, *, people: bool = True) -> None:
         flags.append("No disqualifiers on file — the single highest-yield thing to tell Phiuto.")
     if len(model.competitors) <= 1:
         flags.append("Competitor set of one or none — footprint checks and angles will be thin.")
+    if not model.icp.sectors:
+        flags.append("No target sector could be read from the site — the search aims at the product category and the "
+                     "buying role alone, which finds a wider and weaker set.")
     if not model.named_customers:
         flags.append("No named customers found on the site — nothing to exclude and no lookalike seed.")
     if not model.buying_group:
@@ -1100,9 +1162,15 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
     for i, attr in enumerate(own[:2], 1):
         criteria.append(Criterion(id=f"C-q{i}", kind="hard", status=attr.status, text=attr.value,
                                   test_hint="the company's own description of its operations"))
-    for i, dis in enumerate(model.disqualifiers[:2], 1):
-        criteria.append(Criterion(id=f"C-d{i}", kind="hard", status=dis.status,
-                                  text=f"Is NOT this kind of company: {dis.value}",
+    # the seller's own "not for" words come first and stand as stated; what the site let the model infer fills the
+    # rest, up to the ceiling — every one is tested in the one company.assess call, so a criterion costs no call
+    told = [(" ".join(d.split())[:_DISQUALIFIER_CHARS], "stated") for d in options.disqualifiers if d.strip()]
+    inferred = [(d.value, d.status) for d in model.disqualifiers[:2]]     # as before: two the site only let us infer
+    wanted = {value.casefold(): (value, status) for value, status in reversed(told + inferred)}   # first spelling wins
+    ordered = [pair for pair in dict.fromkeys(told + inferred) if wanted[pair[0].casefold()] == pair]
+    for i, (value, status) in enumerate(ordered[:_MAX_DISQUALIFIERS], 1):
+        criteria.append(Criterion(id=f"C-d{i}", kind="hard", status=status,  # type: ignore[arg-type]
+                                  text=f"Is NOT this kind of company: {value}",
                                   test_hint="pass when nothing on the site suggests it; fail only on explicit evidence"))
     if model.icp.size_min or model.icp.size_max:
         lo, hi = model.icp.size_min or 1, model.icp.size_max

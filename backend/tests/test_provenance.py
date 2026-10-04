@@ -99,6 +99,7 @@ def test_every_value_is_scrubbed_capped_and_meta_is_plain_json(store):
 # ── 2. the full offline run ──────────────────────────────────────────────────
 
 
+@pytest.mark.full_spine
 def test_an_offline_run_records_its_pages_and_searches_and_the_ledger_carries_counts_only(run_engine, store):
     run, _result = run_engine(n_leads=4)
     rows = _rows(store, run["id"])
@@ -172,6 +173,7 @@ def test_free_tiers_that_carry_no_search_are_wired_without_one(settings, store):
     assert ctx.gw.on_fetch == ctx.record_fetch and ctx.llm.provenance_sink == ctx.record_paid_search
 
 
+@pytest.mark.full_spine
 def test_what_is_recorded_while_looking_for_a_person_keeps_its_addresses_only(run_engine, store):
     """Ruling 33, by seam (hosted: a run that collects names): the exploration for a person and the signal research
     that corroborates a found owner are recorded url-only — whatever query the provider formed may carry the name."""

@@ -36,6 +36,7 @@ MATRIX: dict[tuple[str, str], dict] = {
     ("POST", "/api/runs/{run_id}/cancel"): {},
     ("POST", "/api/runs/{run_id}/leads/{lead_id}/outcome"): {"json": {"mark": "won"}},
     ("GET", "/api/runs/{run_id}/export/{fmt}"): {},
+    ("GET", "/api/runs/{run_id}/export/crm/{preset}"): {},
     ("GET", "/api/runs/{run_id}/sources"): {},
 }
 
@@ -103,11 +104,11 @@ def test_every_route_that_takes_an_id_answers_404_to_a_stranger_and_changes_noth
     before = victim.snapshot()
     for (method, path), request in MATRIX.items():
         for run_id in (victim.parked, victim.finished):
-            url = path.format(run_id=run_id, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json")
+            url = path.format(run_id=run_id, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json", preset="hubspot")
             answer = stranger.tenant.request(method, url, **request)
             assert answer.status_code == 404, (method, url, answer.status_code, answer.text)
             assert answer.json()["code"] == "not_found" and victim.id not in answer.text
-        url = path.format(run_id=victim.finished, doc_id=victim.customers["id"], lead_id=victim.lead, fmt="csv")
+        url = path.format(run_id=victim.finished, doc_id=victim.customers["id"], lead_id=victim.lead, fmt="csv", preset="hubspot")
         assert stranger.tenant.request(method, url, **request).status_code == 404, (method, url)
     assert victim.snapshot() == before, "a stranger's request changed the victim's workspace"
     assert client.app.state.runs.live_run_ids(victim.id) == [victim.parked], "the victim's run is still parked"
@@ -116,7 +117,7 @@ def test_every_route_that_takes_an_id_answers_404_to_a_stranger_and_changes_noth
     for (method, path), request in MATRIX.items():
         if method == "DELETE" or path.endswith("/cancel"):
             continue                                                  # kept for last: they end what the others need
-        url = path.format(run_id=victim.finished, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json")
+        url = path.format(run_id=victim.finished, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json", preset="hubspot")
         assert victim.tenant.request(method, url, **request).status_code in {200, 409}, (method, url)
     assert victim.tenant.post(f"/api/runs/{victim.parked}/cancel").json() == {"ok": True}
     assert victim.tenant.delete(f"/api/documents/{victim.customers['id']}").json() == {"ok": True}

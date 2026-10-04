@@ -154,7 +154,7 @@ async def calibrate_signal_urgency(ctx: Ctx, sig: Signal) -> Signal:
             "Moderate interest: minor expansion, standard hiring, or incidental mention",
             "High buying urgency: active vendor search, C-suite mandate, regulatory deadline, or immediate growth initiative",
         ]
-        # a leadership change IS a person: it is sent as its kind, never its words (docs/adr/0014)
+        # a leadership change IS a person: it is sent as its kind, never its words (docs/adr/0018)
         described = "A leadership change was reported at the company." if sig.type == "leadership_change" else sig.summary
         score, confidence = await ctx.jev.evaluate_score(
             described,
@@ -379,6 +379,16 @@ VERIFIED, UNREACHABLE, REFUTED, UNCHECKED = "verified", "unreachable", "refuted"
 
 
 
+def _mostly_about(claim: str, sentence: str) -> bool:
+    """Do at least half of the claim's content words (4+ letters) stand in ``sentence``? A sentence picked by word
+    overlap alone can be about something near the claim; this is the least that makes it the claim's own."""
+    words = {w.casefold() for w in re.findall(r"\w{4,}", claim)}
+    if not words:
+        return False
+    stated = sentence.casefold()
+    return sum(w in stated for w in words) * 2 >= len(words)
+
+
 async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str, str, FetchResult | None]:
     """Re-fetch and ground. Returns (outcome, quote, date_found, page).
 
@@ -419,8 +429,11 @@ async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str,
 RESEARCH_SEARCHES = 4          # the provider's own searches inside one metered signals.research call
 
 
-async def find_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed,
-                       owner: Person | None, extra_pages: list[FetchResult] | None = None) -> SignalResult:
+async def find_company_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed,
+                               extra_pages: list[FetchResult] | None = None) -> SignalResult:
+    """The part of the company's signals that needs no owner: the competitor footprint on its own pages, its careers
+    page, its job ads and the per-company extras. Cheap next to :func:`finish_signals`, and independent of who the
+    owner is, so the engine may run it beside the people search (docs/PIPELINE-STEP-3-4 D6)."""
     company = assessed.company
     pages = assessed.pages + (extra_pages or [])
     result = SignalResult(competitor_view=competitor_footprint(model, goal, pages))
@@ -437,11 +450,25 @@ async def find_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: 
     # before the news study (INTEGRATION-extras §2.1): ``_research`` may return early when no search tier is open,
     # and the extras need none of it
     await _extras(ctx, goal, model, assessed, pages, careers, result)
+    return result
 
+
+async def finish_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed, owner: Person | None,
+                         partial: SignalResult) -> SignalResult:
+    """The expensive part, on top of what :func:`find_company_signals` found: the study of the company's news and the
+    corroboration of the owner (a search, then the pages it leads to). This is the stage the engine's admission gate
+    guards (docs/PIPELINE-STEP-3-4 D1)."""
     # the study of the company's news (ledger Ruling 8): every search it asks and every page it reads — the signal
     # pages it re-fetches to check a quote, the pages that may corroborate an owner — are the news lane's
     with lane("news"):
-        return await _research(ctx, goal, model, assessed, owner, result)
+        return await _research(ctx, goal, model, assessed, owner, partial)
+
+
+async def find_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed,
+                       owner: Person | None, extra_pages: list[FetchResult] | None = None) -> SignalResult:
+    """Both parts, in order — what every caller outside the engine's gated path uses."""
+    partial = await find_company_signals(ctx, goal, model, assessed, extra_pages)
+    return await finish_signals(ctx, goal, model, assessed, owner, partial)
 
 
 async def _extras(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed, pages: list[FetchResult],

@@ -714,6 +714,7 @@ class _ClockedOut(OfflineLLM):
         return await super().agent(seam, *args, **kwargs)
 
 
+@pytest.mark.full_spine
 def test_a_visitors_scout_cut_by_its_model_clock_mid_wave_ends_at_its_time_limit(tmp_path, monkeypatch):
     """L1 review I-2: a visitor's model clock runs out a moment before the run's own, so a scout cut by time mid-wave
     meets OutOfTime — a kind of BudgetExceeded, which the wave read as money: "Stopped at this scout's limit." It

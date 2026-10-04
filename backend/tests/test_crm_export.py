@@ -122,3 +122,65 @@ def test_a_number_the_site_prints_is_checked_against_the_exclusions_too(settings
 
 def test_the_hubspot_status_column_is_ours_not_hubspots_lead_status():
     assert "Lead Status" not in CRM_PRESETS["hubspot"] and "Phiuto status" in CRM_PRESETS["hubspot"]
+
+
+# ── docs/PIPELINE-STEP-5-6-7 V3: the triage columns and the route ──────────────────────────────────────────────────
+import random                                                                    # noqa: E402
+
+import pytest                                                                    # noqa: E402
+
+from phiuto.deliver import CRM_TRIAGE_HEADERS, csv_safe                           # noqa: E402
+from phiuto.models import Approach, Confidence, Routing                          # noqa: E402
+
+
+def _triaged_result() -> RunResult:
+    result = _result()
+    lead = result.leads[0]
+    lead.routing = Routing(route="personal_priority", reason="x")
+    lead.confidence = Confidence(headline=0.84, timing=0.6)
+    lead.approach = Approach(angle="Open with their hiring of a sustainability lead")
+    return result
+
+
+@pytest.mark.parametrize("preset", sorted(CRM_PRESETS))
+def test_the_triage_columns_come_after_every_column_a_preset_already_had(preset):
+    old_header, *old_rows = _rows(to_crm_csv(_triaged_result(), preset))
+    header, *rows = _rows(to_crm_csv(_triaged_result(), preset, triage=True))
+    assert header == [*old_header, *CRM_TRIAGE_HEADERS[preset]] and len(rows) == len(old_rows)
+    for old, new in zip(old_rows, rows):
+        assert new[:len(old)] == old                                    # nothing a saved import mapping reads moved
+    first = dict(zip(header, rows[0]))
+    assert first[CRM_TRIAGE_HEADERS[preset][0]] == "personal_priority"
+    assert first[CRM_TRIAGE_HEADERS[preset][1]] == "0.84" and first[CRM_TRIAGE_HEADERS[preset][2]] == "0.60"
+    assert first[CRM_TRIAGE_HEADERS[preset][3]].startswith("Open with their hiring")
+    assert dict(zip(header, rows[1]))[CRM_TRIAGE_HEADERS[preset][0]] == ""            # a lead with no route and no approach
+
+
+def test_every_triage_cell_goes_through_the_formula_guard():
+    result = _triaged_result()
+    result.leads[0].approach.angle = "=cmd|' /C calc'!A0"
+    cells = _rows(to_crm_csv(result, "hubspot", triage=True))[1]
+    assert not any(cell[:1] in ("=", "+", "-", "@", "\t", "\r") for cell in cells if cell)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_injection_payloads_in_the_triage_cells_are_neutralised_and_the_file_parses(seed):
+    rng = random.Random(seed)
+    result = _triaged_result()
+    payloads = ["=1+1", "+1", "-2", "@SUM(A1)", "\t=x", "\r=x", "a,b", 'q"uote', "line\nbreak", "😀=x", "＝全角", ""]
+    for lead in result.leads:
+        lead.approach = Approach(angle=rng.choice(payloads))
+        lead.routing = Routing(route=rng.choice(["personal_priority", "skip"]), reason="x")
+    for preset in CRM_PRESETS:
+        rows = _rows(to_crm_csv(result, preset, triage=True))
+        assert len({len(r) for r in rows}) == 1
+        assert not any(c[:1] in ("=", "+", "-", "@", "\t", "\r") for r in rows[1:] for c in r if c)
+
+
+def test_five_thousand_leads_are_written_at_once():
+    import time
+    result = _triaged_result()
+    result.leads = [result.leads[0].model_copy(update={"id": f"l{i}", "rank": i}) for i in range(5000)]
+    started = time.perf_counter()
+    text = to_crm_csv(result, "hubspot", triage=True)
+    assert time.perf_counter() - started < 3.0 and text.count("\n") >= 5000

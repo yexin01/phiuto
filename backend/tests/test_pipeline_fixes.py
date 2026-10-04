@@ -715,6 +715,7 @@ def test_the_same_organisation_number_or_legal_name_on_a_second_domain_is_a_twin
     assert "atlasbygg.example" in state.claim(registered)
 
 
+@pytest.mark.full_spine
 def test_a_company_cut_off_after_it_was_claimed_leaves_its_identity_and_the_counts_free(settings, store, monkeypatch):
     """Review M-3: a company whose cap ran out after its identity was claimed was never delivered. A twin on another
     domain is then read, not turned away as "delivered once", and the cut company is in no count a lead makes."""

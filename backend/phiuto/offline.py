@@ -203,6 +203,8 @@ class OfflineLLM:
             return schema.model_validate(_load(f"{seam.partition('.')[0]}_themes.json") or {"themes": []})
         if seam == "approach.draft":
             return schema.model_validate(self._approach(user))
+        if seam == "replan.angles":
+            return schema.model_validate(_load("replan_angles.json") or {"angles": []})
         raise ValueError(f"offline mode has no fixture for seam {seam}")
 
     async def search(self, seam: str, system: str, user: str, schema: type[T], *,

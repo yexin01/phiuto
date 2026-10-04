@@ -170,6 +170,29 @@ class Settings:
     max_minutes: float = 20.0
     candidate_multiplier: int = 4
     max_waves: int = 3
+    # the spine and discovery refinements of docs/PIPELINE-STEP-3-4-DISCOVER-SPINE.md — each with a switch that gives the
+    # earlier behaviour back, and read once per run. ``assess_cache`` stays off until its privacy review is answered.
+    spine_admission: bool = True    # D1/D2: the expensive stage waits for a slot, best candidate first
+    deep_slack: int = 1             # D1: how many companies beyond the goal may be inside that stage at once
+    candidate_prior: bool = True    # D3: the queue is ordered by how likely a candidate is to fit
+    adaptive_supply: bool = True    # D4: the next wave's size follows the measured yield
+    rejection_replan: bool = True   # D5: a new wave is told what the last one got wrong
+    overlap_stages: bool = True     # D6: the people search and the company's own signals run together
+    second_look: bool = True        # D7: one more page for a hard criterion the first pages could not decide
+    assess_cache: bool = False      # D8: a company's assessment is reused across runs of the same store
+    assess_cache_days: int = 7      # …and for how long (the sweep removes it at the pages' own age if that is sooner)
+    prompt_cache_key: bool = True   # D9: the model provider is told which prompts share a prefix
+    source_bandit: bool = True      # D10: paid search angles are ordered by what the earlier waves yielded
+    # docs/PIPELINE-STEP-5-6-7: what happens between waves and at delivery
+    early_stop: str = "visitor"     # E2: "off" | "visitor" | "always" — end a run whose next wave is not worth its price
+    marginal_omega: float = 0.25    # E2: a wave that counts at most this share of the first wave's gain ends the run
+    deficit_replan: bool = True     # E3/R1: the next wave is aimed at what the last one got wrong
+    angle_dedupe: bool = True       # R3: a wave never re-asks an earlier question
+    llm_angles: bool = True         # R2: one fast-model call per wave proposes angles (templates are the fallback)
+    crm_triage_columns: bool = True  # V3: the CRM presets carry route, confidence, timing and angle
+    draft_claim_check: str = "numbers"  # V4: "off" | "numbers" | "full" — a draft may not state what no cited fact says
+    draft_cap: bool = True          # V5: approach drafts only for the leads that are delivered
+    gap_cost_note: bool = True      # V6: the operator's summary says what one more lead cost
     # the fetch gateway
     fetch_timeout_s: float = 14.0
     fetch_max_bytes: int = 2_500_000
@@ -329,6 +352,28 @@ def get_settings() -> Settings:
     s.typesafe_base_url = env_text(env, "TYPESAFE_BASE_URL", "https://api.typesafe.ai/v1/systemone")
     s.typesafe_timeout_s = env_float(env, "TYPESAFE_TIMEOUT_S", 10.0, low=1.0, high=60.0)
     s.use_jev = env_flag(env, "PHIUTO_USE_JEV", True)
+    s.spine_admission = env_flag(env, "PHIUTO_SPINE_ADMISSION", True)
+    s.deep_slack = env_int(env, "PHIUTO_DEEP_SLACK", 1, low=0, high=10)
+    s.candidate_prior = env_flag(env, "PHIUTO_CANDIDATE_PRIOR", True)
+    s.adaptive_supply = env_flag(env, "PHIUTO_ADAPTIVE_SUPPLY", True)
+    s.rejection_replan = env_flag(env, "PHIUTO_REJECTION_REPLAN", True)
+    s.overlap_stages = env_flag(env, "PHIUTO_OVERLAP_STAGES", True)
+    s.second_look = env_flag(env, "PHIUTO_SECOND_LOOK", True)
+    s.assess_cache = env_flag(env, "PHIUTO_ASSESS_CACHE", False)
+    s.assess_cache_days = env_int(env, "PHIUTO_ASSESS_CACHE_DAYS", 7, low=1, high=60)
+    s.prompt_cache_key = env_flag(env, "PHIUTO_PROMPT_CACHE_KEY", True)
+    s.source_bandit = env_flag(env, "PHIUTO_SOURCE_BANDIT", True)
+    early = env_text(env, "PHIUTO_EARLY_STOP", "visitor").lower()
+    s.early_stop = early if early in {"off", "visitor", "always"} else "visitor"
+    s.marginal_omega = env_float(env, "PHIUTO_MARGINAL_OMEGA", 0.25, low=0.01, high=0.99)
+    s.deficit_replan = env_flag(env, "PHIUTO_DEFICIT_REPLAN", True)
+    s.angle_dedupe = env_flag(env, "PHIUTO_ANGLE_DEDUPE", True)
+    s.llm_angles = env_flag(env, "PHIUTO_LLM_ANGLES", True)
+    s.crm_triage_columns = env_flag(env, "PHIUTO_CRM_TRIAGE_COLUMNS", True)
+    claim = env_text(env, "PHIUTO_DRAFT_CLAIM_CHECK", "numbers").lower()
+    s.draft_claim_check = claim if claim in {"off", "numbers", "full"} else "numbers"
+    s.draft_cap = env_flag(env, "PHIUTO_DRAFT_CAP", True)
+    s.gap_cost_note = env_flag(env, "PHIUTO_GAP_COST_NOTE", True)
     from .extras import ExtrasFlags         # here, not at the top: extras → llm → config is a cycle
     s.extras_flags = ExtrasFlags.from_env(env)
     if env.get("PHIUTO_DATA_DIR"):

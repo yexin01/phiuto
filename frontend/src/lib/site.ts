@@ -32,12 +32,14 @@ if (process.env.NODE_ENV === "production" && siteUrlFromEnv === undefined) {
 
 export const siteUrl = siteUrlFromEnv ?? "http://localhost:3000";
 
-import { SCOUT_OPEN } from "@/app/scout/live";
-
 export const routes = {
   home: "/",
   product: "/product",
-  scout: "/scout",
+  scout: "/demos/scout",
+  productScout: "/product/scout",
+  productLeadEngine: "/product/lead-engine",
+  demos: "/demos",
+  leadEngineDemo: "/demos/lead-engine",
 } as const;
 
 export type NavItem = { label: string; href: string };
@@ -45,7 +47,7 @@ export type NavItem = { label: string; href: string };
 export const navItems: NavItem[] = [
   { label: "Home", href: routes.home },
   { label: "Product", href: routes.product },
-  { label: SCOUT_OPEN ? "Scout (beta)" : "Scout (soon)", href: routes.scout },
+  { label: "Demos", href: routes.demos },
 ];
 
 /** The founder's LinkedIn — the only place the site asks anyone to go. */
@@ -66,7 +68,7 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     links: [
       { label: "Home", href: routes.home },
       { label: "Product", href: routes.product },
-      { label: "Scout", href: routes.scout },
+      { label: "Demos", href: routes.demos },
     ],
   },
   {
@@ -75,7 +77,9 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
       { label: "How it works", href: `${routes.home}#how` },
       { label: "The pipeline", href: `${routes.product}#pipeline` },
       { label: "The system", href: `${routes.product}#system` },
-      { label: "The source graph", href: `${routes.product}#graph` },
+      { label: "Scout", href: routes.productScout },
+      { label: "Lead Engine", href: routes.productLeadEngine },
+      { label: "The source graph", href: `#graph` },
     ],
   },
   {

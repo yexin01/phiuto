@@ -93,6 +93,8 @@ const scoutRunHeaders = [{ key: "Referrer-Policy", value: "no-referrer" }];
  * pages are not coming back.
  */
 const removedRoutes = [
+  { source: "/scout/run", destination: "/demos/scout/run", permanent: true },
+  { source: "/scout", destination: "/demos/scout", permanent: true },
   { source: "/company", destination: "/", permanent: true },
   { source: "/investors", destination: "/", permanent: true },
   { source: "/identity", destination: "/", permanent: true },

@@ -121,7 +121,7 @@ export function isScoutId(value: unknown): value is ScoutId {
  */
 export type StartedRun = { id: ScoutId; delete_token: string };
 
-export const SCOUT_PATH = "/scout";
+export const SCOUT_PATH = "/demos/scout";
 
 /**
  * The share link — the only way back to a run: no account, no cookie. The token rides in the

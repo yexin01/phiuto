@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     title: "Scout",
     description:
       "Give the scout your company's website. It reads what you sell, looks for companies that fit in public company registers and job ads where available (Sweden, Norway and Finland today), company websites and the open web, and shows you every source it used.",
-    path: "/scout",
+    path: "/demos/scout",
   }),
   robots: SCOUT_LIVE ? undefined : { index: false, follow: false },
 };

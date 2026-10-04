@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { PhiutoMark, SOLID, MID, FAR } from "./PhiutoMark";
-import { DEEP_SEAGLASS, SEAGLASS, AQUA_GREEN } from "@/lib/tokens";
+import { DEEP_SEAGLASS, AQUA_GREEN } from "@/lib/tokens";
 
 interface LiquidMetalLogoProps {
   /** Size in pixels (width and height) */
@@ -13,8 +13,6 @@ interface LiquidMetalLogoProps {
   className?: string;
   /** Show pixel condensation badge overlay */
   showBadge?: boolean;
-  /** Show live interactive status pill */
-  showControls?: boolean;
 }
 
 /**
@@ -36,12 +34,10 @@ export function LiquidMetalLogo({
   interactive = true,
   className = "",
   showBadge = true,
-  showControls = true,
 }: LiquidMetalLogoProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isHovered, setIsHovered] = useState(false);
-  const [mode, setMode] = useState<"liquid" | "pixels" | "hybrid">("hybrid");
   const [motionReduced, setMotionReduced] = useState(false);
   const [webglSupported, setWebglSupported] = useState(true);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
@@ -446,8 +442,7 @@ export function LiquidMetalLogo({
       gl.uniform1f(rippleIntLoc, rippleRef.current.intensity);
       gl.uniform2f(ripplePosLoc, rippleRef.current.x, rippleRef.current.y);
 
-      const modeNum = mode === "liquid" ? 0.0 : mode === "pixels" ? 1.0 : 2.0;
-      gl.uniform1f(modeLoc, modeNum);
+      gl.uniform1f(modeLoc, 0.0);
       gl.uniform1f(redMotionLoc, motionReduced ? 1.0 : 0.0);
 
       gl.clearColor(0, 0, 0, 0);
@@ -469,7 +464,7 @@ export function LiquidMetalLogo({
       gl.deleteTexture(logoTexture);
       gl.deleteBuffer(posBuffer);
     };
-  }, [mode, motionReduced]);
+  }, [motionReduced]);
 
   return (
     <div
@@ -592,48 +587,6 @@ export function LiquidMetalLogo({
         </div>
       )}
 
-      {/* Mode Controls */}
-      {showControls && (
-        <div
-          style={{
-            marginTop: 12,
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: 4,
-            borderRadius: 9999,
-            background: "rgba(242, 247, 245, 0.8)",
-            border: "1px solid rgba(26, 80, 72, 0.12)",
-          }}
-        >
-          {(["hybrid", "liquid", "pixels"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setMode(m);
-              }}
-              style={{
-                padding: "2px 10px",
-                borderRadius: 9999,
-                fontSize: 11,
-                fontWeight: 500,
-                textTransform: "capitalize",
-                transition: "all 200ms",
-                cursor: "pointer",
-                border: "none",
-                fontFamily: "var(--font-sans)",
-                background: mode === m ? DEEP_SEAGLASS : "transparent",
-                color: mode === m ? "#ffffff" : SEAGLASS,
-                boxShadow: mode === m ? "0 1px 4px rgba(26, 80, 72, 0.2)" : "none",
-              }}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

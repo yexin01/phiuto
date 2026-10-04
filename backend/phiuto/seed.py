@@ -18,6 +18,7 @@ from .gateway import DENY_HOSTS
 from .htmltext import valid_orgnr
 from .llm import SearchOptions, soft
 from .models import Company, GoalSpec, ProductModel, Rejected, short_id
+from .priors import consensus_prior
 from .schemas import CandidatesOut
 from .urls import normalise_url, registrable_domain
 
@@ -73,7 +74,7 @@ class Exclusions:
         return ""
 
 
-def _brief(goal: GoalSpec, model: ProductModel) -> str:
+def _brief(goal: GoalSpec, model: ProductModel, avoid: tuple[str, ...] | list[str] = ()) -> str:
     lines = [
         f"SELLER: {model.seller_name} — {model.offer.value}",
         f"TARGET GEOGRAPHY: {' / '.join(goal.geographies)}",
@@ -81,6 +82,8 @@ def _brief(goal: GoalSpec, model: ProductModel) -> str:
     ]
     if goal.exclusions:
         lines.append("NEVER RETURN (seller, customers, competitors): " + ", ".join(goal.exclusions[:40]))
+    if avoid:      # what the last wave got wrong (``replan.rejection_digest``): fixed sentences, never a rejection's words
+        lines.append("AVOID (what the previous search got wrong): " + " ".join(avoid))
     return "\n".join(lines)
 
 
@@ -100,9 +103,10 @@ def search_options(goal: GoalSpec, *, effort: str = "low", context: str = "low",
 
 
 async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[str],
-                    known_domains: set[str], rejected: list[Rejected], wave: int) -> list[Company]:
+                    known_domains: set[str], rejected: list[Rejected], wave: int,
+                    avoid: tuple[str, ...] | list[str] = ()) -> list[Company]:
     """Run each angle as one grounded search; merge, dedupe and apply exclusions."""
-    brief = _brief(goal, model)
+    brief = _brief(goal, model, avoid)
     # medium effort: the model searches agentically here — several queries, opening pages — and
     # universe recall is the one place that is worth paying for
     options = search_options(goal, effort="medium", context="medium", max_tool_calls=SEED_SEARCHES_PER_ANGLE)
@@ -120,11 +124,14 @@ async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[
                 for c in out.candidates if c.name.strip() and c.website.strip()]
 
     batches = await asyncio.gather(*(one(a) for a in angles))
+    votes = consensus(batches)
     companies: list[Company] = []
     for angle, batch in zip(angles, batches):
-        origin = "lookalike" if "resemble" in angle or "similar to" in angle else (
-            "signal_first" if "hiring" in angle or "recently happened" in angle else "search")
+        origin = angle_origin(angle)
         companies += _accept(goal, batch, origin, known_domains, rejected)
+    for company in companies:
+        company._prior = consensus_prior(votes.get(company.domain, 0.0), len(batches), _RRF_K)
+    companies.sort(key=lambda c: -votes.get(c.domain, 0.0))      # stable: ties keep the angles' order
     ctx.emit("info", f"Wave {wave}: {len(companies)} new candidate companies from {len(angles)} search angles",
              wave=wave, candidates=len(companies))
     return companies
@@ -154,6 +161,34 @@ async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains
     companies = _accept(goal, batch, "search", known_domains, rejected)
     ctx.emit("info", f"Thorough search: {len(companies)} candidate companies in one pass", candidates=len(companies))
     return companies
+
+
+def angle_origin(angle: str) -> str:
+    """Where the companies one search angle returns will say they came from — the label ``Company.origin`` carries, and
+    so what the run's yield by source is kept under (``yields.SourceBandit``)."""
+    if "resemble" in angle or "similar to" in angle:
+        return "lookalike"
+    if "hiring" in angle or "recently happened" in angle:
+        return "signal_first"
+    return "search"
+
+
+_RRF_K = 60
+
+
+def consensus(batches: list[list[tuple[str, str, str, str]]]) -> dict[str, float]:
+    """Reciprocal-rank fusion over the angles of one wave: a company two independent searches both returned, and high
+    in each, is the likeliest to fit, so it is assessed first — and a run that stops early has spent itself on the
+    strongest candidates. ``batches`` are each angle's ``(name, website, why, source)`` rows, best first."""
+    score: dict[str, float] = {}
+    for batch in batches:
+        seen: set[str] = set()
+        for rank, (_name, website, _why, _source) in enumerate(batch):
+            domain = registrable_domain(normalise_url(website))
+            if domain and domain not in seen:
+                seen.add(domain)
+                score[domain] = score.get(domain, 0.0) + 1.0 / (_RRF_K + rank + 1)
+    return score
 
 
 def _accept(goal: GoalSpec, batch: list[tuple[str, str, str, str]], origin: str,

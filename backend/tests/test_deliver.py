@@ -343,3 +343,45 @@ def test_the_html_report_speaks_the_uis_words_and_claims_no_false_provenance():
         assert code not in page, code
     assert "traces to a public page fetched by this run" not in page and "claim above" not in page
     assert "Each claim below comes from a public page, your own documents or your playbook" in page
+
+
+# ── V4: the draft states nothing the cited facts do not (docs/PIPELINE-STEP-5-6-7 §4 V4) ──
+
+
+def _checked_draft(answer: dict, mode: str = "numbers"):
+    import asyncio
+    from types import SimpleNamespace
+
+    from phiuto.deliver import draft_approach
+    from phiuto.models import GoalSpec
+    lead = Lead(id="l", status="qualifying", company=CO.model_copy(update={"city": "Västerås", "country": "Sweden",
+                                                                          "description": "builds pumps"}))
+    ctx = _Drafting(answer)
+    ctx.s = SimpleNamespace(draft_claim_check=mode, use_jev=False)
+    return asyncio.run(draft_approach(ctx, lead, _model_with_claims(), GoalSpec(statement="x")))
+
+
+def test_a_figure_no_cited_fact_carries_is_cut_and_the_draft_is_not_automated():
+    from phiuto.deliver import CLAIM_CUT_RISK
+    draft = _checked_draft(_answer(opener="Acme AB builds pumps (F1). They cut audit cost by 43 % last year. Worth a call?"))
+    assert draft is not None and "43" not in draft.opener and "Worth a call" in draft.opener
+    assert draft.automation_allowed is False and CLAIM_CUT_RISK in draft.risk_factors
+
+
+def test_a_draft_whose_every_sentence_is_unsupported_is_refused():
+    assert _checked_draft(_answer(angle="They saved 9 000 tonnes in 2025.")) is None
+
+
+def test_the_gate_off_leaves_the_draft_as_the_model_wrote_it():
+    draft = _checked_draft(_answer(opener="They cut audit cost by 43 %. Worth a call?"), mode="off")
+    assert draft is not None and "43 %" in draft.opener and draft.automation_allowed
+
+
+def test_filler_wording_forbids_automation():
+    from phiuto.claimcheck import FILLER_RISK
+    draft = _checked_draft(_answer(opener="Acme AB builds pumps (F1). Hope this finds you well. Worth a call?"), mode="off")
+    assert draft is not None and draft.automation_allowed is False and FILLER_RISK in draft.risk_factors
+
+
+def test_a_draft_whose_opener_is_entirely_unsupported_is_refused():
+    assert _checked_draft(_answer(opener="They saved 9 000 tonnes in 2025. Revenue grew 31 %.")) is None

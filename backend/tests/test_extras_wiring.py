@@ -196,6 +196,7 @@ def _decisions(run: dict[str, Any]) -> tuple[list, list]:
 
 
 @pytest.mark.parametrize("shape", ["local", "visitor"])
+@pytest.mark.full_spine
 def test_an_offline_run_stores_the_site_facts_of_each_fit_lead_and_decides_exactly_as_without_extras(tmp_path, shape):
     """Offline, only sitefacts runs (no client, no page read for an extra): it reads the pages the run holds. The
     engine's DECISIONS — which companies lead, with which status, and which were rejected why — do not move."""

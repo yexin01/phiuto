@@ -101,6 +101,7 @@ def _swedish_run(index, run_ladder, monkeypatch, store) -> tuple[dict, list[dict
     return run, rows_of(store, run["id"]), jobs
 
 
+@pytest.mark.full_spine
 def test_every_study_of_a_swedish_run_files_its_rows_in_its_own_lane_and_says_one_event(index, run_ladder,  # noqa: F811
                                                                                        monkeypatch, store):
     run, rows, jobs = _swedish_run(index, run_ladder, monkeypatch, store)

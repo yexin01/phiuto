@@ -216,3 +216,10 @@ class ApproachOut(BaseModel):
     avoid: list[str] = Field(description="What NOT to say or assume with this lead, and why")
     success_factors: list[str] = Field(description="Why this lead could convert — each grounded in a fact id")
     risk_factors: list[str] = Field(description="Why it might not — missing evidence, weak timing, a competitor, wrong person. Never empty.")
+
+
+# ── seam 7 · replan.angles ───────────────────────────────────────────────────
+
+
+class ProposedAnglesOut(BaseModel):
+    angles: list[str] = Field(description="Up to 4 new search angles, each one sentence describing a KIND of company to find")

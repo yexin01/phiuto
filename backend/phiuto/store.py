@@ -56,6 +56,7 @@ import os
 import re
 import secrets
 import sqlite3
+import statistics
 import threading
 import time
 import unicodedata
@@ -69,7 +70,8 @@ from urllib.parse import unquote_plus
 from .booking import MAX_REPORTED_INVITEES
 from .lanes import LANE_POLICY
 from .models import now_iso
-from .redact import scrub
+from .outcomes import MARKS
+from .redact import mask_personnummer, scrub
 from .urls import registrable_domain
 
 # A lead's booking page (K1; K1g LOW g — one time of change, no column nobody reads): ``invitees`` is a JSON list of
@@ -140,6 +142,10 @@ CREATE TABLE IF NOT EXISTS sources (
   outcome TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, meta_json TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS assessments (
+  key TEXT PRIMARY KEY, domain TEXT NOT NULL, created_at TEXT NOT NULL, json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assessments_domain ON assessments(domain);
 CREATE TABLE IF NOT EXISTS booking_links (
   run_id TEXT PRIMARY KEY, provider TEXT NOT NULL, url TEXT NOT NULL, created_at TEXT NOT NULL
 );
@@ -156,7 +162,7 @@ _RUN_COLUMNS = {"status", "stage", "website", "options_json", "model_json", "goa
                 "result_json", "error", "extras_json", "strategy_json"}
 _RUN_JSON = ("options_json", "model_json", "goal_json", "plan_json", "result_json", "strategy_json")
 
-OUTCOME_MARKS = {"contact", "skip", "replied", "meeting", "opportunity", "won", "lost"}
+OUTCOME_MARKS = set(MARKS)          # the seller's words for what happened to a lead (``outcomes``)
 TERMINAL = {"done", "failed", "cancelled", "interrupted"}
 # ``registers._CACHE_DAYS``, restated here rather than imported: the sweep must not pull the register
 # clients (and their HTTP client) into the store. Raise both together or the cache loses its week.
@@ -217,6 +223,17 @@ def _fold(text: str) -> str:
     composed. NFKC runs twice because casefolding can leave a string denormalised."""
     folded = unicodedata.normalize("NFKC", text).casefold()
     return " ".join(unicodedata.normalize("NFKC", folded).split())
+
+
+_CALIBRATION_WINDOW = 50     # finished runs looked at, newest first, before the ones that ran their course are picked
+ASSESSMENT_CACHE_VERSION = "1"      # bump when the assessment prompt or its schema changes: every stored proposal is then a miss
+
+
+def assessment_key(system: str, user: str, model: str = "") -> str:
+    """What a stored assessment is looked up by: the whole prompt the model was given (its rules, the criteria, the hints
+    and the pages' words), the model it was asked of, and the cache version. Two prompts that differ by one byte are two
+    keys, and a changed model starts afresh."""
+    return hashlib.sha256("\x1f".join((ASSESSMENT_CACHE_VERSION, model, system, user)).encode()).hexdigest()
 
 
 def _norm_name(name: str) -> str:
@@ -786,6 +803,101 @@ class Store:
         )
         return [dict(r) for r in rows]
 
+    # what a run spends BEFORE the plan is made (the seller's site read, the playbook): the preview does not estimate it
+    _PRE_PLAN_SEAMS = ("product.model", "doc.transcribe", "strategy.%")
+
+    def estimate_calibration(self, limit: int = 12, minimum: int = 3) -> tuple[float, float]:
+        """``(cost_scale, time_scale)``: by how much finished runs of this store ended up off the preview's raw
+        estimate, as the median of ``actual / raw estimate`` over the last ``limit`` runs that have both. ``(1, 1)``
+        until ``minimum`` runs say anything — one odd run does not move an estimate — and clamped to a quarter and four
+        times: a calibration corrects a constant, it does not replace the estimate.
+
+        Only a run that ran its course says anything: one that stopped on its budget or its clock, or was cancelled, cost
+        what its ceiling said; and a run that paused for the seller's review spent most of its minutes waiting for them.
+        The spend counted is the plan's own (the model call that read the seller's site and the playbook, made before
+        the plan existed, are left out). Read in SQL, so a result of any size is never parsed here; a row that will not
+        parse costs that row, never the estimate."""
+        skip = " AND ".join(f"COALESCE(json_extract(c.value,'$.seam'), '') NOT LIKE '{seam}'"
+                            for seam in self._PRE_PLAN_SEAMS)
+        try:
+            rows = self._all(
+                "SELECT json_extract(plan_json,'$.preview.est_cost_eur') AS est_cost,"
+                "       json_extract(plan_json,'$.preview.est_minutes') AS est_minutes,"
+                "       json_extract(plan_json,'$.preview.cost_scale') AS cost_scale,"
+                "       json_extract(plan_json,'$.preview.time_scale') AS time_scale,"
+                "       json_extract(result_json,'$.elapsed_seconds') AS seconds,"
+                "       json_extract(options_json,'$.review') AS review,"
+                f"      (SELECT COALESCE(SUM(json_extract(c.value,'$.est_eur')), 0)"
+                f"         FROM json_each(result_json,'$.costs') AS c WHERE {skip}) AS spent "
+                # the newest finished runs are picked by their ids FIRST, so the cost of this read does not grow with the
+                # store's history, and only then are their (large) results parsed
+                "FROM runs WHERE id IN (SELECT id FROM runs WHERE status='done' ORDER BY created_at DESC LIMIT ?) "
+                "AND json_valid(plan_json) AND json_valid(result_json) AND json_type(result_json,'$.costs')='array' "
+                "AND json_extract(result_json,'$.gap_report.termination') IN ('goal_satisfied','diminishing_returns') "
+                "ORDER BY created_at DESC LIMIT ?", (_CALIBRATION_WINDOW, limit))
+        except sqlite3.Error:
+            return 1.0, 1.0
+        costs: list[float] = []
+        times: list[float] = []
+        for row in rows:
+            for ratios, estimate, actual, scale in (
+                    (costs, row["est_cost"], None if row["review"] else row["spent"], row["cost_scale"]),
+                    (times, row["est_minutes"], None if row["review"] else (row["seconds"] or 0) / 60,
+                     row["time_scale"])):
+                try:
+                    raw = float(estimate) / float(scale or 1.0)
+                    if raw > 0 and actual is not None and float(actual) > 0:
+                        ratios.append(float(actual) / raw)
+                except (TypeError, ValueError, ZeroDivisionError):
+                    continue
+        cost, time = (round(min(4.0, max(0.25, statistics.median(r))), 3) if len(r) >= minimum else 1.0
+                      for r in (costs, times))
+        return cost, time
+
+    # -- the assessment cache (docs/PIPELINE-STEP-3-4 D8): the model's PROPOSAL for one prompt, kept so that the same
+    # prompt asked again costs nothing. Company facts read from the company's own pages — and a page can name a
+    # person — so it is treated like a cached page: it goes with the company's erasure and at the pages' own age.
+    def get_assessment(self, key: str, max_age_days: int) -> str | None:
+        """The stored proposal for ``key``, or None when there is none, it is older than ``max_age_days``, or the
+        database cannot answer (a cache miss is never an error)."""
+        try:
+            row = self._one("SELECT json, created_at FROM assessments WHERE key=?", (key,))
+        except sqlite3.Error:
+            return None
+        if not row or str(row["created_at"]) < _cutoff(None, max_age_days):
+            return None
+        return str(row["json"])
+
+    def put_assessment(self, key: str, domain: str, payload: str) -> None:
+        """Keep a proposal, replacing an older row for the key (two runs writing the same key write the same thing, and an
+        expired row left in place would leave the key uncached until the sweep). The text passes the same
+        personal-number mask as a stored result."""
+        try:
+            self._run("INSERT OR REPLACE INTO assessments(key,domain,created_at,json) VALUES(?,?,?,?)",
+                      (key, _norm_domain(domain), now_iso(), mask_personnummer(payload)))
+        except sqlite3.Error:
+            return
+
+    def drop_assessment(self, key: str) -> None:
+        try:
+            self._run("DELETE FROM assessments WHERE key=?", (key,))
+        except sqlite3.Error:
+            return
+
+    def _purge_assessments(self, name: str, company_domain: str) -> int:
+        """Erasure: every proposal read from the company's pages, and any that prints the person's name."""
+        domain, target = _norm_domain(company_domain), _norm_name(name)
+        gone = self._run("DELETE FROM assessments WHERE domain=?", (domain,)) if domain else 0
+        if target:
+            # read as the payload cache is: the name as a reader sees it, folded the way the pages' are — SQLite's own
+            # lower() folds ASCII only, and a proposal is stored with its accents as written
+            rows = self._all("SELECT key, json FROM assessments")
+            doomed = [row["key"] for row in rows if _prints_name(row["json"], target)]
+            for start in range(0, len(doomed), 200):
+                chunk = doomed[start:start + 200]
+                gone += self._run(f"DELETE FROM assessments WHERE key IN ({','.join('?' * len(chunk))})", tuple(chunk))
+        return gone
+
     def count_runs_since(self, iso_ts: str) -> int:
         row = self._one("SELECT COUNT(*) AS n FROM runs WHERE created_at>=?", (iso_ts,))
         return int(row["n"]) if row else 0
@@ -999,6 +1111,35 @@ class Store:
             "INSERT OR REPLACE INTO outcomes(run_id,lead_id,mark,ts) VALUES(?,?,?,?)",
             (run_id, lead_id, mark, now_iso()),
         )
+
+    def outcome_rows(self, limit: int = 5000) -> list[tuple[str, str, str, str]]:
+        """``(run_id, lead_id, mark, ts)`` of the newest ``limit`` marks of the store, newest first — the raw material of
+        ``calibration``. Marks only: no name, no score."""
+        rows = self._all("SELECT run_id, lead_id, mark, ts FROM outcomes ORDER BY ts DESC LIMIT ?", (max(1, limit),))
+        return [(r["run_id"], r["lead_id"], r["mark"], r["ts"]) for r in rows]
+
+    def calibration_pairs(self, dial: str, limit: int = 100_000) -> list[tuple[float, bool]]:
+        """``(score, label)`` of every marked lead whose ``dial`` the mark tests (``outcomes.label``), in ONE statement:
+        the marks joined to the run's stored leads. A run whose result is not a JSON object with a ``leads`` array costs
+        that run's marks only. No name, no id leaves."""
+        from .outcomes import label
+        if dial not in ("company_fit", "person_identification"):
+            raise ValueError(f"no score to calibrate for {dial!r}")
+        rows = self._all(
+            "SELECT o.mark AS mark, json_extract(l.value, ?) AS score FROM outcomes o "
+            "JOIN runs r ON r.id = o.run_id "
+            # CASE is the only guard SQLite promises to evaluate in order: a malformed result costs its own marks, not the query
+            "JOIN json_each(CASE WHEN json_valid(r.result_json) THEN CASE WHEN json_type(r.result_json, '$.leads') = 'array' "
+            "THEN r.result_json ELSE '{\"leads\":[]}' END ELSE '{\"leads\":[]}' END, '$.leads') l "
+            "ON l.type = 'object' AND json_extract(l.value, '$.id') = o.lead_id "
+            "ORDER BY o.ts DESC LIMIT ?", (f"$.confidence.{dial}", max(1, limit)))
+        out: list[tuple[float, bool]] = []
+        for row in rows:
+            verdict = label(dial, row["mark"])
+            score = row["score"]
+            if verdict is not None and isinstance(score, (int, float)) and not isinstance(score, bool):
+                out.append((float(score), verdict))
+        return out
 
     def get_outcomes(self, run_id: str) -> dict[str, str]:
         rows = self._all("SELECT lead_id,mark FROM outcomes WHERE run_id=?", (run_id,))
@@ -1234,6 +1375,7 @@ class Store:
         self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?)", (h, now_iso()))
         self._forget_adaptive(company_domain)
         purged = self._purge_payloads(name, company_domain)
+        self._purge_assessments(name, company_domain)
         target = _norm_name(name)
         domains = frozenset((_norm_domain(company_domain), _legacy_domain(company_domain)))
         needles = _needles(target)
@@ -1494,6 +1636,7 @@ class Store:
                 "DELETE FROM payloads WHERE (content_type<>'application/json' AND fetched_at<?) "
                 "OR (content_type='application/json' AND fetched_at<?)",
                 (_cutoff(now, payload_days), _cutoff(now, max(payload_days, _REGISTER_CACHE_DAYS)))).rowcount
+            self._db.execute("DELETE FROM assessments WHERE created_at<?", (_cutoff(now, payload_days),))
             marks = ",".join("?" * len(TERMINAL))
             old = [r["id"] for r in self._db.execute(
                 f"SELECT id FROM runs WHERE created_at<? AND status IN ({marks})",

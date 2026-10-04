@@ -57,6 +57,11 @@ _BLOCK = {
 # inline elements that are word boundaries in practice (menus, name/title spans, table-less grids).
 # Not strong/em/b/i: those are used mid-word (drop caps), where a space would break grounding.
 _INLINE_BREAK = {"a", "span", "button", "label", "time", "small"}
+_LOGO_SUFFIX = re.compile(r"(?i)[\s\-–—:]*\b(logo|logotype|logotyp)\s*$|^(logo|logotype|logotyp)\s+(of|for|för)\s+")
+_MIN_LOGO, _MAX_LOGO, _MAX_LOGOS, _MAX_LOGO_WORDS = 2, 60, 80, 5
+_NOT_A_NAME = re.compile(r"://|@|[:;!?]|\.\s|\.$")
+_GENERIC_ALT = {"logo", "image", "photo", "icon", "picture", "bild", "banner", "avatar", "close", "menu", "search",
+                "arrow", "hero", "placeholder"}
 _VOID = {"br", "hr", "img", "input", "meta", "link", "source", "area", "base", "col", "wbr"}
 
 
@@ -79,6 +84,9 @@ class Page:
     phones: list[str] = field(default_factory=list)
     script_srcs: list[str] = field(default_factory=list)
     generator: str = ""
+    # what the page's images say they are (``alt`` / ``title``): a customer wall is often logos and nothing else. Never
+    # part of ``text`` — it is not what a visitor reads — so only the seller-customer read grounds a name on it
+    logo_names: list[str] = field(default_factory=list)
     # dates the page states for machines, as written: <time datetime> values and the published time in its head
     dates: list[str] = field(default_factory=list)
 
@@ -106,6 +114,15 @@ class _Extractor(HTMLParser):
         if value and len(self.page.dates) < _MAX_DATES:
             self.page.dates.append(value)
 
+    def _logo(self, value: str) -> None:
+        name = _LOGO_SUFFIX.sub("", _squash(value))
+        # a company's name, not a sentence: an alt text that runs to a line of prose is a caption (or an instruction
+        # to a model, which the image controls in the untrusted-text tests keep out of every prompt) — dropped
+        if (_MIN_LOGO <= len(name) <= _MAX_LOGO and len(name.split()) <= _MAX_LOGO_WORDS
+                and not _NOT_A_NAME.search(name) and name.casefold() not in _GENERIC_ALT
+                and name not in self.page.logo_names and len(self.page.logo_names) < _MAX_LOGOS):
+            self.page.logo_names.append(name)
+
     def _emit(self, s: str) -> None:
         self._all.append(s)
         if not self._chrome:
@@ -132,6 +149,8 @@ class _Extractor(HTMLParser):
                 self.page.script_srcs.append(src)
         if tag == "base" and a.get("href"):
             self.base = _joined(self.base, a["href"]) or self.base
+        if tag == "img" and not self._skip:
+            self._logo(a.get("alt", "") or a.get("title", ""))
         if tag in _SKIP:
             self._skip += 1
             return

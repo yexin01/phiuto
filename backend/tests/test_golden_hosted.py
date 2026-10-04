@@ -154,6 +154,7 @@ def test_the_hosted_run_finishes_with_a_playbook_and_an_enriched_model(hosted):
     assert any("come from your uploaded list" in g for g in model.gaps_flagged)
 
 
+@pytest.mark.full_spine
 def test_the_plain_golden_assertions_still_hold_with_a_playbook_in_front_of_the_search(hosted):
     run = hosted.runs[0]
     result = RunResult.model_validate(run["result"])

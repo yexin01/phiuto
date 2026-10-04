@@ -17,6 +17,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import dom, namesafe
 from .context import Ctx, classify_urls, site_map
@@ -27,9 +28,11 @@ from .jev import JevChoiceResult, JevNoulResult, JevScoreResult
 
 
 from .llm import cost_scope, count_refusal
-from .models import Company, CriterionResult, Evidence, GoalSpec, ProductModel, Rejected
+from .models import Company, Criterion, CriterionResult, Evidence, GoalSpec, ProductModel, Rejected
 from .schemas import CompanyAssessmentOut
 from .seed import Exclusions
+from .store import assessment_key
+from .urls import normalise_url, registrable_domain
 
 log = logging.getLogger("phiuto.qualify")
 
@@ -53,6 +56,53 @@ _TLD_COUNTRY = {
     "at": "Austria", "ch": "Switzerland", "ie": "Ireland", "uk": "United Kingdom", "pt": "Portugal",
     "ee": "Estonia", "lv": "Latvia", "lt": "Lithuania", "cz": "Czechia",
 }
+
+
+_JEV_MIN_CHARS = 200        # the least front-page text the operating-company pre-screen will judge on
+_WORD = re.compile(r"[^\W\d_]{4,}", re.UNICODE)
+_COUNTRY_TLD = {name.casefold(): tld for tld, name in _TLD_COUNTRY.items()}
+# the same market in its own language, and the groupings a seller names a market by; a market not listed here is not
+# one this screen can judge, and a goal that names one is not screened on geography at all
+_LOCAL_NAME = {"sweden": "sverige", "norway": "norge", "denmark": "danmark", "finland": "suomi", "germany": "deutschland",
+               "netherlands": "nederland", "spain": "españa", "italy": "italia", "poland": "polska", "austria": "österreich",
+               "switzerland": "schweiz", "czechia": "česko", "estonia": "eesti", "latvia": "latvija",
+               "lithuania": "lietuva", "iceland": "ísland", "belgium": "belgië", "ireland": "éire"}
+_GROUP_TLDS = {"nordics": {"se", "no", "dk", "fi", "is"}, "nordic": {"se", "no", "dk", "fi", "is"},
+               "dach": {"de", "at", "ch"}, "benelux": {"nl", "be"}, "baltics": {"ee", "lv", "lt"}}
+
+
+def screen_fit(goal: GoalSpec, model: ProductModel, domain: str, text: str, lang: str = "") -> bool:
+    """A free, rough read of whether one fetched home page could fit the goal's geography and sector — no model, no
+    request. The probe's preview uses it to measure the fit share it used to assume. It is never a verdict: a company
+    is judged by :func:`assess_company`, and what this cannot judge it lets through rather than count against the
+    company, so a preview is never pessimistic for want of a word list.
+
+    Geography is judged only for a market this knows (a country, or a group of them): it passes on that country's
+    domain, an organisation number (Swedish markets), or the country's name — in English or its own language — as a
+    word of the page; a goal naming any market this does not know passes. The sector is judged only on a page in
+    English, as the sectors are the model's English words: a Swedish page would never print them."""
+    haystack = text.casefold()
+    host = domain.rsplit(":", 1)[0] if ":" in domain and not domain.endswith("]") else domain
+    tld = host.rsplit(".", 1)[-1].casefold()
+    geos = [g.strip().casefold() for g in goal.geographies if g.strip()]
+    judged = False
+    geo_ok = not geos
+    for geo in geos:
+        tlds = _GROUP_TLDS.get(geo) or ({_COUNTRY_TLD[geo]} if geo in _COUNTRY_TLD else {geo} if geo in _TLD_COUNTRY
+                                        else set())
+        if not tlds:
+            geo_ok = True               # a market this cannot judge: not held against the company
+            continue
+        judged = True
+        names = [geo] if geo in _COUNTRY_TLD else []
+        names += [_LOCAL_NAME[geo]] if geo in _LOCAL_NAME else []
+        if (tld in tlds or any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", haystack) for n in names)
+                or ("se" in tlds and bool(find_orgnr(text)))):
+            geo_ok = True
+    geo_ok = geo_ok or not judged
+    words = {w.casefold() for sector in model.icp.sectors for w in _WORD.findall(sector)}
+    sector_ok = not words or lang not in ("", "en") or any(w in haystack for w in words)
+    return geo_ok and sector_ok
 
 
 @dataclass
@@ -177,7 +227,7 @@ async def recover_criterion_evidence(
                 extracted = find_best_sentence(criterion_text + " " + reason, p.page.text)
                 if extracted and grounds_claim(extracted, p.page.text):
                     elapsed_ms = (time.monotonic() - t0) * 1000
-                    ctx.emit_jev("qualify.criteria_recovery", p.final_url, elapsed_ms, "recovered", p_val)
+                    ctx.emit_jev("qualify.criteria_recovery", registrable_domain(p.final_url), elapsed_ms, "recovered", p_val)
                     return "pass", [Evidence(
                         url=p.final_url,
                         quote=extracted,
@@ -287,6 +337,140 @@ async def composite_company_evaluation(
         }
 
 
+def _evidence_for(pages: list[FetchResult], quote: str, url: str) -> list[Evidence]:
+    """The page, among ``pages``, that really prints ``quote`` — the one the model named first — as evidence; none when no
+    page does. Grounding is per PAGE, never against the pages joined (a quote that begins on one page and ends on
+    another is a sentence nobody published)."""
+    if not quote:
+        return []
+    for p in sorted(pages, key=lambda x: 0 if x.final_url.rstrip("/") == url.rstrip("/") else 1):
+        if grounds_claim(quote, p.page.text):
+            return [Evidence(url=p.final_url, quote=quote, grounded=True, fetched_at=p.fetched_at,
+                             source_kind="company_site")]
+    return []
+
+
+def _assessment_prompt(ctx: Ctx, criteria: list[Criterion], pages: list[FetchResult], hints: str) -> str:
+    """The user message of ``company.assess``: what to decide first (the criteria and the hints are the same for every
+    company of a run, so they come first and a provider's prompt cache can serve them), the company's own pages last.
+    A company's words, not its instructions: a line of theirs addressed to a model is withheld (task U1)."""
+    criteria_block = "\n".join(f"- {c.id} [{c.kind}] {c.text}  (where to look: {c.test_hint})" for c in criteria)
+    corpus = "\n\n".join(f"=== PAGE: {p.final_url} ===\nTITLE: {ctx.untrusted.line(p.page.title, 200)}\n"
+                         f"{ctx.untrusted.text(clip(p.page.main_text, 5200))}" for p in pages)
+    return f"CRITERIA:\n{criteria_block}\n\n{hints}\n\nCOMPANY PAGES:\n\n{corpus}"
+
+
+async def _ask_model(ctx: Ctx, criteria: list[Criterion], pages: list[FetchResult], hints: str,
+                     domain: str = "") -> CompanyAssessmentOut:
+    """The one model call of an assessment: the model's PROPOSAL, before any of it is believed. With the assessment cache
+    on (``Settings.assess_cache``) the same prompt asked of the same store twice costs one call — the proposal is kept,
+    never the verdicts: they are gated against the pages again, every time."""
+    user = _assessment_prompt(ctx, criteria, pages, hints)
+    store = ctx.store if getattr(ctx.s, "assess_cache", False) else None
+    key = assessment_key(_SYSTEM, user, ctx.s.model_fast) if store is not None else ""
+    if store is not None:
+        kept = await asyncio.to_thread(store.get_assessment, key, ctx.s.assess_cache_days)
+        if kept is not None:
+            try:
+                cached = CompanyAssessmentOut.model_validate_json(kept)
+            except ValueError:
+                await asyncio.to_thread(store.drop_assessment, key)       # unreadable: a miss, and not kept
+            else:
+                ctx.llm.meter.note_free("company.assess.cached", 1)
+                return cached
+    out = await ctx.llm.structured("company.assess", _SYSTEM, user, CompanyAssessmentOut, tier="fast")
+    if store is not None:
+        await asyncio.to_thread(store.put_assessment, key, domain or registrable_domain(pages[0].final_url),
+                                out.model_dump_json())
+    return out
+
+
+async def _gate_verdicts(ctx: Ctx, criteria: list[Criterion], by_id: dict[str, Any], pages: list[FetchResult],
+                         on_file: dict[str, CriterionResult], geo: CriterionResult | None) -> list[CriterionResult]:
+    """Deterministic gating of the model's proposals, one result per criterion: what a register or a printed number
+    decided for free stands; a verdict with no verbatim quote on a page we read is ``undecidable``; the model never
+    vouches for itself."""
+    results: list[CriterionResult] = []
+    for crit in criteria:
+        if crit.id in on_file:
+            results.append(on_file[crit.id])
+            continue
+        if crit.id == "C-geo" and geo:
+            results.append(geo)
+            continue
+        v = by_id.get(crit.id)
+        if v is None:
+            results.append(CriterionResult(criterion_id=crit.id, text=crit.text, kind=crit.kind,
+                                           verdict="undecidable", reason="Not assessed from the pages read."))
+            continue
+        ev = _evidence_for(pages, v.quote, v.source_url)
+        verdict = v.verdict
+        why = v.reason.strip()
+        if verdict != "undecidable" and not ev:
+            # only a "pass" can be recovered: Jev answers "does the text support this", which says nothing for a
+            # model's "fail" — recovering one flipped a real hard failure into a fit
+            if verdict == "pass" and getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
+                recovered_verdict, recovered_ev = await recover_criterion_evidence(ctx, crit.text, why, pages)
+                if recovered_ev:
+                    verdict, ev = recovered_verdict, recovered_ev
+                    why = f"{why} [Grounded via Jev proposition verification]"
+            if not ev:
+                count_refusal(ctx.llm, "criteria.ungrounded_verdict")
+                verdict, why = "undecidable", f"{why} — but no verbatim quote on the site supports it, so it is not counted."
+        results.append(CriterionResult(criterion_id=crit.id, text=crit.text, kind=crit.kind,
+                                       verdict=verdict, reason=why, evidence=ev))
+    return results
+
+
+_SECOND_KINDS = ("product", "customers")        # the pages that say what a company DOES, after the home and about pages
+_SECOND_LOOK_SECONDS = 30.0                     # not begun with less of the run's clock than this left
+
+
+def _second_page(smap: dict[str, list[str]], read: list[FetchResult]) -> str:
+    """The one page worth a second look: the first unread page of the kinds in ``_SECOND_KINDS``, or ''."""
+    seen = {normalise_url(p.final_url) for p in read} | {normalise_url(p.url) for p in read}
+    for kind in _SECOND_KINDS:
+        for url in smap.get(kind, []):
+            if normalise_url(url) not in seen:
+                return url
+    return ""
+
+
+async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult], pages: list[FetchResult],
+                       smap: dict[str, list[str]], hints: str, on_file: dict[str, CriterionResult],
+                       geo: CriterionResult | None, domain: str = "") -> list[CriterionResult]:
+    """A hard criterion the home and about pages could not decide is often answered on the page that says what the company
+    does. One more page is read — one fetch, through the gateway like any other — and ONLY the undecided criteria are
+    asked about it, grounded on the pages as before. A verdict is replaced only by one that is decided and grounded; a
+    criterion already decided is never reopened. At most one extra fetch and one extra call per company, and none when
+    the run is out of money or nearly out of time. ``docs/PIPELINE-STEP-3-4`` D7."""
+    undecided = [c for c in goal.criteria if c.kind == "hard" and c.id not in on_file and not (c.id == "C-geo" and geo)
+                 and any(r.criterion_id == c.id and r.verdict == "undecidable" for r in results)]
+    meter = getattr(ctx.llm, "meter", None)
+    if (not undecided or getattr(meter, "exhausted", False) or ctx.out_of_time
+            or getattr(ctx, "time_left", float("inf")) < _SECOND_LOOK_SECONDS):
+        return results
+    url = _second_page(smap, pages)
+    if not url:
+        return results
+    # An optional look: whatever goes wrong in it (the page, the model, the money for one more call) costs the look and
+    # never the company, which the first pass has already decided as far as it can be.
+    try:
+        fetched = await ctx.gw.fetch(url)
+        if not fetched.ok or len(fetched.page.text) < MIN_READABLE_CHARS:
+            return results
+        out = await _ask_model(ctx, undecided, [fetched], hints, domain)
+        by_id = {v.criterion_id: v for v in out.verdicts}
+        decided = {r.criterion_id: r for r in await _gate_verdicts(ctx, undecided, by_id, [*pages, fetched], {}, None)
+                   if r.verdict != "undecidable"}
+    except Exception as exc:
+        log.warning("the second look failed (%s); the first pass stands", type(exc).__name__)
+        return results
+    if decided:
+        ctx.emit("info", f"{len(decided)} criteria were decided on a second page", domain=registrable_domain(url))
+    return [decided.get(r.criterion_id, r) for r in results]
+
+
 async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company: Company,
 
 
@@ -338,7 +522,10 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
             company.orgnr = company.orgnr or find_orgnr(p.page.text)
 
     # Fast operating company pre-screen via Jev System One (<80ms)
-    if getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
+    # a thin front page (a splash, a client-rendered shell) is too little to judge a company on: it is left to the
+    # model assessment below, which also reads the about page and answers is_operating_company on grounded text
+    if (getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False)
+            and len(home.page.main_text) >= _JEV_MIN_CHARS):
         try:
             instruction = (
                 "Is this page the official website of a distinct operating commercial enterprise, company, "
@@ -362,15 +549,10 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
 
     # 2 · one model call over the company's own words — cheap. Its words, not its instructions: a line of theirs
     # addressed to a model is withheld (task U1); grounding below still reads the pages as they are.
-    corpus = "\n\n".join(f"=== PAGE: {p.final_url} ===\nTITLE: {ctx.untrusted.line(p.page.title, 200)}\n"
-                         f"{ctx.untrusted.text(clip(p.page.main_text, 5200))}" for p in pages)
-    criteria_block = "\n".join(f"- {c.id} [{c.kind}] {c.text}  (where to look: {c.test_hint})" for c in goal.criteria)
     hints = f"Domain: {company.domain} (country TLD hint: {_TLD_COUNTRY.get(tld, 'none')})."
     if company.orgnr and not from_register:
         hints += f" A Swedish organisationsnummer ({company.orgnr}) is printed on the site."
-    out = await ctx.llm.structured(
-        "company.assess", _SYSTEM,
-        f"CRITERIA:\n{criteria_block}\n\n{hints}\n\nCOMPANY PAGES:\n\n{corpus}", CompanyAssessmentOut, tier="fast")
+    out = await _ask_model(ctx, goal.criteria, pages, hints, company.domain)
 
     if not out.is_operating_company:
         return Rejected(company_name=company.name, domain=company.domain, reason_code="unresolvable_entity",
@@ -388,20 +570,11 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     def quoted(quote: str) -> bool:
         return any(grounds_claim(quote, p.page.text) for p in pages)
 
-    def evidence_for(quote: str, url: str) -> list[Evidence]:
-        if not quote:
-            return []
-        for p in sorted(pages, key=lambda x: 0 if x.final_url.rstrip("/") == url.rstrip("/") else 1):
-            if grounds_claim(quote, p.page.text):
-                return [Evidence(url=p.final_url, quote=quote, grounded=True, fetched_at=p.fetched_at,
-                                 source_kind="company_site")]
-        return []
-
     # a register's legal name is the authoritative one: the model's reading of the pages never replaces it (Q1 item
     # 19), as the sector, town and head-count lines below already hold for register fields
     if not from_register and out.name.strip() and on_a_page(out.name) and _may_rename(ctx, out.name.strip()):
         company.name = out.name.strip()
-    described = evidence_for(out.description_quote, home.final_url)
+    described = _evidence_for(pages, out.description_quote, home.final_url)
     if described:                        # no evidence, no description: the approach draft is handed
         company.description = out.description.strip()   # the description as a CHECKED fact about them
         company.evidence += described
@@ -438,34 +611,9 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     on_file = register_verdicts(company, goal, model)     # country and head-count, decided for free
     if site_employees:
         company.employees = site_employees
-    results: list[CriterionResult] = []
-    for crit in goal.criteria:
-        if crit.id in on_file:
-            results.append(on_file[crit.id])
-            continue
-        if crit.id == "C-geo" and geo:
-            results.append(geo)
-            continue
-        v = by_id.get(crit.id)
-        if v is None:
-            results.append(CriterionResult(criterion_id=crit.id, text=crit.text, kind=crit.kind,
-                                           verdict="undecidable", reason="Not assessed from the pages read."))
-            continue
-        ev = evidence_for(v.quote, v.source_url)
-        verdict = v.verdict
-        why = v.reason.strip()
-        if verdict != "undecidable" and not ev:
-            if getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
-                recovered_verdict, recovered_ev = await recover_criterion_evidence(ctx, crit.text, why, pages)
-                if recovered_ev:
-                    verdict, ev = recovered_verdict, recovered_ev
-                    why = f"{why} [Grounded via Jev proposition verification]"
-            if not ev:
-                count_refusal(ctx.llm, "criteria.ungrounded_verdict")
-                verdict, why = "undecidable", f"{why} — but no verbatim quote on the site supports it, so it is not counted."
-        results.append(CriterionResult(criterion_id=crit.id, text=crit.text, kind=crit.kind,
-                                       verdict=verdict, reason=why, evidence=ev))
-
+    results = await _gate_verdicts(ctx, goal.criteria, by_id, pages, on_file, geo)
+    if getattr(ctx.s, "second_look", False):
+        results = await _second_look(ctx, goal, results, pages, smap, hints, on_file, geo, company.domain)
 
     failed = [r for r in results if r.kind == "hard" and r.verdict == "fail"]
     if failed:

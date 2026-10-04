@@ -960,10 +960,10 @@ class Runs:
         geographies = _market_places(market)
         public_personas = list(dict.fromkeys(" ".join(value.split()) for value in personas if value.strip()))[:5]
         public_signals = list(dict.fromkeys(str(value) for value in signals if str(value).strip()))[:5]
-        public_brief = " ".join(brief.split())
-        if public_signals:
-            public_brief = f"{public_brief} Signals: {', '.join(public_signals)}".strip()
-        public_brief = public_brief[:500]
+        # the brief is capped at 500 characters, and it is the OFFER that gives way: the signals are what the visitor
+        # ticked, a closed list of short words, and a cap applied after they were appended cut them off mid-word
+        signal_line = f" Signals: {', '.join(public_signals)}" if public_signals else ""
+        public_brief = (" ".join(brief.split())[:max(0, 500 - len(signal_line))].rstrip() + signal_line).strip()
         control = self._public_control()
         visitor, budget = self._visitor_tag(client_ip), _run_budget(self.base, self.hosting)
         self._admit_public(visitor, budget)

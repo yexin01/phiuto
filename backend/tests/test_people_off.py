@@ -484,6 +484,7 @@ def test_a_public_scout_keeps_no_name_from_any_page_or_model_text(named_web, tmp
     assert all("Karin" not in e["message"] and "lindqvist" not in e["message"] for e in skipped)
 
 
+@pytest.mark.full_spine
 def test_a_company_that_fits_but_is_never_delivered_does_not_meet_the_goal(run_engine, monkeypatch):
     """A fitting company counts once it is DELIVERED. Counted when it passed the criteria, one whose signal
     research then ran out of budget made "Found 1 company … 2 asked for. The goal was met." (review I-1)."""

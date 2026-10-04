@@ -433,7 +433,8 @@ class Discovery:
 
     # -- one wave ------------------------------------------------------------------------------
 
-    async def wave(self, wave: int, angles: list[str], need: int, *, always_paid: bool = False) -> list[Company]:
+    async def wave(self, wave: int, angles: list[str], need: int, *, always_paid: bool = False,
+                   avoid: tuple[str, ...] | list[str] = ()) -> list[Company]:
         """Fill ``need`` candidates, cheapest tier first. ``angles`` are the paid tier's search
         angles; they are spent only on the deficit the free tiers leave. ``always_paid`` is for
         the one angle that is not discovery at all — resolving the seller's own named targets."""
@@ -443,7 +444,8 @@ class Discovery:
             if not paid_ok and angles:
                 self.ctx.emit("warn", "No candidate source is available: paid search is switched off "
                                       "(PHIUTO_PAID_SEARCH=never) and no free source is configured.")
-            return await seed_wave(self.ctx, self.goal, self.model, angles, self.known, self.rejected, wave) if paid_ok else []
+            return (await seed_wave(self.ctx, self.goal, self.model, angles, self.known, self.rejected, wave, avoid)
+                    if paid_ok else [])
         tally = _Tally()
         found: list[Company] = []
         everything = always_paid or self.sources.paid_search == "always"
@@ -454,7 +456,7 @@ class Discovery:
         if paid_ok and (deficit > 0 or everything):
             # only as many angles as the shortfall needs — each is a metered, strong-model search
             use = angles if everything else angles[: math.ceil(deficit / _PER_PAID_ANGLE)]
-            paid = await seed_wave(self.ctx, self.goal, self.model, use, self.known, self.rejected, wave)
+            paid = await seed_wave(self.ctx, self.goal, self.model, use, self.known, self.rejected, wave, avoid)
             tally.paid = len(paid)
             found += paid
         elif deficit > 0 and not self.sources.paid_allowed:
@@ -763,9 +765,14 @@ class Discovery:
         out: list[Company] = []
         list_pages: list[WebResult] = []
         for q, results in zip(queries, batches):
-            if getattr(self.ctx, "jev", None) and getattr(self.ctx.s, "use_jev", False):
-                results, triaged_rejected = await triage_search_candidates(self.ctx, results)
+            if getattr(self.ctx, "jev", None) and getattr(self.ctx.s, "use_jev", False) and q.kind == "companies":
+                # only the front pages a company query returned are candidates; every other result (a directory, an
+                # association's list) is not judged here — it is what _mine_list_page reads the members from
+                roots = [r for r in results if r.is_site_root]
+                roots, triaged_rejected = await triage_search_candidates(self.ctx, roots)
                 self.rejected.extend(triaged_rejected)
+                kept_urls = {r.url for r in roots}
+                results = [r for r in results if not r.is_site_root or r.url in kept_urls]
             for r in results:
                 if r.domain in _NOT_A_COMPANY_SITE or r.domain in DENY_HOSTS:
                     continue
@@ -861,68 +868,46 @@ async def triage_search_candidates(
         return candidates, []
 
     sem = asyncio.Semaphore(concurrency_limit)
-    kept: list[WebResult] = []
     rejected: list[Rejected] = []
-    seen_domains: set[str] = set()
+    verdicts: dict[str, asyncio.Future[bool]] = {}     # one verdict per domain: every result of it is kept or dropped as one
 
     instruction = (
         "Is this entity an independent operating commercial business rather than an "
         "aggregator, directory, review site, job portal, or media post?"
     )
 
-    async def _check(r: WebResult) -> None:
-        if r.domain in seen_domains:
-            kept.append(r)
-            return
-        seen_domains.add(r.domain)
-
+    async def _judge(r: WebResult) -> bool:
+        """True to keep. Fail-open: anything that is not a clear no keeps the candidate."""
         snippet = (r.snippet or "").strip()
         if len(snippet) < 35:
-            # Not enough text to judge safely; retain candidate (fail-open)
-            kept.append(r)
-            return
-
-        text = f"Title: {r.title}\nSnippet: {snippet}"
+            return True                 # not enough text to judge safely
+        # a search result is a stranger's text: a line addressed to a model is withheld before Jev reads it (task U1)
+        text = f"Title: {ctx.untrusted.line(r.title, 200)}\nSnippet: {ctx.untrusted.line(snippet, 500)}"
         try:
             async with sem:
-                start_t = asyncio.get_event_loop().time()
-                prob = await ctx.jev.evaluate_noul(
-                    text,
-                    instruction,
-                    meter=ctx.llm.meter if ctx.llm else None,
-                )
-                latency_ms = (asyncio.get_event_loop().time() - start_t) * 1000.0
-                if prob < 0.20:
-                    ctx.emit_jev(
-                        "discover.snippet_triage",
-                        r.domain,
-                        latency_ms,
-                        "rejected_aggregator",
-                        confidence=round(1.0 - prob, 3),
-                    )
-                    rejected.append(
-                        Rejected(
-                            company_name=r.title or r.domain,
-                            website=r.url,
-                            domain=r.domain,
-                            stage="seed",
-                            reason_code="unresolvable_entity",
-                            reason=f"Jev search triage identified non-operating entity or directory (p={prob:.2f})",
-                        )
-                    )
-                    return
-                ctx.emit_jev(
-                    "discover.snippet_triage",
-                    r.domain,
-                    latency_ms,
-                    "pass",
-                    confidence=round(prob, 3),
-                )
+                loop = asyncio.get_running_loop()
+                start_t = loop.time()
+                prob = await ctx.jev.evaluate_noul(text, instruction, meter=ctx.llm.meter if ctx.llm else None)
+                latency_ms = (loop.time() - start_t) * 1000.0
+            if prob < 0.20:
+                ctx.emit_jev("discover.snippet_triage", r.domain, latency_ms, "rejected_aggregator",
+                             confidence=round(1.0 - prob, 3))
+                rejected.append(Rejected(
+                    company_name=r.title or r.domain, website=r.url, domain=r.domain, stage="seed",
+                    reason_code="unresolvable_entity",
+                    reason=f"Jev search triage identified non-operating entity or directory (p={prob:.2f})"))
+                return False
+            ctx.emit_jev("discover.snippet_triage", r.domain, latency_ms, "pass", confidence=round(prob, 3))
         except Exception as exc:
             log.warning("Jev search triage failed for %s, retaining candidate: %s", r.url, exc)
-        kept.append(r)
+        return True
 
-    await asyncio.gather(*(_check(r) for r in candidates))
+    # the first result of a domain asks; the others wait for that answer instead of asking again or slipping through
+    for r in candidates:
+        if r.domain not in verdicts:
+            verdicts[r.domain] = asyncio.ensure_future(_judge(r))
+    answers = dict(zip(verdicts, await asyncio.gather(*verdicts.values())))
+    kept = [r for r in candidates if answers.get(r.domain, True)]       # the search's own order, as without Jev
     return kept, rejected
 
 

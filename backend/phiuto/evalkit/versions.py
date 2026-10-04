@@ -10,7 +10,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from .. import deliver, people, qualify, research, signals
+from .. import angles, deliver, people, qualify, research, signals
 from ..config import FAST_MODELS, STRONG_MODELS, Settings
 
 _PROMPTS = {
@@ -21,6 +21,7 @@ _PROMPTS = {
     "signals.research": signals._SYSTEM,
     "signal.quote_check": signals._CHECK_SYSTEM,
     "approach.draft": deliver._APPROACH_SYSTEM,
+    "replan.angles": angles.SYSTEM,
 }
 
 

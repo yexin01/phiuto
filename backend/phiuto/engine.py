@@ -16,6 +16,9 @@ them produces a delivery; there is no failed run that returns nothing (``14`` §
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import random
+import zlib
 import logging
 import math
 import re
@@ -29,9 +32,12 @@ from urllib.parse import urlparse
 
 from . import extras, namesafe, techdetect
 from .config import BACKEND_DIR, Settings
+from .admission import DeepGate, Ticket
+from .concurrency import Background
+from .evaluator import Policy, WaveSnapshot, evaluate
 from .context import Ctx, failure_frames, person_scope_on, site_map
 from .deliver import (
-    apply_capacity, calibrate_lead_route, compute_confidence, draft_approach, explain, gap_report, lead_allow, raise_confidence,
+    apply_capacity, calibrate_lead_route, compute_confidence, cost_note, draft_approach, explain, gap_report, lead_allow, raise_confidence,
     rank, recommend_route, scrub_lead, scrub_rejected,
 )
 from .discover import Discovery, make_sources
@@ -44,13 +50,16 @@ from .models import (
     StudyItem, short_id,
 )
 from .people import explore_for_person, find_company_route, find_people, names_on_pages
-from .plan import build_plan, preview_from_probe, seed_angles
+from .priors import STRONG, deep_priority, prior_of, queue_key
+from .angles import propose_angles
+from .replan import bucket_counts, dedupe_angles, merge_avoid, plan_next, rejection_digest
+from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, seed_angles
 from .publicview import PUBLIC_VOCAB
-from .qualify import assess_company
+from .qualify import assess_company, screen_fit
 from .redact import without_personnummer
 from .research import linkedin_company_page
-from .seed import Exclusions, companies_from_target_list, deep_seed
-from .signals import find_signals
+from .seed import Exclusions, angle_origin, companies_from_target_list, deep_seed
+from .signals import find_company_signals, find_signals, finish_signals
 from .store import Store
 from .studies import run_studies
 from .studies.reddit import RedditConfig
@@ -59,9 +68,12 @@ from .understand import (
     playbook_angles, playbook_sources,
 )
 from .urls import normalise_url, registrable_domain
+from .yields import SourceBandit, YieldEstimator
 
 log = logging.getLogger("phiuto.engine")
 FIXTURE_WEB = BACKEND_DIR / "tests" / "fixtures" / "web"
+_ASKED_WINDOW = 60                      # earlier angles a new one is compared with (a bound, not a memory)
+_EST_APPROACH = _PLAN_EST["approach"]      # what one approach draft is expected to cost (the delivery stage's share)
 _PROBE_SAMPLE = 6       # companies the preview samples before the budget is committed (14 §5.2)
 _ORIGIN_PRIORITY = {"seller_list": 0, "signal_first": 1, "lookalike": 2, "register": 2, "directory": 3, "search": 3}
 # The ceilings a run stops at, in its reader's words: the operator's run names its budget and wall clock,
@@ -118,6 +130,66 @@ def _own_legal_pages(page: Page) -> list[str]:
     smap = site_map(page)
     urls = smap.get("about", [])[:1] + smap.get("contact", [])[:1] + legal[:1]
     return [u for u in dict.fromkeys(urls) if u.rstrip("/") != page.url.rstrip("/")]
+
+
+@dataclass
+class _Held:
+    """What one company holds while it is inside the expensive stage: its admission ticket, and the two clocks that
+    bound it — the company's own cap and the run's deadline. The cap must not be spent waiting for a slot, so a wait is
+    given back to it (never beyond the run's own deadline)."""
+
+    cap: Any = None                 # the company's ``asyncio.timeout``
+    run_deadline: float = float("inf")
+    ticket: Ticket | None = None
+    assessed: bool = False          # its assessment ran: it counts toward the run's measured yield
+    background: Background | None = None    # the company-level signals, started beside the people search (D6)
+    gate: DeepGate | None = None    # set until the company has arrived at the gate, or left without arriving
+    sem: Any = None                 # the wave's concurrency semaphore, and whether this company holds a slot of it
+    sem_held: bool = False
+
+    async def park(self) -> None:
+        """Waiting at the gate is not work: the company's concurrency slot goes to one that still has to arrive."""
+        if self.sem is not None and self.sem_held:
+            self.sem_held = False
+            self.sem.release()
+
+    def stretch(self) -> float:
+        """The company is about to wait for a slot: its own cap stops counting (it is pushed out to the run's deadline) and
+        what was left of it is returned for :meth:`restore`. The cap must never run while a company waits for others — a
+        wait that outlasted what was left would cancel a company that had cleared every test."""
+        when = self.cap.when() if self.cap is not None else None
+        if when is None:
+            return 0.0
+        remaining = when - asyncio.get_running_loop().time()
+        self.cap.reschedule(self.run_deadline)
+        return remaining
+
+    def restore(self, remaining: float) -> None:
+        """The wait is over: the company has again what it had left before it, never beyond the run's deadline."""
+        if self.cap is not None and remaining > 0:
+            self.cap.reschedule(min(asyncio.get_running_loop().time() + remaining, self.run_deadline))
+
+    def settle(self) -> None:
+        gate, self.gate = self.gate, None
+        if gate is not None:
+            gate.settle()
+
+    async def drain(self) -> None:
+        """No work of this company outlives it: stop the background signals if nobody consumed them."""
+        background, self.background = self.background, None
+        if background is not None:
+            await background.cancel()
+
+    def release(self) -> None:
+        self.settle()
+        ticket, self.ticket = self.ticket, None
+        if ticket is not None:
+            ticket.release()
+
+
+# the company the running task is reading: what it holds in the expensive stage (``_Held``). A context variable and not
+# an argument, so ``_process_company`` keeps the signature other code wraps; every task has its own value.
+_CURRENT_HELD: contextvars.ContextVar["_Held | None"] = contextvars.ContextVar("phiuto_company_held", default=None)
 
 
 @dataclass
@@ -446,6 +518,10 @@ class Engine:
         sample = pool[:_PROBE_SAMPLE]
         homes = await asyncio.gather(*(ctx.gw.fetch(c.website) for c in sample))
         usable = [h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS]
+        cost_scale, time_scale = (await asyncio.to_thread(ctx.store.estimate_calibration)
+                                  if ctx.store is not None else (1.0, 1.0))
+        fit_hits = sum(screen_fit(goal, model, urlparse(h.final_url).hostname or "", h.page.text, h.page.lang)
+                       for h in usable)
         with_people = sum(1 for h in usable if any(site_map(h.page).get(k) for k in ("team", "contact", "about")))
         # the studies' provider searches in the estimate (review B5-1 M-8): what the run's sources let them buy
         free_web, paid_ok = ((ctx.sources.free_search is not None, ctx.sources.paid_allowed) if ctx.sources is not None
@@ -457,7 +533,9 @@ class Engine:
                                           company_pages=s.linkedin_company_lookup,
                                           study_cap=s.study_paid_cap if paid_ok else 0,
                                           # the operator's Reddit app answers the study with no search bought
-                                          reddit_api=RedditConfig.from_settings(s) is not None and not s.offline)
+                                          reddit_api=RedditConfig.from_settings(s) is not None and not s.offline,
+                                          fit_hits=fit_hits, fit_screened=len(usable),
+                                          cost_scale=cost_scale, time_scale=time_scale)
         await self._store_shown(ctx, plan_json=plan)
         ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
 
@@ -497,11 +575,17 @@ class Engine:
                      stage="find")
             pool = pool + await deep_seed(ctx, goal, model, known, rejected)
         state = _FindState(goal=goal, model=model, rejected=rejected, candidates=len(pool), people=s.people,
-                           studies=studies)
+                           studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)))
         excl = Exclusions(goal)
         termination = "goal_satisfied"
         wave, queue, pending_angles = 1, pool, angles[1:]
+        avoid: list[str] = []           # D5: what the previous wave got wrong, for this wave's paid search brief
+        policy = self._policy(ctx, plan, goal)
+        first_gain = 0
+        asked_angles: list[str] = list(angles)      # R3: every question this run has put, so none is put twice
         while True:
+            mark = len(rejected)
+            counted_before, named_before, fit_before_wave = state.counted, state.named, state.fit_count
             # the approved playbook's recipes enter the FREE tiers first (docs/adr/0011 §9): its verified
             # list pages are mined and its queries queued for the operator's search — the paid rung,
             # which only ever runs for a shortfall, would otherwise be the only place a recipe could run
@@ -512,9 +596,16 @@ class Engine:
                 ctx.emit("info", f"Playbook · wave {wave}: {len(urls)} verified list page(s) mined, "
                                  f"{len(recipe_queries)} recipe quer{'y' if len(recipe_queries) == 1 else 'ies'} "
                                  "queued for the free search", wave=wave, list_pages=len(urls), queries=len(recipe_queries))
+            if s.source_bandit and wave > 1 and state.origin_assessed:
+                # the paid search is spent on the angles whose kind of company has counted most so far (D10); seeded from
+                # the run, so the same run asks the same questions in the same order
+                bandit = SourceBandit(random.Random(zlib.crc32(f"{run_id}:{wave}".encode())))
+                pending_angles = bandit.rank(pending_angles, angle_origin, state.origin_assessed, state.origin_counted)
             if pending_angles or disc.has_free_tiers:
-                need = max(0, (goal.n_leads - state.counted) * s.candidate_multiplier - len(queue))
-                queue = queue + await _discovered_in_time(ctx, disc.wave(wave, pending_angles, need))
+                multiplier = (state.supply.multiplier(s.candidate_multiplier) if s.adaptive_supply
+                              else s.candidate_multiplier)
+                need = max(0, (goal.n_leads - state.counted) * multiplier - len(queue))
+                queue = queue + await _discovered_in_time(ctx, disc.wave(wave, pending_angles, need, avoid=avoid))
             state.candidates = len(known) - 1
             fit_before = state.fit_count
             await self._process_wave(ctx, state, excl, queue)
@@ -523,26 +614,50 @@ class Engine:
                 # the key was refused or the project is out of quota (Q1 item 3): no call of this run can succeed,
                 # so it ends ``failed`` with the error's own (public-safe) words, never ``done`` with "diminishing returns"
                 raise state.fatal
-            if state.counted >= goal.n_leads:
-                termination = "goal_satisfied"
-                break
-            if state.time_hit or ctx.out_of_time:
-                termination = "wall_clock_ceiling"
-                break
-            if state.budget_hit or ctx.llm.meter.exhausted:
-                termination = "budget_ceiling"
-                break
-            if wave > 1 and state.fit_count == fit_before:
-                termination = "diminishing_returns"
-                break
-            if wave >= s.max_waves:
-                termination = "unattainable_within_constraints"
+            if wave == 1:
+                first_gain = state.counted - counted_before
+            decision = evaluate(WaveSnapshot(
+                wave=wave, max_waves=s.max_waves, n=goal.n_leads, counted=state.counted, counted_before=counted_before,
+                fit_count=state.fit_count, fit_before=fit_before, assessed=state.assessed, candidates_new=len(queue),
+                time_hit=state.time_hit, out_of_time=ctx.out_of_time, budget_hit=state.budget_hit,
+                meter_exhausted=bool(ctx.llm.meter.exhausted), spent_eur=ctx.llm.meter.total_eur,
+                budget_eur=float(getattr(ctx.llm.meter, "budget_eur", 0.0) or 0.0), elapsed_s=ctx.elapsed,
+                max_s=ctx.max_minutes * 60, named=state.named, named_before=named_before,
+                routes=sum(1 for lead in state.leads if lead.person and lead.person.contact_route),
+                first_gain=first_gain, rejections=bucket_counts(rejected[mark:], goal)), policy)
+            # counts and enums only, to the operator's ledger (an event kind a visitor's stream never carries)
+            ctx.emit("evaluation", f"Wave {wave}: {'stop' if decision.stop else 'go on'}"
+                                   + (f" ({decision.termination}{', ' + decision.note if decision.note else ''})"
+                                      if decision.stop else ""),
+                     wave=wave, counted=state.counted, fits=state.fit_count - fit_before_wave,
+                     deficits=[d.kind for d in decision.diagnosis])
+            if decision.stop:
+                termination = decision.termination or termination
+                state.stop_note = _EARLY_STOPS.get(decision.note, "")
                 break
             wave += 1
+            avoid = rejection_digest(rejected[mark:], goal) if s.rejection_replan else []
+            # R1: what the evaluator found wrong with this wave decides which families the next one draws from
+            nxt = plan_next(decision.diagnosis) if s.deficit_replan else plan_next(())
+            avoid = merge_avoid(avoid, nxt.avoid_extra)
+            if avoid:
+                ctx.emit("info", f"Re-planning with {len(avoid)} correction{'' if len(avoid) == 1 else 's'} "
+                                 "from the candidates the last wave turned away", wave=wave, corrections=len(avoid))
             # the good matches a lookalike angle starts from: without people, every company that fits is one
             found = [l.company.name for l in state.leads
                      if l.person or (not s.people and l.status == "company_only")][:6]
-            pending_angles = playbook_angles(ctx, goal, wave, found) + seed_angles(goal, model, wave=wave, found=found)
+            templated = seed_angles(goal, model, wave=wave, found=found, kinds=nxt.kinds)
+            if s.llm_angles and templated:
+                # R2: a fast-model proposal replaces the templates when it has valid, new angles; never more of them
+                proposed = await propose_angles(ctx, goal, model, decision.diagnosis, found, asked_angles)
+                if proposed:
+                    templated = proposed[:max(1, len(templated))]
+                    ctx.emit("info", f"Wave {wave}: {len(templated)} proposed search angle"
+                                     f"{'' if len(templated) == 1 else 's'}", wave=wave, proposed=len(templated))
+            pending_angles = playbook_angles(ctx, goal, wave, found) + templated
+            if s.angle_dedupe:
+                pending_angles = dedupe_angles(pending_angles, asked_angles[-_ASKED_WINDOW:])
+            asked_angles += pending_angles
             queue = []
             ctx.emit("replan", f"{state.counted} of {goal.n_leads} so far — re-planning: wave {wave} looks in new places "
                                "rather than asking the same question again.", wave=wave)
@@ -554,7 +669,8 @@ class Engine:
         # the top n + 3 get an approach: the leads with a named person — or, in a run that collects no
         # names, every company that fits, as a company-level brief with no opener
         eligible = [l for l in leads if (l.person is not None if s.people else l.status != "undecidable")]
-        to_draft = eligible[: goal.n_leads + 3]
+        # V5: a draft only for what is delivered — the goal and the slack the admission gate allows (legacy: three more)
+        to_draft = eligible[: goal.n_leads + (max(1, s.deep_slack) if s.draft_cap else 3)]
         if not ctx.llm.meter.exhausted:
             try:
                 drafts = await asyncio.gather(*(draft_approach(ctx, l, model, goal, people=s.people, visitor=s.visitor)
@@ -627,20 +743,31 @@ class Engine:
         return rejected.domain in state.cleared or not namesafe.looks_personal(rejected.company_name, rejected.domain)
 
     async def _process_wave(self, ctx: Ctx, state: "_FindState", excl: Exclusions, queue: list[Company]) -> None:
-        queue = sorted(queue, key=lambda c: _ORIGIN_PRIORITY[c.origin])
+        # where a candidate came from first, as ever; within an origin the likelier fit first (docs/PIPELINE-STEP-3-4 D3)
+        queue = sorted(queue, key=(lambda c: queue_key(c, _ORIGIN_PRIORITY)) if self.s.candidate_prior
+                       else (lambda c: _ORIGIN_PRIORITY[c.origin]))
         sem = asyncio.Semaphore(self.s.company_concurrency)
+        goal, slack = state.goal, self.s.deep_slack
+        gate = DeepGate(goal_met=lambda: (state.counted >= goal.n_leads or state.budget_hit or state.time_hit
+                                          or state.fatal is not None or ctx.out_of_time),
+                        open_slots=lambda: goal.n_leads + slack - state.counted - gate.inflight,
+                        hold_below=STRONG, expecting=len(queue)) if self.s.spine_admission else None
+        state.gate = gate
         budget, clock = _CEILINGS[self.s.visitor]
         stopped = _STOPPED[self.s.visitor]
         left_out = state.left_out
 
         async def one(company: Company) -> None:
-            async with sem:
+            held = _Held(gate=gate, sem=sem)
+            token = _CURRENT_HELD.set(held)
+            await sem.acquire()
+            held.sem_held = True
+            try:
                 if ctx.cancelled:
                     return
                 timed = state.time_hit or ctx.out_of_time
                 if state.counted >= state.goal.n_leads + 2 or state.budget_hit or timed or state.fatal:
-                    why = ("the goal was already satisfied" if state.counted >= state.goal.n_leads
-                           else stopped if state.fatal else f"{clock} was reached" if timed else f"{budget} was reached")
+                    why = self._why_not(ctx, state)
                     state.rejected.append(Rejected(company_name=company.name, domain=company.domain,
                                                    reason_code="not_attempted", stage="queue",
                                                    reason=f"Not attempted — {why}."))
@@ -649,6 +776,7 @@ class Engine:
                 # answer is left out; the others and the run go on
                 left = _time_left(ctx)
                 cap = asyncio.timeout(min(left, _COMPANY_SECONDS))
+                held.cap, held.run_deadline = cap, asyncio.get_running_loop().time() + left
                 try:
                     try:
                         async with cap:
@@ -657,6 +785,8 @@ class Engine:
                         state.release(company.domain)       # whatever cut it off, it was not delivered (review M-3)
                         raise
                 except OutOfTime:
+                    if gate is not None:
+                        gate.close()                        # nobody waiting for the expensive stage will get it now
                     # a visitor's model clock, which runs out a moment before the run's own (llm.OpenAILLM._deadline):
                     # the scout ran out of time, not money (L1 review I-2)
                     state.time_hit = True
@@ -666,6 +796,8 @@ class Engine:
                     return
                 except BudgetExceeded:
                     state.budget_hit = True
+                    if gate is not None:
+                        gate.close()
                     state.rejected.append(Rejected(company_name=company.name, domain=company.domain,
                                                    reason_code="not_attempted", stage="budget",
                                                    reason=f"Not finished — {budget} was reached mid-way."))
@@ -685,6 +817,8 @@ class Engine:
                         # …but a refused key stalls every company (Q1 item 3): not a finding about this one, whose
                         # record says it was not finished; the wave's end fails the run (:meth:`_execute`)
                         state.fatal = state.fatal or exc
+                        if gate is not None:
+                            gate.close()
                         state.rejected.append(Rejected(company_name=company.name, domain=company.domain,
                                                        reason_code="not_attempted", stage="fatal",
                                                        reason=f"Not finished — {stopped}."))
@@ -694,6 +828,7 @@ class Engine:
                                                    reason_code="unresolvable_entity", stage="internal_error",
                                                    reason=f"Processing failed ({type(exc).__name__}); recorded, not retried."))
                     return
+                counted = False
                 if outcome is None:             # one person's own business: nothing about it is kept (Ruling 61)
                     state.left_out += 1
                 elif isinstance(outcome, Rejected):
@@ -704,20 +839,101 @@ class Engine:
                     if ctx.moderation is not None:      # moderation §4 B: the lead's own lines, before it is shown
                         await self._moderate(ctx, {"result": {"leads": [outcome.model_dump()]}})
                     state.leads.append(outcome)
+                    counted = state.saw_lead(outcome)
+                    held.release()                          # only now: the lead is counted, so the slot is free for a reason
+                    if gate is not None:
+                        gate.notify()                       # a counted lead may close the goal, or free a slot
                     ctx.emit("lead", f"{outcome.company.name}: {outcome.status.replace('_', ' ')}",
                              lead_id=outcome.id, status=outcome.status, confidence=outcome.confidence.headline)
                     self._snapshot(ctx, state, termination="", final=False)
+                if held.assessed:
+                    state.supply.observe(counted)
+            finally:
+                try:
+                    await held.drain()
+                finally:
+                    held.release()              # whatever happened: it has left the gate's count and holds no slot
+                    if held.sem_held:
+                        held.sem_held = False
+                        sem.release()
+                    _CURRENT_HELD.reset(token)
 
-        await asyncio.gather(*(one(c) for c in queue))
+        try:
+            await asyncio.gather(*(one(c) for c in queue))
+        finally:
+            state.gate = None
+            if gate is not None:
+                gate.close()
+                # counts only, to the operator's ledger — an event kind a visitor's stream never carries
+                ctx.emit("admission", f"Expensive stage: {gate.admitted} admitted, {gate.refused} refused, at most "
+                                      f"{gate.max_inflight} at once, {gate.max_waiting} waiting at most",
+                         admitted=gate.admitted, refused=gate.refused, max_inflight=gate.max_inflight,
+                         max_waiting=gate.max_waiting, faults=gate.faults)
         skipped = state.left_out - left_out
         if skipped:     # a count, never a name: the candidate may be a person
             ctx.emit("info", f"Skipped {skipped} candidate{'' if skipped == 1 else 's'} that may be one person's own "
                              "business — this scout looks at companies only.", skipped=skipped)
 
+    def _policy(self, ctx: Ctx, plan: Plan, goal: GoalSpec) -> Policy:
+        """How this run decides between waves (docs/PIPELINE-STEP-5-6-7 E1–E3): the old chain, plus — when the setting and
+        the kind of run say so — the rules that end a run whose next wave is not worth its price."""
+        s = self.s
+        early = s.early_stop == "always" or (s.early_stop == "visitor" and s.visitor)
+        preview = plan.preview
+        per_lead = (preview.est_cost_eur / max(1, goal.n_leads)) if preview is not None else 0.0
+        pre_plan = sum(line.est_eur for seam, line in ctx.llm.meter.lines.items()
+                       if seam in ("product.model", "doc.transcribe") or seam.startswith("strategy."))
+        return Policy(early_stop=early, omega=s.marginal_omega, diagnose=s.deficit_replan, people=s.people,
+                      prior_cpl_eur=per_lead, reserve_eur=goal.n_leads * _EST_APPROACH, pre_plan_eur=pre_plan)
+
+    def _why_not(self, ctx: Ctx, state: "_FindState") -> str:
+        """Why a company that is not read, or not researched further, was not: the words the start gate has always used
+        — the goal, the model service, the clock or the money."""
+        budget, clock = _CEILINGS[self.s.visitor]
+        timed = state.time_hit or ctx.out_of_time
+        return ("the goal was already satisfied" if state.counted >= state.goal.n_leads
+                else _STOPPED[self.s.visitor] if state.fatal else f"{clock} was reached" if timed
+                else f"{budget} was reached")
+
+    async def _signals(self, ctx: Ctx, state: "_FindState", assessed: Any, owner: Person | None,
+                       held: _Held) -> Any:
+        """The company's signals — or ``None`` when it was not admitted to the expensive stage (the goal was met while
+        it waited). Without a gate (switched off), exactly what the engine always did. With one: the owner-independent
+        part first (cheap), then a place in the gate, then the news study and the owner's corroboration."""
+        goal, model, gate = state.goal, state.model, state.gate
+        if gate is None:
+            if held.background is not None:
+                return await finish_signals(ctx, goal, model, assessed, owner, await held.background.result())
+            return await find_signals(ctx, goal, model, assessed, owner)
+        partial = await held.background.result() if held.background is not None else (
+            await find_company_signals(ctx, goal, model, assessed))
+        priority = deep_priority(assessed.fit, owner is not None, prior_of(assessed.company), people=self.s.people,
+                                 has_route=owner is not None and owner.contact_route is not None)
+        held.gate = None            # arriving: ``enter`` itself takes the company out of the gate's count
+        # Waiting is not work, so while it waits the company holds neither its concurrency slot (an unstarted company can
+        # use it) nor its time: the cap is paused (:meth:`_Held.stretch`) and resumed with what was left. Once admitted it
+        # does NOT queue for a concurrency slot again — the slots are first-come, and an admitted company would stand
+        # behind every company still to start while it holds a place the gate gives to nobody else; the gate itself bounds
+        # how many companies are in this stage (goal plus slack), so the stage needs no second limit.
+        await held.park()
+        remaining = held.stretch()
+        gate_failed = False
+        try:
+            held.ticket = await gate.enter(priority)
+        except Exception as exc:        # the gate is a saving, never a reason to lose a company: carry on ungated
+            log.warning("the admission gate failed (%s); the company goes on ungated", type(exc).__name__)
+            held.ticket, gate_failed = None, True
+        finally:
+            held.restore(remaining)
+        if held.ticket is None and not gate_failed:
+            return None                 # refused: the goal was met (or the run stopped) while it waited
+        return await finish_signals(ctx, goal, model, assessed, owner, partial)
+
     async def _process_company(self, ctx: Ctx, state: "_FindState", excl: Exclusions,
                                company: Company) -> Lead | Rejected | None:
         """A lead, a rejection — or None: a visitor's scout left the candidate out as one person's own business."""
         goal, model = state.goal, state.model
+        held = _CURRENT_HELD.get() or _Held()
         if self.s.visitor:
             if await self._a_persons_own_business(ctx, state, company):
                 return None
@@ -729,6 +945,10 @@ class Engine:
             return Rejected(company_name=company.name, domain=company.domain, reason_code="duplicate", stage="dedupe",
                             reason=twin)
         assessed = await assess_company(ctx, goal, model, company, excl)
+        state.saw_assessed(company)
+        current = _CURRENT_HELD.get()
+        if current is not None:
+            current.assessed = True
         if isinstance(assessed, Rejected):
             return assessed
         twin = state.claim(assessed.company)
@@ -745,6 +965,14 @@ class Engine:
         corroborated = fallback = named = False
         if assessed.fit != "undecidable":
             owner: Person | None = None
+            if self.s.overlap_stages:
+                # the owner-independent signals (careers, job ads, extras) need nobody's name: they run while the
+                # people search does (D6); ``_signals`` takes their result, and ``held.drain`` ends them if it never does
+                # Ruling 33: in a run that looks for people the owner is not known yet, and a company whose owner is held is
+                # researched under that person's scope — so the part that starts early starts under it too, always: its
+                # rows keep their addresses only, the safe side, and never a title or a query the owner's scope would blank
+                with person_scope_on() if self.s.people else nullcontext():
+                    held.background = Background(find_company_signals(ctx, goal, model, assessed))
             if self.s.people:
                 people = await find_people(ctx, goal, assessed)
                 owner, notes = people.owner, list(people.notes)
@@ -768,7 +996,11 @@ class Engine:
             # Ruling 33: with an owner, the research corroborates that PERSON too — one provider search whose queries
             # and results may carry the name — so all of it is recorded by address only
             with person_scope_on() if owner is not None else nullcontext():
-                research = await find_signals(ctx, goal, model, assessed, owner)
+                research = await self._signals(ctx, state, assessed, owner, held)
+            if research is None:        # not admitted to the expensive stage: the goal was met while it waited
+                held.assessed = False   # a company the run chose not to research says nothing about its yield
+                return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
+                                stage="queue", reason=f"Not researched further — {self._why_not(ctx, state)}.")
             lead.signals, lead.competitor_view = research.signals, research.competitor_view
             # INTEGRATION-extras §2.2: the facts are stored as the facade screened them (scrub_lead screens them
             # again), and the group result waits for the deliver-time roll-up, keyed by company.id as it joins
@@ -823,6 +1055,8 @@ class Engine:
         state.fetched_ok += 1
         state.fit_count += int(assessed.fit != "undecidable")
         state.named += int(named)
+        if state.gate is not None:
+            state.gate.notify()         # the goal's count moved: waiters may be told the goal is met
         return lead
 
     def _snapshot(self, ctx: Ctx, state: "_FindState", *, termination: str, final: bool) -> None:
@@ -843,7 +1077,9 @@ class Engine:
             # counted over every rejection, listed or not: what the report counts must not move with what is shown
             gap_report=gap_report(state.goal, leads, state.rejected, termination or "goal_satisfied",
                                   state.candidates, state.fetched_ok,
-                                  people=ctx.s.people, visitor=ctx.s.visitor) if final else None,
+                                  people=ctx.s.people, visitor=ctx.s.visitor,
+                                  cost=(cost_note(ctx.llm.meter.total_eur, state.counted, state.goal.n_leads, state.stop_note)
+                                        if ctx.s.gap_cost_note and not ctx.s.visitor else "")) if final else None,
             **_totals(ctx), people=ctx.s.people, studies=_studies(state, leads), stack_summary=_stack_summary(leads),
             market=state.market)
         state.result = result
@@ -954,6 +1190,10 @@ class Engine:
                  seconds=round(ctx.elapsed))
 
 
+_EARLY_STOPS = {"projected": "Stopped early: the leads still missing would have cost more than the budget left.",
+                "marginal": "Stopped early: another wave was expected to add very little."}
+
+
 def _totals(ctx: Ctx) -> dict[str, Any]:
     """What a result counts of its run, whatever it found: the meter's lines and total, the clock, the gateway's
     counts."""
@@ -1000,9 +1240,18 @@ class _FindState:
     rejected: list[Rejected]
     candidates: int = 0
     leads: list[Lead] = field(default_factory=list)
+    stop_note: str = ""             # why the evaluator ended the run early, in a sentence for the operator (V6)
     named: int = 0                  # leads whose owner was found — only ever moves when the run looks for people
     fit_count: int = 0
     fetched_ok: int = 0
+    # the funnel by where a candidate came from, for the supply and source feedback (docs/PIPELINE-STEP-3-4 D4, D10):
+    # companies whose assessment ran, and how many of them ended as a lead the goal counts. Keyed by ``Company.origin``
+    # — six values at most — so it is bounded by construction
+    gate: DeepGate | None = None    # the wave's admission gate (D1), None between waves and when switched off
+    supply: YieldEstimator = field(default_factory=YieldEstimator)   # D4: candidates needed per counted lead
+    assessed: int = 0
+    origin_assessed: dict[str, int] = field(default_factory=dict)
+    origin_counted: dict[str, int] = field(default_factory=dict)
     budget_hit: bool = False
     time_hit: bool = False          # a model call was refused by a visitor's clock (llm.OutOfTime), not by money
     result: RunResult | None = None
@@ -1033,6 +1282,20 @@ class _FindState:
     group_vouch: dict[str, str] = field(default_factory=dict)
     # the market card (``extras.RunExtras.market_with_scout``), set at delivery
     market: dict[str, Any] = field(default_factory=dict)
+
+    def saw_assessed(self, company: Company) -> None:
+        """A company's assessment ran (it was read, whatever it then turned out to be)."""
+        self.assessed += 1
+        self.origin_assessed[company.origin] = self.origin_assessed.get(company.origin, 0) + 1
+
+    def saw_lead(self, lead: Lead) -> bool:
+        """``lead`` was delivered; says whether the goal counts it, with the same rule as :attr:`counted` — a named
+        person, or in a run that names nobody a fitting company."""
+        counted = lead.person is not None if self.people else lead.status == "company_only"
+        if counted:
+            origin = lead.company.origin
+            self.origin_counted[origin] = self.origin_counted.get(origin, 0) + 1
+        return counted
 
     @staticmethod
     def _identity(company: Company) -> tuple[str, str, str, str]:

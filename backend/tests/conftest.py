@@ -215,3 +215,33 @@ def _metadata_unreachable(monkeypatch):
     import phiuto.hosting as hosting_module
 
     monkeypatch.setattr(hosting_module, "metadata_reachable", lambda: False)
+
+
+# ── the spine's refinements (docs/PIPELINE-STEP-3-4-DISCOVER-SPINE.md) ───────────────────────────────────────────
+# A test marked ``full_spine`` is about what happens to EVERY candidate (every lead class, every dossier, a person the
+# page does not name): with the admission gate on, a run for a goal of three researches about four companies and
+# lists the rest as "not researched further", which is the point of the gate and not what those tests look at. They
+# run on the engine as it was before the gate; the gate itself has its own tests (test_admission_gate,
+# test_spine_admission, test_spine_stress).
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "full_spine: run the engine with the admission gate, the candidate prior and the stage overlap off")
+    config.addinivalue_line("markers", "stress: a concurrency or fault-injection scenario (docs/PIPELINE-STEP-3-4 §6.5)")
+
+
+@pytest.fixture(autouse=True)
+def _full_spine(request, monkeypatch):
+    if request.node.get_closest_marker("full_spine") is None:
+        return
+    from phiuto import engine as engine_module
+    original = engine_module.Engine.__init__
+
+    def init(self, settings, *args, **kwargs):
+        settings.spine_admission = False
+        settings.candidate_prior = False
+        settings.overlap_stages = False
+        settings.draft_cap = False
+        original(self, settings, *args, **kwargs)
+
+    monkeypatch.setattr(engine_module.Engine, "__init__", init)

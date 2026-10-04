@@ -88,7 +88,7 @@ export function TerritoryWhitespaceDrawer({
               {whitespace.territoryName}
             </h2>
             <p style={{ margin: "4px 0 0", fontSize: 13, color: GRAPHITE }}>
-              Full addressable territory is a fixed sandbox baseline. Vendor shares below are illustrations, not this run's market.
+              Full addressable territory is a fixed sandbox baseline. Vendor shares below are illustrations, not this run&apos;s market.
             </p>
           </div>
           <button

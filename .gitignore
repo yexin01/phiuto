@@ -144,6 +144,8 @@ tmp/
 
 .cursor/
 
+.impeccable/
+
 # ─── Package-manager config (supply-chain) ────────────────────────────────
 # A committed .npmrc is a registry-substitution backdoor: it can silently
 # repoint installs at another registry or carry an auth token. Same for the

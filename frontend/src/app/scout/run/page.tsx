@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   ...pageMetadata({
     title: "Your scout",
     description: "A scout's run: every search and source as it happens, then what it found. The link is the only way back to it.",
-    path: "/demos/scout/run",
+    path: "/scout/run",
   }),
   robots: { index: false, follow: false },
   referrer: "no-referrer",

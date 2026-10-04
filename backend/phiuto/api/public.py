@@ -19,7 +19,7 @@ from .. import publicview
 from ..publicplane import ScoutBusy, ScoutGone
 from ..tenancy import RunRefused
 from . import deps, streams, views
-from .bodies import PublicStartBody, market_or_400, website_or_400
+from .bodies import PublicStartBody, market_or_400, public_brief_or_400, public_brief_readback, website_or_400
 from .errors import from_refusal
 from .exports import FORMATS, run_export
 from .registry import Routes
@@ -34,6 +34,14 @@ def install(app: FastAPI) -> None:
     app.add_exception_handler(ScoutBusy, deps.scout_busy)
 
 
+@public_routes.post("/api/public/brief")
+async def read_brief(request: Request, body: PublicStartBody) -> JSONResponse:
+    """Validate a brief without charging or creating a run, then return a public-safe read-back."""
+    website_or_400(body.website, public=True)
+    market = market_or_400(body.market)
+    return JSONResponse(public_brief_readback(body, market), headers={"Cache-Control": "no-store"})
+
+
 @public_routes.post("/api/public/runs", status_code=201)
 async def start_scout(request: Request, body: PublicStartBody) -> JSONResponse:
     """A scout of the website, where the visitor said to look (C1: canonical place names only), and nothing else the
@@ -42,10 +50,15 @@ async def start_scout(request: Request, body: PublicStartBody) -> JSONResponse:
     so it costs the visitor nothing (Ruling 17 REVISED). 201 ``{id, delete_token}``, once."""
     website = website_or_400(body.website, public=True)
     market = market_or_400(body.market)
+    brief, personas, signals = public_brief_or_400(body)
     ip = deps.client_ip(request)
     receipt = deps.charge_all(request, ("run_start.ip", ip), ("run_start_daily.ip", ip))
     try:
-        scout = await deps.get_plane(request).start(website, client_ip=ip, market=market)
+        plane = deps.get_plane(request)
+        if brief or personas or signals:
+            scout = await plane.start(website, client_ip=ip, market=market, brief=brief, personas=personas, signals=signals)
+        else:
+            scout = await plane.start(website, client_ip=ip, market=market)
     except BaseException as exc:
         receipt.refund()
         if isinstance(exc, RunRefused):

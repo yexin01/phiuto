@@ -4,7 +4,7 @@ import { routes } from "@/lib/site";
 export function DemoNav({ active }: { active: "hub" | "scout" | "lead-engine" }) {
   const items = [
     { key: "hub", label: "All demos", href: routes.demos },
-    { key: "scout", label: "Scout", href: routes.scout },
+    { key: "scout", label: "Scout demo", href: routes.demoScout },
     { key: "lead-engine", label: "Lead Engine", href: routes.leadEngineDemo },
   ] as const;
 

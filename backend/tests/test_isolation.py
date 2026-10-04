@@ -126,7 +126,7 @@ def test_every_route_that_takes_an_id_answers_404_to_a_stranger_and_changes_noth
 # workspace — which one the session says. A new route fails the walk below until it is put in one.
 PUBLIC = {("GET", "/"), ("GET", "/healthz"), ("GET", "/api/session"), ("GET", "/api/health"),
           ("POST", "/api/auth/signup"), ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"),
-          ("POST", "/api/auth/reset"), ("POST", "/api/public/runs")}
+          ("POST", "/api/auth/reset"), ("POST", "/api/public/runs"), ("POST", "/api/public/brief")}
 SCOPED = {("GET", "/api/runs"), ("POST", "/api/runs"), ("GET", "/api/documents"), ("PUT", "/api/documents"),
           ("GET", "/api/workspace"), ("PATCH", "/api/workspace"), ("DELETE", "/api/workspace"),
           ("GET", "/api/workspace/export"), ("GET", "/api/strategy"), ("GET", "/api/strategy/export.md"),
@@ -319,7 +319,7 @@ def test_no_public_route_answers_on_a_hosted_server(pair):
     client, victim, _stranger = pair
     public = [(method, route.path) for route in client.app.routes if isinstance(route, APIRoute)
               and route.path.startswith("/api/public/") for method in sorted(route.methods - {"HEAD", "OPTIONS"})]
-    assert len(public) == 12, public
+    assert len(public) == 13, public
     for method, path in public:
         url = path.format(token="a" * 32, btoken="a" * 32, fmt="json")
         answer = victim.tenant.request(method, url, json={"website": SITE}, headers={"X-Phiuto-Delete": "b" * 32})

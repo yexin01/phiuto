@@ -249,7 +249,7 @@ export default function HomePage() {
                   <span>Talk through your territory</span>
                   <span aria-hidden="true">→</span>
                 </MagneticCTAButton>
-                <Link href={routes.scout} className="link-accent-hover" style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>See the Scout demo</Link>
+                <Link href={routes.demoScout} className="link-accent-hover" style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>See the Scout demo</Link>
               </div>
 
               {/* Verified Trust Strip */}

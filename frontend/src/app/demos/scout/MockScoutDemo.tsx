@@ -38,7 +38,7 @@ export function MockScoutDemo() {
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, paddingTop: 18, borderTop: "1px solid var(--color-hairline)" }}>
-            <Link href={`${routes.scout}/run`} className="btn btn-ink">Run {selected.label}</Link>
+            <Link href={`${routes.demoScout}/run`} className="btn btn-ink">Run {selected.label}</Link>
             <span style={{ color: GRAPHITE, fontSize: 13 }}>Prepared run · no account · no real requests</span>
           </div>
         </div>

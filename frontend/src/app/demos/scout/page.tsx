@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   ...pageMetadata({
     title: "Scout demo",
     description: "Explore a prepared Phiuto Scout run with fictional data and staged evidence gathering.",
-    path: routes.scout,
+    path: routes.demoScout,
   }),
   robots: { index: false, follow: false },
 };

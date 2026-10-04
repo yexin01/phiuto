@@ -35,7 +35,8 @@ export const siteUrl = siteUrlFromEnv ?? "http://localhost:3000";
 export const routes = {
   home: "/",
   product: "/product",
-  scout: "/demos/scout",
+  scout: "/scout",
+  demoScout: "/demos/scout",
   productScout: "/product/scout",
   productLeadEngine: "/product/lead-engine",
   demos: "/demos",

@@ -320,3 +320,43 @@ def test_the_refusal_sentences_are_the_visitors_words_and_no_money_or_provider_w
     for sentence in (TOO_MANY["detail"], UNKNOWN["detail"]):
         assert not publicview.STRICT.search(sentence) and not publicview.EURO.search(sentence)
     assert json.dumps([TOO_MANY, UNKNOWN]).isascii()
+
+
+def test_public_brief_is_normalized_into_the_existing_safe_run_envelope(scout):
+    client = scout(engine_factory=held())
+    token = started(client, offer="  compliance  software ", personas=["  VP Sales ", "VP Sales"],
+                    signals=["funding", "expansion"])['id']
+    options = options_of(client, token)
+    assert options["brief"] == "Offer: compliance software Signals: funding, expansion"
+    assert options["persona_titles"] == ["VP Sales"]
+
+
+@pytest.mark.parametrize("body, code", [
+    ({"offer": "x" * 501}, "brief_too_long"),
+    ({"personas": ["sales"] * 6}, "brief_too_many"),
+    ({"signals": ["funding"] * 6}, "brief_too_many"),
+])
+def test_public_brief_limits_are_rejected_before_charging(scout, body, code):
+    client = scout(limiter=RateLimiter(clock=FakeClock()))
+    answer = start(client, **body)
+    assert answer.status_code == 400 and answer.json()["code"] == code
+    nothing_started_or_charged(client)
+
+
+def test_public_brief_readback_is_safe_and_does_not_start_or_charge(scout):
+    client = scout(limiter=RateLimiter(clock=FakeClock()))
+    answer = client.post("/api/public/brief", json={
+        "website": SITE, "market": "Sweden, Norway", "offer": "Compliance software",
+        "personas": ["VP Sales"], "signals": ["funding"],
+    }, headers=CSRF)
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "version": 1,
+        "offer": {"value": "Compliance software", "status": "stated"},
+        "market": {"value": "Sweden, Norway", "status": "stated"},
+        "personas": [{"value": "VP Sales", "status": "stated"}],
+        "signals": [{"value": "funding", "status": "stated"}],
+        "unknowns": [],
+        "plan_summary": "Scout will read the public evidence behind the selected brief and show gaps where it cannot verify a fit.",
+    }
+    nothing_started_or_charged(client)

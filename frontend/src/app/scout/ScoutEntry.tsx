@@ -3,11 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from "react";
 
-import { probeCapacity, startRun } from "./engineClient";
+import { probeCapacity, readBrief, startRun } from "./engineClient";
 import { PRIVACY_URL, RETENTION_DAYS } from "./live";
 import { RunStatusBanner, bannerReasonFor, isBannerReason, type BannerReason } from "./RunStatusBanner";
 import { initialScoutState, scoutReducer, visitorText } from "./scoutReducer";
-import { scoutRunHref } from "./types";
+import { scoutRunHref, type BriefReadback, type SignalType } from "./types";
 import { MICRO, Note, VISUALLY_HIDDEN, buttonClass, plural, useInterval } from "./ui";
 
 /** Sample websites for 1-click preview without typing. */
@@ -92,9 +92,15 @@ export function ScoutEntry() {
   const input = useRef<HTMLInputElement>(null);
   // a visitor can leave /scout while the start request is out: nothing is dispatched after that
   const mounted = useRef(false);
+  const previewRequest = useRef(0);
   const [hydrated, setHydrated] = useState(false);
 
   const [website, setWebsite] = useState("");
+  const [offer, setOffer] = useState("");
+  const [personas, setPersonas] = useState("");
+  const [signals, setSignals] = useState<SignalType[]>([]);
+  const [readback, setReadback] = useState<BriefReadback | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [selectedSample, setSelectedSample] = useState<SampleTarget | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [state, dispatch] = useReducer(scoutReducer, initialScoutState);
@@ -146,6 +152,12 @@ export function ScoutEntry() {
     PRIVACY_URL === "" || (refusal !== null && refusal !== "network") || (capacity !== null && capacity !== "network");
   const busy = state.phase === "starting" || state.phase === "live";
 
+  const invalidatePreview = () => {
+    previewRequest.current += 1;
+    setReadback(null);
+    setPreviewing(false);
+  };
+
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!hydrated || busy || blocked) return;
@@ -156,9 +168,27 @@ export function ScoutEntry() {
       return;
     }
     setFieldError(null);
+    const brief = {
+      ...(offer.trim() ? { offer: offer.trim() } : {}),
+      personas: personas.split(",").map((value) => value.trim()).filter(Boolean),
+      signals,
+    };
+    if (!readback) {
+      const requestId = ++previewRequest.current;
+      setPreviewing(true);
+      const preview = await readBrief(website.trim(), brief);
+      if (!mounted.current || requestId !== previewRequest.current) return;
+      setPreviewing(false);
+      if (preview.ok) {
+        setReadback(preview.data);
+        return;
+      }
+      setFieldError(preview.message || "We could not read that brief yet.");
+      return;
+    }
     dispatch({ type: "START", website: website.trim() });
 
-    const res = await startRun(website.trim());
+    const res = await startRun(website.trim(), brief);
     // the visitor has left /scout meanwhile: never pull them back to a run page
     if (!mounted.current) return;
     if (res.ok) {
@@ -226,6 +256,8 @@ export function ScoutEntry() {
             value={website}
             onChange={(e) => {
               setWebsite(e.target.value);
+              setReadback(null);
+              invalidatePreview();
               if (selectedSample && e.target.value !== selectedSample.domain) setSelectedSample(null);
               if (fieldError) setFieldError(null);
             }}
@@ -242,10 +274,10 @@ export function ScoutEntry() {
           <button
             type="submit"
             className={buttonClass("ink")}
-            disabled={!hydrated || busy || blocked}
+            disabled={!hydrated || busy || previewing || blocked}
             style={{ minHeight: 50, padding: "0 26px", fontSize: 16, minWidth: "min(160px, 100%)" }}
           >
-            {busy ? "Starting…" : "Scout it"}
+            {busy ? "Starting…" : previewing ? "Reading the brief…" : readback ? "Confirm and scout" : "Review the brief"}
           </button>
         </div>
 
@@ -264,6 +296,8 @@ export function ScoutEntry() {
                   className={buttonClass(active ? "ink" : "outline")}
                   onClick={() => {
                     setWebsite(sample.domain);
+                    setReadback(null);
+                    invalidatePreview();
                     setSelectedSample(sample);
                     if (fieldError) setFieldError(null);
                     input.current?.focus();
@@ -287,12 +321,48 @@ export function ScoutEntry() {
           ) : null}
         </div>
 
+        <details style={{ marginTop: "var(--space-4)" }}>
+          <summary style={{ cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>Add context (optional)</summary>
+          <div style={{ display: "grid", gap: "var(--space-3)", marginTop: "var(--space-3)", padding: "var(--space-3)", border: "1px solid var(--color-hairline)" }}>
+            <label className="label" htmlFor={`${inputId}-offer`}>What do you sell?</label>
+            <input id={`${inputId}-offer`} className="input" value={offer} onChange={(event) => { setOffer(event.target.value); invalidatePreview(); }} placeholder="A short description of the offer" maxLength={500} />
+            <label className="label" htmlFor={`${inputId}-personas`}>Who should Scout look for?</label>
+            <input id={`${inputId}-personas`} className="input" value={personas} onChange={(event) => { setPersonas(event.target.value); invalidatePreview(); }} placeholder="Roles, separated by commas" maxLength={2500} />
+            <label className="label" htmlFor={`${inputId}-signals`}>Which signals matter?</label>
+            <select id={`${inputId}-signals`} className="input" multiple value={signals} onChange={(event) => { setSignals(Array.from(event.target.selectedOptions, (option) => option.value as SignalType)); invalidatePreview(); }}>
+              <option value="hiring_relevant_role">Hiring for a relevant role</option>
+              <option value="regulatory_obligation">Regulatory obligation</option>
+              <option value="funding">Funding</option>
+              <option value="leadership_change">Leadership change</option>
+              <option value="expansion">Expansion</option>
+              <option value="product_launch">Product launch</option>
+              <option value="news_mention">News mention</option>
+              <option value="competitor_footprint">Competitor footprint</option>
+            </select>
+            <p className="hint" style={{ margin: 0 }}>This context guides the search; Scout still shows the public evidence behind each result.</p>
+          </div>
+        </details>
+
         <Note id={noteId} live="polite" tone={fieldError ? "cut" : "graphite"} style={{ marginTop: "var(--space-2)" }}>
           {fieldError ??
             (busy && shown
               ? `Starting your scout for ${shown}…`
               : "No account and no email. You get a link, and that link is the only way back to your scout.")}
         </Note>
+        {readback ? (
+          <section aria-live="polite" style={{ marginTop: "var(--space-4)", padding: "var(--space-3)", border: "1px solid var(--color-pencil)", background: "var(--color-paper)" }}>
+            <h2 style={{ margin: "0 0 var(--space-2)", fontSize: "var(--text-h3)" }}>Check the brief</h2>
+            <p style={{ margin: "0 0 var(--space-3)", color: "var(--color-ink-2)" }}>{readback.plan_summary}</p>
+            <div style={{ display: "grid", gap: "var(--space-1)", fontSize: "var(--text-ui)" }}>
+              <span><strong>Offer:</strong> {readback.offer.value || "Not specified"}</span>
+              <span><strong>Market:</strong> {readback.market.value || "Scout will infer from the site"}</span>
+              <span><strong>Roles:</strong> {readback.personas.map((field) => field.value).join(", ") || "Scout will look for relevant roles"}</span>
+              <span><strong>Signals:</strong> {readback.signals.map((field) => field.value).join(", ") || "Any dated buying signal"}</span>
+            </div>
+            <button type="button" className={buttonClass("quiet")} onClick={() => setReadback(null)} style={{ marginTop: "var(--space-3)" }}>Adjust the brief</button>
+          </section>
+        ) : null}
+
         <noscript>
           <p className="hint" style={{ margin: "var(--space-2) 0 0", color: "var(--color-text)" }}>
             A scout runs live in the page, so it needs JavaScript to start.

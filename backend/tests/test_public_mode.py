@@ -439,7 +439,7 @@ def test_a_public_scout_takes_the_services_envelope_and_never_parks(small):
     sent — a brief, a language, a lead count, a budget — has a way in. A review pause would hold a run slot
     for an approval no public route can give, the thorough search spends on the operator's key, and a budget
     the caller chose would break the € gate's sum."""
-    assert list(inspect.signature(Runs.start_public).parameters) == ["self", "website", "client_ip", "market"]
+    assert list(inspect.signature(Runs.start_public).parameters) == ["self", "website", "client_ip", "market", "brief", "personas", "signals"]
 
     async def body() -> None:
         seen: list[Settings] = []

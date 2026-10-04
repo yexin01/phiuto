@@ -8,6 +8,7 @@ import { ExecutiveSummary } from "./dashboard/ExecutiveSummary";
 import { StillProof, fits, items } from "./LeadDossier";
 import { LeadViews } from "./LeadViews";
 import { RejectedSet } from "./RejectedSet";
+import { ResultSummary } from "./ResultSummary";
 import { StudiesPanel, hasStudies, studyShown } from "./StudiesPanel";
 import { TERMINAL_STATUSES, type Lead, type PublicRun, type Rejected } from "./types";
 import { plural } from "./ui";
@@ -103,6 +104,8 @@ export function Results({ run }: { run: PublicRun }) {
 
   return (
     <div style={{ display: "grid", gap: "clamp(10px, 2.2vw, 28px)", minWidth: 0 }}>
+      {(leads.length > 0 || (finished && Boolean(result))) ? <ResultSummary leads={leads} rejected={rejected} /> : null}
+
       {model ? (
         <Sheet title="What we understood" disclose={first === "model"}>
           <StillProof still={finished}>

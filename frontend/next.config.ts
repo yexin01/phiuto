@@ -87,14 +87,12 @@ const securityHeaders = [
 const scoutRunHeaders = [{ key: "Referrer-Policy", value: "no-referrer" }];
 
 /**
- * The site was five pages plus a waitlist; it is now two. These four routes
+ * The site was five pages plus a waitlist; retired routes
  * were public, so anything already linking or indexing them gets sent to the
  * page that absorbed the content rather than a 404. Permanent, because the
  * pages are not coming back.
  */
 const removedRoutes = [
-  { source: "/scout/run", destination: "/demos/scout/run", permanent: true },
-  { source: "/scout", destination: "/demos/scout", permanent: true },
   { source: "/company", destination: "/", permanent: true },
   { source: "/investors", destination: "/", permanent: true },
   { source: "/identity", destination: "/", permanent: true },

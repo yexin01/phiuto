@@ -930,7 +930,7 @@ class Runs:
             raise
         return run_id
 
-    def start_public(self, website: str, *, client_ip: str, market: Sequence[str] = ()) -> PublicScout:
+    def start_public(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
         """An anonymous scout (public mode): a workspace of its own, minted here, and a share token for it —
         whose SHA-256 the control plane keeps against the run — as the only way back to it, with a separate
         delete token (ledger Ruling 16 REVISED). The engine's run id stays internal.
@@ -958,6 +958,12 @@ class Runs:
         fails once the workspace exists removes it and releases its reservation (:meth:`_discard`)."""
         asyncio.get_running_loop()      # RuntimeError here, not a "queued" row with no task behind it
         geographies = _market_places(market)
+        public_personas = list(dict.fromkeys(" ".join(value.split()) for value in personas if value.strip()))[:5]
+        public_signals = list(dict.fromkeys(str(value) for value in signals if str(value).strip()))[:5]
+        public_brief = " ".join(brief.split())
+        if public_signals:
+            public_brief = f"{public_brief} Signals: {', '.join(public_signals)}".strip()
+        public_brief = public_brief[:500]
         control = self._public_control()
         visitor, budget = self._visitor_tag(client_ip), _run_budget(self.base, self.hosting)
         self._admit_public(visitor, budget)
@@ -978,7 +984,9 @@ class Runs:
             # per visitor, not per scout (Ruling 27): the workspace is new for every scout, and hashed in,
             # it would make each scout a stranger the provider could never link to the visitor's others
             run_id = self._launch(ws_id, ws_dir, store, website,
-                                  RunOptions(review=False, thorough=False, geographies=geographies),
+                                  RunOptions(
+                                      review=False, thorough=False, geographies=geographies,
+                                      brief=public_brief, persona_titles=public_personas),
                                   safety_id=safety_identifier("public", visitor), extras={"strategy": "auto"},
                                   then=record, visitor=visitor)
         except BaseException:

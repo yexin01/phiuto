@@ -8,7 +8,7 @@ import { DEEP_SEAGLASS, GRAPHITE, INK, SEAGLASS } from "@/lib/tokens";
 
 const DEMOS = [
   {
-    href: routes.scout,
+    href: routes.demoScout,
     label: "Scout",
     title: "Watch a territory become a shortlist.",
     body: "Give the scout a company website and follow discovery, verification, evidence, and handoff in one run.",

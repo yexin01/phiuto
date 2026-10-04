@@ -11,7 +11,7 @@ export default function ProductScoutPage() {
     <div style={{ display: "grid", gap: 28, maxWidth: 820 }}>
       <h1 style={{ margin: 0, maxWidth: "14ch", fontSize: "clamp(44px, 7vw, 88px)", lineHeight: 0.98, letterSpacing: "-0.045em", fontWeight: 540 }}>A scout that shows its work.</h1>
       <p style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: "clamp(19px, 2vw, 25px)", lineHeight: 1.5, color: "var(--color-ink-2)" }}>Scout turns a seller&apos;s brief into a checked shortlist: discovery, verification, evidence, and the reason to reach out.</p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}><Link href={routes.scout} className="btn btn-ink">Run the Scout demo</Link><Link href={routes.product} className="btn btn-quiet">See the full product</Link></div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}><Link href={routes.scout} className="btn btn-ink">Run Scout</Link><Link href={routes.product} className="btn btn-quiet">See the full product</Link></div>
       <ScoutExample />
     </div>
   </Section>;

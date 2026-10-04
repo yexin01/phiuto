@@ -32,18 +32,51 @@ MAX_MARKET_CHARS = 200
 # no LinkedIn or Reddit page is ever fetched. gateway.DENY_HOSTS holds LinkedIn and the other social networks, not
 # Reddit — so the website field refuses it here, before anything exists.
 _NEVER_SCOUTED = frozenset({"reddit.com", "redd.it"})
+PUBLIC_SIGNAL_TYPES = Literal[
+    "hiring_relevant_role", "regulatory_obligation", "funding", "leadership_change",
+    "expansion", "product_launch", "news_mention", "competitor_footprint",
+]
+MAX_PUBLIC_BRIEF_CHARS = 500
+MAX_PUBLIC_PERSONAS = 5
+MAX_PUBLIC_SIGNALS = 5
+PUBLIC_BRIEF_TOO_LONG = "Keep each brief field under 500 characters."
+PUBLIC_BRIEF_TOO_MANY = "Give at most five personas and five signals."
 
 
 class PublicStartBody(BaseModel):
-    """``POST /api/public/runs``: the website and, optionally, the market — where to look (C1) — and nothing else is
-    read. Every other field a client sends is ignored (pydantic's default): the run's options are the service's
-    (ledger Ruling 12), the market's places are canonical names only. No ``max_length`` on purpose: an over-long
-    address is "not a website" in words (:func:`website_or_400`), an over-long market too many or unknown places
-    (:func:`market_or_400`), not a validation error, and the body cap (1 MB, ``Guards``) bounds what arrives.
-    ``market`` missing, ``null`` or blank is the scout it always was: the model reads where the site sells."""
+    """The bounded public Scout brief, preserving website-only compatibility."""
 
     website: str
     market: str | None = None
+    offer: str | None = None
+    personas: list[str] = Field(default_factory=list)
+    signals: list[PUBLIC_SIGNAL_TYPES] = Field(default_factory=list)
+
+
+def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str]]:
+    """Normalize the visitor brief without reflecting invalid input."""
+    offer = " ".join((body.offer or "").split())
+    personas = [" ".join(value.split()) for value in body.personas if " ".join(value.split())]
+    if len(offer) > MAX_PUBLIC_BRIEF_CHARS or any(len(value) > MAX_PUBLIC_BRIEF_CHARS for value in personas):
+        raise Problem(400, PUBLIC_BRIEF_TOO_LONG, code="brief_too_long")
+    if len(personas) > MAX_PUBLIC_PERSONAS or len(body.signals) > MAX_PUBLIC_SIGNALS:
+        raise Problem(400, PUBLIC_BRIEF_TOO_MANY, code="brief_too_many")
+    return (f"Offer: {offer}" if offer else ""), list(dict.fromkeys(personas)), list(dict.fromkeys(body.signals))
+
+
+def public_brief_readback(body: PublicStartBody, market: list[str]) -> dict[str, Any]:
+    brief, personas, signals = public_brief_or_400(body)
+    offer = brief.removeprefix("Offer: ")
+    return {
+        "version": 1,
+        "offer": {"value": offer, "status": "stated" if offer else "unknown"},
+        "market": {"value": ", ".join(market), "status": "stated" if market else "unknown"},
+        "personas": [{"value": value, "status": "stated"} for value in personas],
+        "signals": [{"value": value, "status": "stated"} for value in signals],
+        "unknowns": [label for label, present in (("offer", bool(offer)), ("market", bool(market)),
+                                                       ("personas", bool(personas)), ("signals", bool(signals))) if not present],
+        "plan_summary": "Scout will read the public evidence behind the selected brief and show gaps where it cannot verify a fit.",
+    }
 
 
 def website_or_400(raw: str, *, public: bool = False) -> str:
@@ -197,7 +230,7 @@ class EraseBody(BaseModel):
     domain: str = Field(max_length=300)
 
 
-_OPAQUE_ERRORS = {"value_error", "assertion_error"}       # their text is a validator's own, and may quote the input
+_OPAQUE_ERRORS = {"value_error", "assertion_error", "literal_error"}       # their text is a validator's own, and may quote the input
 
 
 def _names_in(annotation: Any, found: set[str], seen: set[type]) -> None:

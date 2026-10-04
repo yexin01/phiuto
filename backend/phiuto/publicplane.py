@@ -184,7 +184,7 @@ class ScoutReader(Protocol):
 
 
 class PublicPlane(Protocol):
-    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = ()) -> PublicScout:
+    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
         """Admit and start a scout, or raise ``tenancy.RunRefused`` before anything of it exists. ``market``: where to
         look (C1), at most ``geo.MAX_MARKETS`` canonical names of ``geo.MARKETS`` — the run's geographies; any other
         value is a caller's mistake (``ValueError``), never a visitor's text passed on. Empty: the site says."""
@@ -321,9 +321,9 @@ class LocalPublicPlane:
         # mid-revocation. A scout's lock lives while a write holds or awaits it — weakly kept, so none is kept past.
         self._booking_locks: weakref.WeakValueDictionary[ScoutRef, asyncio.Lock] = weakref.WeakValueDictionary()
 
-    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = ()) -> PublicScout:
+    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
         # loop-affine, like the whole supervisor
-        return self._runs.start_public(website, client_ip=client_ip, market=market)
+        return self._runs.start_public(website, client_ip=client_ip, market=market, brief=brief, personas=personas, signals=signals)
 
     async def lookup(self, token: str) -> ScoutRef | None:
         try:

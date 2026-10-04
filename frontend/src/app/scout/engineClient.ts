@@ -13,6 +13,8 @@ import {
   type ScoutId,
   type SourcesPage,
   type StartedRun,
+  type PublicBrief,
+  type BriefReadback,
 } from "./types";
 
 /**
@@ -117,6 +119,15 @@ function healthReason(raw: unknown): HealthReason {
   const known = CAPACITY_REASONS.find((r) => r === raw);
   if (known === undefined || known === "storage") return "concurrency";
   return known === "misconfigured" ? "not_configured" : known;
+}
+
+function parseBriefReadback(body: unknown): BriefReadback | null {
+  if (!isRecord(body) || body.version !== 1 || !isRecord(body.offer) || !isRecord(body.market)) return null;
+  if (!Array.isArray(body.personas) || !Array.isArray(body.signals) || !Array.isArray(body.unknowns) || typeof body.plan_summary !== "string") return null;
+  const field = (value: unknown): value is { value: string; status: string } =>
+    isRecord(value) && typeof value.value === "string" && (value.status === "stated" || value.status === "inferred" || value.status === "unknown");
+  if (!field(body.offer) || !field(body.market) || !body.personas.every(field) || !body.signals.every(field) || !body.unknowns.every((value) => typeof value === "string")) return null;
+  return body as BriefReadback;
 }
 
 function parseHealth(body: unknown): Health | null {
@@ -383,8 +394,12 @@ export function probeCapacity(options: Options = {}): Promise<EngineResult<Healt
  * the delete token is kept in this browser before the caller sees the answer, so a visitor who
  * navigates away at once can still delete the scout later.
  */
-export async function startRun(website: string, options: Options = {}): Promise<EngineResult<StartedRun>> {
-  const res = await call("/api/public/runs", { ...writeInit("POST", { website }), ...options }, parseStarted);
+export async function readBrief(website: string, brief: PublicBrief = {}, options: Options = {}): Promise<EngineResult<BriefReadback>> {
+  return call("/api/public/brief", { ...writeInit("POST", { website, ...brief }), ...options }, parseBriefReadback);
+}
+
+export async function startRun(website: string, brief: PublicBrief = {}, options: Options = {}): Promise<EngineResult<StartedRun>> {
+  const res = await call("/api/public/runs", { ...writeInit("POST", { website, ...brief }), ...options }, parseStarted);
   if (res.ok) {
     rememberDeleteToken(res.data.id, res.data.delete_token);
     startedHere = res.data.id;

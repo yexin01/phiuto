@@ -121,7 +121,7 @@ export function isScoutId(value: unknown): value is ScoutId {
  */
 export type StartedRun = { id: ScoutId; delete_token: string };
 
-export const SCOUT_PATH = "/demos/scout";
+export const SCOUT_PATH = "/scout";
 
 /**
  * The share link — the only way back to a run: no account, no cookie. The token rides in the
@@ -156,6 +156,21 @@ export type SignalType =
   | "product_launch"
   | "news_mention"
   | "competitor_footprint";
+export type PublicBrief = {
+  offer?: string;
+  personas?: string[];
+  signals?: SignalType[];
+};
+export type BriefField = { value: string; status: FieldStatus };
+export type BriefReadback = {
+  version: 1;
+  offer: BriefField;
+  market: BriefField;
+  personas: BriefField[];
+  signals: BriefField[];
+  unknowns: string[];
+  plan_summary: string;
+};
 export type Relation = "decision_maker" | "influencer" | "blocker" | "sponsor" | "other";
 export type Route = "personal_priority" | "personal_standard" | "sequence_candidate" | "hold_for_signal" | "skip";
 export type SourceKind =

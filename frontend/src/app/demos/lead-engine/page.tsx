@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LeadEngineDemo } from "@/app/internal/lead-engine-demo/LeadEngineDemo";
+import { DemoNav } from "../DemoNav";
 
 export const metadata: Metadata = {
   title: "Lead Engine demo",
@@ -8,5 +9,12 @@ export const metadata: Metadata = {
 };
 
 export default function LeadEngineDemoPage() {
-  return <LeadEngineDemo />;
+  return (
+    <>
+      <div style={{ padding: "24px var(--page-pad) 0" }}>
+        <DemoNav active="lead-engine" />
+      </div>
+      <LeadEngineDemo />
+    </>
+  );
 }

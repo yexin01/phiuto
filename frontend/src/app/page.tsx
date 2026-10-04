@@ -17,7 +17,6 @@ import { ScoutEngineBento } from "@/components/ScoutEngineBento";
 import { LiquidMetalLogo } from "@/components/LiquidMetalLogo";
 import { AmbientFluidMesh } from "@/components/AmbientFluidMesh";
 import { MagneticCTAButton } from "@/components/MagneticCTAButton";
-import { PersonaLensBar } from "@/components/PersonaLensBar";
 import { VerificationTraceScrubber } from "@/components/VerificationTraceScrubber";
 import { LINKEDIN_URL, routes } from "@/lib/site";
 import { BG, GRAPHITE, INK, INK_2, SEAGLASS, bg, ink } from "@/lib/tokens";
@@ -204,7 +203,7 @@ export default function HomePage() {
           <div style={{ marginBottom: 24 }}>
             <div className="badge-live">
               <span className="badge-live-pip" />
-              <span>Autonomous Lead Scout Engine • Public Beta</span>
+              <span>Public beta · evidence-led prospecting</span>
             </div>
           </div>
 
@@ -227,7 +226,7 @@ export default function HomePage() {
                   margin: "0 0 clamp(20px, 2.4vw, 32px)",
                 }}
               >
-                <RiseText>Every seller deserves a scout.</RiseText>
+                <RiseText>Find the companies and people worth calling.</RiseText>
               </h1>
 
               <p
@@ -240,20 +239,17 @@ export default function HomePage() {
                   maxWidth: "52ch",
                 }}
               >
-                Phiuto searches public company registries, filings, job ads, and the open web for
-                the exact companies that need what you sell — and delivers the role to reach, the
-                reason to call, and the verifiable evidence behind both.
+                Phiuto finds the companies that need what you sell, then gives you the right role,
+                the reason to call, and the public evidence behind both.
               </p>
 
               {/* Call to action button group */}
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, marginBottom: 36 }}>
                 <MagneticCTAButton href={LINKEDIN_URL}>
-                  <span>Book Strategy Call</span>
+                  <span>Talk through your territory</span>
                   <span aria-hidden="true">→</span>
                 </MagneticCTAButton>
-                <Link href={routes.product} className="btn-warm-chrome">
-                  <span>Explore System</span>
-                </Link>
+                <Link href={routes.scout} className="link-accent-hover" style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>See the Scout demo</Link>
               </div>
 
               {/* Verified Trust Strip */}
@@ -271,13 +267,13 @@ export default function HomePage() {
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> 100% public sources cited
+                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Public sources, cited
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Zero hallucinated contacts
+                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Evidence before outreach
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Nordic registers & open web
+                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Honest gaps when sources fail
                 </div>
               </div>
             </div>
@@ -293,10 +289,6 @@ export default function HomePage() {
             <InstantScoutSandbox />
           </div>
 
-          {/* Dynamic Multi-Persona Consensus Lens Switcher */}
-          <div style={{ marginTop: "clamp(36px, 5vw, 64px)" }}>
-            <PersonaLensBar />
-          </div>
         </div>
       </section>
 

@@ -1,0 +1,35 @@
+# The free search tier: SearXNG beside the Phiuto backend (docs/adr/0010).
+#
+#   export SEARXNG_SECRET="$(openssl rand -hex 32)"
+#   docker compose -f backend/searxng/docker-compose.yml up -d
+#   # then, in backend/.env:   PHIUTO_SEARXNG_URL=http://127.0.0.1:8888
+#
+# Check it:  curl 'http://127.0.0.1:8888/search?q=test&format=json' | head -c 300
+# A 403 there means `json` is missing from search.formats in settings.yml.
+#
+# The image is pinned to a dated tag (SearXNG publishes one per commit; `latest` moves daily).
+# Tag and digest below were read from Docker Hub on 2026-09-21 — pin by digest for production,
+# and move the pin deliberately, the same way backend/pyproject.toml moves `exclude-newer`.
+# This image is pulled from outside PyPI and npm: tools/guard does not see it.
+services:
+  searxng:
+    image: docker.io/searxng/searxng:2026.9.20-2e624bed4
+    container_name: phiuto-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"        # loopback only — this instance has no limiter and must never be public
+    environment:
+      SEARXNG_SECRET: "${SEARXNG_SECRET:?set SEARXNG_SECRET, e.g. openssl rand -hex 32}"
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "1"

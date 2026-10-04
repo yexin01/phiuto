@@ -1,0 +1,40 @@
+# Phiuto backend — the local lead-engine demo.
+#
+# Dependency posture (docs/adr/0008): uv owns the interpreter, the venv and the
+# lockfile; installs are wheels-only (`uv sync --no-build`); uv.lock is committed
+# and audited by tools/guard/uvlockscan.mjs. `exclude-newer` keeps every resolved
+# version outside the guard's 14-day release-age cooldown — move it forward
+# deliberately, never to "get the latest".
+#
+# Deliberately a *virtual* project (no [build-system]): nothing is built or
+# installed for the project itself, so `--no-build` holds end to end and no build
+# backend is fetched from outside the lockfile. Run it with
+# `uv run python -m phiuto` from this directory.
+[project]
+name = "phiuto"
+version = "0.1.0"
+description = "Goal-driven lead engine — local demo. One input: the seller's website."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "openai>=2,<3",      # the one external service: structured outputs + web search
+  "httpx>=0.28,<1",    # the fetch gateway's client
+  "pydantic>=2.11,<3", # data contracts; also the structured-output schemas
+  "fastapi>=0.115,<1", # local API + the UI
+  "uvicorn>=0.34,<1",  # ASGI server, SSE progress
+  # Scraping layer (approved 2026-09-18): the adaptive parser, JS rendering, the Spider
+  # framework — and a stealth tier that ships OFF by default (docs/adr/0009). Only the
+  # [fetchers] extra: [ai] (MCP server), [shell] and [rag] are tools for a person or an
+  # agent, not for this pipeline. `scrapling install` separately downloads a Chromium
+  # binary from outside PyPI — not in uv.lock, not covered by tools/guard.
+  "scrapling[fetchers]>=0.4.15,<0.5",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<9"]
+
+[tool.uv]
+exclude-newer = "2026-09-03T00:00:00Z"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

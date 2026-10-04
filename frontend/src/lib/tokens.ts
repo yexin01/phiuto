@@ -3,78 +3,115 @@
  *
  * Every value here MUST equal the matching custom property in
  * `app/globals.css`. `tools/checks/check-token-parity.mjs` asserts that on
- * demand and in CI — if the two drift, that check fails rather than the site
- * quietly rendering two different reds.
+ * demand — if the two drift, that check fails rather than the site quietly
+ * rendering two different blues.
  *
  * Why the values are duplicated in TS at all, rather than every component
  * reading `var(--color-*)`: three of this site's rendering surfaces cannot
  * resolve a CSS custom property.
- *   - `SourceGraph` paints into a 2D canvas; `ctx.fillStyle = "var(--x)"` is
- *     an invalid colour and silently paints nothing.
+ *   - `SourceGraph` and the demo's run territory paint into a 2D canvas;
+ *     `ctx.fillStyle = "var(--x)"` is an invalid colour and paints nothing.
  *   - `opengraph-image.tsx` renders through Satori, which implements a subset
  *     of CSS and does not include custom properties.
- *   - SVG presentation attributes (`fill={ACCENT}`) take a colour value, not a
+ *   - SVG presentation attributes (`fill={PENCIL}`) take a colour value, not a
  *     CSS declaration, so `var()` is not valid there either.
- * A component that only sets ordinary CSS may still use `var(--color-*)`; this
- * module is what the other three surfaces share with it.
+ * A component that only sets ordinary CSS should use `var(--color-*)`.
  *
- * Before this existed, ACCENT and INK were re-declared in eleven component
- * files and the ink RGB triple was retyped 156 times.
+ * A third copy lives where neither can reach: the SVG data URIs of the pencil
+ * marks in `globals.css` (`.mk-check` #2152cc, `.mk-cut` #b8291a, `.mk-signal`
+ * #ffe357) and the favicon in `lib/site.ts`. Change those with these.
+ *
+ * Palette law — one colour, one meaning, on every surface:
+ *   INK        set type; everything that is simply said
+ *   PENCIL     checked against a public source
+ *   GRAPHITE   inferred, not stated
+ *   CUT        could not be verified; a gap; an error
+ *   HIGHLIGHT  the one reason to call now (a fill, never text)
+ *   NONPHOTO   the layout board's grid (decoration only)
+ * Blue is never decoration and never a plain call to action.
  */
 
-/** Page ground. `--color-bg`. */
-export const BG = "#f3f2f2";
-/** Raised panel. `--color-surface`. */
-export const SURFACE = "#eae9e9";
-/** The barely-there panel used for framed figures. `--color-surface-soft`. */
-export const SURFACE_SOFT = "#f7f6f6";
-/** Body ink. `--color-text`. */
-export const INK = "#201e1d";
+/** Paper: warm cream ground. `--color-bg`. */
+export const BG = "#fbfbf9";
+/** The layout board behind product figures: pale seafoam. `--color-surface`. */
+export const SURFACE = "#f2f7f5";
+/** The barely-there panel for a framed figure. `--color-surface-soft`. */
+export const SURFACE_SOFT = "#f7faf9";
+/** Deep Seaglass ink / pine ink. 16.4:1 on BG. `--color-text`. */
+export const INK = "#112824";
+/** Secondary text: deep forest sage. 9.8:1 on BG. `--color-ink-2`. */
+export const INK_2 = "#2d4842";
+/** Inferred claims and metadata: muted sea-pine. 5.6:1 on BG. `--color-graphite`. */
+export const GRAPHITE = "#54716b";
+
+/** Deep Seaglass: checked against a source. `--color-pencil`. */
+export const PENCIL = "#1a5048";
+/** Deep Seaglass pressed hard. `--color-pencil-deep`. */
+export const PENCIL_DEEP = "#10342e";
+/** Seafoam wash behind a verified row or claim. `--color-pencil-wash`. */
+export const PENCIL_WASH = "#e8f5f2";
+/** Stronger seafoam wash for selected rows. `--color-pencil-wash-strong`. */
+export const PENCIL_WASH_STRONG = "#d0ece6";
+/** Pale mint that reads on dark ink. `--color-pencil-on-ink`. */
+export const PENCIL_ON_INK = "#a0d8cc";
+/** Seaglass: verified state. `--color-ok`. */
+export const OK = "#3a8878";
+/** Could not be verified / gap / error: warm vermilion. `--color-cut`. */
+export const CUT = "#c83b2d";
+/** Pale wash behind a gap. `--color-cut-wash`. */
+export const CUT_WASH = "#fdf0ee";
+/** Aqua Green: luminous highlight. `--color-highlight`. */
+export const HIGHLIGHT = "#60c0ab";
+/** Pale Mint: layout grid. `--color-nonphoto`. */
+export const NONPHOTO = "#a0d8cc";
+/** Brand primary: Deep Seaglass. `--color-brand`. */
+export const BRAND = "#1a5048";
+
+/** Direct palette names */
+export const DEEP_SEAGLASS = "#1a5048";
+export const SEAGLASS = "#3a8878";
+export const AQUA_GREEN = "#60c0ab";
+export const PALE_MINT = "#a0d8cc";
+export const SEAFOAM = "#d8f0ec";
+export const CREAM = "#fbfbf9";
+export const CHROME_WARM = "#e8dfc8";
+export const CHROME_HIGHLIGHT = "#fff9ee";
 
 /**
- * The poster red. `--color-accent`.
- *
- * 3.76:1 on BG — that clears WCAG AA for large text (3:1) and FAILS it for
- * body text (4.5:1). Use it as a field, a rule or display type. For accent
- * text at body size use ACCENT_DEEP.
+ * Legacy aliases kept so older call sites resolve.
  */
-export const ACCENT = "#ec3013";
-/** Accent that is legible at body size: 6.41:1 on BG. `--color-accent-700`. */
-export const ACCENT_DEEP = "#ae1800";
-/** Faint accent wash for a highlighted row. `--color-accent-100`. */
-export const ACCENT_TINT = "#fff2ef";
-/** The stronger wash, for a selected row. `--color-accent-200`. */
-export const ACCENT_TINT_STRONG = "#ffe0d9";
-/**
- * Accent light enough to read ON ink, for the one reversed callout.
- * `--color-accent-400`. 7.9:1 on INK; do not use it on BG, where it is 1.9:1.
- */
-export const ACCENT_ON_INK = "#ff9783";
+/** `--color-accent`. Same as SEAGLASS. */
+export const ACCENT = "#3a8878";
+/** `--color-pencil-deep`. */
+export const ACCENT_DEEP = "#10342e";
+/** `--color-pencil-wash`. */
+export const ACCENT_TINT = "#e8f5f2";
+/** `--color-pencil-wash-strong`. */
+export const ACCENT_TINT_STRONG = "#d0ece6";
+/** `--color-pencil-on-ink`. */
+export const ACCENT_ON_INK = "#a0d8cc";
 
 /**
- * Ink at partial opacity — the site's rules, hairlines and muted type.
- *
- * The alpha values are deliberately NOT snapped to a scale: they were authored
- * per-site in the prototypes and rounding them would change what renders. What
- * this removes is the retyped RGB triple, not the designer's choice of alpha.
+ * Ink at partial opacity — rules, hairlines and quiet marks.
  */
 export function ink(alpha: number): string {
-  return `rgba(32, 30, 29, ${alpha})`;
+  return `rgba(17, 40, 36, ${alpha})`;
 }
 
-/**
- * The page ground at partial opacity — used for muted type ON the accent field,
- * where ink would disappear. Same rule as ink(): the triple lives here once, the
- * alphas stay exactly as the prototypes authored them.
- */
+/** Paper at partial opacity — type and rules ON an ink field. */
 export function bg(alpha: number): string {
-  return `rgba(243, 242, 242, ${alpha})`;
+  return `rgba(251, 251, 249, ${alpha})`;
 }
 
-/**
- * The poster red at partial opacity — the fading traversal edges SourceGraph
- * paints into its canvas, where var() is not a colour. Same rule as ink().
- */
+/** Seaglass accent at partial opacity. */
 export function accent(alpha: number): string {
-  return `rgba(236, 48, 19, ${alpha})`;
+  return `rgba(58, 136, 120, ${alpha})`;
+}
+
+/** Same as accent(). */
+export const pencil = accent;
+
+/** The warm vermilion cut pencil at partial opacity. */
+export function cut(alpha: number): string {
+  return `rgba(200, 59, 45, ${alpha})`;
 }

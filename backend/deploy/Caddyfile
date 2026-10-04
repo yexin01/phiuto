@@ -1,0 +1,131 @@
+# Caddy in front of hosted Phiuto — TLS and nothing clever (design spec §13).
+# PHIUTO_DOMAIN and PHIUTO_ACME_EMAIL arrive as container environment variables, set by
+# docker-compose.yml from deploy/.env.
+#
+# Deliberately absent, and why:
+#   log (site)      There is NO access log. Caddy writes one only where a site-level `log`
+#                   directive asks for it, and none does: request URLs and client IP addresses
+#                   are personal data. Do not add one without a retention decision.
+#   flush_interval  Caddy already flushes `Content-Type: text/event-stream` responses
+#                   immediately, which is what the run-progress stream (SSE) needs.
+#                   `flush_interval -1` would ALSO stop Caddy cancelling the upstream request
+#                   when the browser goes away, and the app relies on that disconnect to stop
+#                   polling. (https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+#   proxy timeouts  The reverse_proxy transport's read and write timeouts default to "no
+#                   timeout", and so does the server's write timeout — a run streams progress
+#                   for up to 45 minutes. Do not add a write timeout.
+#   encode          Compression in front of an event stream was not verified, so it is not used.
+{
+	# Used for the ACME account; the CA writes here when a certificate is in trouble.
+	email {$PHIUTO_ACME_EMAIL}
+
+	# No admin API. The configuration changes by editing this file and restarting the container.
+	admin off
+
+	# The runtime log (stderr -> `docker compose logs caddy`) is NOT the access log, but it is
+	# not free of personal data by default either: when a request fails inside Caddy (for
+	# example "no upstreams available" while the app restarts), the `http.log.error` entry
+	# carries the whole request — client IP, URI, headers. Seen on 2026-09-21 with this file's
+	# first version. These filters delete those fields and keep the message, status and time.
+	log default {
+		format filter {
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>uri delete
+			request>headers delete
+			wrap json
+		}
+	}
+
+	servers {
+		# HTTP/1.1 and HTTP/2 only: compose publishes 443/tcp, not 443/udp, so HTTP/3 must not
+		# be advertised.
+		protocols h1 h2
+
+		timeouts {
+			# Slow-header (slowloris) protection. Deliberately NO `write` and NO server-wide
+			# `read_body` timeout: the first would cut the progress stream, the second a slow document
+			# upload. A slow request BODY is bounded per route instead (`request_body` below).
+			read_header 30s
+		}
+	}
+}
+
+# The app sends the same HSTS header in hosted mode (spec §5.2). Setting it here as well covers
+# what Caddy answers by itself; `defer` makes it the single value on the wire instead of a
+# duplicate. includeSubDomains is safe for a dedicated host name such as app.example.com. If you
+# serve Phiuto from a bare apex domain, it also forces HTTPS on every other sub-domain of that
+# apex — decide that first.
+(phiuto_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		# Caddy names itself twice. Removing `Server` alone bought nothing: every proxied response
+		# also carried `Via: 1.x Caddy` (measured 2026-09-22 through this stack), so one response
+		# still told a scanner which proxy this is. Both go. Verified the same day against this
+		# pinned image with a two-container stand-in: with this line the proxied 200 carried neither
+		# header; with it deleted, the same request carried `Via: 1.0 Caddy`. `defer` is what makes
+		# it work — the header is removed after reverse_proxy has added it. Cosmetic hardening
+		# either way: it removes a hint, not an attack. Caddy's OWN errors (a 502 when the app is
+		# down) still carry `Server: Caddy`, which is what handle_errors below is for.
+		-Via
+		defer
+	}
+}
+
+# Automatic HTTPS: the certificate is obtained and renewed for this name, and port 80 only
+# redirects to https. The DNS A/AAAA record must already point at this host, and 80 + 443 must
+# be reachable from the internet, or issuance fails (and the CA rate-limits repeated failures).
+{$PHIUTO_DOMAIN} {
+	import phiuto_headers
+
+	# Public mode (the scout): no request body is larger than a website address and nothing is
+	# uploaded, so a body that has not arrived whole 10 s after its request did is cut here, before
+	# it can hold one of the app's places (audit, B1c review G1: a body dripped a byte at a time held
+	# a place for as long as its clock allowed; the app's own clock and its per-address cap are
+	# server.PUBLIC_JSON_BODY_* and server.IN_FLIGHT_PER_ADDRESS). Scoped by route, not the server-wide
+	# `read_body`, which cannot leave out the hosted product's document upload (PUT /api/documents,
+	# minutes on a slow uplink; the app keeps its own clocks there). Only methods that carry a body:
+	# a deadline set on a GET would cut the progress stream over HTTP/1.1. Measured 2026-09-29 against
+	# this pinned image with a stand-in upstream: a dripping POST or DELETE was cut at 10.0 s and its
+	# connection closed (Caddy answers a bare 200 with Connection: close); a dripping PUT to
+	# /api/documents was not; a 15 s event stream over HTTP/1.1 ran to its end. The server-wide
+	# `read_body 10s` cut the upload too, and left the stream alone.
+	@request_bodies {
+		method POST PUT PATCH DELETE
+		not path /api/documents
+	}
+	request_body @request_bodies {
+		read_timeout 10s
+	}
+
+	# Plain reverse proxy to the one app container. Caddy passes the client's Host header through
+	# unchanged — the app's host allow-list checks exactly that — and sets X-Forwarded-For and
+	# X-Forwarded-Proto, which uvicorn trusts only from the `edge` subnet (FORWARDED_ALLOW_IPS).
+	reverse_proxy app:8000 {
+		# /healthz is exempt from the app's host allow-list and returns only {"ok": true} (503 when
+		# the app cannot read its control database). While the upstream counts as down, Caddy
+		# answers 503 instead of proxying.
+		# 10 s, not Caddy's default 30 s: after the app restarts, Caddy keeps answering 503 until
+		# the next check passes, so the interval is the length of that window.
+		# health_fails 3, not Caddy's default 1: there is ONE upstream and nothing to fail over
+		# to, so marking it down buys no failover — it only turns every request, sign-in and
+		# progress-stream reconnect included, into a 503 until the next pass. The app is one
+		# Python process that also parses documents; one probe slower than 5 s must not do that.
+		# Three in a row (about 30 s) means it is really gone. One pass brings it back.
+		health_uri /healthz
+		health_interval 10s
+		health_timeout 5s
+		health_fails 3
+		health_passes 1
+	}
+
+	# Errors Caddy produces itself (502/503 while the app restarts) bypass the `header` block
+	# above — seen on 2026-09-21: a 503 went out without HSTS and with `Server: Caddy`. This
+	# gives them the same headers and a body that says nothing about the setup.
+	handle_errors {
+		import phiuto_headers
+		respond "{err.status_code} {err.status_text}"
+	}
+}

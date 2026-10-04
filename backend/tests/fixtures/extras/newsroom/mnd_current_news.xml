@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Reduced from the shape https://www.mynewsdesk.com/rss/current_news/<id> returned live on 2026-09-29
+     (served as application/xml; channel link = the newsroom; items with pubDate RFC 822, utm-tagged links,
+     dc:creator, enclosure). Newsroom, titles and ids are synthetic; the person is the placeholder. -->
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <atom:link rel="self" type="application/rss+xml" href="https://www.mynewsdesk.com/rss/current_news/424242"/>
+    <title>Acme Nordic - Current News</title>
+    <link>https://www.mynewsdesk.com/se/acme-nordic</link>
+    <description>Acme Nordic RSS - Press releases, News, and Blog Posts.</description>
+    <image>
+      <title>Acme Nordic - Current News</title>
+      <link>https://www.mynewsdesk.com/se/acme-nordic</link>
+      <url>https://mnd-assets.mynewsdesk.com/image/upload/logo-example</url>
+    </image>
+    <language>sv</language>
+    <ttl>15</ttl>
+<item>
+  <title>Acme Nordic tecknar avtal med Region Exempelstad</title>
+  <pubDate>Thu, 17 Sep 2026 14:03:46 +0000</pubDate>
+  <description>Anna Exempel, vd för Acme Nordic, kommenterar avtalet. Kontakt: person@example.com</description>
+  <guid>https://www.mynewsdesk.com/se/acme-nordic/pressreleases/acme-nordic-tecknar-avtal-med-region-exempelstad-3450857?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign=Subscription&amp;utm_content=current_news</guid>
+  <link>https://www.mynewsdesk.com/se/acme-nordic/pressreleases/acme-nordic-tecknar-avtal-med-region-exempelstad-3450857?utm_source=rss&amp;utm_medium=rss&amp;utm_campaign=Subscription&amp;utm_content=current_news</link>
+  <dc:creator>Anna Exempel</dc:creator>
+  <enclosure url="https://mnd-assets.mynewsdesk.com/image/upload/example" type="image/jpeg" length="0"/>
+</item>
+<item>
+  <title>Acme Nordic lanserar mätmodul för små verkstäder</title>
+  <pubDate>Wed, 08 Apr 2026 07:47:59 +0000</pubDate>
+  <description>Ny modul.</description>
+  <guid>https://www.mynewsdesk.com/se/acme-nordic/news/acme-nordic-lanserar-matmodul-508017?utm_source=rss&amp;utm_medium=rss</guid>
+  <link>https://www.mynewsdesk.com/se/acme-nordic/news/acme-nordic-lanserar-matmodul-508017?utm_source=rss&amp;utm_medium=rss</link>
+  <dc:creator>Acme Nordic (official)</dc:creator>
+</item>
+<item>
+  <title>Fem tips inför hösten</title>
+  <pubDate>Mon, 07 Sep 2026 07:00:00 +0000</pubDate>
+  <link>https://www.mynewsdesk.com/se/acme-nordic/blog_posts/fem-tips-infor-hosten-125736</link>
+</item>
+<item>
+  <title>Ett annat bolag lanserar något</title>
+  <pubDate>Mon, 07 Sep 2026 07:00:00 +0000</pubDate>
+  <link>https://www.mynewsdesk.com/se/ett-annat-bolag/pressreleases/lanserar-nagot-1</link>
+</item>
+<item>
+  <title>Presskontakt</title>
+  <pubDate>Mon, 07 Sep 2026 07:00:00 +0000</pubDate>
+  <link>https://www.mynewsdesk.com/se/acme-nordic/contact_people/anna-exempel-1</link>
+</item>
+  </channel>
+</rss>

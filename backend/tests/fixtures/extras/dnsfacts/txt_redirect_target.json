@@ -1,0 +1,1 @@
+{"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"_hspf.nordlys.example.","type":16}],"Answer":[{"name":"_hspf.nordlys.example.","type":16,"TTL":1800,"data":"v=spf1 include:_hspf1.nordlys.example ip4:192.0.2.128/30 ip4:198.51.100.0/24 ip4:203.0.113.0/24 -all"}],"edns_client_subnet":"0.0.0.0/0","Comment":"Response from 192.0.2.53."}

@@ -1,14 +1,22 @@
 # CLAUDE.md — phiuto
 
-A **static two-page Next.js marketing site** in `frontend/`: `/` is the pitch, `/product` the
-detail. No backend, database, auth, API route, i18n or test suite — never write code or docs that
-imply one. `.claude/` is **partly shared**: the harness (`CLAUDE.md`, `hooks/`, `agents/`,
+A **static Next.js marketing site** in `frontend/` with **two public pages**: `/` is the pitch,
+`/product` the detail. There is also **one unlisted internal route**,
+`/internal/lead-engine-demo` — committed, prerendered and publicly reachable at its URL, but
+`robots: {index:false, follow:false}`, absent from `lib/site.ts`'s `routes` (so absent from
+`sitemap.ts`), and in neither the nav nor the footer. Treat "two-page site" as *two public pages
+plus that preview*: nothing links to it, and nothing may. The *site* has no backend, database,
+auth, API route, i18n or test suite — never write site code or docs that imply one. Beside it, `backend/` is a separate **lead engine** (Python, `uv`,
+SQLite, OpenAI) that the site never calls: a local single-key demo by default (ADR-0009) and, in
+`PHIUTO_MODE=hosted`, a product for external clients who bring their own OpenAI key (ADR-0011,
+`docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`). `.claude/` is **partly shared**: the harness (`CLAUDE.md`, `hooks/`, `agents/`,
 `commands/`, `skills/`, `hard-stop-paths.json`) is committed so the whole team gets it; runtime
 scratch (`logs/`, `agent-sessions/`, `worktrees/`, `.audit.log`, `settings*.json`, every
 `.*-approved` flag) stays machine-local and gitignored. `.gitignore` is the enforced list.
 
-**Authority.** `identity/00–14.md` (product + architecture; 12–14 are the backend plan, *not
-built*) · `docs/SUPPLY-CHAIN.md` (guard design, threat model, residual risk) · `README.md` (setup,
+**Authority.** `identity/00–14.md` (product + architecture; 12–14 are the hosted-backend plan —
+`backend/` is a deliberately reduced version of it, every departure recorded in `docs/adr/0009`
+and `0011`) · `docs/SUPPLY-CHAIN.md` (guard design, threat model, residual risk) · `README.md` (setup,
 scripts, Vercel). `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub: never cite it.**
 
 ## Standing constraints — non-negotiable
@@ -40,8 +48,12 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 bash tools/guard/guard.sh staged        # repo root, before any commit
 ```
 
-**There is no test suite — a green production build IS the gate.** Never report work done without
-it. Surgical edits only: fix the root cause, change nothing you were not asked to change.
+```bash
+cd backend && uv run pytest                  # only when backend/ changed — no key, no network
+```
+
+**The site has no test suite — a green production build IS its gate**; `backend/` does have one.
+Never report work done without the gate for whatever you touched. Surgical edits only: fix the root cause, change nothing you were not asked to change.
 
 ## Skills — `.claude/skills/`; a local skill beats a plugin skill
 

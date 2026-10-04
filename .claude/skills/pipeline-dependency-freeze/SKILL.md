@@ -41,8 +41,8 @@ mention it after.
 ## The ladder — stop at the first rung that works
 
 **1. Plain CSS in `frontend/src/app/globals.css`.** Tokens live on `:root`; `@keyframes
-phiuto-marquee / phiuto-rise / phiuto-grow / phiuto-caret` and the `.btn` / `.btn-accent` /
-`.row-hover` interaction classes are already there, with a `@media (prefers-reduced-motion:
+phiuto-rise / phiuto-caret` and the `mk-draw` / `mk-write` / `mk-stroke` / `mk-stamp` pencil-mark
+keyframes, plus the `.btn` / `.btn-ink` / `.chip` / `.tab` / `.row-hover` interaction classes, are already there, with a `@media (prefers-reduced-motion:
 reduce)` block and hover behind `@media (hover: hover) and (pointer: fine)`. This is the rung
 Tailwind, a CSS-in-JS runtime, or an animation library would otherwise occupy.
 
@@ -50,17 +50,17 @@ Tailwind, a CSS-in-JS runtime, or an animation library would otherwise occupy.
 
 | File | Lines | What it does without a package |
 | --- | --- | --- |
-| `frontend/src/components/RevealController.tsx` | 111 | Site-wide staged scroll reveals: `IntersectionObserver` + `matchMedia` + `requestAnimationFrame`. This is AOS / framer-motion's job. |
+| `frontend/src/components/RevealController.tsx` | 111 | Draws the pencil marks of each `data-proof="scroll"` proof when it scrolls into view: `IntersectionObserver` + `MutationObserver` + `matchMedia`. This is AOS / framer-motion's job. |
 | `frontend/src/components/SourceGraph.tsx` | 358 | 130-node graph simulation on a raw `<canvas>`, union-find to keep one component, `devicePixelRatio` scaling, an `IntersectionObserver` that pauses it offscreen. This is d3 / three.js's job. |
 | `frontend/src/components/SystemArchitecture.tsx` | 444 | A stepped trace state machine plus inline `<svg>` icons authored in place. This is lucide-react + a state-machine library + a diagram library's job. |
 | `frontend/src/components/Nav.tsx` | 305 | `role="dialog" aria-modal="true"` menu with its own focus trap and Escape handling. This is Radix / Headless UI's job. |
-| `frontend/src/components/ResultStats.tsx` | 121 | Eased count-up on first view. This is react-countup's job. |
+| `frontend/src/components/Proof.tsx` | 230 | The checker's marks (underline, strike, highlighter, stamp, tick) as CSS background paths and SVG stroke-dash draw-on. This is an annotation / animation library's job. |
+| `frontend/src/components/Intro.tsx`, `ProcessFlow.tsx` | 340 / 420 | The entrance and the process stream: deterministic canvas particle systems (fixed-step sim, offscreen/hidden pause, settled frame for reduced motion) plus WAAPI for the logo flight. This is tsparticles / lottie / GSAP's job. |
 
-Number formatting is `toLocaleString("en-US")` (`ResultStats.tsx`), not a formatter package.
-`frontend/src/components/SourcesMarquee.tsx` renders both the scrolling and the still copy and lets
-CSS choose — no carousel library. **The constraint is demonstrably livable; this table is the proof.**
+Number formatting is `toLocaleString("en-US")`, not a formatter package. `SourcesMarquee.tsx` is a
+static sentence — no carousel library. **The constraint is demonstrably livable; this table is the proof.**
 
-**3. Next and Node built-ins already in the tree.** `next/font/google` loads Archivo (no font
+**3. Next and Node built-ins already in the tree.** `next/font/google` loads Literata and Schibsted Grotesk (no font
 package), `next/og`'s `ImageResponse` renders `frontend/src/app/opengraph-image.tsx` (no image
 library), `MetadataRoute` types `frontend/src/app/robots.ts` and `frontend/src/app/sitemap.ts` (no
 sitemap generator), `next/link` and `usePathname` cover routing.

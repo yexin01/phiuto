@@ -118,6 +118,13 @@ shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretsca
    no free fix except making the repo public** — which would also unlock GitHub's
    secret scanning and push protection at no cost. Worth weighing for a two-page
    marketing site with no secrets in the tree.
+   **Superseded 2026-09-29: do not make this repository public.** The tree now holds
+   the backend, its deployment files, draft legal documents and an internal audit
+   register (`docs/security/internal/`) that lists unfixed vulnerabilities. The
+   "no secrets in the tree" premise was about the site alone. If the site is ever
+   to be open source, split it into its own repository first. Also missing from this
+   document's scope: the Python side has no advisory feed and the backend suite is
+   not in CI (`docs/security/PROPOSALS-hard-stop.md` #1, #2).
 2. **Every control lives in the commit it guards.** `vercel.json`, `tools/guard/*`,
    `.github/workflows/*` and `SHA256SUMS` can all be edited in one push. The
    manifest catches a *silent* edit of one file; a commit that updates the guard
@@ -147,10 +154,12 @@ shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretsca
    the gitignored `.env.local`, obvious shapes are caught; a bare hex string is not.
 9. **Bundle host checking matches literals only.** Concatenation, base64 or
    charCode arithmetic defeats it. It is a tripwire for lazy payloads.
-10. **No Content-Security-Policy is deployed.** A CSP with `connect-src 'self'`
-    would blunt exfiltration from an injected payload; it is **not installed**.
-    Note it would be partial anyway: static prerendering forces
-    `script-src 'unsafe-inline'`, and top-level navigation, WebRTC and
+10. **The Content-Security-Policy is partial.** `frontend/next.config.ts` sends
+    one: scripts, styles, fonts and images load only from the site, and
+    `connect-src` names only the site and the scout's engine, which blunts
+    exfiltration by `fetch` or `EventSource` from an injected payload. But
+    static prerendering forces `script-src 'unsafe-inline'`, so an injected
+    inline script still runs, and top-level navigation, WebRTC and
     `window.open` are not covered by any CSP directive.
 11. **Scheduled workflows auto-disable after 60 days of repo inactivity** — the
     exact quiet period the weekly audit exists for. GitHub emails you once. The

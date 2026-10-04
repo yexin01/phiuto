@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 
-import { Kicker, Section } from "@/components/Section";
-import { ACCENT, BG, INK, SURFACE, ink } from "@/lib/tokens";
+import { Section } from "@/components/Section";
+import { CUT, GRAPHITE, INK, INK_2, PENCIL, ink } from "@/lib/tokens";
 
 import { BriefTurnBody, briefSummary, INITIAL_BRIEF, TURN_LABELS, type BriefState } from "./BriefTurnBody";
 import { ConversationsPanel } from "./ConversationsPanel";
@@ -18,6 +18,7 @@ import {
   runFindings,
   taskCompany,
   taskFor,
+  type PlanDef,
   type PlanKey,
 } from "./data";
 import { DealsPanel } from "./DealsPanel";
@@ -28,21 +29,663 @@ import { SequencePanel } from "./SequencePanel";
 import { TeamDetail } from "./TeamDetail";
 import { ToolsPanel } from "./ToolsPanel";
 import { TrackingPanel } from "./TrackingPanel";
-import { CAPS, CARD, DIVIDER, FieldLabel, HAIRLINE, MONO, StatTile } from "./ui";
-import { useRunTerritory } from "./useRunTerritory";
+import { CAPS, CARD, DIVIDER, FieldLabel, HAIRLINE, Illustrative, MONO, SR_ONLY, StateMark, StatTile, type StepState } from "./ui";
+import { RUN_DURATION_MS, useRunTerritory } from "./useRunTerritory";
 
 const LEAD_COUNT = 18;
 
+/** The run's illustrative wall time, which the eight-second animation stands for. */
+const WALL_SECONDS = 6 * 60 + 12;
+/** A feed line lands every 700ms of run time; the list keeps the newest seven. */
+const FEED_EVERY_MS = 700;
+const FEED_MAX = 7;
+
+/** An explicit `behavior` beats the CSS reduced-motion override, so read the preference here. */
 function scrollTo(ref: RefObject<HTMLDivElement | null>) {
-  ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  ref.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+}
+
+/* ── the page's type ──────────────────────────────────────────────────── */
+
+/** Stage rhythm: tighter than the marketing pages. This is a tool, not a pitch. */
+const STAGE_PAD = "clamp(64px, 8vw, 112px) var(--page-pad)";
+
+const H2: CSSProperties = {
+  fontSize: "clamp(28px, 3vw, 42px)",
+  fontWeight: 540,
+  lineHeight: 1.08,
+  letterSpacing: "-0.022em",
+  margin: 0,
+  maxWidth: "26ch",
+};
+
+/** The stage number, set beside its heading in the margin: graphite, tabular, small. */
+const NUMERAL: CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 15,
+  fontWeight: 650,
+  color: GRAPHITE,
+  fontVariantNumeric: "tabular-nums",
+};
+
+/** Set prose: the scout's proposals and findings are claims, so they are Literata. */
+const PROSE: CSSProperties = {
+  fontFamily: "var(--font-serif)",
+  fontSize: "clamp(18px, 1.45vw, 20px)",
+  lineHeight: 1.6,
+  color: INK,
+};
+
+/** A small sans heading inside a panel. */
+const PANEL_H3: CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 15,
+  fontWeight: 650,
+  lineHeight: 1.3,
+  letterSpacing: 0,
+  margin: 0,
+};
+
+/** Lands a smooth scroll below the sticky slug line instead of under it. */
+const ANCHOR: CSSProperties = { scrollMarginTop: "calc(var(--nav-h) + 20px)" };
+
+const KIND_LABEL: Record<string, string> = {
+  seed: "Seed",
+  filter: "Filter",
+  signal: "Signal",
+  merge: "Merge",
+  enrich: "Enrich",
+  score: "Score",
+  crosscheck: "Cross-check",
+  verify: "Verify",
+};
+
+/**
+ * One stage of the job. The heading carries a graphite numeral beside it
+ * (the stages are a real sequence); nothing sits above the heading.
+ */
+function Stage({
+  n,
+  title,
+  anchor,
+  id,
+  children,
+}: {
+  n?: number | undefined;
+  title: ReactNode;
+  anchor?: RefObject<HTMLDivElement | null> | undefined;
+  id?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <Section {...(id ? { id } : {})} padding={STAGE_PAD}>
+      <div ref={anchor} style={ANCHOR} />
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "2.4rem minmax(0, 1fr)",
+          alignItems: "baseline",
+          marginBottom: "clamp(26px, 3.2vw, 40px)",
+        }}
+      >
+        <span aria-hidden="true" style={NUMERAL}>
+          {n ?? ""}
+        </span>
+        <h2 style={H2}>{title}</h2>
+      </div>
+      {children}
+    </Section>
+  );
+}
+
+/* ── the journey ──────────────────────────────────────────────────────── */
+
+/**
+ * Where the job stands, in five steps. Not a control: nothing here is
+ * clickable, it only reports. Done steps carry an ink tick, the step in hand
+ * an ink ring, the rest wait in graphite.
+ */
+function Journey({ states }: { states: StepState[] }) {
+  const id = useId();
+  return (
+    <div>
+      <p id={id} style={{ ...CAPS, fontSize: 13.5, margin: "0 0 10px", maxWidth: "28ch" }}>
+        First contact to a qualified pipeline, in one place
+      </p>
+      <ol aria-labelledby={id} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {JOURNEY.map((label, i) => {
+          const s = states[i] ?? "queued";
+          return (
+            <li
+              key={label}
+              aria-current={s === "live" ? "step" : undefined}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "18px 1.3rem minmax(0, 1fr)",
+                alignItems: "center",
+                gap: 10,
+                minHeight: 40,
+                borderTop: i ? `1px solid ${HAIRLINE}` : undefined,
+              }}
+            >
+              <StateMark state={s} />
+              <span style={{ ...NUMERAL, fontSize: 13.5 }}>{i + 1}</span>
+              <span style={{ fontSize: 15, fontWeight: s === "live" ? 650 : 450, color: s === "queued" ? GRAPHITE : INK }}>
+                {label}
+                {s === "done" ? <span style={SR_ONLY}>, done</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/* ── the fleet, compact ───────────────────────────────────────────────── */
+
+function Leader() {
+  return (
+    <span
+      aria-hidden="true"
+      style={{ flex: 1, minWidth: 16, borderBottom: `1px dotted ${DIVIDER}`, transform: "translateY(-5px)" }}
+    />
+  );
+}
+
+/** The six functions as a ruled roster: name and headcount, what it does, the rule it keeps. */
+function FleetRoster() {
+  const total = FLEET.reduce((s, f) => s + f.n, 0);
+  return (
+    <div>
+      <p style={{ ...CAPS, fontSize: 13.5, margin: "0 0 10px" }}>The fleet, {total} agents</p>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0, borderTop: `1px solid ${DIVIDER}` }}>
+        {FLEET.map((f) => (
+          <li
+            key={f.key}
+            data-stack-sm
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 15rem) minmax(0, 1fr) minmax(0, 1fr)",
+              gap: "4px clamp(20px, 3vw, 44px)",
+              alignItems: "baseline",
+              padding: "15px 0",
+              borderBottom: `1px solid ${HAIRLINE}`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
+              <span style={{ fontFamily: "var(--font-serif)", fontSize: 18, fontWeight: 540, letterSpacing: "-0.01em" }}>{f.title}</span>
+              <Leader />
+              <span style={{ fontSize: 15, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{f.n}</span>
+            </div>
+            <p style={{ fontSize: 15, lineHeight: 1.5, color: INK_2, margin: 0 }}>{f.blurb}</p>
+            <p style={{ fontFamily: "var(--font-serif)", fontSize: 15.5, fontStyle: "italic", lineHeight: 1.5, color: INK, margin: 0 }}>
+              &ldquo;{f.rule}&rdquo;
+            </p>
+          </li>
+        ))}
+      </ul>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 16,
+          paddingTop: 12,
+          borderTop: `1px solid ${DIVIDER}`,
+          marginTop: -1,
+          fontSize: 14.5,
+          fontWeight: 650,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        <span>In all</span>
+        <span>{total}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ── the brief's index ────────────────────────────────────────────────── */
+
+/**
+ * The six turns of the brief, in order. A finished turn is a button that
+ * reopens it; the turn in hand is marked; the rest wait.
+ */
+function BriefIndex({
+  turn,
+  brief,
+  onReopen,
+}: {
+  turn: number;
+  brief: BriefState;
+  onReopen: (i: number) => void;
+}) {
+  return (
+    <ol aria-label="The six turns of the brief" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: `1px solid ${DIVIDER}` }}>
+      {TURN_LABELS.map((label, i) => {
+        const s: StepState = i < turn ? "done" : i === turn ? "live" : "queued";
+        const row: CSSProperties = {
+          display: "grid",
+          gridTemplateColumns: "18px minmax(0, 1fr) auto",
+          alignItems: "start",
+          columnGap: 10,
+          width: "100%",
+          minHeight: 48,
+          padding: "12px 6px 12px 2px",
+          textAlign: "left",
+          fontFamily: "var(--font-sans)",
+          color: INK,
+        };
+        const body = (
+          <>
+            <span style={{ paddingTop: 2 }}>
+              <StateMark state={s} />
+            </span>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 14.5, fontWeight: s === "queued" ? 450 : 650, color: s === "queued" ? GRAPHITE : INK }}>
+                {label}
+              </span>
+              {s === "done" ? (
+                <span
+                  style={{
+                    display: "block",
+                    fontSize: 13.5,
+                    lineHeight: 1.45,
+                    color: GRAPHITE,
+                    marginTop: 2,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {briefSummary(i, brief)}
+                </span>
+              ) : null}
+            </span>
+            {s === "done" ? (
+              <span
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 550,
+                  textDecoration: "underline",
+                  textDecorationColor: DIVIDER,
+                  textUnderlineOffset: "0.3em",
+                }}
+              >
+                Change
+              </span>
+            ) : s === "live" ? (
+              <span style={{ fontSize: 13.5, color: GRAPHITE }}>Now</span>
+            ) : (
+              <span />
+            )}
+          </>
+        );
+        return (
+          <li key={label} aria-current={s === "live" ? "step" : undefined} style={{ borderBottom: `1px solid ${HAIRLINE}` }}>
+            {s === "done" ? (
+              <button type="button" className="row-hover" onClick={() => onReopen(i)} style={{ ...row, border: 0, cursor: "pointer" }}>
+                {body}
+              </button>
+            ) : (
+              <div style={row}>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/* ── the run ──────────────────────────────────────────────────────────── */
+
+type FeedLine = { i: number; time: string; text: string };
+
+function clock(ms: number): string {
+  const s = Math.round((ms / RUN_DURATION_MS) * WALL_SECONDS);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /**
- * The Lead Engine internal demo: intro → brief → plan → run → leads →
- * outreach, one client component per stage, orchestrated here. Every
- * section below is gated behind the previous one's own action, so the page
- * grows as the visitor plays with it instead of loading fully assembled.
+ * The feed is derived from run time rather than kept by its own interval:
+ * it pauses when the run pauses, and a reduced-motion run lands on its last
+ * seven lines at once. Each line is seeded by its index, so it never changes
+ * once written.
  */
+function feedAt(plan: PlanDef, progress: number): FeedLine[] {
+  const count = progress <= 0 ? 0 : Math.floor((progress * RUN_DURATION_MS) / FEED_EVERY_MS) + 1;
+  const out: FeedLine[] = [];
+  for (let i = count - 1; i >= Math.max(0, count - FEED_MAX); i--) {
+    const node = plan.nodes[i % plan.nodes.length];
+    if (!node) continue;
+    const r = () => ((i * 7919 + 13) % 97) / 97;
+    out.push({ i, time: clock(i * FEED_EVERY_MS), text: taskFor(node.kind, node.source, taskCompany(i), r) });
+  }
+  return out;
+}
+
+/** The canvas's key, drawn as the canvas draws it. */
+function Key({ kind }: { kind: "probed" | "hit" | "dead" | "open" | "scout" }) {
+  return (
+    <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true" style={{ flex: "none" }}>
+      {kind === "probed" ? (
+        <rect x={4} y={4} width={4} height={4} fill={INK} />
+      ) : kind === "hit" ? (
+        <rect x={2.5} y={2.5} width={7} height={7} fill={PENCIL} />
+      ) : kind === "dead" ? (
+        <path d="M3 3L9 9M9 3L3 9" stroke={CUT} strokeWidth={1.5} />
+      ) : kind === "open" ? (
+        <rect x={3.5} y={3.5} width={5} height={5} fill="none" stroke={ink(0.5)} strokeWidth={1} />
+      ) : (
+        <>
+          <circle cx={6} cy={6} r={4.6} fill="none" stroke={INK} strokeWidth={1.5} />
+          <circle cx={6} cy={6} r={1.4} fill={INK} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * The run, on the board: the territory on a sheet with its counters and key,
+ * then the squad and the live feed as two sheets beside it. Stats reach this
+ * component at ~10Hz and stop here; the stages above and below do not
+ * re-render with them.
+ */
+function RunBoard({
+  plan,
+  running,
+  runDone,
+  minConf,
+  onDone,
+  onSeeLeads,
+}: {
+  plan: PlanDef;
+  running: boolean;
+  runDone: boolean;
+  minConf: number;
+  onDone: () => void;
+  onSeeLeads: () => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stats = useRunTerritory(canvasRef, running, LEAD_COUNT, onDone);
+  const squadId = useId();
+  const feedId = useId();
+  const notesId = useId();
+
+  const pct = Math.round(stats.progress * 100);
+  const seen = Math.round(stats.probed * 20.3);
+  const qualified = runDone ? LEAD_COUNT : Math.round(stats.progress * LEAD_COUNT * 0.7);
+  const feed = useMemo(() => feedAt(plan, stats.progress), [plan, stats.progress]);
+  const pad = "clamp(16px, 2vw, 24px)";
+  const gap = "clamp(12px, 1.6vw, 20px)";
+
+  const counters: { label: string; value: string; key?: "probed" | "hit" | "dead" }[] = [
+    { label: "Companies seen", value: seen.toLocaleString("en-US"), key: "probed" },
+    { label: "Live signals", value: String(stats.hits), key: "hit" },
+    { label: "Dead ends", value: String(stats.dead), key: "dead" },
+    { label: "Qualified", value: String(qualified) },
+  ];
+
+  return (
+    <>
+      <div className="board" style={{ padding: gap, borderRadius: 2 }}>
+        <div className="sheet" style={{ borderRadius: 2, overflow: "hidden" }}>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 12px", padding: `14px ${pad}` }}>
+            <StateMark state={runDone ? "done" : "live"} />
+            <span style={{ fontSize: 15, fontWeight: 650 }}>{runDone ? "All 100 agents reported back" : "Live"}</span>
+            {runDone ? null : <span style={{ fontSize: 15, color: INK_2 }}>5 scouts on 140 sources</span>}
+            <span style={{ marginLeft: "auto", fontSize: 14, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{pct}%</span>
+          </div>
+          <div aria-hidden="true" style={{ height: 2, background: HAIRLINE, overflow: "hidden" }}>
+            <div
+              style={{
+                height: "100%",
+                width: "100%",
+                background: INK,
+                transformOrigin: "0 50%",
+                transform: `scaleX(${pct / 100})`,
+                transition: "transform 120ms linear",
+              }}
+            />
+          </div>
+          <canvas
+            ref={canvasRef}
+            role="img"
+            aria-label={`Simulated agent run: ${stats.hits} hits and ${stats.dead} dead ends across ${stats.probed} probed sources.`}
+            style={{ display: "block", width: "100%", height: "min(46vh, 380px)" }}
+          />
+          <div style={{ display: "flex", flexWrap: "wrap", borderTop: `1px solid ${HAIRLINE}`, marginLeft: -1 }}>
+            {counters.map((c) => (
+              <div key={c.label} style={{ flex: "1 1 120px", borderLeft: `1px solid ${HAIRLINE}`, padding: `14px ${pad} 16px` }}>
+                <div style={{ ...CAPS, display: "flex", alignItems: "center", gap: 7 }}>
+                  {c.key ? <Key kind={c.key} /> : null}
+                  {c.label}
+                </div>
+                <div
+                  data-num
+                  style={{
+                    fontFamily: "var(--font-serif)",
+                    fontSize: 28,
+                    fontWeight: 480,
+                    lineHeight: 1.15,
+                    letterSpacing: "-0.012em",
+                    fontVariantNumeric: "tabular-nums lining-nums",
+                    marginTop: 4,
+                  }}
+                >
+                  {c.value}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "6px 18px",
+              padding: `10px ${pad}`,
+              borderTop: `1px solid ${HAIRLINE}`,
+              fontSize: 12.5,
+              color: GRAPHITE,
+            }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Key kind="open" /> Not probed yet
+            </span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Key kind="scout" /> Scout
+            </span>
+            <span style={{ marginLeft: "auto" }}>
+              <Illustrative />
+            </span>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap, marginTop: gap }}>
+          <section aria-labelledby={squadId} className="sheet" style={{ flex: "1 1 320px", minWidth: 0, borderRadius: 2, padding: pad }}>
+            <h3 id={squadId} style={{ ...PANEL_H3, marginBottom: 10 }}>
+              The squad, in order
+            </h3>
+            <ol style={{ listStyle: "none", margin: 0, padding: 0, borderTop: `1px solid ${HAIRLINE}` }}>
+              {plan.nodes.map((n, i) => {
+                const len = plan.nodes.length;
+                const local = Math.min(1, Math.max(0, (stats.progress - i / len) * len));
+                const state: StepState = runDone || local >= 1 ? "done" : local > 0 ? "live" : "queued";
+                return (
+                  <li
+                    key={n.title}
+                    style={{
+                      position: "relative",
+                      display: "grid",
+                      gridTemplateColumns: "1.3rem 18px minmax(0, 1fr) auto",
+                      alignItems: "center",
+                      columnGap: 10,
+                      minHeight: 50,
+                      padding: "8px 0",
+                      borderBottom: `1px solid ${HAIRLINE}`,
+                    }}
+                  >
+                    <span style={{ ...NUMERAL, fontSize: 13 }}>{i + 1}</span>
+                    <StateMark state={state} />
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 14.5, fontWeight: 600, lineHeight: 1.3, color: state === "queued" ? INK_2 : INK }}>
+                        {n.title}
+                      </span>
+                      <span style={{ display: "block", fontSize: 12.5, lineHeight: 1.35, color: GRAPHITE, marginTop: 1 }}>{n.source}</span>
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: state === "live" ? 650 : 450,
+                        color: state === "live" ? INK : state === "done" ? INK_2 : GRAPHITE,
+                      }}
+                    >
+                      {state === "done" ? "Complete" : state === "live" ? "Working" : "Queued"}
+                    </span>
+                    {state === "live" ? (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          bottom: -1,
+                          height: 2,
+                          width: "100%",
+                          background: INK,
+                          transformOrigin: "0 50%",
+                          transform: `scaleX(${local})`,
+                          transition: "transform 120ms linear",
+                        }}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          <section aria-labelledby={feedId} className="sheet" style={{ flex: "1.25 1 320px", minWidth: 0, borderRadius: 2, padding: pad }}>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
+              <h3 id={feedId} style={PANEL_H3}>
+                Live feed
+              </h3>
+              <span style={CAPS}>Newest first</span>
+            </div>
+            <ol style={{ listStyle: "none", margin: 0, padding: 0, borderTop: `1px solid ${HAIRLINE}`, minHeight: FEED_MAX * 38 }}>
+              {feed.length === 0 ? (
+                <li style={{ padding: "11px 0", fontSize: 14, color: GRAPHITE }}>Waiting for deployment</li>
+              ) : (
+                feed.map((line, k) => (
+                  <li
+                    key={line.i}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "2.8rem minmax(0, 1fr)",
+                      alignItems: "baseline",
+                      columnGap: 12,
+                      padding: "8px 0",
+                      borderBottom: `1px solid ${HAIRLINE}`,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, color: GRAPHITE, fontVariantNumeric: "tabular-nums" }}>{line.time}</span>
+                    <span style={{ fontSize: 14, lineHeight: 1.45, color: k === 0 ? INK : INK_2 }}>{line.text}</span>
+                  </li>
+                ))
+              )}
+            </ol>
+          </section>
+        </div>
+      </div>
+
+      <p aria-live="polite" style={SR_ONLY}>
+        {runDone ? `Run complete. ${LEAD_COUNT} leads qualified.` : ""}
+      </p>
+
+      {runDone && (
+        <div
+          data-margin
+          data-proof="scroll"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr) minmax(260px, 380px)",
+            gap: "40px clamp(28px, 4vw, 56px)",
+            alignItems: "start",
+            marginTop: "clamp(40px, 5vw, 64px)",
+          }}
+        >
+          <div>
+            <h3 style={{ ...PANEL_H3, color: INK_2, marginBottom: 10 }}>What the run found</h3>
+            <p style={{ ...PROSE, fontSize: "clamp(19px, 1.6vw, 22px)", margin: "0 0 24px", maxWidth: "58ch" }}>
+              Scanned roughly {seen.toLocaleString("en-US")} Nordic software companies and could stand behind {LEAD_COUNT} of
+              them. Several are company-only because a human could not be confirmed above your {minConf}% floor.
+            </p>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-end",
+                gap: "18px clamp(24px, 3.4vw, 44px)",
+                padding: "16px 0 18px",
+                borderTop: `1px solid ${HAIRLINE}`,
+                borderBottom: `1px solid ${HAIRLINE}`,
+                marginBottom: 28,
+              }}
+            >
+              <StatTile label="Wall time" value="6m 12s" />
+              <StatTile label="Cost" value="€94" />
+              <StatTile label="Per qualified lead" value="€1.88" />
+              <span style={{ marginLeft: "auto" }}>
+                <Illustrative />
+              </span>
+            </div>
+            <button type="button" className="btn btn-ink" onClick={onSeeLeads}>
+              See the {LEAD_COUNT} leads
+            </button>
+          </div>
+
+          <aside aria-labelledby={notesId} style={{ borderLeft: `1px solid ${HAIRLINE}`, paddingLeft: "clamp(20px, 2.4vw, 32px)" }}>
+            <h3 id={notesId} style={{ ...PANEL_H3, color: INK_2, marginBottom: 12 }}>
+              Honest notes
+            </h3>
+            <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 12 }}>
+              {runFindings(LEAD_COUNT).map((f, i) => (
+                <li
+                  key={i}
+                  className="note mk-note"
+                  data-kind="infer"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1.7em minmax(0, 1fr)",
+                    fontSize: 14,
+                    ["--mk-delay" as string]: `${200 + i * 260}ms`,
+                  } as CSSProperties}
+                >
+                  <span className="note-n">{i + 1}</span>
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ol>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ── the demo ─────────────────────────────────────────────────────────── */
+
+/**
+ * The Lead Engine internal demo: intro, brief, plan, run, leads, outreach
+ * and the loop after it, one client component per stage, orchestrated here.
+ * Every stage is gated behind the previous one's own action, so the page
+ * grows as the visitor works through it instead of loading fully assembled.
+ */
+/** The shape chips are titled ("Series A–C", "Runs microservices"); inside a sentence they are lower case. */
+const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 export function LeadEngineDemo() {
   const teamRef = useRef<HTMLDivElement>(null);
   const briefRef = useRef<HTMLDivElement>(null);
@@ -55,7 +698,7 @@ export function LeadEngineDemo() {
   const convRef = useRef<HTMLDivElement>(null);
   const dealsRef = useRef<HTMLDivElement>(null);
   const introRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const planGroupId = useId();
 
   const [briefStarted, setBriefStarted] = useState(false);
   const [turn, setTurn] = useState(0);
@@ -68,7 +711,6 @@ export function LeadEngineDemo() {
 
   const [running, setRunning] = useState(false);
   const [runDone, setRunDone] = useState(false);
-  const [logLines, setLogLines] = useState<string[]>([]);
 
   const [leadsReady, setLeadsReady] = useState(false);
   const leads = useMemo(() => buildLeads(LEAD_COUNT), []);
@@ -82,29 +724,6 @@ export function LeadEngineDemo() {
 
   const plan = planByKey(planKey);
   const briefDone = turn >= 6;
-
-  const stats = useRunTerritory(canvasRef, running, LEAD_COUNT, () => {
-    setRunning(false);
-    setRunDone(true);
-  });
-
-  useEffect(() => {
-    if (!running) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setLogLines(plan.nodes.slice(0, 6).map((n, i) => taskFor(n.kind, n.source, taskCompany(i), () => 0.5)));
-      return;
-    }
-    let i = 0;
-    const id = setInterval(() => {
-      const node = plan.nodes[i % plan.nodes.length];
-      if (node) {
-        const line = taskFor(node.kind, node.source, taskCompany(i), Math.random);
-        setLogLines((prev) => [line, ...prev].slice(0, 7));
-      }
-      i++;
-    }, 700);
-    return () => clearInterval(id);
-  }, [running, plan]);
 
   useEffect(() => {
     if (briefDone) setPlanReady(true);
@@ -130,11 +749,18 @@ export function LeadEngineDemo() {
     setTurnExpanded(false);
     requestAnimationFrame(() => scrollTo(planRef));
   };
+  const reopenTurn = (i: number) => {
+    setTurn(i);
+    setTurnExpanded(true);
+  };
   const runIt = () => {
     setRunDone(false);
-    setLogLines([]);
     setRunning(true);
     requestAnimationFrame(() => scrollTo(runRef));
+  };
+  const finishRun = () => {
+    setRunning(false);
+    setRunDone(true);
   };
   const seeLeads = () => {
     setLeadsReady(true);
@@ -173,528 +799,425 @@ export function LeadEngineDemo() {
 
   const namedFirst = leads.find((l) => l.namedContact)?.id ?? leads[0]?.id ?? "";
 
+  // Where the job stands. There is always one step in hand until the sends go out.
+  const journey: StepState[] = [
+    briefDone ? "done" : "live",
+    running || runDone ? "done" : planReady ? "live" : "queued",
+    runDone ? "done" : running ? "live" : "queued",
+    outreachLeadId !== null ? "done" : runDone ? "live" : "queued",
+    sent ? "done" : outreachLeadId !== null ? "live" : "queued",
+  ];
+
+  const planTitle =
+    plan.key === "lateral"
+      ? "I would ignore the obvious signals and hunt public pain."
+      : plan.key === "safe"
+        ? "I would stay tight to the shape that already closed for you."
+        : "I would run two signal branches in parallel, then check the stack.";
+
+  const sources = 9 + brief.geos.length;
+
   return (
     <>
-      {/* ── banner ─────────────────────────────────────────────────────── */}
-      <Section rule={false} padding="20px clamp(20px,4.5vw,32px) 0">
-        <div
+      {/* ── the notice ─────────────────────────────────────────────────── */}
+      <div role="note" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>
+        <p
           style={{
-            border: `1px solid ${ACCENT}`,
-            background: "var(--color-accent-100)",
-            color: ACCENT,
-            padding: "12px 16px",
+            maxWidth: "var(--page-max)",
+            margin: "0 auto",
+            padding: "12px var(--page-pad)",
             fontSize: 13.5,
-            fontWeight: 700,
             lineHeight: 1.5,
+            color: GRAPHITE,
           }}
         >
-          Internal preview — not linked from the site, not indexed. This walks through the Lead
-          Engine concept with scripted animation and mocked data; nothing here runs a real search
-          or sends a real message.
-        </div>
-      </Section>
+          <span style={{ color: INK, fontWeight: 650 }}>Internal preview.</span> Not linked from the site, not indexed. This
+          walks through the Lead Engine concept with scripted animation and mocked data; nothing here runs a real search or
+          sends a real message.
+        </p>
+      </div>
 
       {/* ── intro ──────────────────────────────────────────────────────── */}
-      <Section rule={false}>
-        <div ref={introRef} />
-        <Kicker reveal="0">Internal demo · lead engine</Kicker>
-        <h1 data-reveal="1" style={{ fontSize: "clamp(32px,4.6vw,54px)", letterSpacing: "-0.02em", margin: "0 0 20px", maxWidth: 900 }}>
-          I&#39;m Phiuto. Your GTM team, <span style={{ color: ACCENT }}>already staffed.</span>
-        </h1>
-        <p data-reveal="2" style={{ fontSize: 17, lineHeight: 1.6, color: ink(0.78), maxWidth: 680, margin: "0 0 32px" }}>
-          Behind me: a hundred agents in six functions — the GTM team you would hire if hiring
-          were instant. Research, SDR, sales engineering, RevOps, AE support, customer success.
-          Tell me your situation. We find the leads, and we show you the page every claim came
-          from.
-        </p>
-
-        <div data-reveal="3" style={{ marginBottom: 32 }}>
-          <FieldLabel>First contact to a qualified pipeline — one place</FieldLabel>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {JOURNEY.map((label, i) => (
-              <span
-                key={label}
-                style={{ fontSize: 12.5, fontWeight: 700, border: `1px solid ${ink(0.3)}`, padding: "7px 14px", color: i === 0 ? ACCENT : INK }}
-              >
-                {label}
-              </span>
-            ))}
+      <Section rule={false} padding="clamp(44px, 6vw, 88px) var(--page-pad) clamp(64px, 8vw, 112px)">
+        <div ref={introRef} style={ANCHOR} />
+        <div
+          data-margin
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr) minmax(240px, 320px)",
+            gap: "40px clamp(32px, 5vw, 72px)",
+            alignItems: "start",
+            marginBottom: "clamp(56px, 7vw, 88px)",
+          }}
+        >
+          <div>
+            <h1
+              style={{
+                fontSize: "var(--text-h1)",
+                fontWeight: 540,
+                lineHeight: 1.02,
+                letterSpacing: "-0.028em",
+                margin: "0 0 clamp(20px, 2.4vw, 28px)",
+                maxWidth: "20ch",
+              }}
+            >
+              I&#39;m Phiuto. Your GTM team, already staffed.
+            </h1>
+            <p
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontSize: "var(--text-lede)",
+                lineHeight: 1.55,
+                color: INK_2,
+                margin: 0,
+                maxWidth: "60ch",
+              }}
+            >
+              Behind me: a hundred agents in six functions — the GTM team you would hire if hiring were instant. Research,
+              SDR, sales engineering, RevOps, AE support, customer success. Tell me your situation. We find the leads, and
+              we show you the page every claim came from.
+            </p>
+            {!briefStarted && (
+              <div style={{ display: "flex", alignItems: "center", gap: "12px 20px", flexWrap: "wrap", marginTop: "clamp(28px, 3vw, 40px)" }}>
+                <button type="button" className="btn btn-ink" style={{ minHeight: 50, padding: "0 26px", fontSize: 16 }} onClick={startBrief}>
+                  Tell me your situation
+                </button>
+                <button type="button" className="btn btn-quiet" style={{ fontSize: 16 }} onClick={openTeam}>
+                  Meet the whole team
+                </button>
+              </div>
+            )}
           </div>
+          <aside
+            aria-label="Progress"
+            style={{ borderLeft: `1px solid ${HAIRLINE}`, paddingLeft: "clamp(20px, 2.4vw, 32px)", paddingTop: 6 }}
+          >
+            <Journey states={journey} />
+          </aside>
         </div>
 
-        <div data-reveal="4" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 8, marginBottom: 32 }}>
-          {FLEET.map((f) => (
-            <div key={f.key} style={{ border: `1px solid ${ink(0.3)}`, padding: "16px 17px" }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 14.5, fontWeight: 800 }}>{f.title}</span>
-                <span style={{ marginLeft: "auto", fontFamily: MONO, fontSize: 14, fontWeight: 700 }}>{f.n}</span>
-              </div>
-              <p style={{ fontSize: 12.5, lineHeight: 1.5, color: ink(0.72), margin: "0 0 10px", minHeight: 38 }}>{f.blurb}</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                {f.roles.map((r) => (
-                  <div key={r.role} style={{ display: "flex", gap: 8, fontSize: 11.5 }}>
-                    <span style={{ color: ink(0.72) }}>{r.role}</span>
-                    <span style={{ marginLeft: "auto", fontFamily: MONO, color: ink(0.55) }}>{r.n}</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ borderTop: `1px solid ${HAIRLINE}`, marginTop: 10, paddingTop: 8, fontSize: 11, lineHeight: 1.45, color: ink(0.62) }}>
-                {f.rule}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {!briefStarted && (
-          <div data-reveal="5" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-accent" style={{ fontSize: 15, padding: "13px 24px" }} onClick={startBrief}>
-              Tell me your situation →
-            </button>
-            <button type="button" className="btn btn-outline" style={{ fontSize: 14, padding: "12px 22px" }} onClick={openTeam}>
-              Meet the whole team
-            </button>
-          </div>
-        )}
+        <FleetRoster />
       </Section>
 
       {/* ── the team, expanded ─────────────────────────────────────────── */}
       {showTeam && (
-        <Section>
-          <div ref={teamRef} />
+        <Section padding={STAGE_PAD}>
+          <div ref={teamRef} style={ANCHOR} />
           <TeamDetail onClose={() => setShowTeam(false)} />
         </Section>
       )}
 
-      {/* ── the brief ──────────────────────────────────────────────────── */}
+      {/* ── 1 the brief ────────────────────────────────────────────────── */}
       {briefStarted && (
-        <Section id="brief">
-          <div ref={briefRef} />
-          <Kicker reveal="0">01 · the brief</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 28px", maxWidth: 760 }}>
-            Six things I&#39;d propose, and you accept, edit or argue with.
-          </h2>
-
-          {turn > 0 && (
-            <div style={{ marginBottom: 20, display: "flex", flexDirection: "column", gap: 6, maxWidth: 780 }}>
-              {TURN_LABELS.slice(0, turn).map((label, i) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => {
-                    setTurn(i);
-                    setTurnExpanded(true);
-                  }}
+        <Stage n={1} id="brief" anchor={briefRef} title="Six things I'd propose, and you accept, edit or argue with.">
+          {!briefDone ? (
+            <div
+              data-margin
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(240px, 320px)",
+                gap: "36px clamp(28px, 4vw, 56px)",
+                alignItems: "start",
+              }}
+            >
+              <div style={CARD}>
+                <div
                   style={{
-                    textAlign: "left",
-                    cursor: "pointer",
-                    border: `1px solid ${HAIRLINE}`,
-                    background: BG,
-                    padding: "10px 14px",
+                    display: "flex",
+                    alignItems: "baseline",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    marginBottom: 18,
+                  }}
+                >
+                  <span style={CAPS}>{TURN_LABELS[turn]}</span>
+                  <span style={{ ...CAPS, fontVariantNumeric: "tabular-nums" }}>{turn + 1} of 6</span>
+                </div>
+                <div key={turn} data-proof="scroll">
+                  <BriefTurnBody turn={turn} brief={brief} setBrief={setBrief} expanded={turnExpanded} usedSample={usedSample} />
+                </div>
+                <div
+                  style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: 10,
+                    gap: "12px 16px",
+                    flexWrap: "wrap",
+                    marginTop: 28,
+                    paddingTop: 20,
+                    borderTop: `1px solid ${HAIRLINE}`,
                   }}
                 >
-                  <span
-                    style={{
-                      width: 16,
-                      height: 16,
-                      flex: "none",
-                      background: INK,
-                      color: BG,
-                      fontSize: 10,
-                      fontWeight: 800,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    ✓
-                  </span>
-                  <span style={{ ...CAPS, fontSize: 10.5, width: 110, flex: "none" }}>{label}</span>
-                  <span style={{ fontSize: 12.5, color: ink(0.65), minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {briefSummary(i, brief)}
-                  </span>
-                  <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 700, color: ink(0.5) }}>Change</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!briefDone && (
-            <div style={{ ...CARD, maxWidth: 780 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-                <span style={{ ...CAPS, color: ACCENT }}>Phiuto · {turn + 1} of 6</span>
-              </div>
-              <BriefTurnBody turn={turn} brief={brief} setBrief={setBrief} expanded={turnExpanded} usedSample={usedSample} />
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 20 }}>
-                <button type="button" className="btn btn-accent" style={{ fontSize: 14, padding: "12px 22px" }} onClick={acceptTurn}>
-                  {turn === 0 ? (brief.url ? "That's it — read it" : "Read it") : "Accept and continue"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ fontSize: 13.5, padding: "11px 18px" }}
-                  onClick={() => setTurnExpanded((v) => !v)}
-                >
-                  {turnExpanded ? "Hide the details" : "Adjust"}
-                </button>
-                {turn === 0 && (
-                  <button
-                    type="button"
-                    onClick={fillSample}
-                    style={{ background: "transparent", border: 0, fontSize: 12.5, fontWeight: 700, color: ink(0.55), cursor: "pointer" }}
-                  >
-                    ★ Use the sample company
+                  <button type="button" className="btn btn-ink" onClick={acceptTurn}>
+                    {turn === 0 ? (brief.url ? "That's it, read it" : "Read it") : "Accept and continue"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={decideRest}
-                  style={{ marginLeft: "auto", background: "transparent", border: `1px solid ${ink(0.3)}`, fontSize: 12.5, fontWeight: 700, padding: "10px 14px", cursor: "pointer" }}
-                >
-                  Let Phiuto decide the rest →
-                </button>
+                  {turn > 0 && (
+                    <button type="button" className="btn btn-outline" aria-expanded={turnExpanded} onClick={() => setTurnExpanded((v) => !v)}>
+                      {turnExpanded ? "Hide the details" : "Adjust"}
+                    </button>
+                  )}
+                  {turn === 0 && (
+                    <button type="button" className="btn btn-quiet" onClick={fillSample}>
+                      Use the sample company
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-quiet" style={{ marginLeft: "auto" }} onClick={decideRest}>
+                    Let Phiuto decide the rest
+                  </button>
+                </div>
               </div>
+              <aside style={{ borderLeft: `1px solid ${HAIRLINE}`, paddingLeft: "clamp(20px, 2.4vw, 32px)" }}>
+                <BriefIndex turn={turn} brief={brief} onReopen={reopenTurn} />
+              </aside>
+            </div>
+          ) : (
+            <div style={{ maxWidth: 820 }}>
+              <BriefIndex turn={turn} brief={brief} onReopen={reopenTurn} />
+              <p style={{ fontSize: 14.5, lineHeight: 1.5, color: GRAPHITE, margin: "16px 0 0" }}>
+                Brief locked. Any of the six is still editable — click it above.
+              </p>
             </div>
           )}
-
-          {briefDone && (
-            <p style={{ fontSize: 14.5, color: ink(0.62), maxWidth: 700 }}>
-              Brief locked. Any of the six is still editable — click it above.
-            </p>
-          )}
-        </Section>
+        </Stage>
       )}
 
-      {/* ── the plan ───────────────────────────────────────────────────── */}
+      {/* ── 2 the plan ─────────────────────────────────────────────────── */}
       {planReady && (
-        <Section>
-          <div ref={planRef} />
-          <Kicker reveal="0">02 · the plan</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 20px", maxWidth: 760 }}>
-            {plan.key === "lateral"
-              ? "I would ignore the obvious signals and hunt public pain."
-              : plan.key === "safe"
-                ? "I would stay tight to the shape that already closed for you."
-                : "I would run two signal branches in parallel, then check the stack."}
-          </h2>
-          <p style={{ fontSize: 15.5, lineHeight: 1.65, color: ink(0.8), maxWidth: 680, marginBottom: 24 }}>
+        <Stage n={2} anchor={planRef} title={planTitle}>
+          <p style={{ ...PROSE, margin: "0 0 clamp(36px, 4.4vw, 56px)", maxWidth: "64ch" }}>
             Start from the {brief.geos.length || 4} Nordic registries and keep the{" "}
-            {brief.shapes.join(", ") || "shape you described"}. I merge the branches, detect who
-            already has a vendor, confirm a human at each survivor, and rank on{" "}
-            {brief.balance > 60 ? "freshness" : "fit"}. Anyone I cannot name, you get as a company
-            with a switchboard number — not as a guess.
+            {brief.shapes.map(lowerFirst).join(", ") || "shape you described"}. I merge the branches, detect who already has a vendor,
+            confirm a human at each survivor, and rank on {brief.balance > 60 ? "freshness" : "fit"}. Anyone I cannot name,
+            you get as a company with a switchboard number — not as a guess.
           </p>
 
-          <div style={{ display: "flex", gap: "clamp(18px,3vw,40px)", flexWrap: "wrap", marginBottom: 28 }}>
-            <StatTile label="Sources" value={String(9 + brief.geos.length)} />
-            <StatTile label="Expected leads" value={plan.est.replace("~", "")} tone="accent" />
-            <StatTile label="Run time" value="~6 min" />
-            <StatTile label="Cost" value={`€${12 + (9 + brief.geos.length) * 7}`} />
-          </div>
-
-          <FieldLabel>Or take a different angle</FieldLabel>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 8, marginBottom: 28 }}>
+          <FieldLabel id={planGroupId}>Or take a different angle</FieldLabel>
+          <div
+            role="group"
+            aria-labelledby={planGroupId}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))",
+              gap: "8px clamp(16px, 2.4vw, 32px)",
+              margin: "4px 0 clamp(40px, 5vw, 56px)",
+            }}
+          >
             {PLANS.map((p) => {
               const on = p.key === planKey;
               return (
                 <button
                   key={p.key}
                   type="button"
-                  onClick={() => setPlanKey(p.key)}
                   aria-pressed={on}
+                  className="row-hover"
+                  onClick={() => setPlanKey(p.key)}
                   style={{
-                    textAlign: "left",
-                    cursor: "pointer",
-                    border: `1px solid ${on ? INK : ink(0.25)}`,
-                    background: on ? INK : BG,
-                    color: on ? BG : INK,
-                    padding: 14,
                     display: "flex",
                     flexDirection: "column",
                     gap: 6,
+                    padding: "14px 6px 18px",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    border: 0,
+                    borderTop: `2px solid ${on ? INK : HAIRLINE}`,
+                    fontFamily: "var(--font-sans)",
+                    color: INK,
+                    transition: "border-color 200ms var(--ease-out)",
                   }}
                 >
-                  <span style={{ display: "flex", gap: 8 }}>
-                    <span style={{ ...CAPS, fontSize: 10, opacity: 0.7, color: on ? BG : undefined }}>{p.kicker}</span>
-                    <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, opacity: 0.75 }}>{p.est}</span>
+                  <span style={{ ...CAPS, display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 10,
+                        height: 10,
+                        flex: "none",
+                        borderRadius: 1,
+                        background: on ? INK : "transparent",
+                        boxShadow: on ? undefined : `inset 0 0 0 1.2px ${GRAPHITE}`,
+                      }}
+                    />
+                    {p.kicker}
+                    <span style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}>{p.est}</span>
                   </span>
-                  <span style={{ fontSize: 16, fontWeight: 800 }}>{p.name}</span>
-                  <span style={{ fontSize: 12, lineHeight: 1.5, opacity: 0.85 }}>{p.desc}</span>
+                  <span style={{ fontFamily: "var(--font-serif)", fontSize: 21, fontWeight: on ? 560 : 480, letterSpacing: "-0.012em", lineHeight: 1.2 }}>
+                    {p.name}
+                  </span>
+                  <span style={{ fontSize: 14, lineHeight: 1.5, color: INK_2 }}>{p.desc}</span>
                 </button>
               );
             })}
           </div>
 
-          <FieldLabel>This is the plan — an editable graph in the real product</FieldLabel>
-          <div
+          <FieldLabel>This is the plan. In the real product it is an editable graph.</FieldLabel>
+          <ol
             style={{
-              border: `1px solid ${DIVIDER}`,
-              borderLeft: 0,
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))",
-              marginBottom: 28,
+              listStyle: "none",
+              margin: "4px 0 clamp(40px, 5vw, 56px)",
+              padding: 0,
+              columns: "20rem 2",
+              columnGap: "clamp(24px, 4vw, 56px)",
+              borderTop: `1px solid ${DIVIDER}`,
             }}
           >
-            {plan.nodes.map((n) => (
-              <div key={n.title} style={{ padding: "14px 16px", borderLeft: `1px solid ${DIVIDER}`, borderTop: `1px solid ${DIVIDER}` }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                  <span style={{ width: 7, height: 7, background: n.kind === "signal" ? ACCENT : ink(0.5) }} />
-                  <span style={{ ...CAPS, fontSize: 9.5 }}>{n.kind}</span>
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{n.title}</div>
-                <div style={{ fontSize: 11, color: ink(0.55), marginTop: 4 }}>{n.source}</div>
-              </div>
+            {plan.nodes.map((n, i) => (
+              <li
+                key={n.title}
+                style={{
+                  breakInside: "avoid",
+                  display: "grid",
+                  gridTemplateColumns: "1.8rem minmax(0, 1fr)",
+                  columnGap: 8,
+                  padding: "12px 0",
+                  borderBottom: `1px solid ${HAIRLINE}`,
+                }}
+              >
+                <span style={{ ...NUMERAL, fontSize: 13.5, paddingTop: 1 }}>{i + 1}</span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{n.title}</span>
+                  <span style={{ display: "flex", flexWrap: "wrap", gap: "0 10px", fontSize: 13.5, lineHeight: 1.4, color: GRAPHITE, marginTop: 2 }}>
+                    <span style={{ fontWeight: 650 }}>{KIND_LABEL[n.kind] ?? n.kind}</span>
+                    <span>{n.source}</span>
+                  </span>
+                </span>
+              </li>
             ))}
-          </div>
+          </ol>
 
-          <button type="button" className="btn btn-accent" style={{ fontSize: 15, padding: "13px 26px" }} onClick={runIt}>
-            Run it →
-          </button>
-        </Section>
+          {/* The approval slip: the one marked point where spend begins. */}
+          <div className="board" style={{ padding: "clamp(12px, 1.6vw, 20px)", borderRadius: 2 }}>
+            <div
+              className="sheet"
+              style={{
+                borderRadius: 2,
+                padding: "clamp(18px, 2.4vw, 28px)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "flex-end",
+                gap: "24px clamp(24px, 4vw, 48px)",
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "20px clamp(24px, 3.4vw, 44px)" }}>
+                <StatTile label="Sources" value={String(sources)} />
+                <StatTile label="Expected leads" value={plan.est.replace("~", "")} tone="accent" />
+                <StatTile label="Run time" value="~6 min" />
+                <StatTile label="Cost" value={`€${12 + sources * 7}`} />
+              </div>
+              <button
+                type="button"
+                className="btn btn-ink"
+                style={{ marginLeft: "auto", minHeight: 50, padding: "0 28px", fontSize: 16 }}
+                onClick={runIt}
+                disabled={running}
+              >
+                Run it
+              </button>
+              <div style={{ flexBasis: "100%" }}>
+                <Illustrative>Illustrative estimate</Illustrative>
+              </div>
+            </div>
+          </div>
+        </Stage>
       )}
 
-      {/* ── the run ────────────────────────────────────────────────────── */}
+      {/* ── 3 the run ──────────────────────────────────────────────────── */}
       {(running || runDone) && (
-        <Section>
-          <div ref={runRef} />
-          <Kicker reveal="0">03 · the run</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 20px", maxWidth: 760 }}>
-            {runDone ? "Run complete." : "A hundred agents, working your graph."}
-          </h2>
-
-          <div style={{ border: `2px solid ${INK}`, background: INK, marginBottom: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "14px 18px", borderBottom: "1px solid rgba(243,242,242,0.16)" }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: 12.5, fontWeight: 700, color: BG }}>
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    background: ACCENT,
-                    display: "inline-block",
-                    animation: running ? "phiuto-caret 1.1s step-end infinite" : "none",
-                  }}
-                />
-                {runDone ? "All 100 agents reported back" : "Live · 5 scouts on 140 sources"}
-              </span>
-              <span style={{ marginLeft: "auto", fontFamily: MONO, fontSize: 12, color: "rgba(243,242,242,0.72)" }}>
-                {Math.round(stats.progress * 100)}%
-              </span>
-            </div>
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Simulated agent run: ${stats.hits} hits and ${stats.dead} dead ends across ${stats.probed} probed sources.`}
-              style={{ display: "block", width: "100%", height: "min(46vh,380px)" }}
-            />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", borderTop: "1px solid rgba(243,242,242,0.16)" }}>
-              <div style={{ padding: "13px 18px", borderRight: "1px solid rgba(243,242,242,0.12)" }}>
-                <div style={{ ...CAPS, color: "rgba(243,242,242,0.6)", fontSize: 10.5 }}>Companies seen</div>
-                <div style={{ fontFamily: MONO, fontSize: 19, color: BG, marginTop: 4 }}>
-                  {Math.round(stats.probed * 20.3).toLocaleString("en-US")}
-                </div>
-              </div>
-              <div style={{ padding: "13px 18px", borderRight: "1px solid rgba(243,242,242,0.12)" }}>
-                <div style={{ ...CAPS, color: "rgba(243,242,242,0.6)", fontSize: 10.5 }}>Live signals</div>
-                <div style={{ fontFamily: MONO, fontSize: 19, color: ACCENT, marginTop: 4 }}>{stats.hits}</div>
-              </div>
-              <div style={{ padding: "13px 18px" }}>
-                <div style={{ ...CAPS, color: "rgba(243,242,242,0.6)", fontSize: 10.5 }}>Qualified</div>
-                <div style={{ fontFamily: MONO, fontSize: 19, color: BG, marginTop: 4 }}>
-                  {runDone ? LEAD_COUNT : Math.round(stats.progress * LEAD_COUNT * 0.7)}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div data-cols style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 28 }}>
-            <div style={{ border: `1px solid ${ink(0.3)}`, padding: 18 }}>
-              <FieldLabel>The squad, in order</FieldLabel>
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                {plan.nodes.map((n, i) => {
-                  const band = plan.nodes.length ? i / plan.nodes.length : 0;
-                  const state = stats.progress > band + 1 / plan.nodes.length ? "done" : stats.progress > band ? "live" : "queued";
-                  return (
-                    <div key={n.title} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "8px 0", borderBottom: `1px solid ${HAIRLINE}` }}>
-                      <span style={{ width: 7, height: 7, flex: "none", borderRadius: "50%", background: state === "live" ? ACCENT : state === "done" ? INK : ink(0.25) }} />
-                      <span style={{ fontSize: 12.5, fontWeight: 700, width: "42%", flex: "none" }}>{n.title}</span>
-                      <span style={{ fontSize: 11, color: state === "live" ? ACCENT : ink(0.55) }}>
-                        {state === "done" ? "complete" : state === "live" ? "working…" : "queued"}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            <div style={{ border: `2px solid ${INK}`, background: INK, color: BG, padding: 18, minHeight: 190 }}>
-              <FieldLabel>
-                <span style={{ color: "rgba(243,242,242,0.62)" }}>Live feed</span>
-              </FieldLabel>
-              <div style={{ display: "flex", flexDirection: "column", gap: 7, fontFamily: MONO, fontSize: 11.5 }}>
-                {logLines.length === 0 && <span style={{ color: "rgba(243,242,242,0.45)" }}>waiting for deployment…</span>}
-                {logLines.map((line, i) => (
-                  <div key={i} style={{ color: "rgba(243,242,242,0.85)" }}>
-                    {line}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {runDone && (
-            <div data-cols style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <div style={{ border: `1px solid ${ink(0.3)}`, padding: 20 }}>
-                <FieldLabel>What the run found</FieldLabel>
-                <p style={{ fontSize: 14.5, lineHeight: 1.6, margin: "0 0 14px" }}>
-                  Scanned roughly {Math.round(stats.probed * 20.3).toLocaleString("en-US")} Nordic
-                  software companies and could stand behind {LEAD_COUNT} of them. Several are
-                  company-only because a human could not be confirmed above your {brief.minConf}%
-                  floor.
-                </p>
-                <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 12, fontWeight: 700, color: ink(0.6), borderTop: `1px solid ${HAIRLINE}`, paddingTop: 12 }}>
-                  <span>Wall time 6m 12s</span>
-                  <span>Cost €94</span>
-                  <span>Per qualified lead €1.88</span>
-                </div>
-                <button type="button" className="btn btn-accent" style={{ marginTop: 16, fontSize: 14, padding: "11px 20px" }} onClick={seeLeads}>
-                  See the {LEAD_COUNT} leads →
-                </button>
-              </div>
-              <div style={{ border: `1px solid ${ink(0.3)}`, padding: 20, background: SURFACE }}>
-                <FieldLabel>Honest notes</FieldLabel>
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {runFindings(LEAD_COUNT).map((f, i) => (
-                    <div key={i} style={{ display: "flex", gap: 8, fontSize: 13, lineHeight: 1.5, color: ink(0.85) }}>
-                      <span style={{ flex: "none", color: ACCENT, fontWeight: 700 }}>·</span>
-                      <span>{f}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </Section>
+        <Stage n={3} anchor={runRef} title={runDone ? "Run complete." : "A hundred agents, working your graph."}>
+          <RunBoard plan={plan} running={running} runDone={runDone} minConf={brief.minConf} onDone={finishRun} onSeeLeads={seeLeads} />
+        </Stage>
       )}
 
-      {/* ── leads ──────────────────────────────────────────────────────── */}
+      {/* ── 4 leads ────────────────────────────────────────────────────── */}
       {leadsReady && (
-        <Section>
-          <div ref={leadsRef} />
-          <Kicker reveal="0">04 · the leads</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            Sliced however you need them right now.
-          </h2>
-          <LeadsPanel key={focusLeadId ?? "default"} leads={leads} onDraft={draftForLead} {...(focusLeadId ? { initialSelectedId: focusLeadId } : {})} />
-          <p style={{ fontSize: 13, color: ink(0.5), margin: "16px 0 0" }}>
-            Illustrative leads, real structure — deterministic mock data, not a live search.
+        <Stage n={4} anchor={leadsRef} title="Sliced however you need them right now.">
+          <LeadsPanel
+            key={focusLeadId ?? "default"}
+            leads={leads}
+            onDraft={draftForLead}
+            {...(focusLeadId ? { initialSelectedId: focusLeadId } : {})}
+          />
+          <p style={{ fontSize: 13.5, lineHeight: 1.5, color: GRAPHITE, margin: "18px 0 0" }}>
+            Illustrative leads with real structure: deterministic mock data, not a live search.
           </p>
-        </Section>
+        </Stage>
       )}
 
-      {/* ── outreach ───────────────────────────────────────────────────── */}
+      {/* ── 5 outreach ─────────────────────────────────────────────────── */}
       {outreachLeadId !== null && (
-        <Section>
-          <div ref={outreachRef} />
-          <Kicker reveal="0">05 · reach out</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            Drafted from the evidence, not from a template.
-          </h2>
-          <OutreachPanel leads={leads} initialLeadId={outreachLeadId || namedFirst} />
+        <Stage n={5} anchor={outreachRef} title="Drafted from the evidence, not from a template.">
+          {/* Keyed by lead: a second "draft outreach" on another lead opens that lead, not the first. */}
+          <OutreachPanel key={outreachLeadId} leads={leads} initialLeadId={outreachLeadId || namedFirst} />
           {!sequenceReady && (
-            <button type="button" className="btn btn-accent" style={{ marginTop: 24, fontSize: 14, padding: "12px 22px" }} onClick={reviewQueue}>
-              Review the sending queue →
+            <button type="button" className="btn btn-ink" style={{ marginTop: 28 }} onClick={reviewQueue}>
+              Review the sending queue
             </button>
           )}
-        </Section>
+        </Stage>
       )}
 
-      {/* ── the sequence ───────────────────────────────────────────────── */}
+      {/* ── 6 the sequence ─────────────────────────────────────────────── */}
       {sequenceReady && (
-        <Section>
-          <div ref={sequenceRef} />
-          <Kicker reveal="0">06 · the sequence</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            Your sequence, your approval queue.
-          </h2>
+        <Stage n={6} anchor={sequenceRef} title="Your sequence, your approval queue.">
           <SequencePanel leads={leads} onSend={onSequenceSent} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── tracking ───────────────────────────────────────────────────── */}
+      {/* ── 7 win and keep ─────────────────────────────────────────────── */}
       {sent && (
-        <Section>
-          <div ref={trackRef} />
-          <Kicker reveal="0">07 · win & keep</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            What actually happened.
-          </h2>
+        <Stage n={7} anchor={trackRef} title="What actually happened.">
           <TrackingPanel leads={leads} onOpenLead={jumpToLead} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── conversations ──────────────────────────────────────────────── */}
+      {/* ── 8 conversations ────────────────────────────────────────────── */}
       {sent && (
-        <Section>
-          <div ref={convRef} />
-          <Kicker reveal="0">08 · conversations</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            The conversations you&#39;re in — each with the next move, and who suggested it.
-          </h2>
+        <Stage n={8} anchor={convRef} title="The conversations you're in — each with the next move, and who suggested it.">
           <ConversationsPanel leads={leads} onOpenLead={jumpToLead} onDeals={jumpToDeals} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── deals ──────────────────────────────────────────────────────── */}
+      {/* ── 9 deals ────────────────────────────────────────────────────── */}
       {sent && (
-        <Section>
-          <div ref={dealsRef} />
-          <Kicker reveal="0">09 · deals</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            Named with your stages, traced back to the signal.
-          </h2>
+        <Stage n={9} anchor={dealsRef} title="Named with your stages, traced back to the signal.">
           <DealsPanel leads={leads} onOpenLead={jumpToLead} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── customer success ───────────────────────────────────────────── */}
+      {/* ── 10 customer success ────────────────────────────────────────── */}
       {sent && (
-        <Section>
-          <Kicker reveal="0">10 · customer success</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            The same squads that found them now watch them.
-          </h2>
+        <Stage n={10} title="The same squads that found them now watch them.">
           <CustomerSuccessPanel onNextRun={jumpToTop} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── home dashboard ─────────────────────────────────────────────── */}
+      {/* ── 11 home ────────────────────────────────────────────────────── */}
       {sent && (
-        <Section>
-          <Kicker reveal="0">11 · home</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            What needs you today.
-          </h2>
+        <Stage n={11} title="What needs you today.">
           <HomePanel leads={leads} onOpenConversations={jumpToConversations} />
-        </Section>
+        </Stage>
       )}
 
-      {/* ── tools ──────────────────────────────────────────────────────── */}
+      {/* ── tools: alongside the funnel, not a step in it ──────────────── */}
       {runDone && (
-        <Section>
-          <Kicker reveal="0">12 · tools</Kicker>
-          <h2 data-reveal="1" style={{ fontSize: "clamp(26px,3.2vw,38px)", margin: "0 0 24px", maxWidth: 760 }}>
-            The small tools that run alongside the funnel.
-          </h2>
+        <Stage title="The small tools that run alongside the funnel.">
           <ToolsPanel leads={leads} onOpenLead={jumpToLead} />
-          <div style={{ marginTop: 28, background: SURFACE, border: `1px solid ${ink(0.25)}`, padding: "16px 18px", fontSize: 13.5, lineHeight: 1.55, color: ink(0.75) }}>
+          <p
+            style={{
+              margin: "clamp(44px, 5vw, 64px) 0 0",
+              paddingTop: 18,
+              borderTop: `1px solid ${HAIRLINE}`,
+              fontSize: 14,
+              lineHeight: 1.6,
+              color: GRAPHITE,
+              maxWidth: "76ch",
+            }}
+          >
             End of the internal preview. Every screen above ports the prototype at{" "}
-            <code style={{ fontFamily: MONO }}>repo-example/phiuto-pitch-deck</code> into this
-            site&#39;s design system — <code style={{ fontFamily: MONO }}>identity/12–14</code>{" "}
-            describe the real backend plan, and none of it is built yet.
-          </div>
-        </Section>
+            <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>repo-example/phiuto-pitch-deck</code> into
+            this site&#39;s design system. <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>identity/12–14</code>{" "}
+            describe the real backend plan; <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>backend/</code>{" "}
+            holds a reduced version of it, and this preview does not call it.
+          </p>
+        </Stage>
       )}
     </>
   );

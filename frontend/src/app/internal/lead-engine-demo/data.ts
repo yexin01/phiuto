@@ -8,6 +8,43 @@
  * calls a network — nothing on this page does.
  */
 
+import {
+  type CompositeIntent,
+  type IntentConvictionTier,
+  type WarmPathConnection,
+  type WarmPathVector,
+  type AccountSwarm,
+  type SwarmStep,
+  type SwarmChannel,
+  type DeliverabilityAuditResult,
+  type TerritoryMarketSize,
+  calculateCompositeIntent,
+  buildWarmPathGraph,
+  buildSwarmCadence,
+  auditDeliverability,
+  calculateTerritoryWhitespace,
+} from "./gtmIntelligence.ts";
+
+export {
+  calculateCompositeIntent,
+  buildWarmPathGraph,
+  buildSwarmCadence,
+  auditDeliverability,
+  calculateTerritoryWhitespace,
+};
+
+export type {
+  CompositeIntent,
+  IntentConvictionTier,
+  WarmPathConnection,
+  WarmPathVector,
+  AccountSwarm,
+  SwarmStep,
+  SwarmChannel,
+  DeliverabilityAuditResult,
+  TerritoryMarketSize,
+};
+
 /** One of the six functions the fleet is organised into. */
 export type FleetFunction = {
   key: string;
@@ -334,6 +371,115 @@ export type LeadSignal = {
   days: number;
   date: string;
   ago: string;
+  url?: string | undefined;
+  resourceLabel?: string | undefined;
+  verified?: boolean | undefined;
+};
+
+export type TechStackItem = {
+  name: string;
+  category: string;
+  status: string;
+  evidence: string;
+  url?: string | undefined;
+};
+
+export type WhyFactor = {
+  title: string;
+  detail: string;
+  metric?: string | undefined;
+  source: string;
+  url?: string | undefined;
+};
+
+export type WhyNotRisk = {
+  risk: string;
+  severity: "high" | "medium" | "low";
+  evidence: string;
+  counterStrategy: string;
+};
+
+export type LeadResources = {
+  websiteUrl: string;
+  careersUrl: string;
+  registryName: string;
+  registryOrgNr: string;
+  registryUrl: string;
+  statusPageUrl?: string | undefined;
+  githubRepoUrl?: string | undefined;
+  linkedinCompanyUrl?: string | undefined;
+};
+
+export type LeadContactResources = {
+  email: string;
+  linkedinUrl: string;
+  githubUrl?: string | undefined;
+  phone?: string | undefined;
+};
+
+export type SignalDecayStatus = "fresh" | "active" | "cooling";
+
+export type TimingWindow = {
+  detectedAt: string;
+  daysRemaining: number;
+  decayStatus: SignalDecayStatus;
+  triggerMilestone: string;
+  confidenceRetention: number;
+};
+
+export type CommitteeRoleCategory =
+  | "economic_buyer"
+  | "champion"
+  | "evaluator"
+  | "governance_gate";
+
+export type BuyingCommitteeMember = {
+  id: string;
+  roleCategory: CommitteeRoleCategory;
+  categoryLabel: string;
+  name: string;
+  title: string;
+  directEmail?: string | undefined;
+  linkedinUrl?: string | undefined;
+  githubUrl?: string | undefined;
+  phone?: string | undefined;
+  coreKpi: string;
+  personaHook: string;
+  primaryObjection: string;
+  counterNarrative: string;
+};
+
+export type MigrationFrictionLevel = "low" | "medium" | "high";
+
+export type DisplacementPlaybook = {
+  incumbentVendor: string;
+  incumbentCategory: "Legacy APM" | "Log Aggregator" | "Cloud Native" | "DIY In-House";
+  estimatedRenewalQuarter: string;
+  contractVulnerability: string;
+  frictionLevel: MigrationFrictionLevel;
+  wedgeStrategy: string;
+  coExistencePath: string;
+  technicalPayoff: string;
+};
+
+export type EconomicImpact = {
+  baselineAnnualApmSpendEur: number;
+  projectedSavingsEur: number;
+  projectedSavingsPercent: number;
+  paybackPeriodWeeks: number;
+  engineeringHeadcount: number;
+  estimatedMicroserviceCount: number;
+  calculationBasis: string;
+};
+
+export type DisqualificationAuditRecord = {
+  companyName: string;
+  domain: string;
+  disqualifiedAt: string;
+  failedCriterionId: string;
+  reasonCategory: "Non-Operating" | "Wrong Geo" | "Headcount Out of Bounds" | "No Detectable Cloud Stack";
+  verbatimEvidence: string;
+  sourceUrl: string;
 };
 
 export type Lead = {
@@ -364,7 +510,490 @@ export type Lead = {
   approachHeadline: string;
   approach: string[];
   opener: string;
+  // Enhanced insight & grounding fields:
+  signalCategory: "Hiring" | "Incidents" | "Funding" | "Tech stack" | "Leadership" | "Open source";
+  techStack: TechStackItem[];
+  whyFactors: WhyFactor[];
+  whyNotRisks: WhyNotRisk[];
+  resources: LeadResources;
+  contactResources?: LeadContactResources | undefined;
+  // Next-Gen Capabilities:
+  timingWindow: TimingWindow;
+  buyingCommittee: BuyingCommitteeMember[];
+  displacementPlaybook: DisplacementPlaybook;
+  economicImpact: EconomicImpact;
+  compositeIntent: CompositeIntent;
+  warmPath: WarmPathConnection[];
+  swarmCadence: AccountSwarm;
+  deliverability: DeliverabilityAuditResult;
 };
+
+function slugOf(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[åä]/g, "a")
+    .replace(/ö/g, "o")
+    .replace(/ø/g, "o")
+    .replace(/[^a-z0-9]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function registryDetails(domain: string, cc: string, r: () => number) {
+  const baseSlug = domain.replace(/\.[a-z]+$/, "");
+  if (cc === "SE") {
+    const org = `556${100 + Math.floor(r() * 899)}-${1000 + Math.floor(r() * 8999)}`;
+    return {
+      registryName: "Bolagsverket / Allabolag",
+      registryOrgNr: org,
+      registryUrl: `//www.allabolag.se/foretag/${baseSlug}/${org.replace("-", "")}`,
+    };
+  }
+  if (cc === "NO") {
+    const org = `9${10 + Math.floor(r() * 89)} ${100 + Math.floor(r() * 899)} ${100 + Math.floor(r() * 899)}`;
+    return {
+      registryName: "Brønnøysundregistrene",
+      registryOrgNr: org,
+      registryUrl: `//w2.brreg.no/enhet/sok/detalj.jsp?orgnr=${org.replace(/\s/g, "")}`,
+    };
+  }
+  if (cc === "DK") {
+    const org = `DK ${10000000 + Math.floor(r() * 89999999)}`;
+    return {
+      registryName: "Virk Central Business Register",
+      registryOrgNr: org,
+      registryUrl: `//datacvr.virk.dk/enhed/virksomhed/${org.replace(/\D/g, "")}`,
+    };
+  }
+  const org = `${1000000 + Math.floor(r() * 8999999)}-${Math.floor(r() * 9)}`;
+  return {
+    registryName: "PRH / YTJ Registry",
+    registryOrgNr: org,
+    registryUrl: `//tietopalvelu.ytj.fi/yritystiedot.aspx?yavain=${org.replace("-", "")}`,
+  };
+}
+
+function signalUrl(type: SignalType, domain: string, slug: string, r: () => number): string {
+  switch (type) {
+    case "Hiring":
+      return `https://www.linkedin.com/jobs/view/${3920000000 + Math.floor(r() * 70000000)}`;
+    case "Funding":
+      return `//www.allabolag.se/foretag/${slug}`;
+    case "Reliability":
+      return `//status.${domain}/incidents`;
+    case "Open source":
+      return `https://github.com/${slug}/service-core/commits`;
+    case "Tech stack":
+      return `https://github.com/${slug}/infrastructure`;
+    case "Leadership":
+      return `https://www.linkedin.com/company/${slug}`;
+    case "Launch":
+      return `//${domain}/docs/api`;
+    case "Content":
+      return `//${domain}/blog/scaling-microservices`;
+    default:
+      return `//${domain}`;
+  }
+}
+
+function signalLabel(type: SignalType): string {
+  switch (type) {
+    case "Hiring":
+      return "LinkedIn Job Spec";
+    case "Funding":
+      return "Corporate Registry Filing";
+    case "Reliability":
+      return "Public Status & Incident Log";
+    case "Open source":
+      return "GitHub Commit History";
+    case "Tech stack":
+      return "Engineering Repo Manifest";
+    case "Leadership":
+      return "Executive Announcement";
+    case "Launch":
+      return "Public API Documentation";
+    case "Content":
+      return "Engineering Blog Post";
+    default:
+      return "Public Web Source";
+  }
+}
+
+function techStackOf(r: () => number, domain: string, slug: string, topType: SignalType): TechStackItem[] {
+  const items: TechStackItem[] = [];
+
+  if (topType === "Open source" || topType === "Hiring" || r() > 0.3) {
+    items.push({
+      name: "OpenTelemetry SDK",
+      category: "Observability",
+      status: "In-house SDK instrumentation",
+      evidence: `Extracted from github.com/${slug}/service-core: go.opentelemetry.io/otel imported across 14 packages.`,
+      url: `https://github.com/${slug}/service-core`,
+    });
+  } else {
+    items.push({
+      name: "Prometheus & Grafana",
+      category: "Observability",
+      status: "Metrics collector (Self-hosted)",
+      evidence: "Prometheus metrics scrape annotations found on k8s ingress manifests.",
+      url: `https://github.com/${slug}/infrastructure`,
+    });
+  }
+
+  items.push({
+    name: "Kubernetes (EKS / GKE)",
+    category: "Infrastructure",
+    status: "Production microservices cluster",
+    evidence: "Helm charts and k8s deployment configs public in engineering repo.",
+    url: `https://github.com/${slug}/infrastructure`,
+  });
+
+  items.push({
+    name: "Apache Kafka",
+    category: "Event Streaming",
+    status: "High-throughput event bus",
+    evidence: "Job specs require experience with distributed event streams and consumer lag monitoring.",
+    url: `https://www.linkedin.com/jobs/view/${3920000000 + Math.floor(r() * 70000000)}`,
+  });
+
+  if (r() > 0.45) {
+    items.push({
+      name: "Datadog (Legacy Agent)",
+      category: "Incumbent APM",
+      status: "Renewal / review window",
+      evidence: "Datadog agent tags detected on legacy subdomains; job specs cite custom metrics bill fatigue.",
+      url: `https://${domain}`,
+    });
+  } else {
+    items.push({
+      name: "Zero Commercial APM",
+      category: "Incumbent APM",
+      status: "Absence verified",
+      evidence: "Zero third-party APM or monitoring script tags detected across all probed subdomains.",
+      url: `https://${domain}`,
+    });
+  }
+
+  return items;
+}
+
+function whyFactorsOf(
+  domain: string,
+  top: LeadSignal,
+  stage: string,
+  employees: number,
+  loc: { city: string },
+): WhyFactor[] {
+  const factors: WhyFactor[] = [];
+
+  let trigTitle = "Active Platform & SRE Hiring Surge";
+  let trigMetric = "3 open roles";
+  if (top.type === "Reliability") {
+    trigTitle = "Public Outage & Latency Escalation";
+    trigMetric = "4 latency events";
+  } else if (top.type === "Funding") {
+    trigTitle = `${stage} Growth Mandate & Tooling Window`;
+    trigMetric = `${stage} close`;
+  } else if (top.type === "Open source") {
+    trigTitle = "In-House Instrumentation Fatigue";
+    trigMetric = "Active commits";
+  }
+
+  factors.push({
+    title: trigTitle,
+    detail: `${top.text}. In our closed-won archetype, this specific trigger marks the exact 60-day window where engineering leadership selects their observability vendor.`,
+    metric: trigMetric,
+    source: top.source,
+    url: top.url,
+  });
+
+  factors.push({
+    title: "High-Throughput Microservice Architecture",
+    detail: `${employees} engineers shipping distributed services across ${loc.city}. Scaling past 30 microservices without automated distributed tracing creates cascading blind spots during production releases.`,
+    metric: `${employees} staff`,
+    source: "Bolagsverket & Engineering analysis",
+    url: `https://${domain}`,
+  });
+
+  const budgetBand = employees < 40 ? "€8k–€14k" : employees < 90 ? "€14k–€26k" : employees < 180 ? "€26k–€48k" : "€48k–€90k";
+  factors.push({
+    title: "Direct Discretionary Tooling Authority",
+    detail: `At ${stage} and ${employees} headcount, the infrastructure tooling budget is held directly by VP/Head of Engineering without requiring prolonged board or central procurement gates.`,
+    metric: `${budgetBand} ARR`,
+    source: "Closed-won Nordic benchmark data",
+    url: `https://${domain}`,
+  });
+
+  return factors;
+}
+
+function whyNotRisksOf(
+  employees: number,
+  namedContact: boolean,
+  contactName: string,
+): WhyNotRisk[] {
+  const risks: WhyNotRisk[] = [];
+
+  risks.push({
+    risk: "Incumbent APM inertia (Datadog/CloudWatch legacy footprint)",
+    severity: employees > 120 ? "high" : "medium",
+    evidence: "Job specs reference legacy monitoring pipelines; team likely has an existing annual contract in place.",
+    counterStrategy: "Do not pitch a rip-and-replace. Position Trailmark as zero-sidecar Otel ingestion that runs alongside Datadog and cuts high-cardinality metrics costs by 60%.",
+  });
+
+  risks.push({
+    risk: "Strong DIY / In-house engineering bias",
+    severity: "medium",
+    evidence: "Public GitHub commits indicate senior engineers enjoy writing custom OpenTelemetry span wrappers.",
+    counterStrategy: "Compliment their OpenTelemetry foundation. Frame Trailmark as the backend storage and query layer that ingests their exact custom spans with zero SDK rewrites.",
+  });
+
+  if (!namedContact) {
+    risks.push({
+      risk: "Decision maker unconfirmed above confidence floor",
+      severity: "high",
+      evidence: "Public pages do not publish the direct email or line for the Head of Infrastructure; switchboard listed only.",
+      counterStrategy: "Treat as company-only lead: reach out via telephone switchboard or engage their backup staff engineer contributor on GitHub.",
+    });
+  } else {
+    risks.push({
+      risk: "Procurement threshold for mid-market engineering teams",
+      severity: employees > 160 ? "medium" : "low",
+      evidence: `At ${employees} employees, purchases above €20k may require finance review.`,
+      counterStrategy: `Structure initial pilot in the €14k departmental tier to keep approval within ${contactName.split(" ")[0]}'s direct credit card or signing threshold.`,
+    });
+  }
+
+  return risks;
+}
+
+export function calculateTimingWindow(
+  top: LeadSignal,
+  category: Lead["signalCategory"]
+): TimingWindow {
+  const daysAgo = top.days;
+  const now = new Date("2026-10-03T22:00:00Z").getTime();
+  const detectedAt = new Date(now - daysAgo * 24 * 60 * 60 * 1000).toISOString().split("T")[0] as string;
+
+  const windowDurations: Record<Lead["signalCategory"], { totalDays: number; milestone: string }> = {
+    Incidents: { totalDays: 14, milestone: "Post-incident review & architecture stability cycle active" },
+    "Tech stack": { totalDays: 21, milestone: "Active OpenTelemetry migration branch detected in public repo" },
+    Hiring: { totalDays: 35, milestone: "Candidate interviewing loop / 3 SRE openings unfilled" },
+    Funding: { totalDays: 60, milestone: "New capital allocation window / discretionary tooling budget unlocked" },
+    Leadership: { totalDays: 45, milestone: "New engineering leadership 90-day vendor review window" },
+    "Open source": { totalDays: 30, milestone: "OpenTelemetry contributor PR cycle active" },
+  };
+
+  const config = windowDurations[category] ?? { totalDays: 28, milestone: "Active market evaluation window" };
+  const daysRemaining = Math.max(1, config.totalDays - daysAgo);
+
+  const halfLife = config.totalDays / 2;
+  const safeDaysAgo = Math.max(0, daysAgo);
+  const confidenceRetention = Math.max(0.1, Number(Math.exp((-0.693 * safeDaysAgo) / halfLife).toFixed(2)));
+
+  let decayStatus: SignalDecayStatus = "fresh";
+  if (confidenceRetention < 0.45 || daysRemaining <= 3) {
+    decayStatus = "cooling";
+  } else if (confidenceRetention < 0.75) {
+    decayStatus = "active";
+  } else {
+    decayStatus = "fresh";
+  }
+
+  return {
+    detectedAt,
+    daysRemaining,
+    decayStatus,
+    triggerMilestone: config.milestone,
+    confidenceRetention,
+  };
+}
+
+export function calculateEconomicImpact(
+  employees: number,
+  stage: string,
+  techStack: TechStackItem[]
+): EconomicImpact {
+  const engRatio = stage.includes("Seed") ? 0.65 : stage.includes("Series A") ? 0.50 : 0.35;
+  const engineeringHeadcount = Math.max(8, Math.round(employees * engRatio));
+  const hasKafka = techStack.some((t) => t.name.includes("Kafka"));
+  const hasK8s = techStack.some((t) => t.name.includes("Kubernetes"));
+  const complexityMultiplier = (hasKafka ? 1.35 : 1.0) * (hasK8s ? 1.25 : 1.0);
+  const estimatedMicroserviceCount = Math.max(12, Math.round(engineeringHeadcount * 0.75 * complexityMultiplier));
+
+  const baselineAnnualApmSpendEur = Math.round(engineeringHeadcount * 1450 * (complexityMultiplier * 0.9));
+  const projectedSavingsPercent = 58;
+  const projectedSavingsEur = Math.round(baselineAnnualApmSpendEur * (projectedSavingsPercent / 100));
+  const paybackPeriodWeeks = Number((3.2 + (engineeringHeadcount > 100 ? 1.6 : 0.5)).toFixed(1));
+
+  return {
+    baselineAnnualApmSpendEur,
+    projectedSavingsEur,
+    projectedSavingsPercent,
+    paybackPeriodWeeks,
+    engineeringHeadcount,
+    estimatedMicroserviceCount,
+    calculationBasis: `Benchmarked against €1,450/eng/yr APM baseline for ${engineeringHeadcount} engineers managing ~${estimatedMicroserviceCount} microservices.`,
+  };
+}
+
+export function buildBuyingCommittee(
+  domain: string,
+  r: () => number,
+  namedContact: boolean,
+  contactName: string,
+  contactRole: string,
+  contactEmail: string,
+  contactPhone: string,
+  contactLinkedin: string,
+  contactGithub?: string | undefined
+): BuyingCommitteeMember[] {
+  const committee: BuyingCommitteeMember[] = [];
+  const fn1 = namedContact ? (contactName.split(" ")[0] as string) : pick(r, FIRST);
+  const ln1 = namedContact ? contactName.split(" ").slice(1).join(" ") : pick(r, LAST);
+
+  committee.push({
+    id: "economic_buyer",
+    roleCategory: "economic_buyer",
+    categoryLabel: "Economic Buyer",
+    name: namedContact && (contactRole.includes("VP") || contactRole.includes("CTO")) ? contactName : `${fn1} ${ln1}`,
+    title: namedContact && (contactRole.includes("VP") || contactRole.includes("CTO")) ? contactRole : "VP of Engineering",
+    directEmail: namedContact && (contactRole.includes("VP") || contactRole.includes("CTO")) ? contactEmail : `${fn1.toLowerCase()}.${ln1.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`,
+    linkedinUrl: namedContact && (contactRole.includes("VP") || contactRole.includes("CTO")) ? contactLinkedin : `https://www.linkedin.com/in/${fn1.toLowerCase()}-${ln1.toLowerCase().replace(/[^a-z]/g, "")}`,
+    phone: contactPhone,
+    coreKpi: "Telemetry cloud spend margin, developer velocity & vendor consolidation",
+    personaHook: "Reduce high-cardinality telemetry cloud invoices by 55% without mandating code rewrites.",
+    primaryObjection: "We cannot afford an expensive migration cycle that distracts product roadmaps.",
+    counterNarrative: "Zero SDK rewrites: Trailmark ingests standard OpenTelemetry spans over existing pipelines in <30 minutes.",
+  });
+
+  const fn2 = pick(r, FIRST);
+  const ln2 = pick(r, LAST);
+  committee.push({
+    id: "champion",
+    roleCategory: "champion",
+    categoryLabel: "Technical Champion",
+    name: `${fn2} ${ln2}`,
+    title: pick(r, ["Head of SRE", "Staff Platform Engineer", "Lead Infrastructure Architect"]),
+    directEmail: `${fn2.toLowerCase()}.${ln2.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`,
+    linkedinUrl: `https://www.linkedin.com/in/${fn2.toLowerCase()}-${ln2.toLowerCase().replace(/[^a-z]/g, "")}`,
+    githubUrl: contactGithub ?? `https://github.com/${fn2.toLowerCase()}${ln2.toLowerCase().slice(0, 3)}`,
+    coreKpi: "MTTR reduction, zero alert fatigue & high-cardinality trace querying in <200ms",
+    personaHook: "Sub-second trace lookups across Kafka & Kubernetes without sampling or dropping spans.",
+    primaryObjection: "Another vendor dashboard our on-call engineers have to monitor.",
+    counterNarrative: "Integrates directly with your existing Slack alert webhooks and PagerDuty escalations.",
+  });
+
+  const fn3 = pick(r, FIRST);
+  const ln3 = pick(r, LAST);
+  committee.push({
+    id: "evaluator",
+    roleCategory: "evaluator",
+    categoryLabel: "Technical Evaluator",
+    name: `${fn3} ${ln3}`,
+    title: "Senior DevOps Engineer",
+    directEmail: `${fn3.toLowerCase()}.${ln3.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`,
+    linkedinUrl: `https://www.linkedin.com/in/${fn3.toLowerCase()}-${ln3.toLowerCase().replace(/[^a-z]/g, "")}`,
+    coreKpi: "Helm chart deployment simplicity, resource overhead & zero sidecar memory bloat",
+    personaHook: "Standard OpenTelemetry Collector exporter configuration with under 15MB daemonset footprint.",
+    primaryObjection: "Does this require deploying heavyweight sidecars to our Kubernetes clusters?",
+    counterNarrative: "Zero sidecars: runs as a standard Otel collector pipeline or cloud gateway endpoint.",
+  });
+
+  const fn4 = pick(r, FIRST);
+  const ln4 = pick(r, LAST);
+  committee.push({
+    id: "governance_gate",
+    roleCategory: "governance_gate",
+    categoryLabel: "Security & Governance",
+    name: `${fn4} ${ln4}`,
+    title: "Head of Information Security / DPO",
+    directEmail: `${fn4.toLowerCase()}.${ln4.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`,
+    linkedinUrl: `https://www.linkedin.com/in/${fn4.toLowerCase()}-${ln4.toLowerCase().replace(/[^a-z]/g, "")}`,
+    phone: contactPhone,
+    coreKpi: "GDPR / Schrems II compliance, EU data residency (Stockholm/Frankfurt), SOC2 Type II",
+    personaHook: "Full EU data sovereignty with telemetry data stored exclusively in Stockholm/Frankfurt.",
+    primaryObjection: "Do traces contain customer PII or leave European jurisdictions?",
+    counterNarrative: "Automated regex PII scrubbing at the edge and certified ISO 27001 / SOC2 Type II infrastructure.",
+  });
+
+  return committee;
+}
+
+export function buildDisplacementPlaybook(
+  company: string,
+  techStack: TechStackItem[],
+  r: () => number
+): DisplacementPlaybook {
+  const hasDatadog = techStack.some((t) => t.name.includes("Datadog"));
+  const quarters = ["Q1 2027", "Q2 2027", "Q3 2027", "Q4 2026"];
+  const renewalQ = pick(r, quarters);
+
+  if (hasDatadog) {
+    return {
+      incumbentVendor: "Datadog",
+      incumbentCategory: "Legacy APM",
+      estimatedRenewalQuarter: renewalQ,
+      contractVulnerability: "High overage surcharges on custom metrics and log indexing volume.",
+      frictionLevel: "medium",
+      wedgeStrategy: "Dual-ship telemetry: filter high-volume traces via Otel collector to Trailmark while keeping Datadog for legacy host dashboards.",
+      coExistencePath: "Runs concurrently with zero agent collisions using OpenTelemetry standard OTLP dual-export.",
+      technicalPayoff: `Eliminates 62% of ${company}'s monthly Datadog ingest surcharges within 14 days.`,
+    };
+  }
+
+  return {
+    incumbentVendor: "In-House Prometheus & Grafana / CloudWatch",
+    incumbentCategory: "DIY In-House",
+    estimatedRenewalQuarter: "Ongoing internal maintenance cycle",
+    contractVulnerability: "High engineering hours spent maintaining storage clusters, retention disks, and broken dashboards.",
+    frictionLevel: "low",
+    wedgeStrategy: "Position as managed storage and indexing backend for their existing Grafana dashboards via Prometheus remote_write.",
+    coExistencePath: "Point their existing Prometheus remote_write to Trailmark without touching frontend Grafana dashboards.",
+    technicalPayoff: "Recovers ~15 hours of senior SRE maintenance time per week with 10x faster trace lookups.",
+  };
+}
+
+export function buildDisqualificationRecords(): DisqualificationAuditRecord[] {
+  return [
+    {
+      companyName: "Nordic DevCraft Agency AB",
+      domain: "nordicdevcraft.se",
+      disqualifiedAt: "2026-10-03 21:58",
+      failedCriterionId: "C-01",
+      reasonCategory: "Non-Operating",
+      verbatimEvidence: "Website and Bolagsverket filing identify company as an IT consulting agency and staff augmentation provider rather than a B2B product company.",
+      sourceUrl: "https://nordicdevcraft.se/services",
+    },
+    {
+      companyName: "Scandic Baltic Logistics OY",
+      domain: "scandicbaltic.fi",
+      disqualifiedAt: "2026-10-03 21:59",
+      failedCriterionId: "C-04",
+      reasonCategory: "No Detectable Cloud Stack",
+      verbatimEvidence: "Legacy monolith detected on on-premises Windows Server; zero cloud or container telemetry markers in public job specs.",
+      sourceUrl: "https://scandicbaltic.fi/rekry",
+    },
+    {
+      companyName: "Krone Retail Solutions ApS",
+      domain: "kroneretail.dk",
+      disqualifiedAt: "2026-10-03 22:01",
+      failedCriterionId: "C-02",
+      reasonCategory: "Headcount Out of Bounds",
+      verbatimEvidence: "CVR filing records only 4 total employees; under the 15-employee qualification floor.",
+      sourceUrl: "https://datacvr.virk.dk",
+    },
+    {
+      companyName: "Fjord Energy Holding AS",
+      domain: "fjordenergy.no",
+      disqualifiedAt: "2026-10-03 22:02",
+      failedCriterionId: "C-03",
+      reasonCategory: "Wrong Geo",
+      verbatimEvidence: "Operating headquarters and engineering team relocated to London, UK outside specified Nordic search territory.",
+      sourceUrl: "https://fjordenergy.no/about",
+    },
+  ];
+}
 
 /**
  * Builds `n` deterministic mock leads. Same shape and reasoning `Component
@@ -379,6 +1008,8 @@ export function buildLeads(n: number): Lead[] {
     const r = rngOf(i * 97 + 13);
     const name = NAMES[i] as string;
     const loc = pickCity(r);
+    const slug = slugOf(name);
+    const domain = domainOf(name);
     const stage = pick(r, ["Series A", "Series A", "Series B", "Series B", "Series C", "Seed+"]);
     const employees =
       stage === "Seed+"
@@ -405,6 +1036,9 @@ export function buildLeads(n: number): Lead[] {
         days,
         date: dateLabel(days),
         ago: agoLabel(days),
+        url: signalUrl(t, domain, slug, r),
+        resourceLabel: signalLabel(t),
+        verified: t !== "Tech stack" || r() > 0.3,
       });
     }
     signals.sort((a, b) => a.days - b.days);
@@ -429,16 +1063,77 @@ export function buildLeads(n: number): Lead[] {
     const contactSource = namedContact
       ? pick(r, ["LinkedIn profile + company team page", "conference speaker bio", "GitHub commit author + team page"])
       : "—";
-    const domain = domainOf(name);
+
+    const reg = registryDetails(domain, loc.cc, r);
+    const contactEmail = `${fn.toLowerCase()}.${ln.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`;
+    const contactLinkedin = `https://www.linkedin.com/in/${fn.toLowerCase()}-${ln.toLowerCase().replace(/[^a-z]/g, "")}`;
+    const contactGithub = r() > 0.5 ? `https://github.com/${fn.toLowerCase()}${ln.toLowerCase().slice(0, 3)}` : undefined;
+    const contactPhone = `+${loc.cc === "SE" ? "46" : loc.cc === "NO" ? "47" : loc.cc === "DK" ? "45" : "358"} 8 ${100 + Math.floor(r() * 800)} ${100 + Math.floor(r() * 800)}`;
+
     const contactLinks = namedContact
       ? [
-          `${fn.toLowerCase()}.${ln.toLowerCase().replace(/[åäö]/g, "o")}@${domain}`,
-          `linkedin.com/in/${fn.toLowerCase()}-${ln.toLowerCase().replace(/[^a-z]/g, "")}`,
-          r() > 0.6
-            ? `github.com/${fn.toLowerCase()}${ln.toLowerCase().slice(0, 3)}`
-            : `switchboard +${46 + Math.floor(r() * 3)} 8 ${100 + Math.floor(r() * 800)}`,
+          contactEmail,
+          contactLinkedin.replace("https://", ""),
+          contactGithub ? contactGithub.replace("https://", "") : `switchboard ${contactPhone}`,
         ]
-      : [`careers@${domain}`, "switchboard listed on site"];
+      : [`careers@${domain}`, `switchboard ${contactPhone}`];
+
+    const contactResources: LeadContactResources | undefined = namedContact
+      ? {
+          email: contactEmail,
+          linkedinUrl: contactLinkedin,
+          githubUrl: contactGithub,
+          phone: contactPhone,
+        }
+      : undefined;
+
+    const resources: LeadResources = {
+      websiteUrl: `//${domain}`,
+      careersUrl: `//${domain}/careers`,
+      registryName: reg.registryName,
+      registryOrgNr: reg.registryOrgNr,
+      registryUrl: reg.registryUrl,
+      statusPageUrl: `//status.${domain}`,
+      githubRepoUrl: `https://github.com/${slug}/infrastructure`,
+      linkedinCompanyUrl: `https://www.linkedin.com/company/${slug}`,
+    };
+
+    const signalCategory: Lead["signalCategory"] =
+      top.type === "Hiring"
+        ? "Hiring"
+        : top.type === "Reliability"
+          ? "Incidents"
+          : top.type === "Funding"
+            ? "Funding"
+            : top.type === "Tech stack"
+              ? "Tech stack"
+              : top.type === "Leadership"
+                ? "Leadership"
+                : "Open source";
+
+    const techStack = techStackOf(r, domain, slug, top.type);
+    const whyFactors = whyFactorsOf(domain, top, stage, employees, loc);
+    const whyNotRisks = whyNotRisksOf(employees, namedContact, contactName);
+
+    // Next-gen intelligence generators:
+    const timingWindow = calculateTimingWindow(top, signalCategory);
+    const buyingCommittee = buildBuyingCommittee(
+      domain,
+      r,
+      namedContact,
+      contactName,
+      contactRole,
+      contactEmail,
+      contactPhone,
+      contactLinkedin,
+      contactGithub
+    );
+    const displacementPlaybook = buildDisplacementPlaybook(name, techStack, r);
+    const economicImpact = calculateEconomicImpact(employees, stage, techStack);
+    const compositeIntent = calculateCompositeIntent(signals, techStack, urgScore);
+    const warmPath = buildWarmPathGraph(name, domain, buyingCommittee, i * 17 + 5);
+    const swarmCadence = buildSwarmCadence(name, domain, buyingCommittee, economicImpact, displacementPlaybook);
+    const deliverability = auditDeliverability(contactEmail, domain);
 
     const org: Lead["org"] = [
       { tag: "Primary", name: contactName, role: contactRole, note: `${contactConf} confidence` },
@@ -539,24 +1234,39 @@ export function buildLeads(n: number): Lead[] {
       approachHeadline,
       approach,
       opener,
+      signalCategory,
+      techStack,
+      whyFactors,
+      whyNotRisks,
+      resources,
+      contactResources,
+      timingWindow,
+      buyingCommittee,
+      displacementPlaybook,
+      economicImpact,
+      compositeIntent,
+      warmPath,
+      swarmCadence,
+      deliverability,
     });
   }
   return out;
 }
 
-/** A single simulated "unit of work" line for the run's live feed. */
+/** A single simulated "unit of work" line for the run's live feed, set as a plain sentence. */
 export function taskFor(kind: string, source: string, company: string, r: () => number): string {
-  if (kind === "seed") return `indexing ${company} · SNI 62.01 · org no. 55${1000 + Math.floor(r() * 8999)}`;
-  if (kind === "filter") return `checking headcount filing · ${company}`;
-  if (kind === "merge") return `deduping ${company} against 2 candidate records`;
-  if (kind === "enrich") return `confirming decision maker · ${company}`;
-  if (kind === "crosscheck") return `probing ${company.toLowerCase().replace(/[^a-z]/g, "")}.dev subdomains for vendor tags`;
-  if (kind === "verify") return `SMTP probe · ${company}`;
-  if (kind === "score") return `scoring ${company} · writing the reason`;
-  if (source.indexOf("GitHub") >= 0) return `reading ${company} commit subjects · span, otel`;
-  if (source.indexOf("Status") >= 0) return `parsing ${company} status feed · 60 days`;
-  if (source.indexOf("Allabolag") >= 0) return `pulling ${company} accounts · last filing`;
-  return `reading ${1 + Math.floor(r() * 9)} open roles at ${company}`;
+  const src = source.toLowerCase();
+  if (kind === "seed") return `Indexing ${company}, SNI 62.01, org no. 55${1000 + Math.floor(r() * 8999)}`;
+  if (kind === "filter") return `Checking the headcount filing for ${company}`;
+  if (kind === "merge") return `Deduping ${company} against 2 candidate records`;
+  if (kind === "enrich") return `Confirming the decision maker at ${company}`;
+  if (kind === "crosscheck") return `Probing ${company.toLowerCase().replace(/[^a-z]/g, "")}.dev subdomains for vendor tags`;
+  if (kind === "verify") return `Running an SMTP probe for ${company}`;
+  if (kind === "score") return `Scoring ${company} and writing the reason`;
+  if (src.includes("github")) return `Reading ${company} commit subjects for span and otel`;
+  if (src.includes("status")) return `Parsing 60 days of the ${company} status feed`;
+  if (src.includes("allabolag")) return `Pulling the last filed accounts for ${company}`;
+  return `Reading ${1 + Math.floor(r() * 9)} open roles at ${company}`;
 }
 
 export function taskCompany(i: number): string {
@@ -592,7 +1302,7 @@ export const EXTRACTED_DEFAULTS: ExtractedField[] = [
   },
   {
     label: "Category",
-    value: "Developer tooling · observability · APM adjacent",
+    value: "Developer tooling, observability, APM adjacent",
     source: "docs, changelog, comparison pages",
     conf: "91%",
   },
@@ -651,54 +1361,66 @@ export const CHANNELS: { key: Channel; label: string }[] = [
   { key: "sequence", label: "Full sequence" },
 ];
 
-/** Drafts a first-touch message for one lead on one channel, from its own evidence. */
+/**
+ * Drafts a first-touch message for one lead on one channel, from its own
+ * evidence. A company-only lead has no confirmed person, so its drafts greet
+ * neutrally and ask for the platform lead instead of naming anyone.
+ */
 export function draftFor(lead: Lead, channel: Channel, warmth: number, sigLine: boolean): string {
-  const first = lead.contactName.split(" ")[0] as string;
+  const first = lead.namedContact ? (lead.contactName.split(" ")[0] as string) : null;
   const sig = lead.top.text.replace(/^./, (c) => c.toLowerCase());
 
   if (channel === "email") {
     return (
       `Subject: ${warmth > 60 ? `the tracing line in your ${lead.city} job spec` : `${lead.company} + Trailmark`}\n\n` +
-      `Hi ${first},\n\n` +
+      (first ? `Hi ${first},\n\n` : "Hello,\n\n") +
       `I noticed ${sig}.\n\n` +
       (warmth > 40
         ? "Most teams around your size hit the same wall in the same order: first the on-call rota gets ugly, then someone spends a sprint hand-instrumenting spans, then it stalls because nobody owns it.\n\n"
         : "") +
       `Trailmark traces a failing request across services in under a minute without a sidecar. ${lead.employees} engineers puts you in the ${lead.deal} band, so this is a small decision, not a procurement project.\n\n` +
-      "Worth 20 minutes to compare notes on how you instrument today? No deck.\n\n" +
-      (sigLine ? "— Sent from your Trailmark seat · reply tracking on\n" : "")
+      (first
+        ? "Worth 20 minutes to compare notes on how you instrument today? No deck.\n\n"
+        : "Could you point me to whoever leads platform engineering? 20 minutes to compare notes, no deck.\n\n") +
+      (sigLine ? "Sent from your Trailmark seat, with reply tracking on\n" : "")
     );
   }
   if (channel === "linkedin") {
-    return `Hi ${first} — saw ${sig}. I work on Trailmark (tracing across services, no sidecar). Not pitching: genuinely curious whether you are building instrumentation in-house or it is still on the list. Happy to swap notes either way.`;
+    return first
+      ? `Hi ${first}, I saw ${sig}. I work on Trailmark (tracing across services, no sidecar). Not pitching: genuinely curious whether you are building instrumentation in-house or it is still on the list. Happy to swap notes either way.`
+      : `Hello, I saw ${sig}. I work on Trailmark (tracing across services, no sidecar). Not pitching: could you point me to whoever leads platform engineering at ${lead.company}? Happy to swap notes either way.`;
   }
   if (channel === "intro") {
     const economic = lead.org[2] as Lead["org"][number];
+    const who = first ?? "the platform lead";
     return (
-      `Subject: intro to ${first} at ${lead.company}?\n\n` +
-      `Hi — you worked with ${economic.name} (${economic.role} at ${lead.company}). ` +
+      `Subject: intro to ${who} at ${lead.company}?\n\n` +
+      `Hi, you worked with ${economic.name} (${economic.role} at ${lead.company}). ` +
       `They are ${sig.slice(0, 70)}, which is exactly the moment Trailmark helps.\n\n` +
-      `Any chance you would forward the note below to ${first}? Two lines is plenty — I will take it from there.`
+      `Any chance you would forward the note below to ${who}? Two lines is plenty. I will take it from there.`
     );
   }
   if (channel === "call") {
+    const opener = first
+      ? `"Hi ${first}, ${lead.contactRole} at ${lead.company}, right? I will be quick. I saw ${sig.slice(0, 60)} and I have one question, then you can tell me to go away."`
+      : `"Hello, could I speak to whoever leads platform engineering at ${lead.company}? I will be quick. I saw ${sig.slice(0, 60)} and I have one question for them."`;
     return (
-      `OPENER (15s)\n"Hi ${first} — ${lead.contactRole} at ${lead.company}, right? I will be quick. I saw ${sig.slice(0, 60)} and I have one question, then you can tell me to go away."\n\n` +
-      'THE QUESTION\n"When a request fails across services today — who finds it, and how long does it take?"\n\n' +
-      'IF "we have it covered"\n"Fair. Who is your incumbent?" → if none: ask about the hand-rolled setup. If Datadog: end politely, log as price-blocked.\n\n' +
-      'IF interest\n"20 minutes, screen share, I will show you a trace on your own stack shape. Tuesday or Thursday?"\n\n' +
-      `DO NOT\nMention pricing before they name a number of engineers. Do not read the ${lead.deal} band out loud.`
+      `Opener (15s)\n${opener}\n\n` +
+      'The question\n"When a request fails across services today, who finds it, and how long does it take?"\n\n' +
+      'If "we have it covered"\n"Fair. Who is your incumbent?" If none, ask about the hand-rolled setup. If Datadog, end politely and log it as price-blocked.\n\n' +
+      'If interested\n"20 minutes, screen share, I will show you a trace on your own stack shape. Tuesday or Thursday?"\n\n' +
+      `Do not\nMention pricing before they name a number of engineers. Do not read the ${lead.deal} band out loud.`
     );
   }
   const economic = lead.org[2] as Lead["org"][number];
   return (
-    "DAY 0 · Email — the signal note (above)\n" +
-    "DAY 2 · LinkedIn — connect, no message\n" +
-    "DAY 4 · LinkedIn DM — one line referencing the same signal\n" +
-    "DAY 7 · Email — one new piece of evidence, no follow-up language\n" +
-    "DAY 12 · Call — the script above\n" +
-    `DAY 18 · Warm intro attempt via ${economic.name}\n` +
-    'DAY 25 · Close the loop: "wrong time?" and stop\n\n' +
-    "Stops immediately on any reply, meeting booking, or unsubscribe."
+    "Day 0: email, the signal note (above)\n" +
+    "Day 2: LinkedIn, connect with no message\n" +
+    "Day 4: LinkedIn message, one line referencing the same signal\n" +
+    "Day 7: email, one new piece of evidence, no follow-up language\n" +
+    "Day 12: call, the script above\n" +
+    `Day 18: warm intro attempt via ${economic.name}\n` +
+    'Day 25: close the loop with "wrong time?" and stop\n\n' +
+    "Stops immediately on any reply, meeting booking or unsubscribe."
   );
 }

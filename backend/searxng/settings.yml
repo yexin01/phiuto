@@ -1,0 +1,91 @@
+# SearXNG for Phiuto's free search tier — docs/adr/0010, backend/README.md "The discovery ladder".
+#
+# SearXNG (https://github.com/searxng/searxng, AGPL-3.0) runs UNMODIFIED as its own service; this
+# file is configuration, not a fork. Phiuto talks to it over HTTP (`/search?format=json`) and to
+# nothing else: every URL it returns is fetched by Phiuto's own gateway, never by SearXNG.
+#
+# Never expose this instance to the internet. It has no limiter and no bot protection on purpose:
+# it is a private backend on the same host / private network as Phiuto, bound accordingly in
+# docker-compose.yml.
+
+use_default_settings:
+  engines:
+    # ── THE ONE DECISION IN THIS FILE ────────────────────────────────────────────────────────
+    # `keep_only` is an allow-list: an engine not named here is off, whatever SearXNG's defaults.
+    #
+    # PROFILE A (active) — engines reached through a public API, or open indexes built to be
+    # queried by software. Consistent with identity/01 ("nothing that breaches a platform's
+    # terms"). Honest about its limit: these indexes are small; on their own they find list
+    # pages and press far less often than the big engines do.
+    #
+    # PROFILE B (commented out below) — the engines that make a metasearch engine strong:
+    # SearXNG reads their RESULT PAGES. That is what every open-source AI search stack does and it
+    # costs nothing per query — and it is against those engines' terms of service, and they will
+    # rate-limit or CAPTCHA a datacentre IP under load. Turning Profile B on is the same kind of
+    # founder decision as PHIUTO_STEALTH, for the same reason: it contradicts identity/01 as
+    # written, so amend that document first. Until then the ladder simply leans on the register
+    # tier above this one and on the client's OpenAI search below it; nothing breaks.
+    keep_only:
+      - wikipedia
+      - wikidata
+      - wikinews
+      - mwmbl
+      - marginalia          # needs an `api_key` below — free on request; off until one is set
+      - braveapi            # needs `api_key` below — Brave's official Search API, operator-held key
+      # ── PROFILE B — see above before uncommenting ──
+      # - duckduckgo
+      # - brave
+      # - startpage
+      # - qwant
+      # - mojeek
+      # - google
+      # - bing
+      # - bing news
+      # - google news
+      # - qwant news
+
+general:
+  instance_name: "phiuto-search"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "auto"
+  formats:
+    - html
+    - json            # REQUIRED — without it /search?format=json answers 403 and the tier is off
+
+server:
+  limiter: false      # private backend: the only client is Phiuto, which spaces its own queries
+  public_instance: false
+  image_proxy: false
+  # secret_key comes from the SEARXNG_SECRET environment variable (docker-compose.yml) — never
+  # write one into this file.
+
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 12.0
+  pool_connections: 50
+  pool_maxsize: 10
+  enable_http2: true
+
+# SearXNG ships several engines with `inactive: true` (not even loaded) and/or `disabled: true`
+# (loaded, off). Naming one in `keep_only` is not enough — both flags must be cleared here.
+# Checked against searx/settings.yml on 2026-09-21.
+engines:
+  # Marginalia's official API. Its shared "public" key is no longer accepted (checked by booting
+  # this file on 2026-09-21: "invalid api_key (public)") — request a free key, put it below and
+  # clear both flags.
+  - name: marginalia
+    inactive: true
+    disabled: true
+    api_key: ""
+  - name: mwmbl
+    disabled: false
+  # Brave's official Search API. To turn it on: put the operator's key below and set BOTH flags
+  # to false. With no key it stays unloaded and everything else still works.
+  - name: braveapi
+    inactive: true
+    disabled: true
+    api_key: ""

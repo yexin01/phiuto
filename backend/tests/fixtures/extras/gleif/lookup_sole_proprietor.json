@@ -1,0 +1,70 @@
+{
+ "meta": {
+  "goldenCopy": {
+   "publishDate": "2026-09-28T16:00:00Z"
+  },
+  "pagination": {
+   "currentPage": 1,
+   "perPage": 5,
+   "from": 1,
+   "to": 1,
+   "total": 1,
+   "lastPage": 1
+  }
+ },
+ "data": [
+  {
+   "type": "lei-records",
+   "id": "5493000SYNTHSOLEPR18",
+   "attributes": {
+    "lei": "5493000SYNTHSOLEPR18",
+    "entity": {
+     "legalName": {
+      "name": "Anna Exempel",
+      "language": "sv"
+     },
+     "otherNames": [
+      {
+       "name": "Anna Exempel",
+       "language": "sv",
+       "type": "TRADING_OR_OPERATING_NAME"
+      }
+     ],
+     "legalAddress": {
+      "language": "sv",
+      "addressLines": [
+       "c/o Anna Exempel",
+       "Regeringsgatan 19"
+      ],
+      "mailRouting": "person@example.com",
+      "city": "Stockholm",
+      "country": "SE"
+     },
+     "registeredAt": {
+      "id": "RA000544",
+      "other": null
+     },
+     "registeredAs": "556703-7485",
+     "jurisdiction": "SE",
+     "category": "SOLE_PROPRIETOR",
+     "subCategory": null,
+     "legalForm": {
+      "id": "XJHM",
+      "other": null
+     },
+     "status": "ACTIVE"
+    },
+    "registration": {
+     "initialRegistrationDate": "2016-03-04T02:15:00Z",
+     "lastUpdateDate": "2026-02-12T07:16:00Z",
+     "status": "ISSUED",
+     "corroborationLevel": "FULLY_CORROBORATED"
+    }
+   },
+   "relationships": {},
+   "links": {
+    "self": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHSOLEPR18"
+   }
+  }
+ ]
+}

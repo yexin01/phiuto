@@ -1,0 +1,1544 @@
+"""SQLite persistence — one database file per workspace.
+
+``identity/12`` specifies Postgres as the single store. The local demo had one hard
+requirement that overrides that — *the only thing the user supplies is an API
+key* — so it uses the SQLite that ships with Python: no service to install, one
+file under ``backend/var/``. The shape is kept honest to ``12`` where it costs
+nothing: an append-only event ledger that carries identifiers and counts (never
+field values), a content-addressed payload cache, and an erasure index of peppered
+hashes that blocks re-collection.
+
+The hosted product (``docs/adr/0011``) keeps the file and turns it into the isolation model: every
+workspace opens its *own* ``Store`` on its own file, so no query here carries a tenant column and
+a forgotten ``WHERE`` cannot leak. What hosting adds to this module:
+
+* **Erasure that holds across workspaces and across time.** ``is_erased`` also asks a callable the
+  control plane supplies, erasing reports the hash back to it, cached page bodies go with the
+  person, and a result snapshot written by a run that is *still going* is tombstoned on the way in
+  — otherwise the engine's next snapshot would quietly bring an erased person back.
+* **A client's key can never land here.** ``runs.error``, ledger messages and ledger data pass
+  through ``redact.scrub`` before they are written.
+* **Restarts are honest.** ``interrupted`` is a terminal status; a row left ``running`` by a dead
+  process is closed with a final event so its stream ends and what it found stays exportable.
+* **Retention, export, backup** — the primitives behind ``identity/12`` §6.4 and the workspace
+  owner's right to read and delete everything.
+* **Deleted means gone from the file.** ``secure_delete`` is switched on per connection, because
+  SQLite otherwise leaves deleted values readable in free pages — and an online backup copies free
+  pages. Whether the library was *built* with it on differs between a developer's Python and the
+  container's, and an erasure cannot depend on a build flag nobody chose.
+* Documents, seller models and playbook versions live beside the runs they feed — and are reached
+  like them: a version records the documents it was read from and is deleted with any of them,
+  every run that read a deleted document loses what it took from it, an erasure rewrites the
+  versions and each run's own model and playbook (a later run reuses them), and the retention
+  sweep takes versions as old as a swept result, except the newest playbook the seller approved.
+
+**Threads.** One connection, ``check_same_thread=False``, an ``RLock``. ``erase_person`` reads a
+lot: a server calls it through ``asyncio.to_thread`` (``Workspaces.erase_person`` does), and it lets
+go of the lock between rows so the event loop's own writes never wait for more than one row. The
+lock only covers *this* object — the operator CLI and ``Workspaces.each_store`` open the same file
+on another connection — so every read-modify-write runs inside ``BEGIN IMMEDIATE``.
+
+**No cursor ever leaves the lock.** A statement is executed AND fetched while the lock is held
+(``_one`` / ``_all`` / ``_run``), and a transaction holds it from ``BEGIN`` to ``COMMIT``. A cursor
+that is stepped after the lock is released runs on the one shared connection beside whatever another
+thread is executing there: a multi-row read can then see rows another thread is in the middle of
+writing, and a rollback can find a statement still in progress. ``tests/test_store_hosted.py``
+refuses any use of the connection outside the lock, by inspection and at run time.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import unicodedata
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+from urllib.parse import unquote_plus
+
+from .booking import MAX_REPORTED_INVITEES
+from .lanes import LANE_POLICY
+from .models import now_iso
+from .redact import scrub
+from .urls import registrable_domain
+
+# A lead's booking page (K1; K1g LOW g — one time of change, no column nobody reads): ``invitees`` is a JSON list of
+# the Calendly invitee URIs reports named, at most booking.MAX_REPORTED_INVITEES of them (K1g M1.3). One statement, so
+# the rebuild of a K1-shaped table runs it inside its transaction (``Store._migrate``).
+_BOOKINGS = """
+CREATE TABLE IF NOT EXISTS bookings (
+  run_id TEXT NOT NULL, lead_id TEXT NOT NULL, ref TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'issued'
+    CHECK (status IN ('issued','opened','reported_unverified','verified','verify_failed')),
+  report_count INTEGER NOT NULL DEFAULT 0, invitees TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, lead_id)
+)"""
+
+# busy_timeout comes first: switching to WAL needs a lock, and the operator CLI may hold the file.
+# secure_delete is per connection, like busy_timeout: deleted and rewritten values are zeroed, so an
+# erased person is not left in free pages (and from there in every backup).
+_SCHEMA = """
+PRAGMA busy_timeout=5000;
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+PRAGMA secure_delete=ON;
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  status TEXT NOT NULL, stage TEXT NOT NULL DEFAULT '', website TEXT NOT NULL,
+  options_json TEXT NOT NULL DEFAULT '{}', model_json TEXT, goal_json TEXT,
+  plan_json TEXT, result_json TEXT, error TEXT, extras_json TEXT, strategy_json TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+  run_id TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL, kind TEXT NOT NULL,
+  message TEXT NOT NULL, data_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS payloads (
+  url TEXT PRIMARY KEY, final_url TEXT NOT NULL, status INTEGER NOT NULL,
+  content_type TEXT NOT NULL DEFAULT '', fetched_at TEXT NOT NULL,
+  payload_hash TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT 'ok'
+);
+CREATE TABLE IF NOT EXISTS outcomes (
+  run_id TEXT NOT NULL, lead_id TEXT NOT NULL, mark TEXT NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (run_id, lead_id)
+);
+CREATE TABLE IF NOT EXISTS erasure_index (hash TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, doc_type TEXT NOT NULL,
+  bytes INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ready',
+  provenance TEXT NOT NULL DEFAULT '', chars INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '',
+  warnings_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS documents_sha256 ON documents(sha256);
+CREATE TABLE IF NOT EXISTS seller_models (
+  id TEXT PRIMARY KEY, content_key TEXT NOT NULL, status TEXT NOT NULL, json TEXT NOT NULL,
+  created_at TEXT NOT NULL, document_ids TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS strategies (
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL UNIQUE, content_key TEXT NOT NULL,
+  status TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL, document_ids TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS sources (
+  run_id TEXT NOT NULL, seq INTEGER NOT NULL, ts TEXT NOT NULL,
+  kind TEXT NOT NULL, lane TEXT NOT NULL DEFAULT '',
+  engine TEXT NOT NULL DEFAULT '', tier TEXT NOT NULL DEFAULT '',
+  query TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', snippet TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, meta_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS booking_links (
+  run_id TEXT PRIMARY KEY, provider TEXT NOT NULL, url TEXT NOT NULL, created_at TEXT NOT NULL
+);
+""" + _BOOKINGS + ";\n"
+
+# columns a database written by an earlier version lacks; added in place, never by rebuilding
+_RUN_MIGRATIONS = {"extras_json": "TEXT", "strategy_json": "TEXT"}
+_MIGRATIONS = {"runs": _RUN_MIGRATIONS,
+               # which documents a model or playbook was read from: deleting one deletes what was derived from it
+               "seller_models": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"},
+               "strategies": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"}}
+# update_run() interpolates column names into SQL, so the set is closed
+_RUN_COLUMNS = {"status", "stage", "website", "options_json", "model_json", "goal_json", "plan_json",
+                "result_json", "error", "extras_json", "strategy_json"}
+_RUN_JSON = ("options_json", "model_json", "goal_json", "plan_json", "result_json", "strategy_json")
+
+OUTCOME_MARKS = {"contact", "skip", "replied", "meeting", "opportunity", "won", "lost"}
+TERMINAL = {"done", "failed", "cancelled", "interrupted"}
+# ``registers._CACHE_DAYS``, restated here rather than imported: the sweep must not pull the register
+# clients (and their HTTP client) into the store. Raise both together or the cache loses its week.
+_REGISTER_CACHE_DAYS = 7
+_LIVE = ("queued", "running", "awaiting_user")
+DOCUMENT_KINDS = {"material", "customers", "targets", "exclusions", "lost_deals"}
+DOCUMENT_STATUSES = {"ready", "needs_transcription", "failed"}
+
+INTERRUPTED_ERROR = "The server restarted while this run was in progress."
+INTERRUPTED_MESSAGE = ("Interrupted by a server restart — what was found so far is kept. "
+                       "Run again to continue.")
+_ERASED_MESSAGE = "A person was erased on request — the values stored about them in this run were removed."
+_ERASED_NOTE = "An erasure request was applied to this workspace."
+_ERASED_TEXT = "[erased on request]"
+# The ledger of what happens to the workspace rather than to one run: an erasure that matched no
+# stored run (a precautionary request, or one that only hit cached pages) still leaves a trace.
+# Not a run id — those are twelve hex characters. Read it with events_after(WORKSPACE_LEDGER, 0).
+WORKSPACE_LEDGER = "workspace"
+_DOCUMENT_COLUMNS = "id,name,kind,doc_type,bytes,sha256,status,provenance,chars,warnings_json,created_at"
+# free-text lines of a lead that can spell a person's name out (deliver.explain writes one)
+_NARRATIVE_FIELDS = ("why", "why_not", "raise_confidence")
+_SCAN_CHUNK = 20        # cached pages looked at per lock hold while searching for a name; a page can be a megabyte
+_NEEDLE_MIN, _NEEDLE_MAX = 3, 4
+# Python's locks are not fair: a scan that lets go of the lock and takes it straight back wins it
+# every time, and a writer on the event loop waits for the whole scan after all. A millisecond
+# between chunks is what actually hands the lock over.
+_HANDOVER_S = 0.001
+# what a swept run loses, and how a row that still has any of it is recognised (so a sweep is idempotent)
+_SWEPT = ("result_json=NULL, model_json=NULL, strategy_json=NULL, goal_json=NULL, plan_json=NULL, "
+          "extras_json=NULL, error=NULL, options_json='{}'")
+_UNSWEPT = ("(result_json IS NOT NULL OR model_json IS NOT NULL OR strategy_json IS NOT NULL OR goal_json IS NOT NULL "
+            "OR plan_json IS NOT NULL OR extras_json IS NOT NULL OR error IS NOT NULL OR options_json<>'{}')")
+# the columns of a run an erasure reaches into, and those a deleted document is taken out of
+_ERASABLE = ("result_json", "error", "model_json", "strategy_json")
+_FORGOTTEN = ("options_json", "model_json", "goal_json", "plan_json", "strategy_json", "result_json")
+_LIST_DOCUMENT_KINDS = frozenset({"customers", "targets", "exclusions"})     # documents.LIST_KINDS, without the import
+# The provenance record (plan workstream D): a search Phiuto issued, a result it got back, a page it fetched. The
+# lanes are the studies a visitor sees them under (progress Ruling 8): the lane table's (``lanes.LANE_POLICY``, R4), so
+# every lane the record files — and the retention sweep and an erasure reach — has a public policy. That includes the
+# two the extras asked for (X1: "statistics", "archive"); ``extras.route`` files a row under one only once this set
+# AND ``extras_types.LANES`` both list it. A row in any other kind or lane is refused, never stored under a guess.
+SOURCE_KINDS = frozenset({"query", "hit", "fetch"})
+SOURCE_LANES = frozenset(LANE_POLICY)
+# what one row may hold of a page's or a search's words; a longer value is cut, never refused
+_SOURCE_CAPS = {"query": 300, "url": 2000, "title": 300, "snippet": 500}
+_SOURCE_COLUMNS = "seq,ts,kind,lane,engine,tier,query,url,title,snippet,outcome,bytes,meta_json"
+SOURCES_PAGE_MAX = 500     # the longest page of the record a reader is served, whatever it asks (api/views.py)
+_SOURCES_CHUNK = 2000   # rows looked at per lock hold while an erasure searches the table for a name
+
+
+def _squash_line(line: str) -> str:
+    return " ".join(line.split())
+
+
+def _fold(text: str) -> str:
+    """Same person, different bytes: case, runs of whitespace (a no-break space included) and the
+    Unicode form. A page authored on macOS carries decomposed å/ä/ö; a request form submits them
+    composed. NFKC runs twice because casefolding can leave a string denormalised."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(unicodedata.normalize("NFKC", folded).split())
+
+
+def _norm_name(name: str) -> str:
+    return _fold(name)
+
+
+def _norm_domain(domain: str) -> str:
+    """The engine always asks with a registrable domain; a person filing an erasure request may
+    paste a URL or a ``www.`` host. Both must reach the same hash."""
+    return registrable_domain(domain).casefold()
+
+
+_LEGACY_TWO_LABEL = {"co.uk", "org.uk", "ac.uk", "com.au", "co.nz", "com.br", "co.jp", "co.za"}
+
+
+def _legacy_domain(domain: str) -> str:
+    """The registrable domain as ``models.registrable_domain`` read it until 2026-09-29, before it knew the common
+    public suffixes and before it read the host alone: "acme.co.in" was "co.in". An erasure indexed then was hashed
+    with that reading and must still hold, so ``is_erased`` asks this form too; a result stored then names the lead's
+    company by that reading, so an erasure made now tombstones it under both. Nothing is written with it."""
+    host = re.sub(r"^[a-z]+://", "", domain.strip().lower()).split("/")[0].split("@")[-1]
+    labels = [p for p in host.split(":")[0].removeprefix("www.").split(".") if p]
+    if len(labels) > 2:
+        labels = labels[-3:] if ".".join(labels[-2:]) in _LEGACY_TWO_LABEL else labels[-2:]
+    return ".".join(labels).casefold()
+
+
+def _scrubbed(value: Any) -> Any:
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, dict):
+        return {key: _scrubbed(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_scrubbed(item) for item in value]
+    return value
+
+
+def _finite(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(item) for item in value]
+    return value
+
+
+def _dumps(value: Any) -> str:
+    """Python writes NaN and the infinities as bare tokens that no JSON parser accepts, so one such
+    number in a row breaks every response built from it — the workspace export included. They are
+    stored as ``null``. The second pass only runs for a value that has one."""
+    try:
+        return json.dumps(value, allow_nan=False)
+    except ValueError:
+        return json.dumps(_finite(value), allow_nan=False)
+
+
+def _loads(raw: str) -> Any:
+    """A row written before ``_dumps`` existed may still hold such a token; it reads as ``None``."""
+    return json.loads(raw, parse_constant=lambda _token: None)
+
+
+def _invitees(raw: Any) -> list[str]:
+    """A booking page's reported invitees as the store keeps them (a JSON list of strings); anything else is none."""
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return []
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def _page_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {**dict(row), "invitees": _invitees(row["invitees"])}
+
+
+_TAG = re.compile(r"<[^>]*>")
+
+
+def _prints_name(body: str, folded_name: str) -> bool:
+    """Whether a cached page prints the name — in its HTML as stored, or as a reader sees it: a page
+    writes "P&aring;hittsson", "P&#229;hittsson", "Gunnar&nbsp;Påhittsson" or
+    "<strong>Gunnar</strong> Påhittsson", and every one of them is the name on the screen. The SQL
+    pre-filter (``_needles``) still narrows the rows: its ASCII stretches survive entities and tags."""
+    if folded_name in _fold(body):
+        return True
+    return folded_name in _fold(html.unescape(_TAG.sub(" ", body)))
+
+
+def _needles(folded_name: str) -> list[str]:
+    """The stretches of a name that SQLite can look for by itself, longest first, so rows that
+    cannot hold the person are never read into Python. SQL's ``lower()`` folds ASCII only, and a
+    stored result escapes everything that is not ASCII — so a stretch is ASCII letters and digits,
+    and it never spans an "ss", which is what "ß" casefolds to. A row must hold ALL of them: one
+    word alone is weak ("nobody" is in every result). Empty when the name has no stretch of three
+    characters: every row is then read. (A page that spells a name with compatibility letters — a
+    ligature, full-width forms — is outside what this pre-filter sees; the Python check that follows
+    it is form-insensitive.)"""
+    runs = {run for run in re.findall(r"[a-z0-9]+", folded_name.replace("ss", " ")) if len(run) >= _NEEDLE_MIN}
+    return sorted(runs, key=lambda run: (-len(run), run))[:_NEEDLE_MAX]
+
+
+def _holds(column: str, needles: list[str]) -> str:
+    """SQL for "``column`` holds every needle"; AND stops at the first one that is missing."""
+    return " AND ".join(f"instr(lower({column}), ?)>0" for _ in needles)
+
+
+def _mentions(line: Any, names: list[str]) -> bool:
+    folded = _fold(str(line))
+    return any(name and name in folded for name in names)
+
+
+def _name_pattern(folded_name: str) -> re.Pattern[str]:
+    # no right-hand boundary: a Swedish genitive is the name plus "s"
+    return re.compile(r"(?<!\w)" + r"\s+".join(re.escape(part) for part in folded_name.split()), re.IGNORECASE)
+
+
+def _without_names(value: Any, names: list[str]) -> Any:
+    """Every string under ``value`` that spells one of ``names`` out loses it — an evidence quote, a
+    signal summary, an error text. When the name cannot be cut out cleanly the whole string goes."""
+    if isinstance(value, str):
+        if not _mentions(value, names):
+            return value
+        text = unicodedata.normalize("NFKC", value)
+        for name in names:
+            text = _name_pattern(name).sub(_ERASED_TEXT, text)
+        return _ERASED_TEXT if _mentions(text, names) else text
+    if isinstance(value, dict):
+        return {key: _without_names(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_without_names(item, names) for item in value]
+    return value
+
+
+# How an address spells a name: "karin-lindqvist-1a2b", "asa-oberg" for "Åsa Öberg". These letters have no
+# decomposed form, so they are written out.
+_URL_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "đ": "d", "ł": "l", "þ": "th", "ð": "d"})
+_WORDS = re.compile(r"[^\W_]+")
+
+
+def _slug_runs(folded_name: str) -> set[tuple[str, ...]]:
+    """The name's words in order, as written and as ASCII."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", folded_name.translate(_URL_LETTERS))
+                    if not unicodedata.combining(c))
+    return {words for words in (tuple(_WORDS.findall(folded_name)), tuple(_WORDS.findall(plain))) if words}
+
+
+def _url_names(url: str, runs: set[tuple[str, ...]]) -> bool:
+    """Whether an address spells the name out as consecutive words of its path or query — a profile slug
+    (``linkedin.com/in/karin-lindqvist-1a2b``), a press article (``/ny-vd-karin-lindqvist``)."""
+    if not url:
+        return False
+    words = _WORDS.findall(_fold(unquote_plus(url)))
+    return any(tuple(words[i:i + len(run)]) == run for run in runs for i in range(len(words) - len(run) + 1))
+
+
+def _studies_without(studies: dict[str, Any], name: str) -> dict[str, Any]:
+    """A run's studies (``RunResult.studies``, progress Ruling 9) list other people's posts: an item whose title or
+    snippet names the erased person loses it — blank, because the item is the post, not the name — and its address
+    when the address spells the name; every other string of a study that names them loses the name as any stored
+    text does."""
+    runs = _slug_runs(name)
+
+    def item_without(item: Any) -> Any:
+        if not isinstance(item, dict):
+            return _without_names(item, [name])
+        return {key: "" if (key in ("title", "snippet") and isinstance(value, str) and _mentions(value, [name]))
+                or (key == "url" and isinstance(value, str) and _url_names(value, runs))
+                else _without_names(value, [name]) for key, value in item.items()}
+
+    return {key: {field: [item_without(item) for item in value] if field == "top" and isinstance(value, list)
+                  else _without_names(value, [name]) for field, value in study.items()}
+            if isinstance(study, dict) else _without_names(study, [name]) for key, study in studies.items()}
+
+
+def _tombstone(result: dict[str, Any], is_target: Callable[[str, str], bool],
+               named: tuple[str, frozenset[str]] | None = None) -> tuple[dict[str, Any], int, bool]:
+    """Remove every person ``is_target(name, company_domain)`` points at from a stored run result.
+    Copy-on-write — the caller's dict is never mutated. Returns the result, how many people were
+    removed, and whether anything changed at all.
+
+    ``named`` is ``(folded name, the company's registrable domains)`` when the caller knows who is being
+    erased (``erase_person`` does; the snapshot check only has hashes) — the domain as it reads now and
+    as it read before the public-suffix table (``_legacy_domain``: a result stored then says "co.in" for
+    acme.co.in). Whatever else is stored about that company then loses the name too, person record or
+    not: a signal's quote naming the new CEO, a rejected company's evidence.
+
+    A lead whose PERSON goes is a company-only lead from then on, and everything computed from the
+    person goes with them: the routing ("a named senior person… do this one yourself"), the person
+    dial, the headline and what limits it, the basis lines about the person, the steps to raise
+    confidence — recomputed by the rules ``deliver`` applies to a lead found without anybody. Then the
+    leads are ranked again and the gap report counted again, or it keeps counting a named person nobody
+    may name and the company-only lead keeps the first place a named person earned it."""
+    from . import deliver           # here, not at the top: deliver → strategy → documents → … → store
+
+    removed, changed, leads, persons_gone = 0, False, [], False
+    for lead in result.get("leads") or []:
+        domain = str((lead.get("company") or {}).get("domain", ""))
+        patch: dict[str, Any] = {}
+        names: list[str] = []
+        person = lead.get("person")
+        if person and is_target(str(person.get("name", "")), domain):
+            names.append(_norm_name(str(person.get("name", ""))))
+            patch.update(person=None, status="company_only", approach=None,
+                         gaps=[*lead.get("gaps", []), "person_erased_on_request"], **deliver.without_person(lead))
+            persons_gone = True
+        group = lead.get("buying_group") or []
+        hit = [is_target(str(p.get("name", "")), domain) for p in group]
+        if any(hit):
+            names += [_norm_name(str(p.get("name", ""))) for p, gone in zip(group, hit) if gone]
+            patch["buying_group"] = [p for p, gone in zip(group, hit) if not gone]
+        removed += len(names)
+        if named and _norm_domain(domain) in named[1]:
+            names.append(named[0])
+        if names:
+            for key in _NARRATIVE_FIELDS:
+                lines = patch.get(key, lead.get(key))
+                if lines:
+                    patch[key] = [line for line in lines if not _mentions(line, names)]
+            cleaned = _without_names({**lead, **patch}, names)
+            changed = changed or cleaned != lead
+            lead = cleaned
+        leads.append(lead)
+    rejected = result.get("rejected") or []
+    if named:
+        rejected = [_without_names(entry, [named[0]]) if _norm_domain(str(entry.get("domain", ""))) in named[1]
+                    else entry for entry in rejected]
+        changed = changed or rejected != (result.get("rejected") or [])
+    if not changed:
+        return result, 0, False
+    out = {**result, "leads": leads, **({"rejected": rejected} if "rejected" in result else {})}
+    return (deliver.rerank_stored(out) if persons_gone else out), removed, True
+
+
+def _rewrite(value: Any, *, evidence_gone: Callable[[dict[str, Any]], bool],
+             item_gone: Callable[[dict[str, Any]], bool], string_gone: Callable[[str], bool],
+             text: Callable[[str], str]) -> tuple[Any, int]:
+    """A copy-on-write walk of one stored Product Model, playbook or run column, for the two things
+    that must be able to reach into them: an erasure and a deleted document. It knows the shapes, not
+    the schemas — a *claim* is a dict with an ``evidence`` list — so a model and a playbook are handled
+    alike. An evidence entry ``evidence_gone`` points at is removed; a claim left with no evidence that
+    said "stated" becomes "inferred", because stated means quoted; a claim in a list whose own words
+    ``item_gone`` points at is removed whole (an alternative's angle, a proof, IS its quote); a string
+    in a list ``string_gone`` points at is removed (a named customer, a page read); every other string
+    passes through ``text``. Returns the new value and how many claims and evidence entries went."""
+    removed = 0
+
+    def walk(node: Any) -> Any:
+        nonlocal removed
+        if isinstance(node, str):
+            return text(node)
+        if isinstance(node, list):
+            kept: list[Any] = []
+            for item in node:
+                if (isinstance(item, str) and string_gone(item)) or (
+                        isinstance(item, dict) and isinstance(item.get("evidence"), list) and item_gone(item)):
+                    removed += 1
+                    continue
+                kept.append(walk(item))
+            return kept
+        if isinstance(node, dict):
+            out: dict[str, Any] = {}
+            lost = False
+            for key, item in node.items():
+                if key == "evidence" and isinstance(item, list):
+                    keep = [e for e in item if not (isinstance(e, dict) and evidence_gone(e))]
+                    lost, removed = len(keep) < len(item), removed + len(item) - len(keep)
+                    out[key] = [walk(e) for e in keep]
+                else:
+                    out[key] = walk(item)
+            if lost and out.get("status") == "stated" and not out.get("evidence"):
+                out["status"] = "inferred"
+            return out
+        return node
+
+    return walk(value), removed
+
+
+def _own_words(item: dict[str, Any]) -> list[str]:
+    """What a claim itself says — its own strings, not those of the claims or evidence under it."""
+    return [v for k, v in item.items() if isinstance(v, str) and k != "fetched_at"]
+
+
+def _erasing(names: list[str]) -> dict[str, Callable[..., Any]]:
+    """``_rewrite``'s rules for an erasure: whatever spells the person out goes, wherever it was read."""
+    def mentions(item: dict[str, Any]) -> bool:
+        return any(_mentions(value, names) for value in _own_words(item))
+
+    return {"evidence_gone": mentions, "item_gone": mentions,
+            "string_gone": lambda value: _fold(value) in names, "text": lambda value: _without_names(value, names)}
+
+
+_REMOVED_TEXT = "[removed with a deleted document]"
+
+
+def _forgetting(doc_id: str, entries: list[str], *, inside_text: bool = True) -> dict[str, Callable[..., Any]]:
+    """``_rewrite``'s rules for a deleted document: what was quoted from it and the pages it was read
+    as go; for a list, so do its entries — a customer, a target — wherever a run wrote them down. A
+    list's entries are the very values a headerless upload may have taken for companies although
+    they were people (``documents.list_warnings`` tells the client to delete such a list).
+
+    ``inside_text`` also cuts an entry out of running text (a lookalike angle that names customers).
+    That is a substring test per entry per string, so a caller passes False for a run's result, which
+    holds thousands of strings: there an entry goes where it is a whole value (a rejected company)."""
+    prefix = f"upload://{doc_id}/"
+    folded = {_fold(entry) for entry in entries if len(_fold(entry)) >= 2}
+    ordered = sorted(folded, key=len, reverse=True)
+    patterns: dict[str, re.Pattern[str]] = {}
+
+    def rewrite(value: str) -> str:
+        if not folded:
+            return value
+        low = _fold(value)
+        if low in folded:
+            return _REMOVED_TEXT
+        hits = [entry for entry in ordered if entry in low] if inside_text else []
+        if not hits:
+            return value
+        text = unicodedata.normalize("NFKC", value)
+        for entry in hits:
+            pattern = patterns.setdefault(entry, re.compile(
+                r"(?<!\w)" + r"\s+".join(re.escape(part) for part in entry.split()) + r"(?!\w)", re.IGNORECASE))
+            text = pattern.sub(_REMOVED_TEXT, text)
+        return text
+
+    return {"evidence_gone": lambda e: str(e.get("url", "")).startswith(prefix), "item_gone": lambda _item: False,
+            "string_gone": lambda value: value.startswith(prefix) or _fold(value) in folded, "text": rewrite}
+
+
+def _cutoff(now: datetime | None, days: int) -> str:
+    moment = now or datetime.now(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    # same shape as now_iso(), so a string comparison in SQL is a time comparison
+    return (moment.astimezone(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+
+
+def _owner_only(path: Path) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass        # a filesystem without modes (a Windows bind mount); the directory is the guard there
+
+
+class Store:
+    def __init__(self, path: Path, *, pepper: str | None = None,
+                 is_globally_erased: Callable[[str], bool] | None = None,
+                 on_erase: Callable[[str], None] | None = None,
+                 previous_peppers: Sequence[str] = ()) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self._db.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._closed = False
+        with self._lock:
+            self._db.executescript(_SCHEMA)
+        self._migrate()
+        self._is_globally_erased, self._on_erase = is_globally_erased, on_erase
+        if pepper:
+            # hosted: derived from PHIUTO_SECRET by the control plane, so it is NOT stored beside the
+            # hashes it protects. A pepper an earlier local run left in this file is still honoured
+            # for lookups — a change of mode must not forget anyone.
+            self._pepper = pepper
+            older = [*previous_peppers, self._stored_pepper()]
+        else:
+            self._pepper, older = self._ensure_pepper(), list(previous_peppers)
+        # Only hashes are kept, so an erasure indexed under an earlier pepper cannot be re-hashed:
+        # after PHIUTO_SECRET is rotated, the peppers of the secrets before it are still ASKED about
+        # (new erasures are written under the current one). Without them a rotation forgets everyone.
+        self._older_peppers = tuple(dict.fromkeys(p for p in older if p and p != self._pepper))
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    # -- low level: each helper finishes its statement, fetch included, before it lets go of the lock
+    def _one(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+        with self._lock:
+            return self._db.execute(sql, args).fetchone()
+
+    def _all(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def _run(self, sql: str, args: tuple[Any, ...] = ()) -> int:
+        """A write; returns the number of rows it changed."""
+        with self._lock:
+            return self._db.execute(sql, args).rowcount
+
+    def _exec(self, sql: str, args: tuple[Any, ...] = ()) -> int:
+        """The old name, kept for code outside this module that only ever *wrote* through it. It is
+        ``_run``: what comes back is a row count, never a cursor somebody could step later."""
+        return self._run(sql, args)
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        """One atomic read-modify-write. ``BEGIN IMMEDIATE`` takes the file's write lock up front, so
+        a second connection (the operator CLI, ``each_store``) waits instead of writing in between.
+        Re-entrant: a block opened inside another joins its transaction."""
+        with self._lock:
+            if self._db.in_transaction:
+                yield self._db
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._db
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def _checkpoint(self) -> None:
+        """What was just deleted is still readable in the write-ahead log until the log is folded
+        back and truncated. Best effort — a reader on another connection can hold it back, and
+        ``close()`` tries again."""
+        try:
+            with self._lock:
+                if not self._db.in_transaction:
+                    self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.Error:
+            pass
+
+    def _migrate(self) -> None:
+        with self._lock:
+            for table, columns in _MIGRATIONS.items():
+                have = {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})").fetchall()}
+                for column, decl in columns.items():
+                    if column in have:
+                        continue
+                    try:
+                        self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+                    except sqlite3.OperationalError as exc:
+                        # the server and the operator CLI may open an old file at the same moment
+                        if "duplicate column" not in str(exc).lower():
+                            raise
+            if self._k1_bookings():
+                # K1's pages had four timestamps nobody read and ONE reported invitee, and their tokens were derived
+                # from the SHARE token, which no longer keys a page (K1g M1): rebuilt, not converted — nothing shipped
+                # with it — so its pages go, the seller's link stays, and the owner's next PUT mints pages again. The
+                # check is made again under the write lock: two openers of one old file rebuild it once (K1g LOW b).
+                with self._tx() as db:
+                    if self._k1_bookings():
+                        db.execute("DROP TABLE bookings")
+                        db.execute(_BOOKINGS)
+
+    def _k1_bookings(self) -> bool:
+        with self._lock:
+            rows = self._db.execute("PRAGMA table_info(bookings)").fetchall()
+        return "provider_invitee" in {row["name"] for row in rows}
+
+    def _stored_pepper(self) -> str | None:
+        row = self._one("SELECT value FROM meta WHERE key='erasure_pepper'")
+        return str(row["value"]) if row else None
+
+    def _ensure_pepper(self) -> str:
+        stored = self._stored_pepper()
+        if stored:
+            return stored
+        # OR IGNORE, then read back: the server and the operator CLI may open a new file at the same
+        # moment, and both must end up with the pepper that was written first
+        self._run("INSERT OR IGNORE INTO meta(key,value) VALUES('erasure_pepper',?)", (secrets.token_hex(16),))
+        pepper = self._stored_pepper()
+        if not pepper:
+            raise RuntimeError(f"The erasure pepper could not be stored in {self._path.name}.")
+        return pepper
+
+    def close(self) -> None:
+        """Fold the write-ahead log back into the main file, then close. Idempotent."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+            except sqlite3.Error:
+                pass    # another connection holds the file; closing still has to happen
+            self._db.close()
+
+    def backup(self, dest: Path) -> Path:
+        """A consistent copy through SQLite's online backup — a plain file copy of a WAL database
+        can be empty. The copy is verified before it is reported as a backup.
+
+        The copy holds every prospect's name and contact route, and it lands outside the 0700
+        workspace directory: it is owner-only BEFORE SQLite writes the first page into it."""
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(dest, os.O_CREAT | os.O_WRONLY, 0o600))
+        _owner_only(dest)           # covers a file that was already there
+        target = sqlite3.connect(str(dest))
+        try:
+            with self._lock:
+                self._db.backup(target)
+            verdict = [str(row[0]) for row in target.execute("PRAGMA integrity_check")]
+        finally:
+            target.close()
+            _owner_only(dest)
+        if verdict != ["ok"]:
+            raise RuntimeError(f"The backup at {dest} failed SQLite's integrity check: {'; '.join(verdict[:3])}")
+        return dest
+
+    # -- runs
+    def create_run(self, run_id: str, website: str, options: dict[str, Any]) -> None:
+        ts = now_iso()
+        self._run(
+            "INSERT INTO runs(id,created_at,updated_at,status,website,options_json)"
+            " VALUES(?,?,?,?,?,?)",
+            (run_id, ts, ts, "queued", website, _dumps(options)),
+        )
+
+    def update_run(self, run_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        unknown = sorted(set(fields) - _RUN_COLUMNS)
+        if unknown:
+            raise ValueError(f"not a column of runs: {', '.join(unknown)}")
+        if fields.get("error") is not None:
+            fields["error"] = scrub(fields["error"])
+        if fields.get("result_json") is not None:
+            fields["result_json"] = self._without_erased(fields["result_json"])
+        cols, args = [], []
+        for key, value in fields.items():
+            cols.append(f"{key}=?")
+            args.append(value if isinstance(value, (str, int, float, type(None))) else _dumps(value))
+        args += [now_iso(), run_id]
+        self._run(f"UPDATE runs SET {', '.join(cols)}, updated_at=? WHERE id=?", tuple(args))
+
+    def set_run_extras(self, run_id: str, extras: dict[str, Any]) -> None:
+        """What the server attached to a run beyond the engine's own options (document ids, the
+        playbook mode). Scrubbed like the ledger: it is written by request-handling code."""
+        self.update_run(run_id, extras_json=_scrubbed(extras))
+
+    def set_run_strategy(self, run_id: str, strategy: dict[str, Any]) -> None:
+        self.update_run(run_id, strategy_json=strategy)
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM runs WHERE id=?", (run_id,))
+        if not row:
+            return None
+        out = dict(row)
+        for key in _RUN_JSON:
+            raw = out.pop(key)
+            out[key.removesuffix("_json")] = _loads(raw) if raw else None
+        raw = out.pop("extras_json")
+        out["extras"] = _loads(raw) if raw else {}
+        out["outcomes"] = self.get_outcomes(run_id)
+        return out
+
+    def run_extras(self, run_id: str) -> dict[str, Any]:
+        """``get_run(run_id)["extras"]`` without parsing the rest of the row — a stage of a run reads
+        its inputs while that row also holds a result snapshot of any size. ``{}`` for a run started
+        with none (the CLI), and for a run that does not exist."""
+        row = self._one("SELECT extras_json FROM runs WHERE id=?", (run_id,))
+        extras = _loads(row["extras_json"]) if row and row["extras_json"] else {}
+        return extras if isinstance(extras, dict) else {}
+
+    def run_strategy(self, run_id: str) -> dict[str, Any] | None:
+        """``get_run(run_id)["strategy"]`` alone: the playbook this run works from, which is the
+        seller's approved edit once there is one (``set_run_strategy``). Read once per lead."""
+        row = self._one("SELECT strategy_json FROM runs WHERE id=?", (run_id,))
+        strategy = _loads(row["strategy_json"]) if row and row["strategy_json"] else None
+        return strategy if isinstance(strategy, dict) else None
+
+    def list_runs(self, limit: int = 30) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT id,created_at,status,stage,website FROM runs ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        )
+        return [dict(r) for r in rows]
+
+    def count_runs_since(self, iso_ts: str) -> int:
+        row = self._one("SELECT COUNT(*) AS n FROM runs WHERE created_at>=?", (iso_ts,))
+        return int(row["n"]) if row else 0
+
+    def active_run_ids(self) -> list[str]:
+        marks = ",".join("?" * len(_LIVE))
+        rows = self._all(f"SELECT id FROM runs WHERE status IN ({marks}) ORDER BY created_at", _LIVE)
+        return [str(r["id"]) for r in rows]
+
+    def mark_interrupted(self, run_id: str) -> bool:
+        """Close one run as ``interrupted``. A run that already reached ``done`` or ``failed`` keeps
+        its own ending; ``cancelled`` does not, because a shutdown cancels tasks to stop them."""
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE runs SET status='interrupted', error=?, updated_at=? "
+                "WHERE id=? AND status NOT IN ('done','failed','interrupted')",
+                (INTERRUPTED_ERROR, now_iso(), run_id))
+            if cur.rowcount:
+                # kind "done" is what ends the event stream a browser may still be holding open
+                self.add_event(run_id, "done", INTERRUPTED_MESSAGE, {"status": "interrupted"})
+            return bool(cur.rowcount)
+
+    def reconcile_interrupted(self, keep: Iterable[str] = ()) -> int:
+        """Approvals, keys and tasks live in memory, so after a restart no ``queued``/``running``/
+        ``awaiting_user`` row has anything behind it. ``keep`` names runs that *are* alive in this
+        process. Returns how many rows were closed."""
+        alive = set(keep)
+        return sum(1 for run_id in self.active_run_ids() if run_id not in alive and self.mark_interrupted(run_id))
+
+    # -- the ledger: identifiers, counts and messages; never field values
+    def add_event(self, run_id: str, kind: str, message: str, data: dict[str, Any] | None = None) -> int:
+        with self._tx() as db:      # MAX(seq)+1 then INSERT: two connections would otherwise pick the same seq
+            row = db.execute(
+                "SELECT COALESCE(MAX(seq),0)+1 AS n FROM events WHERE run_id=?", (run_id,)
+            ).fetchone()
+            seq = int(row["n"])
+            db.execute(
+                "INSERT INTO events(run_id,seq,ts,kind,message,data_json) VALUES(?,?,?,?,?,?)",
+                (run_id, seq, now_iso(), kind, scrub(message), _dumps(_scrubbed(data or {}))),
+            )
+        return seq
+
+    def events_after(self, run_id: str, after_seq: int) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT seq,ts,kind,message,data_json FROM events WHERE run_id=? AND seq>? ORDER BY seq",
+            (run_id, after_seq),
+        )
+        return [
+            {"seq": r["seq"], "ts": r["ts"], "kind": r["kind"], "message": r["message"],
+             "data": _loads(r["data_json"])}
+            for r in rows
+        ]
+
+    # -- the provenance record, beside the ledger (plan workstream D): every search a run issued, every result it got
+    # back and every page it fetched, with the outcome. Unlike the ledger it holds page words — titles, snippets and
+    # queries — so it is swept like the page cache, erased like a result, and never part of the workspace export.
+    def add_source(self, run_id: str, kind: str, *, lane: str = "", engine: str = "", tier: str = "", query: str = "",
+                   url: str = "", title: str = "", snippet: str = "", outcome: str = "",
+                   bytes: int = 0,  # noqa: A002 — the column's name
+                   meta: dict[str, Any] | None = None) -> int:
+        """One row; returns its seq (per run, like the ledger's). Every string is scrubbed as a ledger message is,
+        then cut to its cap; ``meta`` is plain JSON — identifiers, counts and flags, never page text. A kind or lane
+        outside the vocabulary is a ValueError: a caller's typo must not file a row under a lane nobody reads."""
+        if kind not in SOURCE_KINDS:
+            raise ValueError(f"not a kind of source row: {kind!r}")
+        if lane not in SOURCE_LANES:
+            raise ValueError(f"not a provenance lane: {lane!r}")
+        if meta is not None and not isinstance(meta, dict):
+            raise ValueError("a source row's meta is an object")
+        try:
+            meta_json = json.dumps(_scrubbed(meta or {}), allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("a source row's meta is plain JSON: identifiers, counts and flags") from exc
+        words = {name: scrub(value)[:cap] for name, cap, value in (
+            ("query", _SOURCE_CAPS["query"], query), ("url", _SOURCE_CAPS["url"], url),
+            ("title", _SOURCE_CAPS["title"], title), ("snippet", _SOURCE_CAPS["snippet"], snippet))}
+        with self._tx() as db:      # MAX(seq)+1 then INSERT, in one transaction — as add_event does
+            row = db.execute("SELECT COALESCE(MAX(seq),0)+1 AS n FROM sources WHERE run_id=?", (run_id,)).fetchone()
+            seq = int(row["n"])
+            db.execute(
+                "INSERT INTO sources(run_id,seq,ts,kind,lane,engine,tier,query,url,title,snippet,outcome,bytes,meta_json)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (run_id, seq, now_iso(), kind, lane, scrub(engine)[:100], scrub(tier)[:100], words["query"],
+                 words["url"], words["title"], words["snippet"], scrub(outcome)[:100], max(0, int(bytes)), meta_json))
+        return seq
+
+    @staticmethod
+    def _source(row: sqlite3.Row) -> dict[str, Any]:
+        out = {key: row[key] for key in row.keys() if key != "meta_json"}
+        meta = _loads(row["meta_json"] or "{}")
+        out["meta"] = meta if isinstance(meta, dict) else {}
+        return out
+
+    def sources_after(self, run_id: str, after_seq: int, *, lane: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        """A page of a run's rows after ``after_seq``, in order; ``lane`` narrows it; ``limit`` is held to 1..500."""
+        limit = max(1, min(SOURCES_PAGE_MAX, int(limit)))
+        where, args = ("run_id=? AND seq>? AND lane=?", (run_id, after_seq, lane)) if lane else \
+            ("run_id=? AND seq>?", (run_id, after_seq))
+        rows = self._all(f"SELECT {_SOURCE_COLUMNS} FROM sources WHERE {where} ORDER BY seq LIMIT ?", (*args, limit))
+        return [self._source(r) for r in rows]
+
+    def source_counts(self, run_id: str) -> dict[str, dict[str, int]]:
+        """``{lane: {kind: n}}`` over a run's whole record — the totals a lane shows before its rows are paged in."""
+        out: dict[str, dict[str, int]] = {}
+        for r in self._all("SELECT lane, kind, COUNT(*) AS n FROM sources WHERE run_id=? GROUP BY lane, kind",
+                           (run_id,)):
+            out.setdefault(str(r["lane"]), {})[str(r["kind"])] = int(r["n"])
+        return out
+
+    # -- booking pages (K1, ledger Ruling 77): the seller's booking link for a finished run — a table of its own, not a
+    # column of the run: the run row is the engine's record, which every projection, its version and every export read
+    # — and a page per lead, keyed by the SHA-256 of its token (booking.token_hash), with its status and nothing of the
+    # prospect's but the invitee URIs a report named (Calendly's pseudonymous ids, at most three). They go with the run
+    # (``sweep``), and a revocation deletes both. A page is read back with its ``invitees`` as a list.
+    def booking_link(self, run_id: str) -> dict[str, Any] | None:
+        row = self._one("SELECT provider,url,created_at FROM booking_links WHERE run_id=?", (run_id,))
+        return dict(row) if row else None
+
+    def booking_pages(self, run_id: str) -> list[dict[str, Any]]:
+        """Every page of a run's booking link, in the order they were minted."""
+        return [_page_row(r) for r in self._all("SELECT * FROM bookings WHERE run_id=? ORDER BY rowid", (run_id,))]
+
+    def set_booking(self, run_id: str, provider: str, url: str,
+                    pages: Sequence[tuple[str, str, str]]) -> list[dict[str, Any]]:
+        """The run's link set (or changed — every page already minted stays, its token with it) and ``pages`` —
+        ``(lead_id, ref, token_hash)`` — added where the lead has none yet (``INSERT OR IGNORE``: the row a lead
+        already has wins), in one transaction. Returns every page."""
+        now = now_iso()
+        with self._tx() as db:
+            db.execute("INSERT INTO booking_links(run_id,provider,url,created_at) VALUES(?,?,?,?) ON CONFLICT(run_id) "
+                       "DO UPDATE SET provider=excluded.provider, url=excluded.url", (run_id, provider, url, now))
+            db.executemany("INSERT OR IGNORE INTO bookings(run_id,lead_id,ref,token_hash,created_at,updated_at) "
+                           "VALUES(?,?,?,?,?,?)",
+                           [(run_id, lead_id, ref, token_hash, now, now) for lead_id, ref, token_hash in pages])
+        return self.booking_pages(run_id)
+
+    def booking_page(self, run_id: str, lead_id: str, token_hash: str, *,
+                     opening: bool = False) -> dict[str, Any] | None:
+        """The page of ``lead_id`` — only while its row still names ``token_hash``: a page minted again after a
+        revocation has another token, so an older one opens nothing even if its control row outlived the revocation.
+        ``opening``: an ``issued`` page becomes ``opened``, the first time only."""
+        where = "run_id=? AND lead_id=? AND token_hash=?"
+        if opening:
+            self._run(f"UPDATE bookings SET status='opened', updated_at=? WHERE {where} AND status='issued'",
+                      (now_iso(), run_id, lead_id, token_hash))
+        row = self._one(f"SELECT * FROM bookings WHERE {where}", (run_id, lead_id, token_hash))
+        return _page_row(row) if row else None
+
+    def report_booking(self, run_id: str, lead_id: str, token_hash: str, invitee: str) -> dict[str, Any] | None:
+        """A booking the page's browser reported — Calendly's invitee URI, whose path names its event too. Every report
+        is counted; an invitee the page does not hold yet is kept while it holds fewer than
+        ``booking.MAX_REPORTED_INVITEES`` and is not verified, and makes the page ``reported_unverified`` — a page
+        Calendly did not confirm included, since its new invitee was never asked (K1g M1.3; audit BK-M1: the FIRST
+        report pinned the page, so a forged one sent first hid the real booking from every check). ``None`` when the
+        page is gone."""
+        where, key, now = "run_id=? AND lead_id=? AND token_hash=?", (run_id, lead_id, token_hash), now_iso()
+        with self._tx() as db:
+            row = db.execute(f"SELECT status,invitees FROM bookings WHERE {where}", key).fetchone()
+            kept = _invitees(row["invitees"]) if row is not None else []
+            if row is not None and row["status"] != "verified" and invitee not in kept \
+                    and len(kept) < MAX_REPORTED_INVITEES:
+                db.execute(f"UPDATE bookings SET status='reported_unverified', invitees=?, "
+                           f"report_count=report_count+1, updated_at=? WHERE {where}",
+                           (json.dumps([*kept, invitee]), now, *key))
+            elif row is not None:
+                db.execute(f"UPDATE bookings SET report_count=report_count+1, updated_at=? WHERE {where}", (now, *key))
+        return self.booking_page(run_id, lead_id, token_hash)
+
+    def booking_verdicts(self, run_id: str, verdicts: Mapping[str, bool]) -> int:
+        """What Calendly answered for reported pages, by ``ref``: ``verified`` or ``verify_failed``. A verified page
+        stays so. Returns how many pages changed."""
+        now = now_iso()
+        with self._tx() as db:
+            return sum(db.execute("UPDATE bookings SET status=?, updated_at=? WHERE run_id=? AND ref=? AND status IN "
+                                  "('reported_unverified','verify_failed')",
+                                  ("verified" if ok else "verify_failed", now, run_id, ref)).rowcount
+                       for ref, ok in verdicts.items())
+
+    def revoke_booking(self, run_id: str) -> int:
+        """The link and every page of it gone. Returns how many pages went."""
+        with self._tx() as db:
+            db.execute("DELETE FROM booking_links WHERE run_id=?", (run_id,))
+            return db.execute("DELETE FROM bookings WHERE run_id=?", (run_id,)).rowcount
+
+    # -- payload cache (the warm universe, identity/13 §5)
+    def get_payload(self, url: str) -> dict[str, Any] | None:
+        row = self._one("SELECT * FROM payloads WHERE url=?", (url,))
+        return dict(row) if row else None
+
+    def put_payload(self, url: str, final_url: str, status: int, content_type: str,
+                    body: str, outcome: str = "ok") -> None:
+        digest = hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest() if body else ""
+        self._run(
+            "INSERT OR REPLACE INTO payloads(url,final_url,status,content_type,fetched_at,"
+            "payload_hash,body,outcome) VALUES(?,?,?,?,?,?,?,?)",
+            (url, final_url, status, content_type, now_iso(), digest, body, outcome),
+        )
+
+    def drop_payload(self, url: str) -> int:
+        """Forget one cached page, by either the URL asked for or the one that answered. For the
+        moment a run finds an **erased** person on a page it just fetched: the person is dropped from
+        the run, and the page that names them must not sit in the cache until the sweep (``people.py``
+        calls this there). Returns the number of rows removed."""
+        return self._run("DELETE FROM payloads WHERE url=? OR final_url=?", (url, url))
+
+    # -- outcomes (loop 3's raw material)
+    def set_outcome(self, run_id: str, lead_id: str, mark: str) -> None:
+        if mark not in OUTCOME_MARKS:
+            raise ValueError(f"unknown outcome mark: {mark}")
+        self._run(
+            "INSERT OR REPLACE INTO outcomes(run_id,lead_id,mark,ts) VALUES(?,?,?,?)",
+            (run_id, lead_id, mark, now_iso()),
+        )
+
+    def get_outcomes(self, run_id: str) -> dict[str, str]:
+        rows = self._all("SELECT lead_id,mark FROM outcomes WHERE run_id=?", (run_id,))
+        return {r["lead_id"]: r["mark"] for r in rows}
+
+    # -- erasure: one primitive (03 constraint 8, 12 §6.4)
+    @staticmethod
+    def _digest(pepper: str, folded_name: str, company_domain: str) -> str:
+        return hashlib.sha256(f"{pepper}|{folded_name}|{_norm_domain(company_domain)}".encode()).hexdigest()
+
+    def _person_hash(self, name: str, company_domain: str) -> str:
+        return self._digest(self._pepper, _norm_name(name), company_domain)
+
+    def person_hash(self, name: str, company_domain: str) -> str:
+        """The value ``on_erase`` receives and ``is_globally_erased`` is asked about."""
+        return self._person_hash(name, company_domain)
+
+    def is_erased(self, name: str, company_domain: str) -> bool:
+        """Fails closed: if the control plane's lookup raises, so does this — the caller then does
+        not collect the person, which is the safe side of not knowing."""
+        # the second form is how a name was folded before Unicode forms were: an index entry written
+        # then still holds. Almost always the two are the same string, and one hash is asked.
+        forms = dict.fromkeys((_norm_name(name), " ".join(name.casefold().split())))
+        # likewise the company's domain as it was read before the public-suffix table (_legacy_domain)
+        domains = dict.fromkeys((_norm_domain(company_domain), _legacy_domain(company_domain)))
+        hashes = [self._digest(pepper, form, domain)
+                  for pepper in (self._pepper, *self._older_peppers) for form in forms for domain in domains]
+        marks = ",".join("?" * len(hashes))
+        if self._one(f"SELECT 1 FROM erasure_index WHERE hash IN ({marks})", tuple(hashes)):
+            return True
+        # a person erased through ANY workspace is never collected again by any workspace (12:349);
+        # the global index may hold her under the pepper of an earlier secret, so every hash is asked
+        return bool(self._is_globally_erased and any(self._is_globally_erased(h) for h in hashes))
+
+    def _without_erased(self, result: Any) -> Any:
+        """The live-run race: the engine holds its leads in memory and rewrites the whole result on
+        every snapshot, so an erasure applied to the stored copy would be undone by the next one.
+        Every incoming result is therefore checked against the erasure index. Skipped outright
+        while nobody has been erased, so an ordinary run pays one indexed lookup per snapshot."""
+        if self._is_globally_erased is None and not self._one("SELECT 1 FROM erasure_index LIMIT 1"):
+            return result
+        parsed = result
+        if isinstance(result, str):
+            try:
+                parsed = json.loads(result)
+            except ValueError:
+                return result
+        if not isinstance(parsed, dict):
+            return result
+        cleaned, _, changed = _tombstone(parsed, lambda name, domain: bool(name) and self.is_erased(name, domain))
+        if not changed:
+            return result
+        return _dumps(cleaned) if isinstance(result, str) else cleaned
+
+    def _forget_adaptive(self, company_domain: str) -> None:
+        """Adaptive fingerprints are structure-only by construction (``dom.people_cards``), but an
+        erasure request is not the moment to rely on that: every fingerprint saved for the
+        person's company is dropped from Scrapling's store."""
+        adaptive = self._path.parent / "adaptive.sqlite3"
+        if adaptive.is_file():
+            con = sqlite3.connect(str(adaptive))
+            try:
+                # deleted must mean gone from the FILE, as in the workspace database: zeroed, not left in a
+                # free page, and folded out of the write-ahead log Scrapling's store may keep beside it
+                con.execute("PRAGMA secure_delete=ON")
+                con.execute("DELETE FROM storage WHERE identifier LIKE ?", (_norm_domain(company_domain) + ":%",))
+                con.commit()
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")      # runs on its first step; close() finalises it
+            except sqlite3.Error:
+                pass
+            finally:
+                con.close()
+
+    def _purge_payloads(self, name: str, company_domain: str) -> int:
+        """Cached page bodies are person-bearing: the company's own pages (its team page is where
+        the person was read) and any other cached page that prints the name, such as a press
+        article. It is a cache — dropping a row costs one re-fetch.
+
+        The cache can be hundreds of megabytes. Addresses are read first (no bodies); bodies are
+        then looked at a chunk at a time, the lock is let go between chunks, and SQLite drops the
+        pages that cannot hold the name before Python ever sees them."""
+        domain, target = _norm_domain(company_domain), _norm_name(name)
+        pages = self._all("SELECT rowid AS id, url, final_url FROM payloads ORDER BY rowid")
+        doomed = [p["id"] for p in pages
+                  if domain and domain in {_norm_domain(p["url"]), _norm_domain(p["final_url"])}]
+        gone = set(doomed)
+        rest = [p["id"] for p in pages if p["id"] not in gone] if target else []
+        needles = _needles(target)
+        sql = ("SELECT rowid AS id, body FROM payloads WHERE rowid BETWEEN ? AND ?"
+               + (f" AND {_holds('body', needles)}" if needles else ""))
+        for start in range(0, len(rest), _SCAN_CHUNK):
+            chunk = rest[start:start + _SCAN_CHUNK]
+            rows = self._all(sql, (chunk[0], chunk[-1], *needles))
+            doomed += [row["id"] for row in rows if row["id"] not in gone and _prints_name(row["body"], target)]
+            time.sleep(_HANDOVER_S)
+        with self._tx() as db:
+            db.executemany("DELETE FROM payloads WHERE rowid=?", [(page_id,) for page_id in doomed])
+        return len(doomed)
+
+    def _may_name(self, run_id: str, needles: list[str]) -> bool:
+        """A plain read: a run that cannot hold the name is never parsed, and never takes the write lock."""
+        if not needles:
+            return True
+        holds = " OR ".join("(" + _holds(f"COALESCE({column},'')", needles) + ")" for column in _ERASABLE)
+        sql = f"SELECT 1 FROM runs WHERE id=? AND ({holds})"
+        return self._one(sql, (run_id, *needles * len(_ERASABLE))) is not None
+
+    def _erase_from_run(self, run_id: str, target: str, domains: frozenset[str]) -> tuple[int, bool]:
+        """One run, one transaction. The row is read INSIDE it, so neither this process's engine nor
+        another connection can land a newer snapshot between the read and the write-back — which
+        would replace a run's final result with a tombstoned copy of an older one.
+
+        The result loses the person record and what is said about their company; the Product Model
+        and the playbook the run worked from lose every quote and claim that spells the name out,
+        wherever it was read — a trade-press sentence a playbook specialist quoted is on nobody's
+        company domain, and a reused playbook would carry it into every later run.
+
+        ``domains`` are the company's registrable domain as it reads now and as it read before the public-suffix
+        table: a lead stored then carries the old reading, and the person in it must go all the same."""
+        def is_target(person_name: str, lead_domain: str) -> bool:
+            return _norm_domain(lead_domain) in domains and _norm_name(person_name) == target
+
+        with self._tx() as db:
+            row = db.execute(f"SELECT {', '.join(_ERASABLE)} FROM runs WHERE id=?", (run_id,)).fetchone()
+            if row is None:
+                return 0, False
+            removed, sets, args = 0, [], []
+            if row["result_json"]:
+                result, removed, changed = _tombstone(_loads(row["result_json"]), is_target, (target, domains))
+                studies = result.get("studies")
+                if isinstance(studies, dict):
+                    # a study's posts are about no company, so the tombstone's "about that company" never reaches them
+                    cleaned = _studies_without(studies, target)
+                    if cleaned != studies:
+                        result, changed = {**result, "studies": cleaned}, True
+                if changed:
+                    sets, args = ["result_json=?"], [_dumps(result)]
+            error = _without_names(row["error"], [target]) if row["error"] else row["error"]
+            if error != row["error"]:
+                sets, args = [*sets, "error=?"], [*args, error]
+            for column in ("model_json", "strategy_json"):
+                if row[column]:
+                    value = _loads(row[column])
+                    cleaned, _gone = _rewrite(value, **_erasing([target]))
+                    if cleaned != value:
+                        sets, args = [*sets, f"{column}=?"], [*args, _dumps(cleaned)]
+            if sets:
+                db.execute(f"UPDATE runs SET {', '.join(sets)} WHERE id=?", (*args, run_id))
+            return removed, bool(sets)
+
+    def _erase_from_versions(self, target: str, needles: list[str]) -> int:
+        """The stored Product Models and playbooks, one row per transaction: the name goes from every
+        one of them, as from a run's own copy — they are what the next run with the same content
+        reuses. A row that no longer parses but holds the name is deleted: nothing can read it."""
+        rewritten = 0
+        for table in ("seller_models", "strategies"):
+            where = f" WHERE {_holds('json', needles)}" if needles else ""
+            for version in self._all(f"SELECT id FROM {table}{where} ORDER BY rowid", tuple(needles)):
+                with self._tx() as db:
+                    row = db.execute(f"SELECT json FROM {table} WHERE id=?", (version["id"],)).fetchone()
+                    if row is None:
+                        continue
+                    try:
+                        value = _loads(row["json"])
+                    except ValueError:
+                        db.execute(f"DELETE FROM {table} WHERE id=?", (version["id"],))
+                        rewritten += 1
+                        continue
+                    cleaned, _gone = _rewrite(value, **_erasing([target]))
+                    if cleaned != value:
+                        db.execute(f"UPDATE {table} SET json=? WHERE id=?", (_dumps(cleaned), version["id"]))
+                        rewritten += 1
+                time.sleep(_HANDOVER_S)
+        return rewritten
+
+    def _erase_from_sources(self, target: str) -> int:
+        """Every provenance row of every run that names the person (ledger Ruling 33): a title, snippet or query that
+        spells the name out loses all three; an address that spells it (a profile slug, a press article's path) goes
+        too — the one asked for, and the one the page answered from (``meta.final_url``: a redirect's end, where a
+        ``www.`` spelling of the slug or ``/team/42`` → ``/team/karin-lindqvist`` survives). A row that goes loses
+        that end whatever it spells: the row is being blanked anyway. The lane, the outcome and the row itself stay —
+        that a page was read is not about anyone. A chunk of rows per lock hold, with SQLite dropping rows that cannot
+        hold the name, as the page-cache scan does (``meta_json`` escapes all that is not ASCII, as a stored result
+        does, so the needles find it there too)."""
+        needles = _needles(target)
+        runs = _slug_runs(target)
+        columns = ("title", "snippet", "query", "url", "meta_json")
+        holds = " OR ".join(f"({_holds(column, needles)})" for column in columns) if needles else "1"
+        bounds = self._one("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM sources")
+        if bounds is None or bounds["lo"] is None:
+            return 0
+        sql = f"SELECT rowid AS id, {', '.join(columns)} FROM sources WHERE rowid BETWEEN ? AND ? AND ({holds})"
+        blanked = 0
+        for start in range(int(bounds["lo"]), int(bounds["hi"]) + 1, _SOURCES_CHUNK):
+            doomed: list[tuple[int, bool, dict[str, Any]]] = []
+            for row in self._all(sql, (start, start + _SOURCES_CHUNK - 1, *needles * len(columns))):
+                meta = _loads(row["meta_json"] or "{}")
+                meta = meta if isinstance(meta, dict) else {}           # as ``_source`` reads it
+                spelt = _url_names(row["url"], runs)
+                if spelt or _url_names(str(meta.get("final_url") or ""), runs) \
+                        or any(_mentions(row[column], [target]) for column in columns[:3]):
+                    doomed.append((row["id"], spelt, {k: v for k, v in meta.items() if k != "final_url"}))
+            if doomed:
+                with self._tx() as db:
+                    for row_id, spelt, meta in doomed:
+                        db.execute("UPDATE sources SET title='', snippet='', query='', meta_json=?"
+                                   + (", url=''" if spelt else "") + " WHERE rowid=?", (_dumps(meta), row_id))
+                blanked += len(doomed)
+            time.sleep(_HANDOVER_S)
+        return blanked
+
+    def erase_person_report(self, name: str, company_domain: str) -> dict[str, int]:
+        """Tombstone every stored value about one person, block re-collection, and say what was
+        done — in counts, which is all an audit row may carry.
+
+        Searched: every stored run result (the person record, the buying group, and whatever else is
+        stored about that company that spells the name out), ``runs.error``, the Product Model and
+        playbook each run worked from, the stored model and playbook versions a later run reuses
+        (a playbook quotes pages somebody else wrote: a trade-press sentence naming a prospect's
+        head of sustainability is on nobody's company domain), the cached pages, the adaptive
+        fingerprints, and the provenance record with the studies' posts (a search result's title, a
+        profile address). NOT searched: the seller's own uploaded documents — that is the seller's
+        material, and taking a name out of it is the seller's decision (``delete_document``).
+
+        The counts returned are the ones the API and the audit row have always carried; how many
+        model and playbook versions were rewritten, and how many provenance rows were blanked, is in
+        the workspace ledger's entry as well.
+
+        It reads a lot. A server calls it through ``asyncio.to_thread`` (``Workspaces.erase_person``
+        does) and rate-limits the route; the lock is held for one row at a time."""
+        h = self._person_hash(name, company_domain)
+        # the index first: from here on is_erased() is true and no snapshot can carry the person in
+        self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?)", (h, now_iso()))
+        self._forget_adaptive(company_domain)
+        purged = self._purge_payloads(name, company_domain)
+        target = _norm_name(name)
+        domains = frozenset((_norm_domain(company_domain), _legacy_domain(company_domain)))
+        needles = _needles(target)
+        versions = self._erase_from_versions(target, needles) if target else 0
+        sources = self._erase_from_sources(target) if target else 0
+        run_ids = [str(r["id"]) for r in self._all(
+            "SELECT id FROM runs WHERE " + " OR ".join(f"{column} IS NOT NULL" for column in _ERASABLE) + " ORDER BY rowid")]
+        touched = people = 0
+        for index, run_id in enumerate(run_ids if target else []):     # one at a time: one result in memory
+            if index % _SCAN_CHUNK == _SCAN_CHUNK - 1:
+                time.sleep(_HANDOVER_S)
+            if not self._may_name(run_id, needles):
+                continue
+            removed, changed = self._erase_from_run(run_id, target, domains)
+            if not changed:
+                continue
+            touched, people = touched + 1, people + removed
+            # counts only — the ledger never carries a person's values, least of all this one's
+            self.add_event(run_id, "erasure_applied", _ERASED_MESSAGE,
+                           {"people_removed": removed, "payloads_purged": purged})
+        report = {"runs_rewritten": touched, "people_removed": people, "payloads_purged": purged}
+        self.add_event(WORKSPACE_LEDGER, "erasure_applied", _ERASED_NOTE,
+                       {**report, "versions_rewritten": versions, **({"sources_blanked": sources} if sources else {})})
+        self._checkpoint()
+        if self._on_erase:
+            # last, so a control-plane failure surfaces to the caller with the local erasure done
+            self._on_erase(h)
+        return report
+
+    def erase_person(self, name: str, company_domain: str) -> int:
+        """``erase_person_report`` for a caller that only wants the number of runs that were rewritten."""
+        return self.erase_person_report(name, company_domain)["runs_rewritten"]
+
+    # -- documents the seller uploaded (docs/adr/0011; the originals live in <dir>/uploads/<sha256>)
+    @staticmethod
+    def _document(row: sqlite3.Row) -> dict[str, Any]:
+        """A row as a dict. Warnings that are no longer a JSON list (damaged on disk, edited by hand)
+        read as none: one damaged column must not make a document — or a run that chose it — unreadable."""
+        out = dict(row)
+        try:
+            warnings = json.loads(out.pop("warnings_json") or "[]")
+        except ValueError:
+            warnings = None
+        out["warnings"] = [str(w) for w in warnings] if isinstance(warnings, list) else []
+        return out
+
+    def add_document(self, *, name: str, kind: str, doc_type: str, sha256: str, size: int | None = None,
+                     status: str = "ready", provenance: str = "", text: str = "",
+                     warnings: list[str] | None = None, doc_id: str | None = None,
+                     bytes: int | None = None) -> dict[str, Any]:  # noqa: A002 — the column's name, accepted too
+        if kind not in DOCUMENT_KINDS:
+            raise ValueError(f"unknown document kind: {kind}")
+        if status not in DOCUMENT_STATUSES:
+            raise ValueError(f"unknown document status: {status}")
+        doc_id = doc_id or uuid.uuid4().hex[:12]
+        n_bytes = size if size is not None else (bytes or 0)
+        self._run(
+            "INSERT INTO documents(id,name,kind,doc_type,bytes,sha256,status,provenance,chars,text,"
+            "warnings_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (doc_id, name, kind, doc_type, int(n_bytes), sha256, status, provenance, len(text), text,
+             json.dumps(warnings or []), now_iso()),
+        )
+        added = self.get_document(doc_id)
+        assert added is not None
+        return added
+
+    def list_documents(self) -> list[dict[str, Any]]:
+        """Metadata only — never the text: a list is what the UI polls."""
+        rows = self._all(f"SELECT {_DOCUMENT_COLUMNS} FROM documents ORDER BY created_at, rowid")
+        return [self._document(r) for r in rows]
+
+    def get_document(self, doc_id: str, with_text: bool = False) -> dict[str, Any] | None:
+        columns = _DOCUMENT_COLUMNS + (",text" if with_text else "")
+        row = self._one(f"SELECT {columns} FROM documents WHERE id=?", (doc_id,))
+        return self._document(row) if row else None
+
+    def find_document_by_sha(self, sha256: str) -> dict[str, Any] | None:
+        row = self._one(f"SELECT {_DOCUMENT_COLUMNS} FROM documents WHERE sha256=? ORDER BY created_at, rowid LIMIT 1",
+                        (sha256,))
+        return self._document(row) if row else None
+
+    def documents_with_sha(self, sha256: str, with_text: bool = False) -> list[dict[str, Any]]:
+        """Every document made from the same file, oldest first. A PDF is read by a model once per
+        file, not once per row (spec §7), and its original may only go when no row still waits for it."""
+        columns = _DOCUMENT_COLUMNS + (",text" if with_text else "")
+        rows = self._all(f"SELECT {columns} FROM documents WHERE sha256=? ORDER BY created_at, rowid", (sha256,))
+        return [self._document(r) for r in rows]
+
+    def set_document_kind(self, doc_id: str, kind: str) -> bool:
+        if kind not in DOCUMENT_KINDS:
+            raise ValueError(f"unknown document kind: {kind}")
+        return bool(self._run("UPDATE documents SET kind=? WHERE id=?", (kind, doc_id)))
+
+    def set_document_text(self, doc_id: str, text: str, provenance: str, status: str = "ready",
+                          warnings: list[str] | None = None, *, only_if_status: str | None = None) -> bool:
+        """``warnings=None`` keeps the warnings the document already has. ``only_if_status`` makes the
+        write a compare-and-set: it happens only while the row still has that status, and False says
+        somebody else got there first — a run and the transcribe route may read the same PDF at once,
+        and whichever answers second must not overwrite the transcript the first one stored."""
+        if status not in DOCUMENT_STATUSES:
+            raise ValueError(f"unknown document status: {status}")
+        cols, args = "text=?, chars=?, provenance=?, status=?", [text, len(text), provenance, status]
+        if warnings is not None:
+            cols, args = cols + ", warnings_json=?", [*args, json.dumps(warnings)]
+        where, keys = ("id=? AND status=?", (doc_id, only_if_status)) if only_if_status is not None else ("id=?", (doc_id,))
+        changed = bool(self._run(f"UPDATE documents SET {cols} WHERE {where}", (*args, *keys)))
+        if changed and not text:
+            # text is cleared when it must not be kept (a list an earlier version stored whole): it does
+            # not linger in the write-ahead log either, as with a deleted document
+            self._checkpoint()
+        return changed
+
+    def delete_document(self, doc_id: str) -> dict[str, Any] | None:
+        """Delete a document and what was derived from it. Returns what was deleted (without its text),
+        so the caller can remove the original from ``uploads/``.
+
+        "Deleted" has to mean gone (spec §5.6): the stored Product Models and playbooks read from it are
+        deleted — they would otherwise be reused by the next run with the same content — and every run
+        that read it loses what it took from it: the quotes and pages from ``upload://<id>/``, and for
+        a list its entries. That is what makes :func:`documents.list_warnings`' advice true: a list
+        whose first column held people rather than companies, deleted, takes those names with it."""
+        with self._tx() as db:
+            row = db.execute(f"SELECT {_DOCUMENT_COLUMNS},text FROM documents WHERE id=?", (doc_id,)).fetchone()
+            if row is None:
+                return None
+            doc = self._document(row)
+            db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            entries = ([_squash_line(line) for line in str(doc.get("text") or "").split("\n")]
+                       if doc["kind"] in _LIST_DOCUMENT_KINDS else [])
+            self._forget_document(doc_id, [entry for entry in entries if entry])
+        self._checkpoint()              # a list of lost deals does not linger in the write-ahead log either
+        doc.pop("text", None)
+        return doc
+
+    def _forget_document(self, doc_id: str, entries: list[str]) -> None:
+        """Joins ``delete_document``'s transaction: the versions derived from the document, and the
+        runs that chose it (their ``extras`` name it) — with the searches those runs recorded: a query the
+        provider formed from a list ("the official website of each of these companies: …") or one asked about
+        a listed company carries the entry, so it is blanked, as an erasure blanks a query that names a person."""
+        marker = json.dumps(doc_id)             # as the id is written into a JSON list
+        prefix = f"upload://{doc_id}/"
+        without_entries = _forgetting(doc_id, entries)["text"]
+        with self._tx() as db:
+            for table in ("seller_models", "strategies"):
+                db.execute(f"DELETE FROM {table} WHERE instr(document_ids, ?)>0 OR instr(json, ?)>0", (marker, prefix))
+            runs = db.execute("SELECT id, extras_json FROM runs WHERE instr(COALESCE(extras_json,''), ?)>0",
+                              (marker,)).fetchall()
+            for run in runs:
+                chosen = _loads(run["extras_json"]) if run["extras_json"] else {}
+                if not isinstance(chosen, dict) or doc_id not in (chosen.get("document_ids") or []):
+                    continue
+                row = db.execute(f"SELECT {', '.join(_FORGOTTEN)} FROM runs WHERE id=?", (run["id"],)).fetchone()
+                sets, args = [], []
+                for column in _FORGOTTEN:
+                    try:
+                        value = _loads(row[column]) if row[column] else None
+                    except ValueError:
+                        continue
+                    if value is None:
+                        continue
+                    cleaned, _removed = _rewrite(value, **_forgetting(doc_id, entries,
+                                                                      inside_text=column != "result_json"))
+                    if cleaned != value:
+                        sets.append(f"{column}=?")
+                        args.append(_dumps(cleaned))
+                if sets:
+                    db.execute(f"UPDATE runs SET {', '.join(sets)} WHERE id=?", (*args, run["id"]))
+                if entries:
+                    queries = db.execute("SELECT rowid AS id, query FROM sources WHERE run_id=? AND query<>''",
+                                         (run["id"],)).fetchall()
+                    db.executemany("UPDATE sources SET query='' WHERE rowid=?",
+                                   [(q["id"],) for q in queries if without_entries(q["query"]) != q["query"]])
+
+    def documents_bytes(self) -> int:
+        row = self._one("SELECT COALESCE(SUM(bytes),0) AS n FROM documents")
+        return int(row["n"]) if row else 0
+
+    # -- seller models and playbook versions: immutable rows, the newest one wins. Each row records the
+    # documents it was read from, so deleting a document deletes what was derived from it; an erasure
+    # and the retention sweep reach into them like into a run.
+    def save_seller_model(self, content_key: str, model: dict[str, Any], status: str = "derived", *,
+                          document_ids: Sequence[str] = ()) -> str:
+        model_id = uuid.uuid4().hex[:12]
+        self._run("INSERT INTO seller_models(id,content_key,status,json,created_at,document_ids) VALUES(?,?,?,?,?,?)",
+                  (model_id, content_key, status, _dumps(model), now_iso(), json.dumps(list(dict.fromkeys(document_ids)))))
+        return model_id
+
+    def latest_seller_model(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:
+        """The stored model plus ``id``, ``content_key``, ``status`` and ``created_at``. None for a row
+        that holds valid JSON but no object (damaged, or edited by hand): there is no model in it."""
+        row = self._latest("seller_models", "created_at DESC, rowid DESC", content_key, status)
+        payload = _loads(row["json"]) if row else None
+        if not isinstance(payload, dict):
+            return None
+        return {**payload, "id": row["id"], "content_key": row["content_key"],
+                "status": row["status"], "created_at": row["created_at"]}
+
+    def save_strategy(self, content_key: str, strategy: dict[str, Any], status: str = "draft", *,
+                      document_ids: Sequence[str] | None = None) -> int:
+        """Approving or editing a playbook saves a NEW version; nothing is updated in place. Without
+        ``document_ids`` (the approve route) a version is read from what the newest version with the
+        same content key was read from — an approved edit is the draft it was made from, edited."""
+        with self._tx() as db:
+            row = db.execute("SELECT COALESCE(MAX(version),0)+1 AS n FROM strategies").fetchone()
+            version = int(row["n"])
+            if document_ids is None:
+                base = db.execute("SELECT document_ids FROM strategies WHERE content_key=? ORDER BY version DESC LIMIT 1",
+                                  (content_key,)).fetchone()
+                read_from = base["document_ids"] if base else "[]"
+            else:
+                read_from = json.dumps(list(dict.fromkeys(document_ids)))
+            db.execute(
+                "INSERT INTO strategies(id,version,content_key,status,json,created_at,document_ids) VALUES(?,?,?,?,?,?,?)",
+                (uuid.uuid4().hex[:12], version, content_key, status, _dumps(strategy), now_iso(), read_from))
+        return version
+
+    def latest_strategy(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:
+        """The stored playbook; ``id``, ``version``, ``content_key``, ``status`` and ``created_at``
+        come from the row, which is the authority on them. None for a row with no object in it."""
+        row = self._latest("strategies", "version DESC", content_key, status)
+        payload = _loads(row["json"]) if row else None
+        if not isinstance(payload, dict):
+            return None
+        return {**payload, "id": row["id"], "version": row["version"],
+                "content_key": row["content_key"], "status": row["status"], "created_at": row["created_at"]}
+
+    def _latest(self, table: str, order: str, content_key: str | None, status: str | None) -> sqlite3.Row | None:
+        where, args = [], []
+        for column, value in (("content_key", content_key), ("status", status)):
+            if value is not None:
+                where.append(f"{column}=?")
+                args.append(value)
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        return self._one(f"SELECT * FROM {table}{clause} ORDER BY {order} LIMIT 1", tuple(args))
+
+    # -- retention (identity/12 §6.4): page bodies for days, person-bearing results for months
+    def sweep(self, *, payload_days: int, result_days: int, now: datetime | None = None) -> dict[str, int]:
+        """Old runs keep their row — id, dates, status, stage, website — so history stays honest
+        about what was run. Everything else goes: what they found, their ledger, and the columns a
+        person can hide in (a brief, a target list, an error that echoes a page). No VACUUM: it
+        rewrites the whole file under an exclusive lock; ``secure_delete`` zeroes what is freed.
+
+        Stored Product Models and playbooks hold what a run's model and playbook hold — quotes from
+        pages somebody else wrote, the names of an uploaded list — and a run reuses them, so they are
+        kept no longer than a run's result: older versions go, except the newest playbook the seller
+        APPROVED, which is their own work. A swept run's provenance rows go with its ledger, and every
+        row older than ``payload_days`` loses the page words it holds; its booking link and pages go too.
+        ``versions``, ``sources`` (rows deleted), ``sources_blanked`` and ``bookings`` (pages deleted) are in
+        the counts only when something went, so a caller that adds the counts up sees the shape it always saw."""
+        cutoff = _cutoff(now, result_days)
+        with self._lock:
+            # Two things share this table and only one of them is about people. A fetched PAGE is
+            # reused for 24 hours (``Settings.cache_ttl_hours``) and can name anybody, so it goes at
+            # ``payload_days``. A cached REGISTER answer is company data — names, towns, industry
+            # codes of limited companies — and a re-run inside a week is meant to cost no request
+            # (``registers._CACHE_DAYS``), so it keeps that week even when pages go sooner.
+            payloads = self._db.execute(
+                "DELETE FROM payloads WHERE (content_type<>'application/json' AND fetched_at<?) "
+                "OR (content_type='application/json' AND fetched_at<?)",
+                (_cutoff(now, payload_days), _cutoff(now, max(payload_days, _REGISTER_CACHE_DAYS)))).rowcount
+            marks = ",".join("?" * len(TERMINAL))
+            old = [r["id"] for r in self._db.execute(
+                f"SELECT id FROM runs WHERE created_at<? AND status IN ({marks})",
+                (cutoff, *sorted(TERMINAL))).fetchall()]
+            runs = events = sources = bookings = 0
+            for run_id in old:
+                runs += self._db.execute(f"UPDATE runs SET {_SWEPT} WHERE id=? AND {_UNSWEPT}", (run_id,)).rowcount
+                events += self._db.execute("DELETE FROM events WHERE run_id=?", (run_id,)).rowcount
+                sources += self._db.execute("DELETE FROM sources WHERE run_id=?", (run_id,)).rowcount
+                # a swept run's booking pages go with it: a page reads the run it was minted for (K1)
+                bookings += self._db.execute("DELETE FROM bookings WHERE run_id=?", (run_id,)).rowcount
+                self._db.execute("DELETE FROM booking_links WHERE run_id=?", (run_id,))
+            # a provenance row's title and snippet are words from a page or a search result — the page cache's class —
+            # so they go at ``payload_days``; its address, query, lane and outcome stay with the run
+            blanked = self._db.execute("UPDATE sources SET title='', snippet='' WHERE ts<? AND (title<>'' OR snippet<>'')",
+                                       (_cutoff(now, payload_days),)).rowcount
+            approved = self._db.execute(
+                "SELECT id FROM strategies WHERE status='approved' ORDER BY version DESC LIMIT 1").fetchone()
+            versions = self._db.execute("DELETE FROM seller_models WHERE created_at<?", (cutoff,)).rowcount
+            versions += self._db.execute("DELETE FROM strategies WHERE created_at<? AND id<>?",
+                                         (cutoff, approved["id"] if approved else "")).rowcount
+        if payloads or runs or events or versions or sources or blanked or bookings:
+            self._checkpoint()
+        return {"payloads": payloads, "runs": runs, "events": events, **({"versions": versions} if versions else {}),
+                **({"sources": sources} if sources else {}), **({"sources_blanked": blanked} if blanked else {}),
+                **({"bookings": bookings} if bookings else {})}
+
+    # -- what the workspace owner may download (docs/adr/0011): everything that is theirs
+    def export_all(self) -> dict[str, Any]:
+        """No payload cache (other people's pages, re-fetchable), no provenance record (the same words:
+        search results' titles and snippets), no erasure hashes, no pepper."""
+        run_ids = [r["id"] for r in self._all("SELECT id FROM runs ORDER BY created_at, rowid")]
+        runs = []
+        for run_id in run_ids:
+            run = self.get_run(run_id)
+            if run:
+                runs.append({**run, "events": self.events_after(run_id, 0)})
+        documents = [self.get_document(d["id"], with_text=True) for d in self.list_documents()]
+        versions: dict[str, list[dict[str, Any]]] = {}
+        for table, order in (("seller_models", "created_at, rowid"), ("strategies", "version")):
+            rows = self._all(f"SELECT * FROM {table} ORDER BY {order}")
+            versions[table] = [{**{k: row[k] for k in row.keys() if k not in ("json", "document_ids")},
+                                "document_ids": _loads(row["document_ids"] or "[]"), "json": _loads(row["json"])}
+                               for row in rows]
+        outcomes = [dict(r) for r in self._all("SELECT run_id,lead_id,mark,ts FROM outcomes ORDER BY ts")]
+        return {"exported_at": now_iso(), "runs": runs, "documents": [d for d in documents if d],
+                "seller_models": versions["seller_models"], "strategies": versions["strategies"],
+                "outcomes": outcomes}

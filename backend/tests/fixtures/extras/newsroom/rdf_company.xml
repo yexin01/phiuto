@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic RSS 1.0 (RDF) feed, shape from the RSS 1.0 specification (not verified against a live company feed). -->
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns="http://purl.org/rss/1.0/"
+         xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://acme-nordic.example/rss.rdf">
+    <title>Acme Nordic Oy – tiedotteet</title>
+    <link>https://acme-nordic.example/tiedotteet/</link>
+    <description>Tiedotteet</description>
+    <items><rdf:Seq><rdf:li rdf:resource="https://acme-nordic.example/tiedotteet/1"/></rdf:Seq></items>
+  </channel>
+  <item rdf:about="https://acme-nordic.example/tiedotteet/1">
+    <title>Acme Nordic laajentaa Ruotsiin</title>
+    <link>https://acme-nordic.example/tiedotteet/1</link>
+    <dc:date>2026-09-01T09:00:00+03:00</dc:date>
+    <dc:creator>Anna Exempel</dc:creator>
+    <description>Anna Exempel, person@example.com</description>
+  </item>
+  <item rdf:about="https://acme-nordic.example/tiedotteet/2">
+    <title>Acme Nordic Oy:n osavuosikatsaus tammi–kesäkuu 2026</title>
+    <link>https://acme-nordic.example/tiedotteet/2</link>
+    <dc:date>2026-08-14</dc:date>
+  </item>
+</rdf:RDF>

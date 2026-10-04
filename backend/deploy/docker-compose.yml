@@ -1,0 +1,244 @@
+# Hosted Phiuto on one Docker host: the app, Caddy in front of it, SearXNG behind it, and a
+# sidecar that keeps Sweden's company-register index fresh.
+# Operator guide: backend/DEPLOY.md. Design: docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md §13.
+#
+#   cd backend/deploy
+#   cp compose.env.example .env && chmod 600 .env                 # domain, ACME e-mail, the SearXNG secret,
+#                                                                 # and PHIUTO_ENV_FILE=/etc/phiuto/hosted.env
+#   install -D -m 600 hosted.env.example /etc/phiuto/hosted.env   # the app's settings — PHIUTO_SECRET lives here
+#   docker compose build app          # then the keyless smoke test of DEPLOY.md step 7
+#   docker compose up -d
+#
+# Exactly ONE app container, always. Approvals and the clients' OpenAI keys live in that one
+# process's memory. Never `--scale app=2`, never a second host on the same volume.
+#
+# Only Caddy publishes ports (80, 443). The app's 8000 and SearXNG's 8080 are reachable from the
+# compose networks and from nowhere else: there is no `ports:` on either, and there must never be.
+#
+# Images are pinned by index digest, resolved 2026-09-21 with `docker buildx imagetools inspect`.
+# A digest never moves, so it never receives a security rebuild either: bumping one is a reviewed
+# change with an owner (DEPLOY.md "Residual risk"). None of these pulls is seen by tools/guard.
+name: phiuto
+
+services:
+  app:
+    build:
+      context: ..                         # backend/ — filtered by ../Dockerfile.dockerignore
+      dockerfile: Dockerfile
+    image: phiuto-app                     # with a registry: build once in CI, deploy by @sha256 digest
+    restart: unless-stopped
+    depends_on:
+      searxng:
+        condition: service_started        # start order only — the app does not need SearXNG: without it
+        required: false                   # a run falls through to the next discovery tier (docs/adr/0010).
+        # Know the limit (measured 2026-09-21, Compose v5.1.4): if SearXNG's image cannot be pulled or
+        # created, `docker compose up -d` fails and starts NOTHING — with `required: false`, and
+        # with no dependency at all. The way to bring the site up without it is
+        #     docker compose up -d --no-deps app caddy register-sync
+    user: "10001:10001"
+    read_only: true                       # the root filesystem; /data, /tmp and $HOME are the only writable paths
+    tmpfs:
+      # Chromium's profile AND its shared memory live in /tmp (Playwright passes
+      # --disable-dev-shm-usage), so this is sized for browsers, not for temp files.
+      # tmpfs pages count against mem_limit below.
+      - /tmp:size=1g,mode=1777
+      - /home/phiuto:uid=10001,gid=10001,mode=0700,size=256m
+    volumes:
+      - phiuto_data:/data                 # named volume: inherits uid 10001 from the image's /data. PERSONAL DATA.
+    env_file: &env_file
+      # Operator settings, PHIUTO_SECRET and OPENAI_API_KEY. Hosted mode now refuses to boot
+      # WITHOUT the key — every run spends Phiuto's own key (docs/adr/0013) — checked once at
+      # start-up alongside every other refuse-to-boot check, the same way a missing PHIUTO_SECRET or
+      # public URL does: the app exits 2, restarts in a loop, never turns healthy, and Caddy is never
+      # started (that failure mode was measured 2026-09-22 — DEPLOY.md step 8 — for other missing
+      # settings; OPENAI_API_KEY joined the refuse-to-boot checks afterwards). Every OTHER OpenAI SDK
+      # variable is still refused if SET (`phiuto/hosting.py`).
+      # There is NO default path, on purpose. A file named deploy/hosted.env is not refused by the
+      # repo's commit guard, only ignored by .gitignore (a `git add -f` still takes it), and
+      # PHIUTO_SECRET has no shape a secret scanner would catch. Keep it outside the checkout,
+      # mode 600.
+      - ${PHIUTO_ENV_FILE:?set PHIUTO_ENV_FILE in deploy/.env to a path OUTSIDE the checkout, e.g. /etc/phiuto/hosted.env - see compose.env.example}
+    environment:                          # wins over env_file: these are properties of THIS stack
+      PHIUTO_MODE: hosted
+      PHIUTO_PUBLIC_URL: "https://${PHIUTO_DOMAIN:?set PHIUTO_DOMAIN in deploy/.env - see compose.env.example}"
+      PHIUTO_DATA_DIR: /data
+      # The shared register index (docs/adr/0012) sits at the top of the volume, ONE copy however
+      # many workspaces there are. It is not tenant data. The register-sync service writes it.
+      PHIUTO_REGISTER_DIR: /data
+      # The sandbox works here because of the three lines marked (sandbox) below. Without them
+      # Chromium refuses to start with the sandbox on — see DEPLOY.md before changing any of the four.
+      PHIUTO_CHROMIUM_SANDBOX: "1"
+      PHIUTO_SEARXNG_URL: http://searxng:8080
+      # uvicorn believes X-Forwarded-For / -Proto only from these peers: the `edge` network, where
+      # Caddy is the only other container. Keep it equal to networks.edge's subnet below.
+      FORWARDED_ALLOW_IPS: 172.28.0.0/24
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT]                 # (sandbox) the one capability Chromium's namespace sandbox needs
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp-chromium.json   # (sandbox) Playwright v1.62.0's profile, committed beside this file
+    mem_limit: ${PHIUTO_MEM_LIMIT:-6g}    # sized for an 8 GB host and PHIUTO_MAX_RUNS=3 — DEPLOY.md "Sizing"
+    memswap_limit: ${PHIUTO_MEM_LIMIT:-6g}   # equal to mem_limit = no swap: a runaway browser is killed, not thrashed
+    pids_limit: 1024
+    # Worst case of a clean stop: uvicorn gives open requests up to 25 s (an event stream ends by
+    # itself within 15 s), then the run supervisor gives live runs 20 s to be marked `interrupted`.
+    # 60 s leaves margin; below ~45 s a slow run can be SIGKILLed first (the next boot's reconcile
+    # still marks it, but the partial snapshot is older). Measured 2026-09-22 with a run parked at
+    # review: 13.8 s with an event stream open, 0.6 s without, both a clean SIGTERM exit.
+    stop_grace_period: 60s
+    # No `init: true`: tini is already PID 1 inside the image.
+    # No `healthcheck:` here: the image's HEALTHCHECK is used as-is.
+    expose:
+      - "8000"                            # documentation only. NEVER `ports:` on this service.
+    networks: [edge, search]
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  caddy:
+    # caddy:2.11.4-alpine — the version `caddy:2` resolved to on 2026-09-21.
+    image: caddy:2.11.4-alpine@sha256:de23def33b17fb5d1290b0f6c2add1d70780e52341896c00a4c8a2a2fe9d355e
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      # IPv4 only, on purpose. Without a host address Docker also binds [::], and because these
+      # networks are IPv4-only it would carry IPv6 visitors through its userland proxy: Caddy
+      # would see every one of them as the bridge gateway 172.28.0.1 — one shared bucket for every
+      # per-IP rate limit, and a meaningless client address. (Docker's port-publishing page, read
+      # 2026-09-21; measured the same day on Docker 29.5.3: "80:80" binds 0.0.0.0 and [::],
+      # "0.0.0.0:80:80" binds 0.0.0.0 only.) No AAAA record until IPv6 is set up — DEPLOY.md step 5.
+      - "0.0.0.0:80:80"                   # ACME HTTP-01 challenge + the redirect to https
+      - "0.0.0.0:443:443"                 # TCP only: HTTP/3 is switched off in the Caddyfile
+    environment:
+      PHIUTO_DOMAIN: "${PHIUTO_DOMAIN:?set PHIUTO_DOMAIN in deploy/.env - see compose.env.example}"
+      PHIUTO_ACME_EMAIL: "${PHIUTO_ACME_EMAIL:?set PHIUTO_ACME_EMAIL in deploy/.env - see compose.env.example}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                  # certificates and the ACME account key — must persist, or every
+                                          # restart asks the CA again and runs into its rate limits
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]           # bind 80/443, nothing else
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [edge]
+    logging: *logging
+
+  searxng:
+    # The free search tier (docs/adr/0010, backend/searxng/README.md). It has no limiter and no
+    # bot protection because its only client is the app — so it sits on the private `search`
+    # network, publishes nothing, and Caddy cannot reach it. Never add `ports:` here.
+    # Same dated tag backend/searxng/docker-compose.yml names, pinned by the digest read 2026-09-21.
+    image: docker.io/searxng/searxng:2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: "${SEARXNG_SECRET:?set SEARXNG_SECRET in deploy/.env - openssl rand -hex 32}"
+    volumes:
+      # The other tier's configuration, reused as-is. Read the top of that file before going live:
+      # which upstream engines are switched on is a decision recorded there, not here.
+      - ../searxng/settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]      # what the image's entrypoint needs to drop to its own user
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    networks: [search]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"                    # queries describe a client's market — keep very little
+        max-file: "1"
+
+  register-sync:
+    # Sweden's free company register (docs/adr/0012, backend/searxng/README.md "Tier 0") is a local
+    # index built by `python -m phiuto.registers_se`: a ~71 MB download, a ~100 MB
+    # register_se.sqlite3 at the top of /data. It has to be built ONCE at first deploy and then
+    # WEEKLY: a stale index misses new companies and — worse — new advertising opt-outs, which are
+    # never written to disk. This service is that schedule (deploy/register-sync.py, baked into the
+    # image): it syncs when the index is missing or a week old, backs off for hours after a
+    # failure, and removes the raw download if a sync was killed half-way. No cron, no timer.
+    # It is NOT per-workspace data and the app only reads it; `admin backup` does not copy it.
+    image: phiuto-app                     # the image the `app` service builds — never pulled. With a
+    pull_policy: never                    # registry: the same @sha256 digest as `app`.
+    restart: unless-stopped
+    command: ["python", "/app/deploy/register-sync.py"]
+    user: "10001:10001"                   # the app's uid: both write the same volume
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /home/phiuto:uid=10001,gid=10001,mode=0700,size=1m
+    volumes:
+      - phiuto_data:/data                 # the SAME volume as `app`
+    # The same settings file as `app`, for PHIUTO_CONTACT (the User-Agent sent to the dataset host)
+    # and PHIUTO_REGISTERS (0 = this service idles). That puts PHIUTO_SECRET into this container's
+    # environment, and register-sync.py passes it on to the sync child: nothing here USES its
+    # value, but where the file also sets PHIUTO_MODE=hosted the child's `load_hosting()` refuses
+    # an environment without it, and the sync would end in a configuration error. It runs the same
+    # image as the same user on the same volume, so it could already read every database there;
+    # what the secret adds is the pepper of the erasure index.
+    env_file: *env_file
+    environment:
+      PHIUTO_DATA_DIR: /data
+      PHIUTO_REGISTER_DIR: /data          # must equal the app's
+    cap_drop: [ALL]                       # and nothing added back: no browser runs here
+    security_opt:
+      - no-new-privileges:true            # Docker's default seccomp profile applies
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    stop_grace_period: 20s                # the loop stops a running sync and removes the raw download first
+    healthcheck:                          # replaces the image's HTTP check: nothing listens here
+      test: ["CMD", "python", "/app/deploy/register-sync.py", "--check"]
+      interval: 30m                       # "unhealthy" = no index, or one older than 9 days:
+      timeout: 10s                        # opt-outs are being missed. `docker compose ps` shows it.
+      retries: 1
+      start_period: 10m
+      start_interval: 1m
+    # Its own network, with nothing else on it: it needs the dataset host over HTTPS and DNS, not
+    # the app, Caddy or SearXNG. deploy/egress-firewall.sh lets only tcp/443 and port 53 out of
+    # this subnet — a port filter; it cannot name the host. The one fixed https URL and "no
+    # redirects" are properties of phiuto/registers_se.py.
+    networks: [sync]
+    logging: *logging                     # counts and dates only — the sync prints no company and no person
+
+networks:
+  # Fixed subnets, on purpose: FORWARDED_ALLOW_IPS above names `edge`, and
+  # deploy/egress-firewall.sh names all three (PHIUTO_SUBNETS; `sync` also in
+  # PHIUTO_HTTPS_ONLY_SUBNETS). Change a subnet here and you change it there. No network is
+  # `internal:` — the app fetches the public web, SearXNG queries its upstream engines, the
+  # sidecar downloads the register file; what they may NOT reach (RFC1918, the cloud metadata
+  # address, loopback) is dropped by egress-firewall.sh on the host.
+  edge:                                   # caddy <-> app
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+  search:                                 # app <-> searxng
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.28.1.0/24
+  sync:                                   # register-sync -> the dataset host; nothing else lives here
+    driver: bridge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.28.2.0/24
+
+volumes:
+  phiuto_data:                            # personal data: back up with `admin backup`, never by copying files.
+                                          # Also holds the shared register index (rebuilt, not backed up).
+  caddy_data:
+  caddy_config:

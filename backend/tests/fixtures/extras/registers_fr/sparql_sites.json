@@ -1,0 +1,16 @@
+{
+  "_fixture": "Shape recorded from GET https://query.wikidata.org/sparql (VALUES of SIRENs, P1616 -> P856) on 2026-09-29, when the query selected ?siren ?site. The ?item column was added in review round 1 (the bridge must know WHICH item makes each claim); its binding shape is the W3C SPARQL 1.1 JSON results format for a URI and was not re-fetched live. Every value is synthetic; anna-exempel is planted for the leak tests.",
+  "head": {"vars": ["siren", "item", "site"]},
+  "results": {
+    "bindings": [
+      {"siren": {"type": "literal", "value": "900100001"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001001"}, "site": {"type": "uri", "value": "http://logiciels-du-nord.example"}},
+      {"siren": {"type": "literal", "value": "900100001"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001001"}, "site": {"type": "uri", "value": "https://www.logiciels-du-nord.example/fr/equipe/anna-exempel"}},
+      {"siren": {"type": "literal", "value": "900100001"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001001"}, "site": {"type": "uri", "value": "https://www.logiciels-du-nord.example/fr/"}},
+      {"siren": {"type": "literal", "value": "900100002"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001002"}, "site": {"type": "uri", "value": "javascript:alert(document.cookie)"}},
+      {"siren": {"type": "literal", "value": "900100002"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001002"}, "site": {"type": "uri", "value": "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="}},
+      {"siren": {"type": "literal", "value": "900100004"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001004"}, "site": {"type": "uri", "value": "https://www.linkedin.com/company/conseil-numerique"}},
+      {"siren": {"type": "literal", "value": "900100011"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001011"}, "site": {"type": "literal", "value": "www.tesuto.example"}},
+      {"siren": {"type": "literal", "value": "900100003"}, "item": {"type": "uri", "value": "http://www.wikidata.org/entity/Q9001003"}, "site": {"type": "uri", "value": "https://anna-exempel.example/"}}
+    ]
+  }
+}

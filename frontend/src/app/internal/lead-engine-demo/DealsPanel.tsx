@@ -2,59 +2,138 @@
 
 import { useMemo } from "react";
 
-import { ACCENT, BG, INK, SURFACE, ink } from "@/lib/tokens";
+import { Mark } from "@/components/Proof";
 
 import type { Lead } from "./data";
 import { buildDealBoard, DEAL_STATS } from "./pipelineData";
-import { HAIRLINE, MONO } from "./ui";
+import { Illustrative, StatTile } from "./ui";
 
-/** A kanban across the funnel's four stages \u2014 every card still carries the
- * squad and signal that found it, so a deal is never divorced from why it
- * exists. */
+const SANS = "var(--font-sans)";
+const SERIF = "var(--font-serif)";
+const HAIR = "1px solid var(--color-hairline)";
+const RULE = "1px solid var(--color-divider)";
+
+/**
+ * The deal board across the funnel's four stages, set as ruled columns. Every
+ * deal still names the squad and the signal that found it, so a deal is never
+ * divorced from why it exists. The one move to make today carries the
+ * highlighter.
+ */
 export function DealsPanel({ leads, onOpenLead }: { leads: Lead[]; onOpenLead: (leadId: string) => void }) {
   const board = useMemo(() => buildDealBoard(leads), [leads]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "flex", gap: "clamp(18px,3vw,40px)", flexWrap: "wrap", border: `2px solid ${INK}`, background: BG, padding: "18px 20px" }}>
-        {DEAL_STATS.map((d) => (
-          <div key={d.label}>
-            <div style={{ fontFamily: MONO, fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{d.value}</div>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.07em", textTransform: "uppercase", color: ink(0.65), marginTop: 6 }}>{d.label}</div>
-          </div>
-        ))}
+    <div style={{ display: "flex", flexDirection: "column", gap: "clamp(36px, 4.5vw, 56px)" }}>
+      {/* The tallies. */}
+      <div>
+        <div style={{ display: "flex", justifyContent: "flex-end", paddingBottom: 10 }}>
+          <Illustrative />
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr))",
+            gap: "20px clamp(20px, 3vw, 40px)",
+            padding: "18px 0 20px",
+            borderTop: RULE,
+            borderBottom: HAIR,
+          }}
+        >
+          {DEAL_STATS.map((d) => (
+            <StatTile key={d.label} label={d.label} value={d.value} />
+          ))}
+        </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 8, alignItems: "start" }}>
+      {/* The board. */}
+      <div
+        data-proof="scroll"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(15rem, 100%), 1fr))",
+          gap: "36px clamp(20px, 2.4vw, 32px)",
+          alignItems: "start",
+        }}
+      >
         {board.map((col) => (
-          <div key={col.stage} style={{ background: SURFACE, border: `1px solid ${ink(0.2)}` }}>
-            <div style={{ padding: "11px 13px", borderBottom: `1px solid ${ink(0.2)}`, display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: "-0.005em" }}>{col.stage}</span>
-              <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 800, color: ink(0.65) }}>{col.deals.length}</span>
-            </div>
-            <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 9 }}>
-              {col.deals.map((d, i) => (
-                <button
-                  key={`${col.stage}-${d.leadId}-${i}`}
-                  type="button"
-                  onClick={() => onOpenLead(d.leadId)}
-                  className="row-hover"
-                  style={{ textAlign: "left", background: BG, border: `1px solid ${ink(0.25)}`, padding: 12, cursor: "pointer", display: "flex", flexDirection: "column", gap: 6 }}
-                >
-                  <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                    <span style={{ fontSize: 13, fontWeight: 800 }}>{d.company}</span>
-                    <span style={{ marginLeft: "auto", fontSize: 12.5, fontWeight: 800, fontFamily: MONO }}>{d.value}</span>
-                  </span>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: ink(0.65) }}>{d.who}</span>
-                  <span style={{ fontSize: 11, lineHeight: 1.45, color: ink(0.7), borderTop: `1px solid ${HAIRLINE}`, paddingTop: 7 }}>
-                    Found by {d.foundBy} · {d.signal}
-                  </span>
-                  <span style={{ fontSize: 11.5, fontWeight: 800, color: d.nextIsWon ? ACCENT : ink(0.75) }}>{d.next}</span>
-                </button>
-              ))}
-              {col.deals.length === 0 && <div style={{ fontSize: 12, color: ink(0.5), padding: "8px 2px" }}>No deals yet.</div>}
-            </div>
-          </div>
+          <section key={col.stage} style={{ minWidth: 0 }}>
+            <header
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                gap: 10,
+                paddingBottom: 10,
+                borderBottom: "2px solid var(--color-text)",
+              }}
+            >
+              <h3 style={{ fontFamily: SANS, fontSize: 15, fontWeight: 650, letterSpacing: 0, margin: 0 }}>{col.stage}</h3>
+              <span style={{ marginLeft: "auto", fontSize: 13.5, color: "var(--color-graphite)", fontVariantNumeric: "tabular-nums" }}>
+                {col.deals.length}
+              </span>
+            </header>
+
+            {col.deals.length === 0 ? (
+              <p className="hint" style={{ margin: 0, padding: "14px 0", borderBottom: HAIR }}>
+                No deals yet.
+              </p>
+            ) : (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {col.deals.map((d, i) => (
+                  <li key={`${col.stage}-${d.leadId}-${i}`} className="row-hover" style={{ borderBottom: HAIR }}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenLead(d.leadId)}
+                      style={{
+                        width: "100%",
+                        textAlign: "left",
+                        cursor: "pointer",
+                        border: 0,
+                        background: "transparent",
+                        color: "var(--color-text)",
+                        fontFamily: SANS,
+                        padding: "14px 6px 15px 0",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 3,
+                      }}
+                    >
+                      <span style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                        <span style={{ minWidth: 0, fontSize: 15, fontWeight: 650 }}>{d.company}</span>
+                        <span
+                          style={{
+                            marginLeft: "auto",
+                            fontFamily: SERIF,
+                            fontSize: 17,
+                            fontWeight: 480,
+                            fontVariantNumeric: "tabular-nums lining-nums",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {d.value}
+                        </span>
+                      </span>
+                      <span style={{ fontSize: 13.5, color: "var(--color-ink-2)" }}>{d.who}</span>
+                      <span style={{ fontSize: 13, lineHeight: 1.45, color: "var(--color-graphite)", marginTop: 4 }}>
+                        Found by {d.foundBy}
+                        <span style={{ display: "block" }}>{d.signal}</span>
+                      </span>
+                      <span
+                        style={{
+                          marginTop: 8,
+                          fontSize: 14,
+                          lineHeight: 1.45,
+                          fontWeight: d.nextIsWon || d.nudge ? 650 : 550,
+                          color: d.nextIsWon || d.nudge ? "var(--color-text)" : "var(--color-ink-2)",
+                        }}
+                      >
+                        {d.nudge ? <Mark kind="signal">{d.next}</Mark> : d.next}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         ))}
       </div>
     </div>

@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Dalarna Mekan AB",
+  "description": "Svetsar och monterar stålkonstruktioner",
+  "description_quote": "Dalarna Mekan AB svetsar och monterar stålkonstruktioner i vår egen verkstad i Borlänge.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Borlänge",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "Dalarna, Sverige",
+      "source_url": "https://dalarna-mekan.example/om-oss"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Dalarna Mekan AB svetsar och monterar stålkonstruktioner i vår egen verkstad i Borlänge.",
+      "source_url": "https://dalarna-mekan.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "i vår egen verkstad i Borlänge",
+      "source_url": "https://dalarna-mekan.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Dalarna Mekan AB svetsar och monterar stålkonstruktioner i vår egen verkstad i Borlänge.",
+      "source_url": "https://dalarna-mekan.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "undecidable",
+      "reason": "Headcount not stated",
+      "quote": "",
+      "source_url": "https://dalarna-mekan.example/"
+    }
+  ]
+}

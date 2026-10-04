@@ -3,12 +3,16 @@
  * at the edges converging into a single stream. Drawn on the design system's
  * 7px grid, so every cell is a multiple of it and the shape stays crisp at any
  * size. Coordinates are the design's own, in a 4 4 112 112 viewBox.
+ *
+ * This is THE Phiuto logo, unchanged. The tile is the brand red (`BRAND`), the
+ * one place that red appears; the intro (`components/Intro.tsx`) assembles
+ * exactly these cells, so `SOLID` / `MID` / `FAR` are exported.
  */
 
-import { ACCENT, BG } from "@/lib/tokens";
+import { BG, BRAND } from "@/lib/tokens";
 
 /** The body of the glyph — 6px cells, full strength. */
-const SOLID: [number, number][] = [
+export const SOLID: [number, number][] = [
   [42,30], [49,30], [56,30], [63,30], [70,30], [35,37], [42,37], [49,37], [56,37],
   [63,37], [70,37], [77,37], [35,44], [42,44], [49,44], [56,44], [63,44], [70,44],
   [77,44], [28,51], [35,51], [42,51], [56,51], [70,51], [77,51], [84,51], [28,58],
@@ -16,18 +20,18 @@ const SOLID: [number, number][] = [
 ];
 
 /** Nearer scatter — 4px cells at 60%. */
-const MID: [number, number][] = [
+export const MID: [number, number][] = [
   [21,47], [93,42], [24,62], [90,60], [49,68], [65,70]
 ];
 
 /** Far scatter — 3px cells at 30%. */
-const FAR: [number, number][] = [
+export const FAR: [number, number][] = [
   [16,54], [99,50], [30,70], [86,68], [50,86], [64,84]
 ];
 
 export function PhiutoMark({
   size = 42,
-  tile = ACCENT,
+  tile = BRAND,
   ink = BG,
   shape = "square",
   /** "inset" crops to the glyph's own bounds; "full" keeps the 120-unit canvas. */

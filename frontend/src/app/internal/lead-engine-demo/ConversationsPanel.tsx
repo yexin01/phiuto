@@ -2,61 +2,104 @@
 
 import { useMemo } from "react";
 
-import { ACCENT, BG, INK, SURFACE_SOFT, ink } from "@/lib/tokens";
-
 import type { Lead } from "./data";
 import { buildThreads } from "./pipelineData";
-import { DIVIDER } from "./ui";
 
-/** The reply inbox: one thread per row, with the suggested next move next
- * to it \u2014 nothing here re-sends anything, it only routes a click onward. */
-export function ConversationsPanel({ leads, onOpenLead, onDeals }: { leads: Lead[]; onOpenLead: (leadId: string) => void; onDeals: () => void }) {
+const SANS = "var(--font-sans)";
+const SERIF = "var(--font-serif)";
+const HAIR = "1px solid var(--color-hairline)";
+const RULE = "1px solid var(--color-divider)";
+
+/** The replies that want a move: the rest are waiting on the other side. */
+const LIVE = new Set(["Meeting booked", "Interested"]);
+
+/**
+ * The reply inbox: one thread per row, their words set as a pull line, and
+ * the suggested next move beside it with the agent that suggested it. Nothing
+ * here sends anything: the two actions only take you to the lead or to the
+ * deal board below.
+ */
+export function ConversationsPanel({
+  leads,
+  onOpenLead,
+  onDeals,
+}: {
+  leads: Lead[];
+  onOpenLead: (leadId: string) => void;
+  onDeals: () => void;
+}) {
   const threads = useMemo(() => buildThreads(leads), [leads]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {threads.map((t) => (
-        <div
-          key={t.leadId}
-          data-cols
-          style={{ border: `2px solid ${INK}`, background: BG, display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 18, alignItems: "start", padding: "17px 19px" }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", marginBottom: 9 }}>
-              <span style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.005em" }}>{t.company}</span>
-              <span style={{ fontSize: 12, color: ink(0.65) }}>{t.contact}</span>
-              <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.05em", textTransform: "uppercase", border: `1px solid ${ink(0.25)}`, padding: "2px 9px" }}>{t.signal}</span>
-              <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 800, color: t.state === "Meeting booked" || t.state === "Interested" ? ACCENT : ink(0.6) }}>{t.state}</span>
-            </div>
-            <div style={{ borderLeft: `2px solid ${ink(0.2)}`, paddingLeft: 13, fontSize: 14, lineHeight: 1.6, fontStyle: "italic", color: ink(0.85), marginBottom: 9 }}>
-              &ldquo;{t.message}&rdquo;
-            </div>
-            <div style={{ fontSize: 11.5, fontWeight: 600, color: ink(0.6) }}>{t.meta}</div>
-          </div>
-          <div style={{ background: SURFACE_SOFT, border: `1px solid ${DIVIDER}`, padding: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
-              <span style={{ fontSize: 11, fontWeight: 800, color: ink(0.65) }}>{t.by}</span>
-            </div>
-            <div style={{ fontSize: 13, lineHeight: 1.55, marginBottom: 12 }}>{t.suggestion}</div>
-            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={onDeals}
-                style={{ background: INK, color: BG, border: 0, padding: "8px 14px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}
+    <ul style={{ listStyle: "none", margin: 0, padding: 0, borderTop: RULE }}>
+      {threads.map((t, i) => {
+        const live = LIVE.has(t.state);
+        return (
+          <li
+            key={`${t.leadId}-${i}`}
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "20px clamp(24px, 4vw, 56px)",
+              alignItems: "flex-start",
+              padding: "clamp(22px, 2.6vw, 30px) 0",
+              borderBottom: HAIR,
+            }}
+          >
+            {/* Their side. */}
+            <div style={{ flex: "1.45 1 320px", minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 14px", marginBottom: 12 }}>
+                <span style={{ fontSize: 16, fontWeight: 650 }}>{t.company}</span>
+                <span style={{ fontSize: 13.5, color: "var(--color-ink-2)" }}>{t.contact}</span>
+                <span style={{ fontSize: 13, color: "var(--color-graphite)" }}>{t.city}</span>
+                <span style={{ fontSize: 13, color: "var(--color-graphite)" }}>{t.signal} signal</span>
+                <span
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 13.5,
+                    fontWeight: live ? 650 : 400,
+                    color: live ? "var(--color-text)" : "var(--color-graphite)",
+                  }}
+                >
+                  {t.state}
+                </span>
+              </div>
+              <p
+                style={{
+                  fontFamily: SERIF,
+                  fontSize: "clamp(18px, 1.55vw, 21px)",
+                  fontWeight: 450,
+                  lineHeight: 1.42,
+                  letterSpacing: "-0.006em",
+                  textIndent: "-0.42em",
+                  margin: "0 0 10px",
+                  maxWidth: "46ch",
+                }}
               >
-                {t.actLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenLead(t.leadId)}
-                style={{ background: BG, border: `1px solid ${ink(0.3)}`, padding: "8px 13px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}
-              >
-                Why this lead
-              </button>
+                &ldquo;{t.message}&rdquo;
+              </p>
+              <p className="hint" style={{ margin: 0 }}>
+                {t.meta}
+              </p>
             </div>
-          </div>
-        </div>
-      ))}
-    </div>
+
+            {/* The suggested move. */}
+            <div style={{ flex: "1 1 240px", minWidth: 0, fontFamily: SANS }}>
+              <p style={{ margin: "0 0 4px", fontSize: 15, fontWeight: 650 }}>{t.actLabel}</p>
+              <p style={{ margin: "0 0 8px", fontSize: 14.5, lineHeight: 1.55, color: "var(--color-ink-2)" }}>{t.suggestion}</p>
+              <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-graphite)" }}>Suggested by {t.by}</p>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 20px" }}>
+                <button type="button" className="btn btn-quiet" onClick={() => onOpenLead(t.leadId)}>
+                  Why this lead
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={onDeals}>
+                  See the deal board
+                </button>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

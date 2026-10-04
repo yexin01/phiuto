@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<!-- Synthetic RSS feed on the company's own site; every person-shaped value is the placeholder the leak tests hunt for. -->
+<channel>
+  <title>Fiktivia Mjukvara AB</title>
+  <link>https://fiktivia.example/nyheter/</link>
+  <description>Nyheter från Fiktivia</description>
+  <item>
+    <title>Fiktivia Mjukvara inleder samarbete med Fjordverk</title>
+    <link>https://fiktivia.example/nyheter/samarbete-fjordverk/</link>
+    <dc:creator>Anna Exempel</dc:creator>
+    <pubDate>@R19@</pubDate>
+    <description>Anna Exempel, vd, berättar om samarbetet. Kontakt: person@example.com</description>
+  </item>
+  <item>
+    <title>Anna Exempel utsedd till ny vd för Fiktivia Mjukvara</title>
+    <link>https://fiktivia.example/nyheter/anna-exempel-utsedd-till-ny-vd/</link>
+    <dc:creator>Anna Exempel</dc:creator>
+    <pubDate>@R28@</pubDate>
+  </item>
+  <item>
+    <title>Så mäter du kvalitet i produktionen</title>
+    <link>https://fiktivia.example/nyheter/sa-mater-du-kvalitet/</link>
+    <pubDate>@R36@</pubDate>
+  </item>
+</channel>
+</rss>

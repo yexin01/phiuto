@@ -1,23 +1,34 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
-import { ACCENT, BG, INK, SURFACE, ink } from "@/lib/tokens";
+import { Tick } from "@/components/Proof";
 
 import type { Lead } from "./data";
 import { buildQueue, heldBackCount, SEQUENCE_PLAN } from "./pipelineData";
-import { CAPS, DIVIDER, FieldLabel, HAIRLINE, MONO, SliderField } from "./ui";
+import { Illustrative, SliderField } from "./ui";
 
-const WINDOWS = ["Tue\u2013Thu, 08:00\u201310:00 CET", "Mon\u2013Fri, 07:00\u201309:00 CET", "Recipient local morning"];
+const WINDOWS = ["Tue–Thu, 08:00–10:00 CET", "Mon–Fri, 07:00–09:00 CET", "Recipient local morning"];
 
-/** The cadence, the send window/throttle controls and a per-lead approval
- * queue \u2014 nothing sends until the visitor approves rows and clicks send. */
+const SERIF = "var(--font-serif)";
+const HAIR = "1px solid var(--color-hairline)";
+const RULE = "1px solid var(--color-divider)";
+
+/** Past this, one mailbox starts to hurt its own deliverability. */
+const SAFE_CAP = 25;
+
+/**
+ * The cadence, the sending controls and a per-lead approval queue. Nothing
+ * sends until the visitor approves rows and presses send: approval is the one
+ * marked point where anything leaves the building.
+ */
 export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => void }) {
   const queue = useMemo(() => buildQueue(leads), [leads]);
   const held = useMemo(() => heldBackCount(leads), [leads]);
+  const uid = useId();
 
   const [approved, setApproved] = useState<Set<string>>(() => new Set());
-  const [window, setWindow] = useState(WINDOWS[0] as string);
+  const [sendWindow, setSendWindow] = useState(WINDOWS[0] as string);
   const [throttle, setThrottle] = useState(18);
   const [stopOnReply, setStopOnReply] = useState(true);
   const [sent, setSent] = useState(false);
@@ -38,32 +49,61 @@ export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => 
   };
 
   const approvedCount = approved.size;
+  const firstSlot = (queue.find((q) => approved.has(q.leadId)) ?? queue[0])?.slot ?? "";
+  const [firstDay = "", firstTime = ""] = firstSlot.split(" ");
+  const lastDay = SEQUENCE_PLAN[SEQUENCE_PLAN.length - 1]?.day.replace("Day ", "") ?? "";
+  const overCap = throttle > SAFE_CAP;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div data-cols style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 8, alignItems: "start" }}>
-        <div style={{ border: `2px solid ${INK}`, background: BG }}>
-          <div style={{ ...CAPS, padding: "12px 15px", borderBottom: `1px solid ${DIVIDER}` }}>The cadence · 7 touches over 25 days</div>
-          {SEQUENCE_PLAN.map((s) => (
-            <div key={s.day} style={{ display: "flex", alignItems: "baseline", gap: 9, flexWrap: "wrap", padding: "11px 15px", borderBottom: `1px solid ${HAIRLINE}` }}>
-              <span style={{ flex: "none", width: 46, fontSize: 11, fontWeight: 800 }}>{s.day}</span>
-              <span style={{ flex: "none", fontSize: 9.5, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", border: `1px solid ${ink(0.3)}`, padding: "2px 8px" }}>
-                {s.channel}
-              </span>
-              <span style={{ flex: "1 1 100%", minWidth: 0, fontSize: 12.5, lineHeight: 1.45, order: 3, paddingLeft: 55, color: ink(0.8) }}>{s.action}</span>
-              <span style={{ marginLeft: "auto", flex: "none", fontSize: 11, fontWeight: 700, fontFamily: MONO, whiteSpace: "nowrap" }}>{s.rate}</span>
-            </div>
-          ))}
+    <div style={{ display: "flex", flexDirection: "column", gap: "clamp(40px, 5vw, 64px)" }}>
+      <div
+        data-cols
+        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)", gap: "clamp(28px, 4vw, 56px)", alignItems: "start" }}
+      >
+        {/* The cadence. */}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 14px", paddingBottom: 12, borderBottom: RULE }}>
+            <h3 style={{ fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 650, letterSpacing: 0, margin: 0 }}>The cadence</h3>
+            <span style={{ fontSize: 13.5, color: "var(--color-graphite)", fontVariantNumeric: "tabular-nums" }}>
+              {SEQUENCE_PLAN.length} touches over {lastDay} days
+            </span>
+            <span style={{ marginLeft: "auto" }}>
+              <Illustrative>Illustrative rates</Illustrative>
+            </span>
+          </div>
+          <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {SEQUENCE_PLAN.map((s) => (
+              <li
+                key={s.day}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "4.2rem minmax(0, 1fr) auto",
+                  gap: "2px 16px",
+                  alignItems: "baseline",
+                  padding: "13px 0",
+                  borderBottom: HAIR,
+                }}
+              >
+                <span style={{ fontSize: 13.5, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{s.day}</span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 550, color: "var(--color-ink-2)" }}>{s.channel}</span>
+                  <span style={{ display: "block", fontFamily: SERIF, fontSize: 16, lineHeight: 1.45 }}>{s.action}</span>
+                </span>
+                <span style={{ fontSize: 13, color: "var(--color-graphite)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                  {s.rate}
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
 
-        <div style={{ border: `2px solid ${INK}`, background: BG, padding: 16, display: "flex", flexDirection: "column", gap: 15 }}>
+        {/* The controls. */}
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 26 }}>
           <div>
-            <FieldLabel>Sending window</FieldLabel>
-            <select
-              value={window}
-              onChange={(e) => setWindow(e.target.value)}
-              style={{ width: "100%", border: `1px solid ${ink(0.3)}`, background: BG, color: INK, padding: "9px 10px", fontSize: 12.5, fontWeight: 700, fontFamily: "var(--font-heading)" }}
-            >
+            <label className="label" htmlFor={`${uid}-window`}>
+              Sending window
+            </label>
+            <select id={`${uid}-window`} className="input" value={sendWindow} onChange={(e) => setSendWindow(e.target.value)}>
               {WINDOWS.map((w) => (
                 <option key={w} value={w}>
                   {w}
@@ -71,103 +111,178 @@ export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => 
               ))}
             </select>
           </div>
+
           <div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 8 }}>
-              <FieldLabel>Daily cap</FieldLabel>
-              <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 800, color: ACCENT }}>{throttle} / day</span>
-            </div>
-            <SliderField value={throttle} onChange={setThrottle} min={3} max={40} lo="3" hi="40" valueLabel={`${throttle}`} />
-            <div style={{ fontSize: 11.5, color: ink(0.55), marginTop: 5 }}>Above 25/day from one mailbox your deliverability starts to slip.</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStopOnReply((v) => !v)}
-            style={{ display: "flex", alignItems: "center", gap: 9, textAlign: "left", background: "transparent", border: 0, padding: 0, cursor: "pointer", fontSize: 12.5, fontWeight: 800 }}
-          >
-            <span
+            <label className="label" htmlFor={`${uid}-cap`} style={{ marginBottom: 0 }}>
+              Daily cap
+            </label>
+            <SliderField
+              id={`${uid}-cap`}
+              value={throttle}
+              onChange={setThrottle}
+              min={3}
+              max={40}
+              lo="3"
+              hi="40"
+              valueLabel={`${throttle} a day`}
+            />
+            <p
               style={{
-                flex: "none",
-                width: 16,
-                height: 16,
-                border: `1px solid ${ink(0.3)}`,
-                background: stopOnReply ? INK : "transparent",
-                color: BG,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: 11,
+                display: "flex",
+                alignItems: "baseline",
+                gap: 7,
+                margin: "8px 0 0",
+                fontSize: 13.5,
+                lineHeight: 1.45,
+                color: overCap ? "var(--color-cut)" : "var(--color-graphite)",
+                transition: "color 180ms var(--ease-out)",
               }}
             >
-              {stopOnReply ? "\u2713" : ""}
-            </span>
-            Stop the whole sequence on any reply
-          </button>
-          <div style={{ borderTop: `1px solid ${HAIRLINE}`, paddingTop: 12, fontSize: 12.5, lineHeight: 1.55, color: ink(0.68) }}>
-            <b style={{ color: INK }}>{held} company-only leads are held back.</b> No named contact above your confidence floor, so they never enter a sequence — they go to a call list instead.
+              {overCap ? (
+                <span style={{ alignSelf: "center", display: "inline-flex" }}>
+                  <Tick kind="cut" size={12} />
+                </span>
+              ) : null}
+              <span>Above {SAFE_CAP} a day from one mailbox, your deliverability starts to slip.</span>
+            </p>
           </div>
+
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 14.5, lineHeight: 1.45, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={stopOnReply}
+              onChange={(e) => setStopOnReply(e.target.checked)}
+              style={{ width: 18, height: 18, margin: "1px 0 0", flex: "none" }}
+            />
+            Stop the whole sequence on any reply
+          </label>
+
+          <p
+            style={{
+              display: "grid",
+              gridTemplateColumns: "20px minmax(0, 1fr)",
+              gap: 6,
+              margin: 0,
+              paddingTop: 18,
+              borderTop: HAIR,
+              fontSize: 14,
+              lineHeight: 1.55,
+              color: "var(--color-ink-2)",
+            }}
+          >
+            <span style={{ paddingTop: 3 }}>
+              <Tick kind="cut" size={13} />
+            </span>
+            <span>
+              <b style={{ fontWeight: 650, color: "var(--color-text)" }}>
+                {held} company-only {held === 1 ? "lead is" : "leads are"} held back.
+              </b>{" "}
+              No named contact above your confidence floor, so they never enter a sequence — they go to a call list instead.
+            </span>
+          </p>
         </div>
       </div>
 
-      <div style={{ border: `2px solid ${INK}`, background: BG }}>
-        <div style={{ padding: "12px 15px", borderBottom: `1px solid ${DIVIDER}`, display: "flex", alignItems: "center", gap: 11, flexWrap: "wrap" }}>
-          <span style={{ ...CAPS }}>Approval queue</span>
-          <span style={{ fontSize: 11.5, fontWeight: 800, color: ink(0.6) }}>{approvedCount} of {queue.length} approved</span>
-          <button
-            type="button"
-            onClick={approveAll}
-            style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 800, background: BG, border: `1px solid ${ink(0.3)}`, padding: "7px 13px", cursor: "pointer" }}
-          >
-            Approve all
-          </button>
-        </div>
-        <div style={{ overflow: "auto" }}>
-          <div style={{ minWidth: 680 }}>
-            {queue.map((q) => {
-              const ok = approved.has(q.leadId);
-              return (
-                <div
-                  key={q.leadId}
-                  style={{ display: "flex", alignItems: "center", gap: 11, padding: "10px 15px", borderBottom: `1px solid ${HAIRLINE}`, background: ok ? BG : SURFACE }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggle(q.leadId)}
-                    aria-pressed={ok}
-                    style={{ flex: "none", width: 17, height: 17, border: `1.5px solid ${ok ? INK : ink(0.3)}`, background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 800 }}
-                  >
-                    {ok ? "\u2713" : ""}
-                  </button>
-                  <span style={{ flex: 1.4, minWidth: 130 }}>
-                    <span style={{ display: "block", fontSize: 13, fontWeight: 800 }}>{q.company}</span>
-                    <span style={{ display: "block", fontSize: 10.5, color: ink(0.55) }}>{q.city}</span>
-                  </span>
-                  <span style={{ flex: 1.5, minWidth: 140 }}>
-                    <span style={{ display: "block", fontSize: 12.5, fontWeight: 800 }}>{q.contact}</span>
-                    <span style={{ display: "block", fontSize: 10.5, color: ink(0.55), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{q.role}</span>
-                  </span>
-                  <span style={{ flex: 0.9, minWidth: 88, fontSize: 11.5, fontWeight: 800, color: ink(0.6) }}>{q.channel}</span>
-                  <span style={{ flex: 0.7, minWidth: 70, fontSize: 11.5, fontWeight: 800, fontFamily: MONO }}>{q.slot}</span>
-                  <span style={{ flex: 0.8, minWidth: 84, fontSize: 11, fontWeight: 800, textAlign: "right", color: sent ? ACCENT : ok ? INK : ink(0.6) }}>
-                    {sent ? "Sent" : ok ? "Approved" : "Needs review"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <div style={{ padding: "13px 15px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: `1px solid ${HAIRLINE}` }}>
-          {!sent ? (
-            <button type="button" className="btn btn-accent" style={{ fontSize: 13, padding: "12px 20px" }} onClick={send}>
-              {approvedCount ? `Send ${approvedCount} approved \u2192` : "Approve all and send \u2192"}
-            </button>
-          ) : (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 9, border: `1px solid ${INK}`, padding: "11px 16px", fontSize: 13, fontWeight: 800 }}>
-              {Math.max(approvedCount, queue.length)} sequences live · first send at 08:10
-            </span>
-          )}
-          <span style={{ fontSize: 11.5, color: ink(0.55), minWidth: 0 }}>
-            Every send is logged against the signal that found the lead, so results can tell you which evidence actually converts.
+      {/* The approval queue. */}
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px 16px", paddingBottom: 12 }}>
+          <h3 id={`${uid}-queue`} style={{ fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 650, letterSpacing: 0, margin: 0 }}>
+            Approval queue
+          </h3>
+          <span style={{ fontSize: 13.5, color: "var(--color-ink-2)", fontVariantNumeric: "tabular-nums" }}>
+            {approvedCount} of {queue.length} approved
           </span>
+          {!sent && (
+            <button type="button" className="btn btn-outline" style={{ marginLeft: "auto" }} onClick={approveAll}>
+              Approve all
+            </button>
+          )}
+        </div>
+
+        <div data-scroll-x tabIndex={0} role="region" aria-labelledby={`${uid}-queue`} style={{ borderTop: RULE }}>
+          <table className="proof-table" style={{ minWidth: 720 }}>
+            <thead>
+              <tr>
+                <th style={{ width: 48 }}>
+                  <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>
+                    Approve
+                  </span>
+                </th>
+                <th>Company</th>
+                <th>Contact</th>
+                <th>Channel</th>
+                <th>Send slot</th>
+                <th style={{ textAlign: "right" }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {queue.map((q) => {
+                const ok = approved.has(q.leadId);
+                const status = sent ? (ok ? "Sent" : "Not sent") : ok ? "Approved" : "Needs review";
+                return (
+                  <tr key={q.leadId} className="table-row">
+                    <td style={{ verticalAlign: "middle" }}>
+                      <input
+                        type="checkbox"
+                        checked={ok}
+                        disabled={sent}
+                        onChange={() => toggle(q.leadId)}
+                        aria-label={`Approve ${q.company}`}
+                        style={{ width: 18, height: 18, margin: 0, display: "block", cursor: sent ? "default" : "pointer" }}
+                      />
+                    </td>
+                    <td>
+                      <span style={{ display: "block", fontWeight: 650 }}>{q.company}</span>
+                      <span style={{ display: "block", fontSize: 13, color: "var(--color-graphite)" }}>{q.city}</span>
+                    </td>
+                    <td style={{ maxWidth: 240 }}>
+                      <span style={{ display: "block", fontWeight: 550 }}>{q.contact}</span>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 13,
+                          color: "var(--color-graphite)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {q.role}
+                      </span>
+                    </td>
+                    <td style={{ color: "var(--color-ink-2)", whiteSpace: "nowrap" }}>{q.channel}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{q.slot}</td>
+                    <td
+                      style={{
+                        textAlign: "right",
+                        whiteSpace: "nowrap",
+                        fontWeight: ok ? 650 : 400,
+                        color: ok ? "var(--color-text)" : "var(--color-graphite)",
+                      }}
+                    >
+                      {status}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "14px 24px", paddingTop: 20 }}>
+          {!sent ? (
+            <button type="button" className="btn btn-ink" onClick={send}>
+              {approvedCount ? `Send ${approvedCount} approved` : "Approve all and send"}
+            </button>
+          ) : null}
+          <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>
+            {sent
+              ? `${approvedCount} ${approvedCount === 1 ? "sequence" : "sequences"} live. First send ${firstDay} at ${firstTime}.`
+              : null}
+          </p>
+          <p className="hint" style={{ margin: 0, flex: "1 1 320px", minWidth: 0, maxWidth: "62ch" }}>
+            Every send is logged against the signal that found the lead, so results can tell you which evidence actually converts.
+          </p>
         </div>
       </div>
     </div>

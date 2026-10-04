@@ -1,0 +1,280 @@
+"""``search.pattern`` — the free web-search tier (``identity/14`` §3.2).
+
+The engine needs plain search results in three places: to find list pages and company sites
+for the universe, to find dated press for signals, and to find a second source naming a
+person. Until now each of those was a strong-model call with OpenAI's metered ``web_search``
+tool attached — the most expensive thing the pipeline does, paid by the client, per company.
+
+`SearXNG <https://github.com/searxng/searxng>`_ replaces the *searching*: an open-source
+metasearch engine (AGPL-3.0) that the **operator** runs beside this backend, unmodified, as its
+own service. It answers ``GET /search?q=…&format=json``, costs nothing per query, and needs no
+account from the client. What comes back is treated exactly as the paid tool's output always
+was: **a lead to fetch, never a fact** — every URL still goes through the gateway (SSRF rules,
+deny-list, robots.txt, politeness) and every claim is still grounded on the fetched page.
+
+Which upstream engines SearXNG queries is the operator's decision, made in its
+``settings.yml`` and nowhere in this code — see ``backend/searxng/settings.yml`` and
+``docs/adr/0010``: some engines are reached through an official API, others by reading result
+pages, and ``identity/01`` has a position on the second kind.
+
+Failure is an expected state, not an exception path: upstream engines rate-limit, an instance
+restarts. A failed query returns no results, three in a row open the circuit for the rest of
+the run, and the caller falls through to the next tier.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Callable, Literal, Protocol
+from urllib.parse import urlparse
+
+from .apiclient import ApiClient, ApiUnavailable, expected_shape
+from .gateway import DENY_HOSTS
+from .llm import _strip_tracking
+from .urls import registrable_domain
+
+log = logging.getLogger("phiuto.websearch")
+
+TimeRange = Literal["", "day", "week", "month", "year"]
+_CIRCUIT_OPENS_AFTER = 3
+# LinkedIn: whose search results a caller may READ — a profile's title (research.profile_from_hits), a company's page
+# (research.linkedin_company_from_hits) — and never fetch. The one constant; research imports it (B5 REVISION 8).
+PROFILE_HOST = "linkedin.com"
+
+
+@dataclass(frozen=True)
+class WebResult:
+    url: str
+    title: str = ""
+    snippet: str = ""
+    engines: tuple[str, ...] = ()
+    published: str = ""        # ISO date when the engine reported one; "" otherwise
+
+    @property
+    def domain(self) -> str:
+        return registrable_domain(self.url)
+
+    @property
+    def is_site_root(self) -> bool:
+        """A result that points at a site's front door (``/``, ``/en``, ``/sv/``) — the shape of
+        a company's own homepage, as opposed to an article or a list buried in a path."""
+        parts = [p for p in urlparse(self.url).path.split("/") if p]
+        return len(parts) == 0 or (len(parts) == 1 and len(parts[0]) <= 5 and "." not in parts[0])
+
+
+class WebSearch(Protocol):
+    """What the pipeline depends on. SearXNG is one implementation; a test fake is another."""
+
+    name: str
+
+    async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
+                     news: bool = False, max_results: int = 10, keep_profiles: bool = False,
+                     keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]: ...
+
+    async def aclose(self) -> None: ...
+
+
+class Searxng:
+    name = "searxng"
+
+    def __init__(self, base_url: str, *, user_agent: str, min_interval_s: float = 1.0,
+                 timeout_s: float = 15.0, transport: object | None = None) -> None:
+        self.base = base_url.rstrip("/")
+        host = (urlparse(self.base).hostname or "").lower()
+        if not host:
+            raise ValueError(f"PHIUTO_SEARXNG_URL is not a URL: {base_url!r}")
+        self._api = ApiClient({host}, user_agent=user_agent, min_interval_s=min_interval_s,
+                              timeout_s=timeout_s, transport=transport)  # type: ignore[arg-type]
+        self.unresponsive: dict[str, str] = {}     # engine → why, as SearXNG reported it
+
+    async def aclose(self) -> None:
+        await self._api.aclose()
+
+    async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
+                     news: bool = False, max_results: int = 10, keep_profiles: bool = False,
+                     keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]:
+        params = {"q": query, "format": "json", "safesearch": "0", "pageno": "1",
+                  "categories": "news" if news else "general"}
+        if language:
+            params["language"] = language
+        if time_range:
+            params["time_range"] = time_range
+        try:
+            data = await self._api.get_json(f"{self.base}/search", params)
+        except ApiUnavailable as exc:
+            if exc.status == 403:
+                raise ApiUnavailable(
+                    "SearXNG refused format=json (HTTP 403): add `json` under `search.formats` in its "
+                    "settings.yml — backend/searxng/settings.yml already does.", status=403) from exc
+            raise
+        if not isinstance(data, dict):
+            raise ApiUnavailable("SearXNG answered with something that is not a result object")
+        with expected_shape("SearXNG"):
+            return self._parse(data, max_results, keep_profiles, keep_hosts)
+
+    def _parse(self, data: dict[str, Any], max_results: int, keep_profiles: bool = False,
+               keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]:
+        for entry in data.get("unresponsive_engines") or []:
+            if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                self.unresponsive[str(entry[0])] = str(entry[1])
+        results: list[WebResult] = []
+        seen: set[str] = set()
+        for raw in data.get("results") or []:
+            if not isinstance(raw, dict):
+                continue                        # one malformed row must not cost the whole query
+            url = _strip_tracking(str(raw.get("url") or ""))
+            if not url.startswith(("http://", "https://")) or url in seen:
+                continue
+            domain = registrable_domain(url)
+            if domain in DENY_HOSTS and not (keep_profiles and domain == PROFILE_HOST) and domain not in keep_hosts:
+                continue                        # the gateway would refuse it; a wasted lead. The exceptions are
+                                                # a caller that READS a profile result's title and never fetches it
+                                                # (research.profile_from_hits, docs/adr/0012), and a study that
+                                                # reads one platform's results as links (keep_hosts: a Reddit
+                                                # post, a LinkedIn company page) — the gateway refuses them still
+            seen.add(url)
+            published = str(raw.get("publishedDate") or raw.get("pubdate") or "")[:10]
+            engines = raw.get("engines") or ([raw["engine"]] if raw.get("engine") else [])
+            results.append(WebResult(url=url, title=str(raw.get("title") or "").strip(),
+                                     snippet=str(raw.get("content") or "").strip(),
+                                     engines=tuple(sorted(str(e) for e in engines)), published=published))
+            if len(results) >= max_results:
+                break
+        return results
+
+
+# (query, results, person_scoped, meta) — see RunSearch.on_search
+SearchSink = Callable[[str, list[WebResult], bool, dict[str, Any]], None]
+
+
+@dataclass
+class RunSearch:
+    """One run's view of the shared search service: a hard query cap, a cache so the same
+    question is never asked twice, and a circuit breaker. Never raises — an unavailable search
+    tier simply yields nothing and the caller moves down the ladder.
+
+    ``on_search`` is the provenance seam (plan workstream D): told once per query the tier ANSWERED —
+    ``(query, results, person_scoped, {"news", "time_range", "engines"})``, falsy entries left out — and
+    with ``{"capped": True}`` and no results for "nothing more was searched": ONCE per run with the query
+    ``""`` when the queries that spent the last slot have come back (the marker every capped run writes:
+    every production caller asks ``available`` first, so once the cap is spent no later query reaches
+    this seam — review B3 I-1), and once per distinct query that still reaches it after (searches
+    gathered across the last slot), with the ``seam`` its caller named. A cache hit asks nothing new and
+    tells nothing; a query that failed has no answer to tell."""
+
+    backend: WebSearch
+    cap: int = 60
+    used: int = 0
+    failures: int = 0
+    last_error: str = ""
+    on_search: SearchSink | None = None
+    _consecutive: int = 0
+    _asking: int = 0                    # queries sent and not yet come back
+    _cache: dict[tuple[str, str, str, bool, bool, frozenset[str]], list[WebResult]] = field(default_factory=dict)
+    _capped_told: set[str] = field(default_factory=set)
+    _cap_marked: bool = False
+
+    @property
+    def available(self) -> bool:
+        return self._consecutive < _CIRCUIT_OPENS_AFTER and self.used < self.cap
+
+    @property
+    def capped(self) -> bool:
+        """This run has asked every free question it may. Not the same as a broken tier: the tier
+        answered — the answer for the rest of the run is "nothing more", and nothing is bought instead
+        (founder decision 2026-09-24, spec 2026-09-24 §1). A broken tier (the circuit breaker open) is
+        ``not available`` without being capped, and ADR-0010 still lets that fall back."""
+        return self.used >= self.cap
+
+    def refused_by_cap(self, query: str) -> bool:
+        """Whether ``query`` reached this run after its cap was spent, and so was never asked — for the caller that
+        gathered it to count what the cap left unasked (REVISION 6), beside the row ``on_search`` was told. Keyed on
+        the query's words, as that row is: the same words asked with other options share the answer."""
+        return " ".join(query.split()) in self._capped_told
+
+    async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
+                     news: bool = False, max_results: int = 10, keep_profiles: bool = False,
+                     keep_hosts: frozenset[str] = frozenset(), person_scoped: bool = False,
+                     seam: str = "") -> list[WebResult]:
+        results, _ok = await self.search_ok(query, language=language, time_range=time_range, news=news,
+                                            max_results=max_results, keep_profiles=keep_profiles,
+                                            keep_hosts=keep_hosts, person_scoped=person_scoped, seam=seam)
+        return results
+
+    async def search_ok(self, query: str, *, language: str = "", time_range: TimeRange = "",
+                        news: bool = False, max_results: int = 10, keep_profiles: bool = False,
+                        keep_hosts: frozenset[str] = frozenset(), person_scoped: bool = False, seam: str = "",
+                        on_refused: Callable[[], None] | None = None) -> tuple[list[WebResult], bool]:
+        """``search``, plus whether THIS query was answered. ``False`` only when this query's own call
+        failed, or it was skipped because the circuit is open. Six companies share one RunSearch, so a
+        caller that compared the run-wide failure counter before and after its own awaits would count
+        another company's timeout as its own — and buy metered search for a clean "nothing found".
+        A query refused because the run's cap is spent is answered: the answer is "nothing more"
+        (:meth:`refused_by_cap` tells the two apart by the query's words; ``on_refused`` is called when
+        THIS call was so refused — for a caller that asks the same words twice with other options, where
+        the words cannot say which of the two was asked: review B4-2 M-2).
+
+        ``keep_hosts``: registrable domains of the deny-list whose results THIS query keeps, for a study that reads a
+        platform's search results as links and never fetches them (a Reddit post, a LinkedIn company page — B5). The
+        gateway still refuses every one of them; the study that asked keeps only the pages it reads
+        (``context.keeping``).
+
+        ``person_scoped``: the query is about a person (a corroboration search), so what the record keeps
+        of it is its results' addresses only (ledger Rulings 7 and 33). ``seam``: the stage asking, said on
+        the row of a query the spent cap refused — as the callers' own rows of what they did not ask say it."""
+        query = " ".join(query.split())
+        key = (query, language, time_range, news, keep_profiles, keep_hosts)
+        if key in self._cache:
+            return self._cache[key][:max_results], True
+        if not query:
+            return [], True
+        if not self.available:
+            if self.capped and query not in self._capped_told:
+                self._capped_told.add(query)
+                self._tell(query, [], person_scoped, {"capped": True, **({"seam": seam} if seam else {})})
+            if self.capped and on_refused is not None:
+                on_refused()
+            return [], self.capped
+        self.used += 1
+        self._asking += 1
+        try:
+            results = await self.backend.search(query, language=language, time_range=time_range,
+                                                news=news, max_results=max(max_results, 10),
+                                                keep_profiles=keep_profiles, keep_hosts=keep_hosts)
+        except Exception as exc:    # "never raises" is the contract: any backend fault is a failed query
+            self.failures += 1
+            self._consecutive += 1
+            # an ApiUnavailable message is ours (host, status); any other message could carry the
+            # query — which, for a corroboration search, is a person's name — so only its type is kept
+            self.last_error = str(exc) if isinstance(exc, ApiUnavailable) else type(exc).__name__
+            log.warning("free search failed (%s of %s before the circuit opens): %s",
+                        self._consecutive, _CIRCUIT_OPENS_AFTER, self.last_error)
+            return [], False
+        else:
+            self._consecutive = 0
+            self._cache[key] = results
+            engines = sorted({engine for result in results for engine in result.engines})
+            self._tell(query, results, person_scoped,
+                       {k: v for k, v in (("news", news), ("time_range", time_range), ("engines", engines)) if v})
+            return results[:max_results], True
+        finally:
+            self._asking -= 1
+            self._mark_cap_spent()
+
+    def _mark_cap_spent(self) -> None:
+        """The run's one "nothing more" marker, told once the cap is spent and the last query sent has come back —
+        answered or failed, since a failed query spends its slot too — so it follows every row of what was asked."""
+        if self.capped and not self._asking and not self._cap_marked:
+            self._cap_marked = True
+            self._tell("", [], False, {"capped": True})
+
+    def _tell(self, query: str, results: list[WebResult], person_scoped: bool, meta: dict[str, Any]) -> None:
+        """``on_search``, which records and never decides anything: its failure is logged by type and the search goes on
+        (the "never raises" contract above)."""
+        if self.on_search is None:
+            return
+        try:
+            self.on_search(query, results, person_scoped, meta)
+        except Exception as exc:
+            log.warning("recording a free search failed with %s", type(exc).__name__)

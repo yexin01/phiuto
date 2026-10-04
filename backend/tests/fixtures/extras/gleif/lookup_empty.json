@@ -1,0 +1,20 @@
+{
+ "meta": {
+  "goldenCopy": {
+   "publishDate": "2026-09-28T16:00:00Z"
+  },
+  "pagination": {
+   "currentPage": 1,
+   "perPage": 5,
+   "from": null,
+   "to": null,
+   "total": 0,
+   "lastPage": 1
+  }
+ },
+ "links": {
+  "first": "https://api.gleif.org/api/v1/lei-records?filter%5Bentity.registeredAs%5D=5567037485&filter%5Bentity.legalAddress.country%5D=SE&page%5Bnumber%5D=1&page%5Bsize%5D=5",
+  "last": "https://api.gleif.org/api/v1/lei-records?filter%5Bentity.registeredAs%5D=5567037485&filter%5Bentity.legalAddress.country%5D=SE&page%5Bnumber%5D=1&page%5Bsize%5D=5"
+ },
+ "data": []
+}

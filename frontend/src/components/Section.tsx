@@ -1,12 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
 
-import { ACCENT, INK, ink } from "@/lib/tokens";
+import { INK, ink } from "@/lib/tokens";
 
 /**
- * The page's structural unit: a full-bleed band with a top rule, holding a
- * 1280px column with the standard vertical rhythm. Every content section on
- * every page is one of these, which is what makes the pages scan as one
- * continuous ruled sheet.
+ * The page's structural unit: a full-bleed band holding the page column at
+ * the standard vertical rhythm. `rule` draws the galley's cut line — a single
+ * hairline — along the top edge.
  */
 export function Section({
   id,
@@ -14,46 +13,52 @@ export function Section({
   rule = true,
   background,
   color = INK,
-  padding = "clamp(64px,9vw,110px) clamp(20px,4.5vw,32px)",
+  padding = "var(--section-pad) var(--page-pad)",
   style,
   innerStyle,
   label,
+  className,
 }: {
   id?: string;
   children: ReactNode;
-  /** Draw the 2px divider along the top edge. */
+  /** Draw the hairline cut line along the top edge. */
   rule?: boolean;
   background?: string;
   color?: string;
   padding?: string;
   style?: CSSProperties;
   innerStyle?: CSSProperties;
-  /** Accessible name, mirroring the prototype's `data-screen-label`. */
+  /** Accessible name. */
   label?: string;
+  /** e.g. "board" for the layout-board ground. */
+  className?: string;
 }) {
   return (
     <section
       id={id}
       aria-label={label}
+      className={className}
       style={{
-        fontFamily: "var(--font-heading)",
         color,
-        ...(rule ? { borderTop: `2px solid ${ink(0.4)}` } : null),
+        ...(rule ? { borderTop: `1px solid ${ink(0.12)}` } : null),
         ...(background ? { background } : null),
         ...style,
       }}
     >
-      <div style={{ maxWidth: 1280, margin: "0 auto", padding, ...innerStyle }}>{children}</div>
+      <div style={{ maxWidth: "var(--page-max)", margin: "0 auto", padding, ...innerStyle }}>{children}</div>
     </section>
   );
 }
 
-/** The small uppercase accent label that opens a section. */
+/**
+ * DEPRECATED — do not add new uses. A label above a heading is a template
+ * tell this design system bans; the heading carries its own weight. Kept only
+ * so call sites mid-migration still compile, and rendered as a quiet margin
+ * figure rather than an eyebrow. Remove once nothing imports it.
+ */
 export function Kicker({
   children,
-  reveal = "0",
-  color = ACCENT,
-  marginBottom = 24,
+  marginBottom = 16,
 }: {
   children: ReactNode;
   reveal?: string | false;
@@ -62,13 +67,11 @@ export function Kicker({
 }) {
   return (
     <div
-      {...(reveal === false ? {} : { "data-reveal": reveal })}
       style={{
-        fontSize: 14,
-        fontWeight: 800,
-        letterSpacing: "0.16em",
-        textTransform: "uppercase",
-        color,
+        fontFamily: "var(--font-sans)",
+        fontSize: "var(--text-micro)",
+        fontWeight: 600,
+        color: "var(--color-graphite)",
         margin: `0 0 ${marginBottom}px`,
       }}
     >

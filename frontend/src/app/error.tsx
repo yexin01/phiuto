@@ -1,15 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
+import { Galley, Stamp } from "@/components/Proof";
 import { Section } from "@/components/Section";
 import { routes } from "@/lib/site";
-import { ACCENT, ink } from "@/lib/tokens";
+
+/**
+ * The digest, as the checker's note: the verdict in red pencil, then the
+ * identifier itself in mono, because it is one. Rendered twice, as the proof
+ * primitives are: floated into the margin at 1024px and up (hidden from
+ * assistive tech there), and as a visible endnote below that (read by
+ * assistive tech at every width).
+ */
+function DigestNote({ digest }: { digest: string }) {
+  return (
+    <>
+      <span className="note-n" />
+      <span>
+        <span className="note-verdict">Error reference.</span>
+        <code
+          style={{
+            display: "block",
+            marginTop: 2,
+            fontFamily: "var(--font-mono)",
+            fontSize: 12.5,
+            lineHeight: 1.5,
+            color: "var(--color-ink-2)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {digest}
+        </code>
+      </span>
+    </>
+  );
+}
 
 /**
  * Route-level error boundary. Catches a render or data failure anywhere under
- * the root layout, so a malfunction shows the site's own page — with a way
- * forward — instead of a blank screen.
+ * the root layout, so a malfunction shows the site's own page, with a way
+ * forward, instead of a blank screen. Set as a proof that did not make it
+ * through: stamped in red, the reference in the margin.
  */
 export default function Error({
   error,
@@ -25,78 +57,89 @@ export default function Error({
     console.error("Unhandled error", error);
   }, [error]);
 
+  const digest = error.digest;
+
   return (
     <Section
       label="Something went wrong"
       rule={false}
-      padding="clamp(56px,8vw,96px) clamp(20px,4.5vw,32px) clamp(64px,8vw,100px)"
+      padding="clamp(40px, 6vw, 88px) var(--page-pad) clamp(88px, 10vw, 144px)"
     >
-      <div
-        style={{
-          fontSize: 14,
-          fontWeight: 800,
-          letterSpacing: "0.16em",
-          textTransform: "uppercase",
-          color: ACCENT,
-          margin: "0 0 24px",
-        }}
-      >
-        Something went wrong
-      </div>
       <h1
         style={{
-          fontSize: "clamp(34px,4.5vw,54px)",
-          fontWeight: 800,
-          letterSpacing: "-0.02em",
-          lineHeight: 1.06,
-          margin: "0 0 20px",
-          maxWidth: 820,
+          fontSize: "var(--text-h1)",
+          fontWeight: 540,
+          lineHeight: 1.02,
+          letterSpacing: "-0.028em",
+          margin: "0 0 clamp(28px, 3.2vw, 48px)",
         }}
       >
         <span style={{ display: "block" }}>This page failed to load.</span>
         <span style={{ display: "block" }}>That one is on us.</span>
       </h1>
-      <p
-        style={{
-          fontSize: 19,
-          lineHeight: 1.55,
-          margin: "0 0 40px",
-          maxWidth: 560,
-          color: ink(0.75),
-        }}
-      >
-        Trying again usually clears it. If it keeps happening, tell us what you were doing and we
-        will look.
-      </p>
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          onClick={reset}
-          className="btn btn-accent"
-          style={{ fontSize: 16, padding: "14px 26px" }}
-        >
-          Try again
-        </button>
-        <Link
-          href={routes.home}
-          className="btn btn-outline"
-          style={{ fontSize: 16, padding: "14px 26px" }}
-        >
-          Back to the home page
-        </Link>
-      </div>
-      {error.digest && (
-        <div
+
+      <Galley play="play">
+        <p
           style={{
-            marginTop: 32,
-            fontFamily: "var(--font-mono)",
-            fontSize: 13,
-            color: ink(0.5),
+            fontFamily: "var(--font-serif)",
+            fontSize: "var(--text-lede)",
+            lineHeight: 1.55,
+            color: "var(--color-ink-2)",
+            margin: 0,
+            paddingTop: 22,
+            borderTop: "1px solid var(--color-hairline)",
           }}
         >
-          reference {error.digest}
+          {/* Stamped in its top corner, as every proof is; the reference beneath. */}
+          <span className="sidenote sidenote--plain" aria-hidden="true">
+            <Stamp kind="cut" delay={620} rotate={-4}>
+              Failed
+            </Stamp>
+          </span>
+          {digest ? (
+            <span
+              className="sidenote note mk-note"
+              data-kind="cut"
+              aria-hidden="true"
+              style={{ "--mk-delay": "240ms" } as CSSProperties}
+            >
+              <DigestNote digest={digest} />
+            </span>
+          ) : null}
+          Trying again usually clears it. If it keeps happening, tell us what you were doing and we
+          will look.
+        </p>
+
+        {digest ? (
+          <ol className="proof-endnotes" aria-label="Error reference">
+            <li className="note" data-kind="cut">
+              <DigestNote digest={digest} />
+            </li>
+          </ol>
+        ) : null}
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "12px 24px",
+            flexWrap: "wrap",
+            marginTop: "clamp(28px, 3vw, 40px)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={reset}
+            className="btn btn-ink"
+            style={{ minHeight: 50, padding: "0 26px", fontSize: 16 }}
+          >
+            Try again
+          </button>
+          <Link href={routes.home} className="btn btn-quiet" style={{ fontSize: 16 }}>
+            Back to the home page
+          </Link>
         </div>
-      )}
+      </Galley>
     </Section>
   );
 }

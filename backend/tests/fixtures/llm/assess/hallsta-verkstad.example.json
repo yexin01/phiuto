@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Hallsta Verkstad AB",
+  "description": "Tillverkar precisionskomponenter för fordonsindustrin",
+  "description_quote": "Hallsta Verkstad AB tillverkar precisionskomponenter för fordonsindustrin.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Hallstahammar",
+  "employees": "180",
+  "employees_quote": "Vi är 180 anställda.",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "med säte i Hallstahammar, Sverige",
+      "source_url": "https://hallsta-verkstad.example/om-oss"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Hallsta Verkstad AB tillverkar precisionskomponenter för fordonsindustrin.",
+      "source_url": "https://hallsta-verkstad.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "Vi har två egna produktionsanläggningar i Hallstahammar och Köping.",
+      "source_url": "https://hallsta-verkstad.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Hallsta Verkstad AB tillverkar precisionskomponenter för fordonsindustrin.",
+      "source_url": "https://hallsta-verkstad.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "pass",
+      "reason": "Stated on the site",
+      "quote": "Vi är 180 anställda.",
+      "source_url": "https://hallsta-verkstad.example/"
+    }
+  ]
+}

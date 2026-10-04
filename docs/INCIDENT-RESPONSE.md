@@ -5,6 +5,8 @@ Written 2026-09-10 to close residual risk 12 in [`docs/SUPPLY-CHAIN.md`](SUPPLY-
 side; this is the *response* side. Read its residual-risk list before trusting
 either.
 
+> **Scope correction 2026-09-29.** This runbook was written when the repo held a static site and nothing else. `backend/` (the lead engine: accounts, personal data, the operator's OpenAI key) now exists, and a public scout is being built. For a breach of **personal data** in the backend use [`security/BREACH-RUNBOOK.md`](security/BREACH-RUNBOOK.md) (72-hour clock, IMY, register); for backend credentials the rotation list is in that file's §2 and `backend/DEPLOY.md`. Use both when a compromise touches the repo and the backend. The "no data plane" statements below are true **of the frontend and this repo's CI only**.
+
 Written to be used by one person, alone, at 3am. Every step is a command you can
 paste or a click path with the menu names in it. **A runbook is not a control:**
 nothing here fires by itself, nothing here rotates a credential for you, and it
@@ -191,7 +193,9 @@ Start with the scope, because it decides how long this phase is. For phiuto the
 honest answer is short, and the shortness is the most useful thing this runbook
 can tell you at 3am.
 
-### What a phiuto compromise can and cannot reach
+### What a compromise of the *repo and the static site* can and cannot reach
+
+*(2026-09-29: the backend has its own data plane — client accounts, prospects' business contacts, the operator's OpenAI key. This section still describes the site and the CI, correctly; it does not describe the backend.)*
 
 phiuto is a static two-page marketing site: no backend, no database, no auth, no
 API routes, no forms, and LinkedIn is the only call to action. Verified 2026-09-10:
@@ -216,9 +220,7 @@ no keys, nothing this repo knows about anyone else. What is reachable is:
 3. **if the payload ran on your laptop rather than the builder, everything your
    shell can read.** This is the whole risk. It is not about phiuto.
 
-*(When the Python backend in `identity/12`–`14` is built — multi-tenant EU SaaS,
-Postgres single store, provider API keys — this phase stops being short and this
-table becomes the smallest part of the runbook. Do not design for that now.)*
+*(2026-09-29: a Python backend now exists (SQLite per workspace, OpenAI key). Its rotation list — `PHIUTO_SECRET`, `OPENAI_API_KEY`, any SearXNG/Reddit keys, TLS account key — is in `docs/security/BREACH-RUNBOOK.md` §2.)*
 
 ### The list, data-plane first
 
@@ -409,8 +411,8 @@ The worked example. Fifteen lines, because the shape is the lesson.
   repo and the deploy path. Deciding whether the machine itself is still
   trustworthy is out of scope, and the honest answer after arbitrary code
   execution is usually "no".
-- **Legal, disclosure and notification.** Not addressed. A static marketing site
-  with no personal data is the easy case; do not generalise this file to a repo
-  that holds user data.
-- **The backend in `identity/12`–`14`.** Not built. Nothing here is designed for
-  it, and Phase 2 says what changes when it exists.
+- **Legal, disclosure and notification for personal data.** Covered for the backend by
+  `docs/security/BREACH-RUNBOOK.md` (draft: counsel to read). Nothing in *this* file is
+  a notification procedure: a static marketing site with no personal data is the easy case.
+- **The backend's outage and personal-data incidents.** The breach runbook covers personal
+  data; a backend **outage** runbook does not exist yet (`docs/security/SLO.DRAFT.md` §3.7).

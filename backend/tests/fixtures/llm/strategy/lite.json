@@ -1,0 +1,131 @@
+{
+  "summary": "Nordlys sells CSRD reporting software to mid-sized manufacturers in Sweden that run their own production sites.",
+  "segments": [
+    {
+      "slug": "mid-sized-manufacturers",
+      "name": "Mid-sized manufacturers with their own production sites",
+      "rationale": {
+        "text": "The seller's own site names this group.",
+        "status": "stated",
+        "source_id": "S1",
+        "quote": "Nordlys is CSRD reporting software for mid-sized manufacturers in Sweden."
+      },
+      "sectors": ["Manufacturing", "Industrial engineering"],
+      "criteria": [
+        {
+          "slug": "own-production",
+          "text": "Runs its own production sites",
+          "kind": "hard",
+          "test_hint": "the company's own description of its plants",
+          "status": "stated",
+          "source_id": "S2",
+          "quote": "Built for companies that run their own production sites."
+        },
+        {
+          "slug": "budget",
+          "text": "Has budget for sustainability software",
+          "kind": "hard",
+          "test_hint": "",
+          "status": "inferred",
+          "source_id": "",
+          "quote": ""
+        }
+      ],
+      "disqualifiers": [
+        {
+          "text": "Consultancies and agencies",
+          "status": "stated",
+          "source_id": "S4",
+          "quote": "We do not work with consultancies or agencies"
+        }
+      ],
+      "seed_customers": ["Bergslagen Stål AB", "Fabricated Foundry AB"]
+    }
+  ],
+  "roles": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "function": "Sustainability",
+      "relation": "decision_maker",
+      "titles_local": ["Hållbarhetschef", "Hållbarhetscontroller"],
+      "titles_en": ["Head of Sustainability"],
+      "status": "inferred",
+      "source_id": ""
+    }
+  ],
+  "triggers": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "signal_type": "hiring_relevant_role",
+      "description": "Is hiring for a sustainability or ESG role",
+      "where_observable": "The company's careers page and job boards",
+      "status": "inferred",
+      "source_id": "",
+      "quote": ""
+    }
+  ],
+  "alternatives": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "name": "Reportly",
+      "kind": "competitor",
+      "angle": "Reportly works from spreadsheets; Nordlys connects directly to plant data",
+      "status": "stated",
+      "source_id": "S2",
+      "quote": "Unlike spreadsheet-based consultancies and Reportly, Nordlys connects directly to plant data."
+    },
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "name": "Reportly",
+      "kind": "competitor",
+      "angle": "Reportly is known for failed audits",
+      "status": "stated",
+      "source_id": "S2",
+      "quote": "Reportly customers have failed their audits."
+    }
+  ],
+  "recipes": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "archetype": "AR3",
+      "source_type": "job_posts",
+      "query": "Hållbarhetscontroller tillverkande företag lediga jobb",
+      "source_url": "",
+      "qualify_with": ["own-production"],
+      "rationale": "A manufacturer hiring its first sustainability controller is building the function in-house"
+    },
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "archetype": "AR3",
+      "source_type": "job_posts",
+      "query": "LinkedIn job posts for Hållbarhetschef",
+      "source_url": "",
+      "qualify_with": [],
+      "rationale": "The largest source of job posts"
+    }
+  ],
+  "messages": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "pillar": "Audit-ready ESRS reports in weeks, not quarters",
+      "proof": "A named customer cut its reporting time in the first year",
+      "status": "stated",
+      "source_id": "S3",
+      "quote": "Bergslagen Stål AB cut its reporting time by 60 percent in the first year."
+    }
+  ],
+  "assumptions": [
+    {
+      "text": "Mid-sized manufacturers are moving sustainability reporting from a consultant to their own team",
+      "falsifier": "Most companies that pass the criteria name a consultancy as the owner of their reporting",
+      "status": "inferred"
+    }
+  ],
+  "open_questions": [
+    {
+      "question": "Do you also sell to manufacturers outside Sweden?",
+      "default": "Sweden only, as your site says",
+      "cost_of_default": "Manufacturers in the other Nordic countries are never looked at."
+    }
+  ]
+}

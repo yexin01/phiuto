@@ -11,13 +11,14 @@
  */
 
 /**
- * The band under the hero: the classes of public source a scouting run walks,
- * in the order the prototype sets them.
+ * The strip under the hero: the classes of public source a scouting run
+ * walks, set as the checker's index of where it looks. `SourcesMarquee` reads
+ * them as one sentence, so they are lower case and in reading order. The name
+ * is kept from the scrolling band this replaced.
  */
 export const MARQUEE_SOURCES = [
   "company registers",
   "websites",
-  "team pages",
   "press",
   "filings",
   "job posts",

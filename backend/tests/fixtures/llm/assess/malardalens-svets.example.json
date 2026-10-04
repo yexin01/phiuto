@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Mälardalens Svets AB",
+  "description": "Svetsar och bearbetar stålkonstruktioner",
+  "description_quote": "Mälardalens Svets AB svetsar och bearbetar stålkonstruktioner i vår egen verkstad i Västerås.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Västerås",
+  "employees": "60",
+  "employees_quote": "Vi är 60 anställda.",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "driver verkstaden i Västerås, Sverige",
+      "source_url": "https://malardalens-svets.example/om-oss"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Mälardalens Svets AB svetsar och bearbetar stålkonstruktioner i vår egen verkstad i Västerås.",
+      "source_url": "https://malardalens-svets.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Founder Anna Svensson runs the company's own workshop",
+      "quote": "Grundare Anna Svensson leder bolaget sedan 1998 och driver verkstaden i Västerås, Sverige.",
+      "source_url": "https://malardalens-svets.example/om-oss"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Mälardalens Svets AB svetsar och bearbetar stålkonstruktioner i vår egen verkstad i Västerås.",
+      "source_url": "https://malardalens-svets.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "pass",
+      "reason": "Stated on the site",
+      "quote": "Vi är 60 anställda.",
+      "source_url": "https://malardalens-svets.example/"
+    }
+  ]
+}

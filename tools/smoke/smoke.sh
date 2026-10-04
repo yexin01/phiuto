@@ -298,23 +298,17 @@ else
 fi
 
 # ----------------------------------------- 6. security headers, OBSERVED ------
-# REPORTED, NEVER ENFORCED. docs/SUPPLY-CHAIN.md residual risk 10 records that
-# NO Content-Security-Policy is deployed. frontend/next.config.ts carries the
-# decision; do not carry its stated CAUSE over here, because reading the code
-# contradicts it - RevealController.tsx is an ordinary "use client" component
-# that ships as an external chunk, and layout.tsx has no inline <script> at all.
-# The served HTML does carry inline scripts, but they are Next's RSC flight
-# payload (self.__next_f.push), a property of App Router prerendering rather
-# than of the reveal. The conclusion is unchanged and is the one
-# docs/SUPPLY-CHAIN.md states: a real CSP needs per-request nonces, which makes
-# every page dynamic and gives up static prerendering.
-# Failing the run over a header the repo has consciously decided
-# not to send would train everyone to ignore this script. So it prints the true
-# state and moves on; the value of these lines is that a header SILENTLY
-# DISAPPEARING from next.config.ts becomes visible.
-# And a CSP here would be partial anyway: static prerendering forces
-# script-src 'unsafe-inline', and top-level navigation, WebRTC and window.open
-# are not covered by any CSP directive.
+# REPORTED, NEVER ENFORCED. frontend/next.config.ts sends a
+# Content-Security-Policy, and docs/SUPPLY-CHAIN.md residual risk 10 records
+# why it is partial: the served HTML carries inline scripts (Next's RSC flight
+# payload, self.__next_f.push, a property of App Router prerendering), so
+# script-src must allow 'unsafe-inline' - a nonce needs per-request rendering,
+# which makes every page dynamic and gives up static prerendering - and
+# top-level navigation, WebRTC and window.open are not covered by any CSP
+# directive. Failing the run over a header's exact value would train everyone
+# to ignore this script. So it prints the true state and moves on; the value
+# of these lines is that a header SILENTLY DISAPPEARING from next.config.ts
+# becomes visible.
 for h in Content-Security-Policy Strict-Transport-Security X-Content-Type-Options Referrer-Policy; do
   v="$(hdr "$WORK/root.head" "$h")"
   info "6 $h" "${v:-(absent)}"

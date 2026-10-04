@@ -83,8 +83,9 @@ Grep `frontend/.next/static/css/*.css`, **not** the source. An unterminated `/*`
 
 ```bash
 cd "$(git rev-parse --show-toplevel)/frontend"
-for r in phiuto-marquee .marquee-track .marquee-static .btn-accent .btn-accent-press \
-         .row-hover .table-row .skip-link prefers-reduced-motion phiuto-rise phiuto-grow; do
+for r in mk-draw mk-write mk-stroke mk-stamp mk-dim phiuto-rise .mk-check .mk-cut .mk-signal .mk-infer \
+         .btn-ink .btn-paper .btn-outline .btn-quiet .chip .tab .board .sheet .galley .sidenote .stamp \
+         .proof-table .row-hover .table-row .skip-link prefers-reduced-motion; do
   printf '%3s  %s\n' "$(grep -o -F "$r" .next/static/css/*.css | wc -l | tr -d ' ')" "$r"
 done
 # occurrences, not lines: `grep -c` counts LINES and silently ignores -o, so two
@@ -106,11 +107,11 @@ Any count of `0` is 🛑, named. Unequal comment counts are 🛑 even if every r
 
 Compare against **`window.innerWidth`, not `clientWidth`** — headless Chrome renders a classic 15px scrollbar, so `scrollWidth - clientWidth` inflates every number by 15 and turns the accepted overflow into a false 🛑.
 
-**Accepted and deliberate — never report as a defect:** `/product` overflows ~12–13px at 320px, and the hero heading pushes past the viewport *below* 320px (320px is the supported floor). Report these **only if the number moves**: a changed baseline means something new broke, and that framing is the point — you are watching a constant, not hunting a bug that was already triaged. Any overflow at 768 or 1280, or any overflow on `/` at 320, is ⚠️. Cause is usually a bare `minmax(Npx, 1fr)` where `minmax(min(Npx, 100%), 1fr)` was required, or a hard `minWidth` outside an `overflow-x: auto` region. Skill: `phiuto-site-patterns`.
+**Baseline: zero.** The site is 320px-clean on `/`, `/product` and `/internal/lead-engine-demo` (also after walking the demo through every stage, since later stages mount on click). Any overflow at 320, 768 or 1280 on any of them is ⚠️ — a regression, not a known state. Below 320px is out of scope (320px is the supported floor). Cause is usually a bare `minmax(Npx, 1fr)` where `minmax(min(Npx, 100%), 1fr)` was required, or a hard `minWidth` outside an `overflow-x: auto` region. Skill: `phiuto-site-patterns`.
 
 ## Step 5 — reduced motion
 
-`globals.css` swaps the sources band from the scrolling `.marquee-track` to the static `.marquee-static` under `prefers-reduced-motion: reduce`. It must **swap**, not freeze: the track is `white-space: nowrap`, `width: max-content` inside `overflow: hidden`, so a frozen track clips six of the nine sources off a phone — the accessible path would show *less* than the animated one.
+Under `prefers-reduced-motion: reduce` every pencil mark must render **fully drawn** and every note visible: `RevealController` returns early, so no container is ever armed to `data-proof="wait"`, and `globals.css` forces marks to `background-size: 100%` and notes/stamps/ticks to full opacity. The failure to catch is the opposite of a frozen animation: marks or notes left hidden, so the accessible path shows *less* than the animated one. The looping figures (`PlanModeDemo`, `SystemArchitecture`, `SourceGraph`) must show a settled, complete frame and no Pause button.
 
 ```js
 async (page) => {
@@ -118,9 +119,12 @@ async (page) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://localhost:3000/');
   return page.evaluate(() => {
-    const t = document.querySelector('.marquee-track'), s = document.querySelector('.marquee-static');
-    return { track: getComputedStyle(t).display, static: getComputedStyle(s).display,
-             trackW: t.getBoundingClientRect().width, viewport: innerWidth };
+    const marks = [...document.querySelectorAll('.mk-check, .mk-signal')];
+    const notes = [...document.querySelectorAll('.mk-note, .stamp')];
+    return { waiting: document.querySelectorAll('[data-proof="wait"]').length,
+             marks: marks.length, undrawn: marks.filter(m => getComputedStyle(m).backgroundSize.startsWith('0%')).length,
+             notes: notes.length, hidden: notes.filter(n => getComputedStyle(n).opacity === '0').length,
+             pauseButtons: [...document.querySelectorAll('button')].filter(b => /^(Pause|Play) the/.test(b.textContent)).length };
   });
 }
 ```

@@ -1,0 +1,25 @@
+{
+  "hallsta-verkstad.example": {
+    "links": [
+      {"url": "https://se.linkedin.com/company/hallsta-verkstad", "title": "",
+       "snippet": "Tillverkare i Hallstahammar"},
+      {"url": "https://se.linkedin.com/in/karin-lindqvist-testperson", "title": "A profile",
+       "snippet": "a person's own page: never kept"}
+    ],
+    "hits": [
+      {"url": "https://se.linkedin.com/company/hallsta-verkstad", "title": "Hallsta Verkstad AB | LinkedIn"},
+      {"url": "https://se.linkedin.com/in/karin-lindqvist-testperson",
+       "title": "Karin Lindqvist-Testperson – Hållbarhetschef – Hallsta Verkstad AB | LinkedIn"},
+      {"url": "https://se.linkedin.com/pulse/csrd-in-practice", "title": "CSRD in practice", "cited": false}
+    ]
+  },
+  "ostgota-gjuteri.example": {
+    "links": [
+      {"url": "https://se.linkedin.com/company/ostgota-gjuteri", "title": "Östgöta Gjuteri AB | LinkedIn",
+       "snippet": "Gjuteri i Linköping"}
+    ],
+    "hits": [
+      {"url": "https://se.linkedin.com/company/ostgota-gjuteri", "title": "Östgöta Gjuteri AB | LinkedIn"}
+    ]
+  }
+}

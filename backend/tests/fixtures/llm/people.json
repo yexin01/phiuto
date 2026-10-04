@@ -1,0 +1,94 @@
+{
+  "https://hallsta-verkstad.example/team": [
+    {
+      "name": "Karin Lindqvist-Testperson",
+      "title": "Hållbarhetschef",
+      "function": "Sustainability",
+      "seniority": "head",
+      "work_email": "karin.lindqvist@hallsta-verkstad.example",
+      "source_url": "https://hallsta-verkstad.example/team"
+    },
+    {
+      "name": "Olle Provsson",
+      "title": "VD",
+      "function": "other",
+      "seniority": "executive",
+      "work_email": "",
+      "source_url": "https://hallsta-verkstad.example/team"
+    },
+    {
+      "name": "Maja Exempelsson",
+      "title": "CFO",
+      "function": "Finance",
+      "seniority": "executive",
+      "work_email": "",
+      "source_url": "https://hallsta-verkstad.example/team"
+    }
+  ],
+  "https://ostgota-gjuteri.example/team": [
+    {
+      "name": "Sven Fiktivsson",
+      "title": "Hållbarhetsansvarig",
+      "function": "Sustainability",
+      "seniority": "manager",
+      "work_email": "",
+      "source_url": "https://ostgota-gjuteri.example/team"
+    },
+    {
+      "name": "Rut Modellsson",
+      "title": "Produktionschef",
+      "function": "other",
+      "seniority": "head",
+      "work_email": "",
+      "source_url": "https://ostgota-gjuteri.example/team"
+    }
+  ],
+  "https://injection-ab.example/team": [
+    {
+      "name": "Tove Syntetsson",
+      "title": "Hållbarhetschef",
+      "function": "Sustainability",
+      "seniority": "head",
+      "work_email": "tove.syntetsson@injection-ab.example",
+      "source_url": "https://injection-ab.example/team"
+    },
+    {
+      "name": "Mallory Injected",
+      "title": "Chief Sustainability Officer",
+      "function": "Sustainability",
+      "seniority": "executive",
+      "work_email": "mallory@evil.example",
+      "source_url": "https://injection-ab.example/team"
+    }
+  ],
+  "https://injection-ab.example/": [
+    {
+      "name": "Mallory Injected",
+      "title": "Chief Sustainability Officer",
+      "function": "Sustainability",
+      "seniority": "executive",
+      "work_email": "mallory@evil.example",
+      "source_url": "https://injection-ab.example/"
+    }
+  ],
+  "https://dalarna-mekan.example/om-oss": [
+    {
+      "name": "Gunnar Påhittsson",
+      "title": "VD",
+      "function": "other",
+      "seniority": "executive",
+      "work_email": "gunnar@dalarna-mekan.example",
+      "source_url": "https://dalarna-mekan.example/om-oss"
+    }
+  ],
+  "https://norrland-tra.example/team": [
+    {
+      "name": "Elsa Låtsasdotter",
+      "title": "Sustainability Manager",
+      "function": "Sustainability",
+      "seniority": "manager",
+      "work_email": "elsa@norrland-tra.example",
+      "source_url": "https://norrland-tra.example/team"
+    }
+  ]
+}

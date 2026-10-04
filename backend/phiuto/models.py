@@ -1,0 +1,556 @@
+"""Domain data contracts.
+
+These are the objects the engine reasons over and the UI renders. They follow
+``identity/12`` §3 and ``identity/14`` §8 where a demo can: field statuses and
+lead classes are the locked vocabularies from ``identity/02``, confidence is the
+three-dial shape, and every claim carries :class:`Evidence` — provenance is part
+of the record, not a log (``03`` constraint 1).
+
+LLM-facing schemas live in :mod:`phiuto.schemas`, never here: model output is
+untrusted input and is validated, grounded and converted before it becomes one
+of these.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+# moved to phiuto.urls (2026-09-30); the name stays importable from here until 2026-10-13, for the modules another
+# session is still editing
+from .urls import registrable_domain  # noqa: F401
+
+# ── locked vocabularies (identity/02) ────────────────────────────────────────
+
+FieldStatus = Literal["stated", "inferred", "unknown"]
+LeadStatus = Literal["qualifying", "unreachable", "company_only", "disqualified", "undecidable"]
+Verdict = Literal["pass", "fail", "undecidable"]
+SignalType = Literal[
+    "hiring_relevant_role",
+    "regulatory_obligation",
+    "funding",
+    "leadership_change",
+    "expansion",
+    "product_launch",
+    "news_mention",
+    "competitor_footprint",
+]
+
+
+@dataclass(frozen=True)
+class SignalSpec:
+    """Everything the engine knows about one kind of signal, in one place. ``base`` is how much a fresh one is
+    worth, ``half_life_days`` how fast that decays, ``public_label`` what a scout says of one whose page or model
+    named somebody ("" = no fallback wording: a leadership change IS a person)."""
+
+    base: float
+    half_life_days: int
+    public_label: str = ""
+
+
+SIGNALS: dict[SignalType, SignalSpec] = {
+    "hiring_relevant_role": SignalSpec(0.9, 45, "Hiring for a matching role"),
+    "funding": SignalSpec(0.8, 150, "Funding reported"),
+    "leadership_change": SignalSpec(0.75, 120),
+    "regulatory_obligation": SignalSpec(0.7, 365, "A regulatory obligation applies"),
+    "expansion": SignalSpec(0.7, 120, "Expansion reported"),
+    "product_launch": SignalSpec(0.6, 90, "Product launch reported"),
+    "competitor_footprint": SignalSpec(0.5, 365, "Uses a competing product"),
+    "news_mention": SignalSpec(0.45, 60, "Mentioned in the news"),
+}
+Relation = Literal["decision_maker", "influencer", "blocker", "sponsor", "other"]
+Route = Literal[
+    "personal_priority",
+    "personal_standard",
+    "sequence_candidate",
+    "hold_for_signal",
+    "skip",
+]
+SourceKind = Literal[
+    "seller_site", "company_site", "press", "job_post", "directory", "search_hit", "register", "other",
+    # docs/adr/0011 — the seller's own uploads, and what the playbook's specialists read. A PDF has no
+    # local parser, so its quotes are matched in a machine transcript and say so; a seller's edit is
+    # "stated" by the seller, not read from anywhere.
+    "seller_document", "seller_document_transcript", "market_page", "seller_edit",
+]
+RejectReason = Literal[
+    "failed_hard_criterion",
+    "excluded_by_seller",
+    "person_not_publicly_identifiable",
+    "unresolvable_entity",
+    "not_attempted",
+    "duplicate",
+]
+Termination = Literal[
+    "goal_satisfied",
+    "diminishing_returns",
+    "budget_ceiling",
+    "wall_clock_ceiling",
+    "unattainable_within_constraints",
+    "cancelled",
+    "error",
+]
+# Who buys what the seller sells, as the Product Model reads it off the site (ledger Ruling 66(a))
+Audience = Literal["b2b", "b2c", "unclear"]
+# Why a visitor's scout stopped before it searched (``understand.gate``, Ruling 66(a)): the site shows nothing a
+# business buys, or it sells to consumers. A finished scout's reason, not an error — the public view says one sentence
+# per code.
+GateStop = Literal["nothing_to_sell", "consumer_facing"]
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def short_id(*parts: str) -> str:
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
+
+
+# ── evidence ─────────────────────────────────────────────────────────────────
+
+
+class Evidence(BaseModel):
+    """One claim's provenance: where, what exactly, when, and whether the quote
+    was found verbatim in the page we fetched ourselves."""
+
+    url: str
+    quote: str = ""
+    grounded: bool = False
+    fetched_at: str = Field(default_factory=now_iso)
+    source_kind: SourceKind = "other"
+    independence_group: str = ""
+
+    def model_post_init(self, _ctx: object) -> None:
+        if not self.independence_group and self.url:
+            self.independence_group = registrable_domain(self.url)
+
+
+# ── loop 1: the seller ───────────────────────────────────────────────────────
+
+
+class ModelField(BaseModel):
+    value: str
+    status: FieldStatus = "inferred"
+    evidence: list[Evidence] = []
+
+
+class ValueProp(BaseModel):
+    claim: str
+    proof: str = ""
+    status: FieldStatus = "inferred"
+    evidence: list[Evidence] = []
+
+
+class BuyingRole(BaseModel):
+    function: str
+    relation: Relation = "decision_maker"
+    titles: list[str] = []
+    status: FieldStatus = "inferred"
+
+
+class Competitor(BaseModel):
+    name: str
+    angle: str = ""
+    status: FieldStatus = "inferred"
+
+
+class Icp(BaseModel):
+    sectors: list[str] = []
+    size_min: int | None = None
+    size_max: int | None = None
+    geographies: list[str] = []
+    company_types: list[str] = []
+    status: FieldStatus = "inferred"
+
+
+class ProductModel(BaseModel):
+    """``14`` §2.2 — what Phiuto read from the seller's own material. Shown back
+    for correction before anything is searched: the reflection step."""
+
+    seller_name: str
+    seller_domain: str
+    seller_country: str = ""
+    language: str = "en"
+    offer: ModelField
+    category: ModelField
+    # "unclear" for a model stored before the field existed: it never stops a scout (``understand.gate``)
+    audience: Audience = "unclear"
+    value_props: list[ValueProp] = []
+    qualifying_attributes: list[ModelField] = []
+    disqualifiers: list[ModelField] = []
+    icp: Icp = Icp()
+    buying_group: list[BuyingRole] = []
+    competitors: list[Competitor] = []
+    timing_signals: list[ModelField] = []
+    price_band: ModelField | None = None
+    named_customers: list[str] = []
+    tone: str = ""
+    pages_read: list[str] = []
+    gaps_flagged: list[str] = []
+
+
+class Criterion(BaseModel):
+    id: str
+    text: str
+    kind: Literal["hard", "soft"] = "hard"
+    test_hint: str = ""
+    status: FieldStatus = "inferred"
+
+
+class GoalSpec(BaseModel):
+    """The compiled objective: measurable completion criteria (``01`` principle 1)."""
+
+    statement: str
+    n_leads: int = 10
+    geographies: list[str] = []
+    criteria: list[Criterion] = []
+    persona: list[BuyingRole] = []
+    exclusions: list[str] = []
+    competitors: list[str] = []
+    signal_focus: list[str] = []
+    capacity_per_week: int = 20
+    language: str = "en"
+    target_list: list[str] = []
+    assumptions: list[str] = []
+
+
+# ── the plan ─────────────────────────────────────────────────────────────────
+
+
+class Rung(BaseModel):
+    id: str
+    title: str
+    purpose: str
+    capabilities: list[str] = []
+    sources: list[str] = []
+    est_cost_eur: float = 0.0
+    est_minutes: float = 0.0
+
+
+class PlanPreview(BaseModel):
+    sampled: int = 0
+    usable_site: int = 0
+    people_page: int = 0
+    est_universe: int = 0
+    est_qualifying: int = 0
+    est_company_only: int = 0
+    est_cost_eur: float = 0.0
+    est_minutes: float = 0.0
+    binding_constraint: str = ""
+    narrative: str = ""
+
+
+class Plan(BaseModel):
+    archetypes: list[str] = []
+    sentence: str = ""
+    rungs: list[Rung] = []
+    wont_attempt: list[str] = []
+    personal_data: list[str] = []
+    stop_conditions: list[str] = []
+    seed_queries: list[str] = []
+    preview: PlanPreview | None = None
+
+
+# ── loop 2: what was found ───────────────────────────────────────────────────
+
+
+class Company(BaseModel):
+    id: str
+    name: str
+    domain: str
+    website: str
+    orgnr: str = ""
+    country: str = ""
+    city: str = ""
+    sector: str = ""
+    employees: str = ""
+    description: str = ""
+    origin: Literal["search", "lookalike", "signal_first", "seller_list", "register", "directory"] = "search"
+    origin_note: str = ""
+    # set only when an open register supplied this company (register.enumerate): the source's
+    # name, the record's public URL, and the ISO country it is registered in
+    register_name: str = ""
+    register_url: str = ""
+    register_country: str = ""
+    evidence: list[Evidence] = []
+    # the company's own page on a platform, as a SEARCH RESULT showed it (its LinkedIn company page, docs/adr/0012):
+    # a link for the seller, recorded as a search hit — the page itself is never fetched
+    profiles: list[Evidence] = []
+
+
+class CriterionResult(BaseModel):
+    criterion_id: str
+    text: str
+    kind: Literal["hard", "soft"]
+    verdict: Verdict
+    reason: str = ""
+    evidence: list[Evidence] = []
+
+
+class ContactRoute(BaseModel):
+    """Observed, never derived (``14`` §3.4): a route the employer published on a
+    page this run already fetched."""
+
+    kind: Literal["email", "phone", "contact_page"]
+    value: str
+    scope: Literal["personal_work", "generic"] = "generic"
+    evidence: Evidence | None = None
+
+
+class Person(BaseModel):
+    id: str
+    name: str
+    title: str
+    function: str = ""
+    seniority: Literal["executive", "head", "manager", "individual", "unknown"] = "unknown"
+    relation: Relation = "other"
+    evidence: list[Evidence] = []
+    corroborated: bool = False
+    contact_route: ContactRoute | None = None
+    # the person's own public profile, as a SEARCH RESULT showed it beside their name and employer —
+    # read from the result, never fetched (docs/adr/0012). A link for the seller, not a contact route.
+    profile_url: str = ""
+
+
+class Signal(BaseModel):
+    type: SignalType
+    summary: str
+    date: str = ""
+    age_days: int | None = None
+    strength: float = 0.0
+    strength_label: Literal["strong", "moderate", "weak"] = "weak"
+    verified: bool = False
+    evidence: list[Evidence] = []
+
+
+class CompetitorView(BaseModel):
+    competitor: str
+    present: bool
+    confidence: Literal["high", "moderate", "low"] = "low"
+    basis: str = ""
+    angle: str = ""
+    evidence: list[Evidence] = []
+
+
+# How a company's own page showed a vendor (``techdetect``), strongest first: it loads a script from the vendor's host,
+# its generator tag names it, a script's path carries the vendor's token, it links to the vendor's host.
+StackKind = Literal["script_host", "generator", "script_path", "link_host"]
+
+
+class StackItem(BaseModel):
+    """A vendor a company's own page LOADS (competitor spec C2, "What they run"; ``techdetect``): evidence of that page,
+    dated by its fetch — never proof of a contract. It never moves a confidence dial and never enters the signal
+    vocabulary. ``basis`` is Phiuto's own words from its rules file ("script from hs-scripts.com"), never page text."""
+
+    vendor: str
+    category: str
+    kind: StackKind
+    basis: str = ""
+    url: str                    # the page it was seen on
+    seen_at: str = ""           # when that page was fetched
+
+
+class StackSummary(BaseModel):
+    """One vendor across a result's leads — the results page's signals-across-companies table (C2, C5): how many of
+    the companies the result shows load it."""
+
+    vendor: str
+    category: str
+    n_companies: int = 0
+
+
+class Confidence(BaseModel):
+    """``14`` §8.2 — three dials, never one blended number. Every value is
+    computed from corroboration, source quality and recency; a model never
+    produces one (``12`` R5)."""
+
+    company_fit: float = 0.0
+    person_identification: float = 0.0
+    timing: float = 0.0
+    headline: float = 0.0
+    limited_by: str = ""
+    basis: list[str] = []
+
+
+class Routing(BaseModel):
+    route: Route
+    reason: str
+    automation_allowed: bool = False
+
+
+class Approach(BaseModel):
+    channel: str = ""
+    angle: str = ""
+    opener: str = ""
+    facts_to_mention: list[str] = []
+    avoid: list[str] = []
+    success_factors: list[str] = []
+    risk_factors: list[str] = []
+    automation_allowed: bool = True
+
+
+
+class Lead(BaseModel):
+    id: str
+    status: LeadStatus
+    company: Company
+    person: Person | None = None
+    # the company's generic published route (info@, contact page) — a fallback, shown as such;
+    # it does NOT make a lead `qualifying`: that needs the person's own published work route (02)
+    company_route: ContactRoute | None = None
+    buying_group: list[Person] = []
+    criteria: list[CriterionResult] = []
+    signals: list[Signal] = []
+    competitor_view: list[CompetitorView] = []
+    # what the company's own pages load (C2); empty on a lead stored before the field existed
+    stack: list[StackItem] = []
+    # the per-company extras (``extras.FACT_KEYS``: hiring, the site's own facts, DNS, the newsroom, the site's
+    # timeline, the corporate group) as the facade made them, JSON-plain; empty on a lead stored before the field
+    # existed. NEVER served as it is: ``publicview`` projects it (``extras.public_lead`` / ``public_group``). Not
+    # called ``extras``: the public key net drops that name (the run row's ``extras_json``; INTEGRATION-extras §9)
+    extra_facts: dict[str, Any] = {}
+    why: list[str] = []
+    why_not: list[str] = []
+    confidence: Confidence = Confidence()
+    routing: Routing | None = None
+    approach: Approach | None = None
+    raise_confidence: list[str] = []
+    gaps: list[str] = []
+    rank: int = 0
+    cost_eur: float = 0.0
+
+
+class Rejected(BaseModel):
+    company_name: str
+    domain: str = ""
+    reason_code: RejectReason
+    reason: str
+    stage: str = ""
+    evidence: list[Evidence] = []
+
+
+class FunnelStep(BaseModel):
+    label: str
+    count: int
+    note: str = ""
+
+
+class GapReport(BaseModel):
+    requested: int
+    qualifying: int = 0
+    unreachable: int = 0
+    company_only: int = 0
+    disqualified: int = 0
+    undecidable: int = 0
+    termination: Termination = "goal_satisfied"
+    narrative: str = ""
+    next_steps: list[str] = []
+    funnel: list[FunnelStep] = []
+    source_yield: list[FunnelStep] = []
+
+
+class CostLine(BaseModel):
+    seam: str
+    model: str = ""
+    calls: int = 0
+    input_tokens: int = 0
+    cached_tokens: int = 0
+    output_tokens: int = 0
+    searches: int = 0
+    est_eur: float = 0.0
+    # the service tier the provider reported answering in (Fast/priority bills tokens at 2x, Flex at 0.5x); "" when no
+    # answer named one (L1 REVISION 5)
+    service_tier: str = ""
+
+
+class StudyTheme(BaseModel):
+    """What several posts say, in a model's words — grounded: ``posts`` are indexes into the study's ``top``, the only
+    list a client receives (progress Ruling 13)."""
+
+    theme: str
+    posts: list[int] = []
+
+
+class StudyItem(BaseModel):
+    """One post or page a study read, as a search or an API LISTED it: link text and counts, never an author or a
+    body (progress Ruling 9). A search result carries a snippet and no community or score."""
+
+    title: str
+    url: str
+    subreddit: str = ""
+    score: int = 0
+    num_comments: int = 0
+    created_utc: float = 0.0
+    snippet: str = ""
+
+
+# the studies a result can carry (``RunResult.studies``), each named by the lane it reads (``phiuto.lanes``)
+StudyName = Literal["reddit", "linkedin", "hackernews"]
+
+
+class Study(BaseModel):
+    """A study of the seller's market beside the lead search (plan workstream E; progress Ruling 9): what Reddit and
+    Hacker News say about the category, the company pages LinkedIn's search results show. ``source`` says how it was
+    read: a platform's own API, or search results about it."""
+
+    study: StudyName
+    source: Literal["api", "search"]
+    n_queries: int = 0
+    n_hits: int = 0
+    themes: list[StudyTheme] = []
+    top: list[StudyItem] = []
+
+
+class RunResult(BaseModel):
+    leads: list[Lead] = []
+    rejected: list[Rejected] = []
+    gap_report: GapReport | None = None
+    costs: list[CostLine] = []
+    total_cost_eur: float = 0.0
+    elapsed_seconds: float = 0.0
+    fetches: int = 0
+    cache_hits: int = 0
+    renders: int = 0            # pages that needed JavaScript run in Chromium (Scrapling DynamicFetcher)
+    blocked: int = 0            # sites that refused an automated client
+    stealth_used: int = 0       # …and how many of those the stealth tiers were turned on
+    # False: this run collected no names by design (Settings.people off — a public scout, docs/adr/0013), so
+    # every fitting company is `company_only` and that is not a finding about the company. The default keeps
+    # every result stored before this field existed reading as what it was: a run that looked for people.
+    people: bool = True
+    # by study name; empty on a result stored before studies existed, and for a study that did not run
+    studies: dict[str, Study] = {}
+    # each vendor the leads' own pages load, most shared first (C2), counted over the leads this result holds;
+    # empty on a result stored before the field existed
+    stack_summary: list[StackSummary] = []
+    # the market card (``extras.RunExtras.market_with_scout``): official statistics about the seller's market — never
+    # a fact about one company; empty on a result stored before the field existed, and when the study did not run
+    market: dict[str, Any] = {}
+    # the operator's record of a public scout's content check (``moderation``: counts, reasons, exception types; the
+    # final snapshot only). A visitor reads how many lines were held back and nothing else (``extras.public_moderation``)
+    moderation: dict[str, Any] | None = None
+    # a :data:`GateStop` when a visitor's scout stopped at the understanding gate — then it has no lead and no gap
+    # report — else "". A plain string, so a result a later version stored with a code of its own still reads here.
+    stop_reason: str = ""
+
+
+class RunOptions(BaseModel):
+    """Everything here is optional. The only required input is the website."""
+
+    n_leads: int | None = None
+    geographies: list[str] = []
+    exclusions: list[str] = []
+    competitors: list[str] = []
+    persona_titles: list[str] = []
+    target_list: list[str] = []
+    capacity_per_week: int | None = None
+    brief: str = ""
+    language: str = ""
+    review: bool = False
+    thorough: bool = False      # opt-in: OpenAI's long-running agentic search for the universe
+    budget_eur: float | None = None
+    max_minutes: float | None = None

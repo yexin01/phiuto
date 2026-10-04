@@ -75,7 +75,7 @@ Standards are stated in `README.md` (*Responsive behaviour*, *Accessibility*) �
 - New motion must settle to its end state under `prefers-reduced-motion: reduce`.
 - Landmarks + the `#main` skip link intact; the mobile menu keeps `role="dialog" aria-modal="true"` and its focus trap; grid-based tables keep explicit `table`/`row`/`columnheader`/`cell` roles; tab panels stay mounted via `hidden` so `aria-controls` resolves; `[data-scroll-x]` regions stay tab stops with a visible focus ring.
 
-**Accepted and deliberate — never report these as bugs:** the ~13px horizontal overflow on `/product` at 320px; the hero heading pushing past the viewport *below* 320px (320px is the supported floor); the brand palette missing WCAG AA for normal-size text (white on `#ec3013` is 3.76:1, muted greys to 2.10:1) — inherited verbatim from the design prototypes. Report only a regression the diff introduces.
+**Accepted and deliberate — never report as a bug:** layout below 320px (320px is the supported floor). Everything else is a standing bar: no horizontal overflow at 320/768/1280 on `/`, `/product` or the demo; body text AA (muted text is `INK_2`/`GRAPHITE`, never `ink(0.4–0.6)`); the `DESIGN.md` bans (kickers, uppercase outside `.stamp`, arrow glyphs, middle-dot captions, blue as a plain button, tabular figures on prose, hard-coded hex in components). A diff that breaks one of these is a finding.
 
 ## Gate 5 — SEO and metadata
 

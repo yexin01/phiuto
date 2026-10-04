@@ -67,11 +67,34 @@ const PAIRS = [
   { ts: "SURFACE", css: "--color-surface" },
   { ts: "SURFACE_SOFT", css: "--color-surface-soft" },
   { ts: "INK", css: "--color-text" },
+  { ts: "INK_2", css: "--color-ink-2" },
+  { ts: "GRAPHITE", css: "--color-graphite" },
+  { ts: "PENCIL", css: "--color-pencil" },
+  { ts: "PENCIL_DEEP", css: "--color-pencil-deep" },
+  { ts: "PENCIL_WASH", css: "--color-pencil-wash" },
+  { ts: "PENCIL_WASH_STRONG", css: "--color-pencil-wash-strong" },
+  { ts: "PENCIL_ON_INK", css: "--color-pencil-on-ink" },
+  { ts: "OK", css: "--color-ok" },
+  { ts: "CUT", css: "--color-cut" },
+  { ts: "CUT_WASH", css: "--color-cut-wash" },
+  { ts: "HIGHLIGHT", css: "--color-highlight" },
+  { ts: "NONPHOTO", css: "--color-nonphoto" },
+  { ts: "BRAND", css: "--color-brand" },
+  // Legacy names: aliases of the pencil, kept so older call sites resolve.
   { ts: "ACCENT", css: "--color-accent" },
-  { ts: "ACCENT_DEEP", css: "--color-accent-700" },
-  { ts: "ACCENT_TINT", css: "--color-accent-100" },
-  { ts: "ACCENT_TINT_STRONG", css: "--color-accent-200" },
-  { ts: "ACCENT_ON_INK", css: "--color-accent-400" },
+  { ts: "ACCENT_DEEP", css: "--color-pencil-deep" },
+  { ts: "ACCENT_TINT", css: "--color-pencil-wash" },
+  { ts: "ACCENT_TINT_STRONG", css: "--color-pencil-wash-strong" },
+  { ts: "ACCENT_ON_INK", css: "--color-pencil-on-ink" },
+  // Direct palette tokens
+  { ts: "DEEP_SEAGLASS", css: "--color-deep-seaglass" },
+  { ts: "SEAGLASS", css: "--color-seaglass" },
+  { ts: "AQUA_GREEN", css: "--color-aqua" },
+  { ts: "PALE_MINT", css: "--color-pale-mint" },
+  { ts: "SEAFOAM", css: "--color-seafoam" },
+  { ts: "CREAM", css: "--color-cream" },
+  { ts: "CHROME_WARM", css: "--color-chrome-warm" },
+  { ts: "CHROME_HIGHLIGHT", css: "--color-chrome-highlight" },
 ];
 
 // The property ink() must agree with. Named once so the two uses cannot drift.
@@ -279,7 +302,7 @@ if (bgHex === undefined) {
         `  ${TS_PATH}   bg(alpha) -> rgba(${bgTriple.join(", ")}, \${alpha})`,
         `  ${CSS_PATH}  ${BG_CSS}: ${bgHex}  = rgb(${rgb.join(", ")})`,
       ],
-      hint: "Changing the page ground means editing BOTH files - bg() paints the muted type on the accent field.",
+      hint: "Changing the paper means editing BOTH files - bg() paints type and rules on an ink field.",
     });
   }
 }
@@ -301,7 +324,7 @@ if (accentHex === undefined) {
         `  ${TS_PATH}   accent(alpha) -> rgba(${accentTriple.join(", ")}, \${alpha})`,
         `  ${CSS_PATH}  ${ACCENT_CSS}: ${accentHex}  = rgb(${rgb.join(", ")})`,
       ],
-      hint: "Changing the poster red means editing BOTH files - accent() paints the canvas edges.",
+      hint: "Changing the pencil blue means editing BOTH files - accent() paints the canvas edges.",
     });
   }
 }

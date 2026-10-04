@@ -1,0 +1,26 @@
+{
+  "links": [
+    {"url": "https://www.reddit.com/r/sustainability/comments/nl0001/moving_csrd_reporting_off_spreadsheets/",
+     "title": "Moving CSRD reporting off spreadsheets?", "snippet": "Teams compare tools for their first ESRS report"},
+    {"url": "https://www.reddit.com/r/accounting/comments/nl0002/software_or_a_consultant_for_esrs/",
+     "title": "Software or a consultant for ESRS?", "snippet": "Mixed experiences with consultants"},
+    {"url": "https://reddit.com/r/ESG/comments/nl0003/how_long_did_your_first_esrs_report_take",
+     "title": "How long did your first ESRS report take?", "snippet": "Months, mostly collecting plant data"},
+    {"url": "https://www.reddit.com/r/u_canary_poster/comments/nl0004/my_csrd_rant/",
+     "title": "My CSRD rant", "snippet": "a post on a user's own profile"},
+    {"url": "https://www.reddit.com/user/canary_poster/",
+     "title": "canary_poster", "snippet": "a user's own profile"},
+    {"url": "https://www.reddit.com/r/sustainability/comments/nl0005/invented_by_the_model/",
+     "title": "Invented by the model", "snippet": "an address the search never returned"}
+  ],
+  "hits": [
+    {"url": "https://www.reddit.com/r/sustainability/comments/nl0001/moving_csrd_reporting_off_spreadsheets/",
+     "title": "Moving CSRD reporting off spreadsheets?"},
+    {"url": "https://www.reddit.com/r/accounting/comments/nl0002/software_or_a_consultant_for_esrs/",
+     "title": "Software or a consultant for ESRS?"},
+    {"url": "https://www.reddit.com/r/ESG/comments/nl0003/how_long_did_your_first_esrs_report_take/",
+     "title": "", "cited": false},
+    {"url": "https://www.reddit.com/r/u_canary_poster/comments/nl0004/my_csrd_rant/", "title": "My CSRD rant"},
+    {"url": "https://www.reddit.com/user/canary_poster/", "title": "canary_poster", "cited": false}
+  ]
+}

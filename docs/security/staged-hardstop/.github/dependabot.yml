@@ -1,0 +1,46 @@
+version: 2
+updates:
+  # Actions only. A commit SHA nobody refreshes is a standing decision to
+  # decline that action's own security fixes; Dependabot reads the "# v4"
+  # comment beside each pin and bumps the SHA and comment together.
+  #
+  # The npm ecosystem is deliberately NOT enabled. Dependency churn is the last
+  # thing this repo wants right now, and every npm PR would demand a judgement
+  # call on a tree being deliberately held still. The scheduled audit already
+  # covers the case that matters - an advisory against what is already pinned.
+  # Revisit when the tree feels trusted again; the block is at the bottom.
+  #
+  # WARNING: a merged Dependabot PR is a push to main, which triggers a Vercel
+  # production deploy. Read the upstream diff; do not merge on green alone.
+  - package-ecosystem: "github-actions"
+    # "/" is correct and is NOT a path to the workflows - for this ecosystem
+    # Dependabot always looks in .github/workflows relative to the directory.
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"
+
+  # Backend (uv.lock): SECURITY updates only - `open-pull-requests-limit: 0` switches version-update PRs
+  # off. The lock is frozen on purpose (backend/pyproject.toml `exclude-newer`), and
+  # tools/guard/pyadvisories.mjs already tells ci.yml and audit.yml which pins carry an advisory; this
+  # entry lets GitHub try to open the fix PR for one it finds. UNVERIFIED: whether Dependabot's uv updater
+  # honours `exclude-newer`; if it does not resolve a fix newer than the freeze, pyadvisories still reports it and
+  # the bump is done by hand. Same WARNING as above (merge = push to main = Vercel deploy), and a lock change
+  # still needs GUARD_ALLOW_LOCK=1 and passes the 14-day cooldown.
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "deps"
+
+  # NOT YET:
+  # - package-ecosystem: "npm"
+  #   directory: "/frontend"
+  #   schedule: { interval: "weekly" }
+  #   open-pull-requests-limit: 5

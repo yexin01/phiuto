@@ -1,13 +1,17 @@
 ---
 name: phiuto-site-patterns
-description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind), app/ vs components/ vs lib/, the lib/tokens.ts + globals.css colour convention, where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
+description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind), app/ vs components/ vs lib/, the lib/tokens.ts + globals.css colour convention and the Checked Proof design system (DESIGN.md), where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
 ---
 
 # phiuto — repo orientation
 
-phiuto today is a **static two-page marketing site** and nothing else. `/` is the pitch,
-`/product` is the detail. There is no backend, no database, no auth, no API routes, no test
-suite. If you are looking for one of those, it is not here — see *Where authority lives*.
+phiuto's product surface today is a **static marketing site with two public pages**. `/` is the
+pitch, `/product` is the detail; one further route is committed but unlisted — see *The two-page
+rule*. The site has no backend, no database, no auth, no API routes, no test
+suite. If you are looking for one of those *in the site*, it is not here — see *Where authority
+lives*. (`backend/` is the separate lead engine — a local demo by default, a hosted product for
+external clients in `PHIUTO_MODE=hosted`; this skill does not cover it — read `backend/README.md`,
+`docs/adr/0009-local-single-key-demo-backend.md` and `docs/adr/0011-hosted-bring-your-own-key-product.md`.)
 
 ## The stack, exactly
 
@@ -27,21 +31,33 @@ suite. If you are looking for one of those, it is not here — see *Where author
 
 ## How styling actually works
 
+**Read `DESIGN.md` (repo root) first** (the logo is fixed; everything else below is the system) — the visual system is *The Checked Proof*, and its rules are
+enforced by review, not by a linter. The ones that trip people: pencil blue means "checked against a
+public source" and nothing else (never a plain button — primary buttons are ink, `.btn-ink`); no
+kicker or eyebrow above a heading; sentence case (uppercase only on `.stamp`); no arrow glyphs or
+middle-dot captions; Literata sets claims, Schibsted Grotesk is the interface, mono is for real data
+only; tabular figures only on an element that holds nothing but a number (this face widens commas
+and periods under `tnum`); content never animates in — only `data-proof="scroll"` marks draw.
+
 Four layers, and only four:
 
-0. **The palette in TypeScript**, `frontend/src/lib/tokens.ts` — `INK`, `ACCENT`, `BG`, the
-   washes, and the alpha helpers `ink()` / `bg()` / `accent()`. **Import these; never retype a
+0. **The palette in TypeScript**, `frontend/src/lib/tokens.ts` — `INK`, `INK_2`, `GRAPHITE`,
+   `PENCIL`, `CUT`, `HIGHLIGHT`, `BG`, the washes (`ACCENT*` are legacy aliases of the pencil), and
+   the alpha helpers `ink()` / `bg()` / `accent()` / `cut()`. **Import these; never retype a
    hex literal or an `rgba()` triple in a component.** It exists because three surfaces cannot
    resolve `var()`: the `SourceGraph` canvas, the Satori-rendered `opengraph-image`, and SVG
    presentation attributes. `node tools/checks/check-token-parity.mjs` fails if it and
    `globals.css` disagree, so a colour change means editing both files in the same commit.
-1. **CSS custom properties** in `frontend/src/app/globals.css` — `--color-bg`, `--color-accent`,
-   the neutral/accent ramps, `--font-heading`, `--space-*`, `--page-max`, `--section-pad`. This
-   file is the design system. Change a token here, never a hard-coded value in a component.
-2. **A tiny set of global classes**, also in `globals.css`, applied via `className`: `.btn` plus
-   `.btn-accent` / `.btn-accent-press` / `.btn-outline` / `.btn-ink`, `.link-accent-hover`,
-   `.row-hover`, `.table-row`, `.next-page`, `.marquee-track` / `.marquee-static`, `.skip-link`.
-   They exist because hover and press states cannot be expressed inline.
+1. **CSS custom properties** in `frontend/src/app/globals.css` — `--color-bg`, `--color-text`,
+   `--color-pencil`, `--color-cut`, `--color-graphite`, `--font-serif` / `--font-sans`, the `--text-*`
+   role scale, `--space-*`, `--page-max`, `--section-pad`. This file is the design system. Change a token here, never a hard-coded value in a component.
+2. **A small set of global classes**, also in `globals.css`, applied via `className`: `.btn` plus
+   `.btn-ink` (primary; `.btn-accent*` are aliases) / `.btn-paper` / `.btn-outline` / `.btn-quiet`,
+   `.chip`, `.tabs` / `.tab`, `.input` / `.label` / `.hint`, `.proof-table`, `.board` / `.sheet`,
+   `.galley` / `.sidenote` / `.note`, `.stamp`, the `.mk-*` marks, `.link-accent-hover`,
+   `.row-hover`, `.table-row`, `.next-page`, `.skip-link`. They exist because hover, press, focus
+   and pseudo-element states cannot be expressed inline. The marks and notes are components in
+   `components/Proof.tsx` (`Mark`, `Claim`, `SideNote`, `Endnotes`, `Galley`, `Stamp`, `Tick`).
 3. **Everything else is an inline `style={{ … }}` object** in the component. That is the
    convention, ported from the design prototypes — a new section is inline styles referencing
    the tokens, not a new stylesheet.
@@ -49,8 +65,9 @@ Four layers, and only four:
 Responsive behaviour is driven by **data-attribute hooks** that `globals.css` targets at
 breakpoints: `data-cols` (collapses a grid to one column ≤1023px), `data-stack-sm` (≤719px),
 `data-foot-cols`, `data-nav-links` / `data-nav-cta` / `data-nav-burger`, `data-scroll-x`
-(scrollable + focus ring), `data-fluid-h` (≤359px). Scroll entrances use `data-reveal="<n>"`,
-read by `frontend/src/components/RevealController.tsx`. Use the existing hooks rather than
+(scrollable + focus ring), `data-fluid-h` (≤359px), `data-margin` (galley margin folds ≤1023px).
+Pencil marks draw when a container carrying `data-proof="scroll"` scrolls into view, driven by
+`frontend/src/components/RevealController.tsx`; `data-reveal` is a no-op. Use the existing hooks rather than
 adding a media query. README's *Responsive behaviour* section gives the three grid conventions
 that keep the site from overflowing — read it before adding a grid.
 
@@ -61,6 +78,9 @@ frontend/src/
   app/         routes + Next conventions only: layout.tsx, page.tsx, product/page.tsx,
                globals.css, error.tsx, global-error.tsx, not-found.tsx,
                robots.ts, sitemap.ts, opengraph-image.tsx
+               internal/lead-engine-demo/  ← the UNLISTED, noindexed preview (see
+               *The two-page rule*) — the one route that keeps its own components
+               and data files beside its page.tsx instead of in components/
   components/  FLAT — no subdirectories. PascalCase.tsx, named exports.
   lib/         site.ts (routes, nav, footer, LinkedIn, per-page metadata), content.ts
 ```
@@ -69,17 +89,18 @@ frontend/src/
   into `"use client"` components: `Nav`, `RevealController`, `PlanModeDemo`, `ResultStats`,
   `OutputViews`, `LeadInspector`, `SourceGraph`, `SystemArchitecture`. Keep it that way — a
   `"use client"` on a page would drag the whole tree client-side.
-- `Section.tsx` exports `Section` (the ruled full-bleed band every content block uses) and
-  `Kicker` (the uppercase accent label that opens one). A new section is a `<Section>`, not a
-  bare `<section>`.
-- `Logo.tsx` exports `LogoMark` and `Wordmark`; the current mark is `PhiutoMark.tsx`.
+- `Section.tsx` exports `Section` (the hairline-ruled full-bleed band every content block uses)
+  and a **deprecated** `Kicker` — do not use it (no eyebrows above headings). A new section is a
+  `<Section>`, not a bare `<section>`.
+- `Logo.tsx` exports `LogoMark` and `Wordmark`; the mark is `PhiutoMark.tsx`, the pixel "gather" glyph on its red tile. **It is the logo and is never
+  redrawn, recoloured or replaced** (a tick was tried once by mistake). Brand red (`BRAND`) is for the logo only.
   `SourceGraph.tsx` exports `ProductSourceGraph` — filename and export name differ, so grep for
   the export, not the file.
 
 ## Where copy lives
 
 Mostly **inline in the component or page that renders it**. `frontend/src/lib/content.ts` holds
-only `MARQUEE_SOURCES`. `frontend/src/lib/site.ts` holds the structural strings: `routes`,
+only `MARQUEE_SOURCES` (the sources sentence). `frontend/src/lib/site.ts` holds the structural strings: `routes`,
 `navItems`, `footerColumns`, `LINKEDIN_URL`, `CONTACT_LABEL`, `TAGLINE_A` / `TAGLINE_B`,
 `siteUrl`, `FAVICON`, and the `pageMetadata()` helper.
 
@@ -93,9 +114,18 @@ it ships with its source or it does not ship (`content.ts` records why).
 
 ## The two-page rule
 
-The site is `/` and `/product`. `/company`, `/investors`, `/identity` and `/waitlist` were
-deleted and permanently redirect to `/` in `frontend/next.config.ts`. The waitlist form and
-its API route are gone. **LinkedIn is the only call to action anywhere, and there are no forms.**
+**The site's entire public surface is `/` and `/product`.** One more route exists and is
+committed: `/internal/lead-engine-demo`, an internal preview of the lead engine. It is prerendered
+like the other two and **publicly reachable at its URL** — `robots.txt` allows it. What keeps it
+unlisted is three things, none of them access control: a page-level
+`robots: {index: false, follow: false}`, its absence from `routes` in `lib/site.ts` (so
+`sitemap.ts`, which derives from that object alone, never emits it), and its absence from the nav
+and the footer. **Nothing links to it, and nothing may.** Unlisted is not private: do not cite it
+as a public page, and do not put anything on it that the public site may not say.
+
+`/company`, `/investors`, `/identity` and `/waitlist` were deleted and permanently redirect to `/`
+in `frontend/next.config.ts`. The waitlist form and its API route are gone. **LinkedIn is the only
+call to action anywhere, and there are no forms.**
 
 "Add a signup form", "add a pricing page", "add an email capture", "put a contact form in the
 footer" — these are **product decisions for the user, not coding tasks to just do**. Say what it
@@ -109,7 +139,9 @@ what you get → red CTA; product stays pipeline → system → source graph →
   between them; `identity/01-identity.md` is the positioning and the voice,
   `identity/02-product.md` the loop. The backend plan is
   `identity/12-engineering-architecture.md`, `identity/13-architecture-phase-1-goals.md` and
-  `identity/14-search-engine-design.md`. **The backend is not built.**
+  `identity/14-search-engine-design.md`. `backend/` holds a deliberately reduced version of that
+  plan — a local demo (ADR-0009) with a hosted mode for external clients (ADR-0011) — which the
+  site never calls.
 - Anything under `docs/backend/` is **withdrawn** — a dead DBOS + Bedrock stack from the
   pre-pivot procurement product, kept only as archive. Do not build from it or cite it.
 - `docs/SUPPLY-CHAIN.md` is the rationale and residual-risk inventory for the guard.
@@ -118,22 +150,24 @@ what you get → red CTA; product stays pipeline → system → source graph →
   *Accessibility*, *Deploying to Vercel*, *What is committed and what is not*. Read the relevant
   section rather than reconstructing it.
 - README's *Working from the design* section points at a `design-demo/` bundle that is **not in
-  this repo**. Do not go looking for it; `globals.css` and `PhiutoMark.tsx` are the live
-  reference.
+  this repo**. Do not go looking for it, and do not restore its look: `DESIGN.md`, `globals.css`
+  and `Proof.tsx` are the live reference.
 
 ## Known state — do not "fix" these
 
-- **`/product` overflows horizontally by ~13px at exactly 320px** (scrollWidth 333). Pre-existing,
-  caused by min-content floors inside `LeadInspector` and `SystemArchitecture`, and left unfixed
-  on purpose. Every other width is clean. Do not flag it as a bug, do not fix it uninvited — and
-  do not repeat README's claim that the site is 320px-clean.
-- **The brand palette does not meet WCAG AA for normal-size text.** Inherited from the design and
-  accepted; see README's *Accessibility* section.
+- **The site is 320px-clean** (`scrollWidth` equals the viewport on `/`, `/product` and the demo at
+  every stage). The old ~13px `/product` overflow is fixed; a regression there is a bug.
+- **The palette meets AA for body text** (README's *Accessibility*). Keep it that way: muted text is
+  `INK_2` or `GRAPHITE`, never `ink(0.4–0.6)`.
+- `tools/guard/check-dead-css.mjs` reads the **production build** (`frontend/.next`): run it after
+  `npm run build`, and never while `next dev` is serving the same `.next`.
 - **The SEO/metadata surface breaks silently**: `app/sitemap.ts`, `app/robots.ts`,
   `app/opengraph-image.tsx`, and `pageMetadata()` in `lib/site.ts`. Adding or renaming a route
   means updating `routes` in `lib/site.ts` (the sitemap derives from it) and giving the page its
   own `pageMetadata()` — a page that declares `openGraph` replaces the parent's wholesale, so
   without it the link preview silently degrades. Nothing fails the build when you forget.
+  `/internal/lead-engine-demo` is the deliberate exception: it is absent from `routes` *on
+  purpose*, and adding it there would publish it in the sitemap.
 - `siteUrl` derives from `NEXT_PUBLIC_SITE_URL`, else `VERCEL_PROJECT_PRODUCTION_URL`, else
   localhost. Add the *name* of any new env var to `.env.example`.
 

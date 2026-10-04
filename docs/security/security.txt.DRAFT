@@ -1,0 +1,9 @@
+# DRAFT — do not publish until Contact is real and monitored (RFC 9116).
+# When ready: copy to frontend/public/.well-known/security.txt (the file must be named exactly that).
+# Expires must be at most one year ahead; renew it (a stale file is worse than none).
+
+Contact: mailto:[TO FILL: security mailbox you own and read]
+Expires: [TO FILL: ISO 8601 date, e.g. 2027-09-29T00:00:00.000Z]
+Preferred-Languages: en, sv
+Canonical: https://[TO FILL: site domain]/.well-known/security.txt
+Policy: https://[TO FILL: site domain]/[TO FILL: disclosure policy page or omit this line]

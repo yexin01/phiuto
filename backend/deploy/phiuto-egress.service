@@ -1,0 +1,42 @@
+# systemd unit: re-apply Phiuto's container egress rules after every Docker start.
+# iptables rules live in memory — without this unit they are gone after a reboot and nothing says so.
+#
+# NOT TESTED on a real host (written 2026-09-21). Install, reboot once, and check:
+#
+#   install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress-firewall
+#   install -m 0644 -o root -g root phiuto-egress.service /etc/systemd/system/phiuto-egress.service
+#   systemctl daemon-reload && systemctl enable --now phiuto-egress.service
+#   systemctl status phiuto-egress.service        # exit status 3 = the script printed a WARNING
+#   iptables -S PHIUTO-EGRESS ; iptables -S PHIUTO-EGRESS-PORTS
+#   journalctl -u phiuto-egress.service           # "This host's DNS resolvers": which got a port-53 exception
+#
+# The script is copied to /usr/local/sbin on purpose: a root service must not execute a file
+# inside a checkout that a non-root deploy user can write to. Copy it again after every change.
+#
+# Known gap: at boot, dockerd restarts `restart: unless-stopped` containers while it starts, and
+# this unit runs after it. For those seconds the rules are not in place yet; the app's own
+# gateway rules (application layer) are. If you changed the subnets in docker-compose.yml, add
+# Environment=PHIUTO_SUBNETS=... and Environment=PHIUTO_HTTPS_ONLY_SUBNETS=... below. If a compose
+# service has its own `dns:`, add Environment=PHIUTO_DNS=... — the script cannot see it.
+#
+# The script reads the host's DNS resolvers when it runs, i.e. at every Docker start. After a
+# network change (new DHCP lease with another resolver, a moved VPC):  systemctl restart phiuto-egress
+
+[Unit]
+Description=Phiuto: drop container egress to private address space (DOCKER-USER)
+Documentation=file:///usr/local/sbin/phiuto-egress-firewall
+After=docker.service
+Requires=docker.service
+# restarting docker restarts this unit, so the rules are re-checked then as well
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/phiuto-egress-firewall
+# No ExecStop on purpose: stopping a unit must not silently take the protection away. The script
+# is idempotent, so a restart simply re-checks every rule. To undo it:
+#   /usr/local/sbin/phiuto-egress-firewall --remove
+
+[Install]
+WantedBy=multi-user.target

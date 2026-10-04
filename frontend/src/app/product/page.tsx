@@ -1,95 +1,139 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Metadata } from "next";
-import { Kicker, Section } from "@/components/Section";
+import { BetaBand } from "@/components/BetaBand";
 import { ContactBand } from "@/components/ContactBand";
 import { LeadInspector } from "@/components/LeadInspector";
+import { Galley, Tick } from "@/components/Proof";
+import { RiseText } from "@/components/RiseText";
+import { Section } from "@/components/Section";
 import { ProductSourceGraph } from "@/components/SourceGraph";
 import { SystemArchitecture } from "@/components/SystemArchitecture";
 import { pageMetadata } from "@/lib/site";
-import { ACCENT, ACCENT_TINT, INK, SURFACE_SOFT, ink } from "@/lib/tokens";
-
-const DIVIDER = ink(0.4);
-const HAIRLINE = ink(0.25);
+import { AQUA_GREEN, GRAPHITE, SEAGLASS, ink } from "@/lib/tokens";
 
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "The pipeline a search hands back, the system that produces it, and the source territory it navigates — from first contact through to customer success, with the evidence behind every claim.",
+    "The pipeline a search hands back, the system that produces it, and the source territory it navigates, with the evidence behind every claim.",
   path: "/product",
 });
 
-/** Every section heading on this page shares one scale; only the measure moves. */
+/* ── Type roles ────────────────────────────────────────────────────────────
+   Literata sets the claims (headings, ledes, events, figures); Schibsted
+   Grotesk is the checker (figure heads, labels, notes, table data). */
+
 const H2: CSSProperties = {
-  fontSize: "clamp(34px,4.5vw,54px)",
-  fontWeight: 800,
-  letterSpacing: "-0.02em",
+  fontSize: "var(--text-h2)",
+  fontWeight: 540,
   lineHeight: 1.06,
+  letterSpacing: "-0.022em",
+  maxWidth: "21ch",
+  margin: "0 0 clamp(20px, 2.2vw, 28px)",
 };
 
-/** The label above a panel or a column of rows. */
-const LABEL: CSSProperties = {
-  fontSize: 14,
-  fontWeight: 800,
-  letterSpacing: "0.14em",
-  textTransform: "uppercase",
-  color: ink(0.55),
+const H3: CSSProperties = {
+  fontSize: "var(--text-h3)",
+  fontWeight: 540,
+  lineHeight: 1.2,
+  letterSpacing: "-0.014em",
+  margin: 0,
 };
 
-/** The closing line each section lands on. */
+const LEDE: CSSProperties = {
+  fontFamily: "var(--font-serif)",
+  fontSize: "var(--text-lede)",
+  lineHeight: 1.55,
+  color: "var(--color-ink-2)",
+  maxWidth: "62ch",
+  margin: 0,
+};
+
+const BODY: CSSProperties = {
+  fontFamily: "var(--font-serif)",
+  fontSize: "var(--text-body)",
+  lineHeight: 1.62,
+  color: "var(--color-ink-2)",
+  margin: 0,
+};
+
+/** The line a section lands on: set, not shouted, and in one colour. */
 const CODA: CSSProperties = {
-  fontSize: 24,
-  fontWeight: 800,
-  letterSpacing: "-0.01em",
-  lineHeight: 1.35,
+  fontFamily: "var(--font-serif)",
+  fontSize: "clamp(23px, 2.3vw, 31px)",
+  fontWeight: 460,
+  lineHeight: 1.34,
+  letterSpacing: "-0.012em",
+  color: "var(--color-text)",
+  maxWidth: "38ch",
+  margin: "clamp(72px, 8vw, 120px) 0 0",
 };
 
-/* ── #pipeline ─────────────────────────────────────────────────────────────── */
+/** The checker's interface voice at figure-head size. */
+const FIG_TITLE: CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-ui)",
+  fontWeight: 650,
+  lineHeight: 1.35,
+  color: "var(--color-text)",
+};
 
-/** Ninety days of pipeline, stage by stage. The last two are the accent field:
- *  the point of the product is that it does not stop at the meeting. */
-const FUNNEL: { label: string; value: string; sub: string; won?: boolean }[] = [
+const NOTE: CSSProperties = {
+  fontFamily: "var(--font-sans)",
+  fontSize: "var(--text-note)",
+  lineHeight: 1.45,
+  color: "var(--color-graphite)",
+};
+
+const TABULAR: CSSProperties = { fontVariantNumeric: "tabular-nums lining-nums" };
+
+/** A ledger's head and foot rule, and the hairline between its rows. */
+const RULE_INK = "1px solid var(--color-text)";
+const HAIRLINE = "1px solid var(--color-hairline)";
+
+/** The space between a section's heading block and its first figure. */
+const HEAD_GAP = "clamp(44px, 5vw, 72px)";
+
+/* ── #pipeline data (illustrative) ─────────────────────────────────────────── */
+
+/** Ninety days of pipeline, stage by stage. The last two are outcomes the
+ *  seller confirmed, so they carry the checker's tick. */
+const FUNNEL: { label: string; value: string; sub: string; confirmed?: boolean }[] = [
   { label: "Leads found", value: "1,284", sub: "across 9 searches" },
   { label: "Qualifying", value: "612", sub: "48% of previous" },
   { label: "Contacted", value: "410", sub: "67% of previous" },
   { label: "Replied", value: "126", sub: "31% of previous" },
   { label: "Meetings", value: "48", sub: "38% of previous" },
-  { label: "Won", value: "11", sub: "23% of previous", won: true },
-  { label: "Expanding", value: "4", sub: "36% of previous", won: true },
+  { label: "Won", value: "11", sub: "23% of previous", confirmed: true },
+  { label: "Expanding", value: "4", sub: "36% of previous", confirmed: true },
 ];
 
-/** Twelve weeks, plotted in the chart's own 620×178 viewBox. */
-const WEEK_X = [40, 90.9, 141.8, 192.7, 243.6, 294.5, 345.5, 396.4, 447.3, 498.2, 549.1, 600];
-const REPLIES_Y = [127, 115.5, 127, 104, 92.5, 104, 81, 69.5, 81, 58, 46.5, 23.5];
-const MEETINGS_Y = [138.5, 138.5, 127, 127, 127, 115.5, 115.5, 104, 104, 92.5, 81, 58];
-const GRIDLINES: { y: number; label: string }[] = [
-  { y: 150, label: "0" },
-  { y: 104, label: "4" },
-  { y: 58, label: "8" },
-  { y: 12, label: "12" },
-];
+/** Twelve weeks of replies and meetings booked, per week. */
+const REPLIES = [2, 3, 2, 4, 5, 4, 6, 7, 6, 8, 9, 11];
+const MEETINGS = [1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 6, 8];
+const Y_MAX = 12;
+const Y_TICKS = [0, 4, 8, 12];
+const LAST = REPLIES.length - 1;
 
-const points = (ys: number[]) => WEEK_X.map((x, i) => `${x},${ys[i]}`).join(" ");
-
-/** Cost per qualified lead across nine runs — the curve that decides whether
- *  this is software or services. */
-const COST_RUNS: { run: string; width: string; accent?: boolean; value: string }[] = [
-  { run: "run 1", width: "100%", value: "€18.40" },
-  { run: "run 5", width: "61%", value: "€11.20" },
-  { run: "run 9", width: "41%", accent: true, value: "€7.60" },
+/** Cost per qualified lead across nine runs: the curve that decides whether
+ *  this is software or services. Earlier runs are the comparison. */
+const COST_RUNS: { run: string; width: string; value: string; latest?: boolean }[] = [
+  { run: "Run 1", width: "100%", value: "€18.40" },
+  { run: "Run 5", width: "61%", value: "€11.20" },
+  { run: "Run 9", width: "41%", value: "€7.60", latest: true },
 ];
 
 /** Patterns found in this seller's own outcomes, with the sample size shown. */
-const WORKING: { label: string; width: string; pct: string; n: string; accent?: boolean }[] = [
-  { label: "Recent sustainability hire", width: "86%", pct: "38%", n: "n=63", accent: true },
-  { label: "Sustainability lead as first contact", width: "66%", pct: "29%", n: "n=142", accent: true },
-  { label: "No competitor footprint visible", width: "55%", pct: "24%", n: "n=88" },
-  { label: "First report due this year", width: "48%", pct: "21%", n: "n=51" },
-  { label: "CFO as first contact", width: "20%", pct: "9%", n: "n=97" },
+const WORKING: { label: string; width: string; pct: string; n: number }[] = [
+  { label: "Recent sustainability hire", width: "86%", pct: "38%", n: 63 },
+  { label: "Sustainability lead as first contact", width: "66%", pct: "29%", n: 142 },
+  { label: "No competitor footprint visible", width: "55%", pct: "24%", n: 88 },
+  { label: "First report due this year", width: "48%", pct: "21%", n: 51 },
+  { label: "CFO as first contact", width: "20%", pct: "9%", n: 97 },
 ];
 
-/** One lead's whole life. The accent days are the two the system owns rather
- *  than the seller: the re-check before contact, and what the win writes back. */
-const TIMELINE: { day: string; title: string; body: string; accent?: boolean }[] = [
+/** One lead's whole life. The ticked days are checks and confirmed outcomes:
+ *  the re-check before contact, the win, and the expansion it led to. */
+const TIMELINE: { day: string; title: string; body: string; tick?: "Checked" | "Confirmed outcome" }[] = [
   {
     day: "Day 0",
     title: "Opener drafted",
@@ -99,7 +143,7 @@ const TIMELINE: { day: string; title: string; body: string; accent?: boolean }[]
     day: "Day 0",
     title: "Re-checked before contact",
     body: "Role still current, company still in scope — verified the morning you reach out.",
-    accent: true,
+    tick: "Checked",
   },
   {
     day: "Day 4",
@@ -120,602 +164,914 @@ const TIMELINE: { day: string; title: string; body: string; accent?: boolean }[]
     day: "Day 54",
     title: "Won",
     body: "Written back to your model: this profile, this signal, this persona, this approach.",
-    accent: true,
+    tick: "Confirmed outcome",
   },
   {
     day: "Day 90",
     title: "Expansion signal",
     body: "They opened a second site. Same engine, now working for customer success.",
-    accent: true,
+    tick: "Confirmed outcome",
   },
 ];
 
-/* ── #system ───────────────────────────────────────────────────────────────── */
+/* ── #system data ──────────────────────────────────────────────────────────── */
 
-/** The rules that are not a policy page — they are checks in the code path. */
+/** Rules that are not a policy page: each is a check in the code path. Not a
+ *  sequence, so not numbered. */
 const NON_NEGOTIABLES = [
   "Provenance is part of the record, not a log.",
   "Confidence is computed from corroboration — never asserted by a model.",
   "Licence terms and personal-data limits are checked in code, at acquisition and at delivery.",
-  "Budgets are hard ceilings — nothing spends past your approval.",
-  "Every run is replayable — auditable end to end.",
-  "“No decision-maker is publicly identifiable, because Y” is an output type, not an exception.",
+  "Budgets are hard ceilings — a run stops at its limit, never past it.",
+  "Every run keeps its evidence trail — auditable end to end.",
+  "“This company could not be tested from public pages, because Y” is an output type, not an exception.",
 ];
 
-const BODY_BOLD: CSSProperties = { fontWeight: 800, color: INK };
+/** The intro's margin: the three parts of the page, in the order the lede names them. */
+const CONTENTS = [
+  { href: "#pipeline", label: "The pipeline" },
+  { href: "#system", label: "The system" },
+  { href: "#graph", label: "The source graph" },
+];
+
+/* ── Pieces ────────────────────────────────────────────────────────────────── */
+
+/** The label every figure with numbers carries. The site publishes no
+ *  first-party numbers, so the page says so where the numbers are. */
+function Illustrative() {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        fontFamily: "var(--font-sans)",
+        fontSize: "var(--text-micro)",
+        fontWeight: 650,
+        lineHeight: 1.3,
+        color: "var(--color-graphite)",
+        border: "1px solid var(--color-divider)",
+        borderRadius: "var(--radius-sm)",
+        padding: "2px 7px",
+        whiteSpace: "nowrap",
+      }}
+    >
+      Illustrative
+    </span>
+  );
+}
+
+/** A figure's head: its title (and an optional gloss) left, the label right. */
+function FigureHead({
+  title,
+  sub,
+  children,
+}: {
+  title: ReactNode;
+  sub?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <figcaption
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "space-between",
+        gap: "10px 20px",
+        flexWrap: "wrap",
+        margin: "0 0 18px",
+      }}
+    >
+      <span style={{ minWidth: 0 }}>
+        <span style={{ ...FIG_TITLE, display: "block" }}>{title}</span>
+        {sub ? <span style={{ ...NOTE, display: "block", marginTop: 3 }}>{sub}</span> : null}
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        {children}
+        <Illustrative />
+      </span>
+    </figcaption>
+  );
+}
+
+/** A section's heading and lede. */
+function SectionHead({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <div style={{ margin: `0 0 ${HEAD_GAP}` }}>
+      <h2 style={H2}>{title}</h2>
+      <p style={LEDE}>{children}</p>
+    </div>
+  );
+}
+
+/** The funnel as a proof tally: one ruled ledger row, stage by stage. */
+function PipelineTally() {
+  return (
+    <figure style={{ margin: "0 0 clamp(56px, 6vw, 88px)" }}>
+      <FigureHead title="Your pipeline, last 90 days, 9 searches">
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            fontFamily: "var(--font-sans)",
+            fontSize: "var(--text-micro)",
+            fontWeight: 550,
+            color: "var(--color-graphite)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Tick size={14} kind="ink" />
+          Confirmed outcome
+        </span>
+      </FigureHead>
+
+      <div data-scroll-x data-proof="scroll" tabIndex={0} role="region" aria-label="Pipeline by stage">
+        <table
+          className="proof-table"
+          style={{
+            minWidth: 720,
+            tableLayout: "fixed",
+            borderTop: RULE_INK,
+            borderBottom: RULE_INK,
+          }}
+        >
+          <thead>
+            <tr>
+              {FUNNEL.map((f) => (
+                <th
+                  key={f.label}
+                  scope="col"
+                  style={{
+                    padding: "12px 16px 10px 0",
+                    fontSize: "var(--text-note)",
+                    fontWeight: 550,
+                    color: "var(--color-graphite)",
+                    borderBottom: HAIRLINE,
+                  }}
+                >
+                  {f.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {FUNNEL.map((f, i) => (
+                <td key={f.label} style={{ padding: "18px 16px 4px 0", borderBottom: "none" }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontFamily: "var(--font-serif)",
+                      fontSize: "clamp(28px, 2.7vw, 40px)",
+                      fontWeight: 480,
+                      lineHeight: 1.05,
+                      letterSpacing: "-0.02em",
+                      color: "var(--color-text)",
+                      ...TABULAR,
+                    }}
+                  >
+                    {f.value}
+                    {f.confirmed ? (
+                      <Tick size={20} kind="ink" delay={i === FUNNEL.length - 1 ? 420 : 180} label="Confirmed outcome" />
+                    ) : null}
+                  </span>
+                </td>
+              ))}
+            </tr>
+            <tr>
+              {FUNNEL.map((f) => (
+                <td
+                  key={f.label}
+                  style={{ ...NOTE, padding: "4px 16px 10px 0", borderBottom: "none", ...TABULAR }}
+                >
+                  {f.sub}
+                </td>
+              ))}
+            </tr>
+            <tr aria-hidden="true">
+              {FUNNEL.map((f, i) => {
+                // The bar is the stage's share of the one before it; the first stage is the whole.
+                const share = /(\d+)%/.exec(f.sub);
+                return (
+                  <td key={f.label} style={{ padding: "0 16px 18px 0", borderBottom: "none" }}>
+                    <span
+                      className="flow-bar"
+                      style={
+                        {
+                          ["--w" as string]: `${share ? Number(share[1]) : 100}%`,
+                          ["--mk-delay" as string]: `${i * 140}ms`,
+                        } as CSSProperties
+                      }
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </figure>
+  );
+}
+
+const yPct = (v: number) => `${(1 - v / Y_MAX) * 100}%`;
+const polyline = (vs: number[]) => vs.map((v, i) => `${i},${Y_MAX - v}`).join(" ");
+
+/** Replies and meetings per week. The lines are SVG stretched to the plot; the
+ *  labels are HTML, so they stay legible at every width instead of scaling
+ *  with a viewBox. Ink is the measured series, graphite the comparison. */
+function TrendChart() {
+  const label = (text: string, v: number, strong: boolean) => (
+    <>
+      <span
+        style={{
+          position: "absolute",
+          left: "100%",
+          top: yPct(v),
+          width: 7,
+          height: 7,
+          borderRadius: "50%",
+          background: strong ? SEAGLASS : "var(--color-graphite)",
+          boxShadow: strong ? `0 0 0 2px var(--color-bg), 0 0 8px ${AQUA_GREEN}` : "0 0 0 2px var(--color-bg)",
+          transform: "translate(-50%, -50%)",
+        }}
+      />
+      <span
+        style={{
+          position: "absolute",
+          left: "calc(100% + 12px)",
+          top: yPct(v),
+          transform: "translateY(-50%)",
+          fontSize: "var(--text-note)",
+          fontWeight: strong ? 650 : 550,
+          lineHeight: 1,
+          color: strong ? "var(--color-text)" : "var(--color-graphite)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </span>
+    </>
+  );
+
+  return (
+    <div
+      role="img"
+      aria-label="Illustrative data. Over twelve weeks, replies rise from 2 to 11 a week and meetings booked from 1 to 8 a week."
+      style={{
+        position: "relative",
+        height: "clamp(172px, 17vw, 224px)",
+        margin: "10px 84px 34px 28px",
+        fontFamily: "var(--font-sans)",
+        ...TABULAR,
+      }}
+    >
+      <svg
+        viewBox={`0 0 ${LAST} ${Y_MAX}`}
+        preserveAspectRatio="none"
+        width="100%"
+        height="100%"
+        aria-hidden="true"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {Y_TICKS.map((t) => (
+          <line
+            key={t}
+            x1={0}
+            x2={LAST}
+            y1={Y_MAX - t}
+            y2={Y_MAX - t}
+            stroke={t === 0 ? ink(0.28) : ink(0.12)}
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+        <polyline
+          points={polyline(REPLIES)}
+          fill="none"
+          stroke={GRAPHITE}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+        <polyline
+          points={polyline(MEETINGS)}
+          fill="none"
+          stroke={SEAGLASS}
+          strokeWidth={2.4}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+
+      {Y_TICKS.map((t) => (
+        <span
+          key={t}
+          style={{
+            position: "absolute",
+            right: "calc(100% + 10px)",
+            top: yPct(t),
+            transform: "translateY(-50%)",
+            fontSize: 12,
+            lineHeight: 1,
+            color: "var(--color-graphite)",
+          }}
+        >
+          {t}
+        </span>
+      ))}
+
+      {label("Replies", REPLIES[LAST], false)}
+      {label("Meetings", MEETINGS[LAST], true)}
+
+      {(["Week 1", "Week 12"] as const).map((w, i) => (
+        <span
+          key={w}
+          style={{
+            position: "absolute",
+            top: "calc(100% + 12px)",
+            ...(i === 0 ? { left: 0 } : { right: 0 }),
+            fontSize: 12,
+            lineHeight: 1,
+            color: "var(--color-graphite)",
+          }}
+        >
+          {w}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Cost per lead, run by run. The latest run is the measured bar; the earlier
+ *  runs are the comparison, in graphite. */
+function CostRuns() {
+  return (
+    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+      {COST_RUNS.map((c) => (
+        <li
+          key={c.run}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "3.6em minmax(0, 1fr) 4.2em",
+            gap: 14,
+            alignItems: "center",
+            padding: "11px 0",
+          }}
+        >
+          <span style={{ ...NOTE, ...TABULAR, color: c.latest ? "var(--color-text)" : "var(--color-graphite)" }}>
+            {c.run}
+          </span>
+          <span aria-hidden="true" style={{ position: "relative", height: 7 }}>
+            <span
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 3,
+                width: "100%",
+                height: 1,
+                background: "var(--color-hairline)",
+              }}
+            />
+            <span
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: c.width,
+                background: c.latest ? "var(--color-seaglass)" : "var(--color-graphite)",
+              }}
+            />
+          </span>
+          <span
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontSize: 18,
+              fontWeight: c.latest ? 560 : 440,
+              textAlign: "right",
+              color: "var(--color-text)",
+              ...TABULAR,
+            }}
+          >
+            {c.value}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The analytics as one ruled sheet: two figures, one rule between them that
+ *  stands vertical side by side and lies flat when they stack. */
+function Analytics() {
+  return (
+    <div style={{ margin: "0 0 clamp(80px, 9vw, 128px)" }}>
+      <h3 style={{ ...H3, margin: "0 0 18px" }}>Planned: analytics built on your outcomes, not a benchmark</h3>
+      <div
+        data-cols
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 7fr) 1px minmax(0, 5fr)",
+          columnGap: "clamp(28px, 3.4vw, 56px)",
+          borderTop: RULE_INK,
+          borderBottom: HAIRLINE,
+          padding: "22px 0 26px",
+        }}
+      >
+        <figure style={{ margin: 0, minWidth: 0 }}>
+          <FigureHead title="Conversations and meetings per week" />
+          <TrendChart />
+          <p
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "6px 28px",
+              margin: 0,
+              paddingTop: 14,
+              borderTop: HAIRLINE,
+              fontFamily: "var(--font-sans)",
+              fontSize: 14.5,
+              lineHeight: 1.5,
+              color: "var(--color-ink-2)",
+            }}
+          >
+            <span>
+              Meetings <b style={{ fontWeight: 650, color: "var(--color-text)", ...TABULAR }}>8× in 12 weeks</b>
+            </span>
+            <span>
+              Research time <b style={{ fontWeight: 650, color: "var(--color-text)", ...TABULAR }}>−11 h/week</b>{" "}
+              vs. your own baseline
+            </span>
+          </p>
+        </figure>
+
+        <div aria-hidden="true" style={{ minHeight: 1, background: "var(--color-hairline)" }} />
+
+        <figure style={{ margin: 0, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <FigureHead
+            title="Cost per qualified lead"
+            sub="The number that decides whether this is software or services."
+          />
+          <CostRuns />
+          <p
+            style={{
+              fontFamily: "var(--font-sans)",
+              fontSize: 14.5,
+              lineHeight: 1.5,
+              color: "var(--color-ink-2)",
+              margin: "auto 0 0",
+              paddingTop: 14,
+              borderTop: HAIRLINE,
+            }}
+          >
+            Falls because the companies are already resolved, the sources are already understood,
+            and your model already knows what a good lead looks like.
+          </p>
+        </figure>
+      </div>
+    </div>
+  );
+}
+
+/** A block heading with the illustrative label beside it. */
+function BlockHead({ children }: { children: ReactNode }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        justifyContent: "space-between",
+        gap: "10px 20px",
+        flexWrap: "wrap",
+        margin: "0 0 18px",
+      }}
+    >
+      <h3 style={H3}>{children}</h3>
+      <Illustrative />
+    </div>
+  );
+}
+
+/** What's working: a proof table of patterns, each with its sample size. */
+function Working() {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <BlockHead>What&#39;s working for you, with sample sizes</BlockHead>
+      <ul
+        style={{
+          listStyle: "none",
+          margin: 0,
+          padding: 0,
+          borderTop: RULE_INK,
+          borderBottom: HAIRLINE,
+        }}
+      >
+        {WORKING.map((w, i) => (
+          <li
+            key={w.label}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr) clamp(56px, 26%, 140px) 2.6em",
+              gap: "0 16px",
+              alignItems: "center",
+              padding: "13px 0",
+              ...(i > 0 ? { borderTop: HAIRLINE } : null),
+            }}
+          >
+            <span style={{ minWidth: 0 }}>
+              <span
+                style={{
+                  display: "block",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "var(--text-ui)",
+                  lineHeight: 1.35,
+                  color: "var(--color-text)",
+                }}
+              >
+                {w.label}
+              </span>
+              <span style={{ ...NOTE, fontSize: "var(--text-micro)", ...TABULAR }}>
+                <i>n</i>&thinsp;=&thinsp;{w.n}
+              </span>
+            </span>
+            <span aria-hidden="true" style={{ position: "relative", height: 3 }}>
+              <span
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 1,
+                  width: "100%",
+                  height: 1,
+                  background: "var(--color-hairline)",
+                }}
+              />
+              <span
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: w.width,
+                  background: i === 0 ? "var(--color-seaglass)" : "var(--color-text)",
+                }}
+              />
+            </span>
+            <span
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontSize: 18,
+                fontWeight: 500,
+                textAlign: "right",
+                color: "var(--color-text)",
+                ...TABULAR,
+              }}
+            >
+              {w.pct}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p style={{ ...BODY, margin: "22px 0 0" }}>
+        Planned: when a pattern is strong enough, Phiuto will propose it as a change to your search
+        —{" "}
+        <i>
+          “your won deals skew to companies that hired into the function in the last six months;
+          shall I weight that?”
+        </i>{" "}
+        You will confirm it or dismiss it. Nothing will change behind your back.
+      </p>
+    </div>
+  );
+}
+
+/** One lead, day by day, down a single rule. Checks and confirmed outcomes
+ *  are ticked in pencil as the timeline scrolls into view. */
+function Timeline() {
+  /** Centre of an event title's first line, where its marker sits. */
+  const MID = 12;
+  let ticked = 0;
+  return (
+    <div style={{ minWidth: 0 }}>
+      <BlockHead>One lead, as the planned product would follow it</BlockHead>
+      <ol
+        data-proof="scroll"
+        style={{ listStyle: "none", margin: 0, padding: "22px 0 0", borderTop: RULE_INK }}
+      >
+        {TIMELINE.map((t, i) => {
+          const last = i === TIMELINE.length - 1;
+          const delay = t.tick ? 200 + ticked++ * 320 : undefined;
+          return (
+            <li
+              key={t.title}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "3.8em 22px minmax(0, 1fr)",
+                columnGap: 14,
+                alignItems: "baseline",
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "var(--text-note)",
+                  fontWeight: 550,
+                  color: "var(--color-graphite)",
+                  textAlign: "right",
+                  whiteSpace: "nowrap",
+                  ...TABULAR,
+                }}
+              >
+                {t.day}
+              </span>
+              <span style={{ position: "relative", alignSelf: "stretch" }}>
+                {last ? null : (
+                  <span
+                    className="flow-vline"
+                    style={{
+                      ["--mk-delay" as string]: `${i * 260}ms`,
+                      position: "absolute",
+                      left: "50%",
+                      top: MID,
+                      bottom: -MID,
+                      width: 1,
+                      marginLeft: -0.5,
+                      background: "var(--color-divider)",
+                    }}
+                  />
+                )}
+                {t.tick ? (
+                  <span
+                    style={{
+                      position: "absolute",
+                      left: "50%",
+                      top: MID,
+                      display: "grid",
+                      placeItems: "center",
+                      width: 24,
+                      height: 24,
+                      borderRadius: "50%",
+                      background: "var(--color-bg)",
+                      transform: "translate(-50%, -50%)",
+                    }}
+                  >
+                    <Tick size={18} kind="ink" delay={delay} label={t.tick} />
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      position: "absolute",
+                      left: "50%",
+                      top: MID,
+                      width: 9,
+                      height: 9,
+                      borderRadius: "50%",
+                      border: "1.5px solid var(--color-text)",
+                      background: "var(--color-bg)",
+                      transform: "translate(-50%, -50%)",
+                    }}
+                  />
+                )}
+              </span>
+              <div style={{ paddingBottom: last ? 0 : 26 }}>
+                <span
+                  style={{
+                    display: "block",
+                    fontFamily: "var(--font-serif)",
+                    fontSize: 18,
+                    fontWeight: 540,
+                    lineHeight: `${MID * 2}px`,
+                    letterSpacing: "-0.01em",
+                    color: "var(--color-text)",
+                  }}
+                >
+                  {t.title}
+                </span>
+                <span
+                  style={{
+                    display: "block",
+                    fontFamily: "var(--font-serif)",
+                    fontSize: 15.5,
+                    lineHeight: 1.5,
+                    color: "var(--color-ink-2)",
+                    marginTop: 2,
+                  }}
+                >
+                  {t.body}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** A product figure laid on the paste-up board. */
+function Board({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+  return (
+    <div
+      className="board spotlight-card"
+      style={{
+        padding: "clamp(14px, 3.4vw, 48px) clamp(10px, 3vw, 48px)",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
 
 export default function ProductPage() {
   return (
     <>
-      {/* ── Intro ──────────────────────────────────────────────────────── */}
+      {/* ── Intro: the title, the lede, and the page's contents in the margin ── */}
       <Section
         label="Product intro"
         rule={false}
-        padding="clamp(48px,7vw,84px) clamp(20px,4.5vw,32px) clamp(40px,6vw,72px)"
+        padding="clamp(56px, 8vw, 128px) var(--page-pad) clamp(72px, 9vw, 136px)"
       >
-        <Kicker>Product</Kicker>
         <h1
-          data-reveal="1"
           style={{
-            fontSize: "clamp(38px,5vw,64px)",
-            fontWeight: 800,
-            letterSpacing: "-0.025em",
-            lineHeight: 1.03,
-            margin: "0 0 20px",
-            maxWidth: 960,
+            fontSize: "var(--text-h1)",
+            fontWeight: 540,
+            lineHeight: 1.02,
+            letterSpacing: "-0.028em",
+            maxWidth: "20ch",
+            margin: "0 0 clamp(28px, 3vw, 44px)",
           }}
         >
-          A pipeline that builds itself around your sales goal.
+          <RiseText>A pipeline that builds itself around your sales goal.</RiseText>
         </h1>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: 0,
-            maxWidth: 760,
-            color: ink(0.75),
-          }}
-        >
-          Three things, in order: the pipeline a search hands back and how it is worked from first
-          contact through to customer success, the system that produces it, and the source territory
-          it navigates. Every material claim carries the evidence behind it.
-        </p>
+        <Galley>
+          <nav aria-label="On this page" className="sidenote sidenote--plain" style={{ paddingLeft: 0, marginTop: 4 }}>
+            <span style={{ ...NOTE, display: "block", fontWeight: 650, fontSize: "var(--text-micro)", marginBottom: 8 }}>
+              On this page
+            </span>
+            <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {CONTENTS.map((c, i) => (
+                <li key={c.href}>
+                  <a
+                    href={c.href}
+                    className="link-accent-hover"
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1.7em minmax(0, 1fr)",
+                      padding: "5px 0",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "var(--text-ui)",
+                      fontWeight: 550,
+                    }}
+                  >
+                    <span style={{ fontWeight: 650, color: "var(--color-graphite)", ...TABULAR }}>{i + 1}</span>
+                    <span>{c.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <p style={{ ...LEDE, maxWidth: "60ch" }}>
+            Three things, in order: the pipeline a search hands back, the system that produces it,
+            and the source territory it navigates. Every material claim carries the evidence behind
+            it.
+          </p>
+        </Galley>
       </Section>
 
       {/* ── The pipeline ───────────────────────────────────────────────── */}
       <Section id="pipeline" label="The pipeline">
-        <Kicker>The pipeline</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
-          From lead to customer success — in one place.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: "0 0 44px",
-            maxWidth: 880,
-            color: ink(0.75),
-          }}
-        >
+        <SectionHead title="From brief to checked pipeline — in one place.">
           The search hands over a pipeline, not a spreadsheet. Every lead arrives with the evidence
           behind it, the signal that makes now the moment, and a confidence number you can argue
-          with. Every outcome you mark goes back into a search architecture built around your team —
-          so the next brief is sharper than the last.
-        </p>
+          with. Learning from the outcomes you mark is planned, not built: the figures below show
+          what it is for.
+        </SectionHead>
 
-        {/* the 90-day funnel */}
-        <div
-          data-reveal="3"
-          style={{ border: `2px solid ${INK}`, background: SURFACE_SOFT, margin: "0 0 56px" }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-              padding: "12px 18px",
-              borderBottom: `1px solid ${DIVIDER}`,
-            }}
-          >
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                letterSpacing: "0.12em",
-                textTransform: "uppercase",
-                color: ink(0.55),
-              }}
-            >
-              Your pipeline — last 90 days, 9 searches
-            </span>
-            <span style={{ fontSize: 12.5, color: ink(0.55) }}>illustrative</span>
-          </div>
-          <div
-            data-scroll-x
-            tabIndex={0}
-            style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))" }}
-          >
-            {FUNNEL.map((f, i) => (
-              <div
-                key={f.label}
-                style={{
-                  padding: "16px 18px",
-                  borderRight: i === FUNNEL.length - 1 ? "none" : `1px solid ${DIVIDER}`,
-                  minWidth: 0,
-                  ...(f.won ? { background: ACCENT_TINT } : null),
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: 800,
-                    letterSpacing: "0.1em",
-                    textTransform: "uppercase",
-                    color: f.won ? ACCENT : ink(0.55),
-                  }}
-                >
-                  {f.label}
-                </div>
-                <div
-                  style={{
-                    fontSize: "clamp(24px,2.6vw,34px)",
-                    fontWeight: 800,
-                    letterSpacing: "-0.02em",
-                    lineHeight: 1.1,
-                    marginTop: 6,
-                  }}
-                >
-                  {f.value}
-                </div>
-                <div style={{ fontSize: 12.5, color: ink(0.5), marginTop: 2 }}>
-                  {f.sub}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <PipelineTally />
 
-        <LeadInspector />
+        <Board style={{ margin: "0 0 clamp(80px, 9vw, 128px)" }}>
+          <LeadInspector />
+        </Board>
 
-        {/* the analytics, built on this seller's own outcomes */}
-        <div data-reveal="0" style={{ ...LABEL, margin: "0 0 16px" }}>
-          Analytics — built on your outcomes, not a benchmark
-        </div>
+        <Analytics />
+
         <div
           data-cols
-          data-reveal="1"
           style={{
             display: "grid",
-            gridTemplateColumns: "7fr 5fr",
-            gap: 8,
-            margin: "0 0 56px",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: "clamp(48px, 6vw, 96px)",
+            alignItems: "start",
           }}
         >
-          <div style={{ border: `1px solid ${DIVIDER}`, padding: "24px 26px" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                gap: 16,
-                flexWrap: "wrap",
-                margin: "0 0 14px",
-              }}
-            >
-              <span style={{ fontSize: 17, fontWeight: 800 }}>
-                Conversations and meetings per week
-              </span>
-              <span style={{ display: "inline-flex", gap: 16, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: ink(0.55) }}>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      width: 14,
-                      height: 2,
-                      background: ink(0.45),
-                      verticalAlign: "middle",
-                      marginRight: 6,
-                    }}
-                  />
-                  replies
-                </span>
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: ACCENT }}>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      width: 14,
-                      height: 3,
-                      background: ACCENT,
-                      verticalAlign: "middle",
-                      marginRight: 6,
-                    }}
-                  />
-                  meetings booked
-                </span>
-              </span>
-            </div>
-
-            <svg
-              viewBox="0 0 620 178"
-              width="100%"
-              style={{ display: "block" }}
-              role="img"
-              aria-label="Meetings booked and conversations per week over twelve weeks"
-            >
-              {GRIDLINES.map((g) => (
-                <g key={g.label}>
-                  <line
-                    x1="40"
-                    y1={g.y}
-                    x2="600"
-                    y2={g.y}
-                    stroke={ink(0.15)}
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="30"
-                    y={g.y + 4}
-                    textAnchor="end"
-                    fontFamily="Archivo,sans-serif"
-                    fontSize="11"
-                    fill={ink(0.45)}
-                  >
-                    {g.label}
-                  </text>
-                </g>
-              ))}
-              <polyline
-                points={points(REPLIES_Y)}
-                fill="none"
-                stroke={ink(0.45)}
-                strokeWidth="2"
-              />
-              <polyline points={points(MEETINGS_Y)} fill="none" stroke={ACCENT} strokeWidth="2.5" />
-              {WEEK_X.map((x, i) => (
-                <circle key={x} cx={x} cy={MEETINGS_Y[i]} r="3" fill={ACCENT} />
-              ))}
-              <text
-                x="40"
-                y="172"
-                fontFamily="Archivo,sans-serif"
-                fontSize="11"
-                fill={ink(0.45)}
-              >
-                w1
-              </text>
-              <text
-                x="600"
-                y="172"
-                textAnchor="end"
-                fontFamily="Archivo,sans-serif"
-                fontSize="11"
-                fill={ink(0.45)}
-              >
-                w12
-              </text>
-            </svg>
-
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 24,
-                marginTop: 12,
-                paddingTop: 14,
-                borderTop: `1px solid ${HAIRLINE}`,
-              }}
-            >
-              <span style={{ fontSize: 14.5, color: ink(0.75) }}>
-                Meetings <b style={BODY_BOLD}>8× in 12 weeks</b>
-              </span>
-              <span style={{ fontSize: 14.5, color: ink(0.75) }}>
-                Research time <b style={BODY_BOLD}>−11 h/week</b> vs. your own baseline
-              </span>
-            </div>
-          </div>
-
-          <div
-            style={{
-              border: `1px solid ${DIVIDER}`,
-              padding: "24px 26px",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <span style={{ fontSize: 17, fontWeight: 800, margin: "0 0 4px" }}>
-              Cost per qualified lead
-            </span>
-            <span style={{ fontSize: 13.5, color: ink(0.55), margin: "0 0 14px" }}>
-              The number that decides whether this is software or services.
-            </span>
-            {COST_RUNS.map((c) => (
-              <div
-                key={c.run}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "64px 1fr 78px",
-                  gap: 14,
-                  alignItems: "center",
-                  padding: "9px 0",
-                }}
-              >
-                <span style={{ fontSize: 13, fontWeight: 800, color: ink(0.55) }}>
-                  {c.run}
-                </span>
-                <div style={{ height: 12, background: ink(0.12) }}>
-                  <div
-                    style={{
-                      height: 12,
-                      width: c.width,
-                      background: c.accent ? ACCENT : ink(0.45),
-                    }}
-                  />
-                </div>
-                <span
-                  style={{
-                    fontSize: 15,
-                    fontWeight: 800,
-                    textAlign: "right",
-                    ...(c.accent ? { color: ACCENT } : null),
-                  }}
-                >
-                  {c.value}
-                </span>
-              </div>
-            ))}
-            <span
-              style={{
-                fontSize: 14,
-                lineHeight: 1.5,
-                color: ink(0.7),
-                marginTop: 14,
-                paddingTop: 14,
-                borderTop: `1px solid ${HAIRLINE}`,
-              }}
-            >
-              Falls because the companies are already resolved, the sources are already understood,
-              and your model already knows what a good lead looks like.
-            </span>
-          </div>
+          <Working />
+          <Timeline />
         </div>
 
-        {/* what's working, and one lead's whole life */}
-        <div
-          data-cols
-          data-reveal="0"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "6fr 6fr",
-            gap: 56,
-            margin: "0 0 8px",
-          }}
-        >
-          <div>
-            <div style={{ ...LABEL, margin: "0 0 4px" }}>
-              What&#39;s working — for you, with sample sizes
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                borderBottom: `2px solid ${DIVIDER}`,
-              }}
-            >
-              {WORKING.map((w) => (
-                <div
-                  key={w.label}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 120px 62px",
-                    gap: 16,
-                    alignItems: "center",
-                    padding: "11px 0",
-                    borderTop: `1px solid ${HAIRLINE}`,
-                  }}
-                >
-                  <span style={{ fontSize: 15.5, color: ink(0.82) }}>{w.label}</span>
-                  <div style={{ height: 10, background: ink(0.12) }}>
-                    <div
-                      style={{
-                        height: 10,
-                        width: w.width,
-                        background: w.accent ? ACCENT : ink(0.45),
-                      }}
-                    />
-                  </div>
-                  <span style={{ fontSize: 14.5, fontWeight: 800, textAlign: "right" }}>
-                    {w.pct}
-                    <span
-                      style={{
-                        display: "block",
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        color: ink(0.45),
-                      }}
-                    >
-                      {w.n}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-            <p
-              style={{
-                fontSize: 16,
-                lineHeight: 1.55,
-                color: ink(0.75),
-                margin: "20px 0 0",
-              }}
-            >
-              When a pattern is strong enough, Phiuto proposes it as a change to your search —{" "}
-              <i>
-                “your won deals skew to companies that hired into the function in the last six
-                months; shall I weight that?”
-              </i>{" "}
-              You confirm it or dismiss it. Nothing changes behind your back.
-            </p>
-          </div>
-
-          <div>
-            <div style={{ ...LABEL, margin: "0 0 4px" }}>
-              One lead, first outreach to customer success
-            </div>
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              {TIMELINE.map((t, i) => (
-                <div
-                  key={t.title}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "78px 1fr",
-                    gap: 18,
-                    padding: "14px 0",
-                    borderTop: `1px solid ${HAIRLINE}`,
-                    ...(i === TIMELINE.length - 1
-                      ? { borderBottom: `2px solid ${DIVIDER}` }
-                      : null),
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 800,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                      color: t.accent ? ACCENT : ink(0.5),
-                    }}
-                  >
-                    {t.day}
-                  </span>
-                  <span>
-                    <b style={{ fontSize: 15.5, fontWeight: 800, display: "block" }}>{t.title}</b>
-                    <span
-                      style={{ fontSize: 14.5, lineHeight: 1.5, color: ink(0.7) }}
-                    >
-                      {t.body}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <p data-reveal="0" style={{ ...CODA, margin: "56px 0 0", maxWidth: 940 }}>
-          Every number here is yours — measured on your leads, your outcomes, your market.{" "}
-          <span style={{ color: ACCENT }}>
-            A run that produces no reusable knowledge is a run we ran badly.
-          </span>
+        <p style={CODA}>
+          The figures here are illustrative. Measuring them on your own leads, outcomes and market
+          is planned, not built. A run that produces no reusable knowledge is a run we ran badly.
         </p>
       </Section>
 
       {/* ── The system ─────────────────────────────────────────────────── */}
       <Section id="system" label="The system">
-        <Kicker>The system</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 860 }}>
-          A qualified lead is not one API call.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 19,
-            lineHeight: 1.55,
-            margin: "0 0 56px",
-            maxWidth: 800,
-            color: ink(0.75),
-          }}
-        >
-          Between “this is what I sell” and a person worth calling sits a coordinated system of
+        <SectionHead title="A qualified lead is not one API call.">
+          Between “this is what I sell” and a company worth calling sits a coordinated system of
           specialised components — each one a real engineering problem. The agents are not the
           product; the system that drives them toward a sales objective, learns your business along
           the way, and can prove how it got there, is.
-        </p>
+        </SectionHead>
 
         <SystemArchitecture />
 
-        <div data-reveal="0" style={{ ...LABEL, margin: "72px 0 8px" }}>
-          Non-negotiables — enforced in code
-        </div>
-        <div
-          data-cols
-          data-reveal="1"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            columnGap: 64,
-            maxWidth: 1080,
-          }}
-        >
-          {NON_NEGOTIABLES.map((n, i) => (
-            <div
-              key={n}
-              style={{
-                display: "flex",
-                gap: 16,
-                alignItems: "baseline",
-                padding: "14px 0",
-                borderTop: `1px solid ${HAIRLINE}`,
-              }}
-            >
-              <span style={{ fontSize: 13, fontWeight: 800, color: ACCENT }}>
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <span style={{ fontSize: 16, lineHeight: 1.5, color: ink(0.8) }}>{n}</span>
-            </div>
-          ))}
+        <div style={{ margin: "clamp(80px, 9vw, 128px) 0 0" }}>
+          <h3 style={{ ...H3, margin: "0 0 18px" }}>Non-negotiables, enforced in code</h3>
+          <ul
+            data-proof="scroll"
+            style={{
+              listStyle: "none",
+              margin: 0,
+              padding: 0,
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))",
+              columnGap: "clamp(32px, 5vw, 72px)",
+              maxWidth: 1080,
+              borderTop: RULE_INK,
+            }}
+          >
+            {NON_NEGOTIABLES.map((n, i) => (
+              <li
+                key={n}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "22px minmax(0, 1fr)",
+                  gap: 14,
+                  alignItems: "start",
+                  padding: "18px 0 19px",
+                  borderBottom: HAIRLINE,
+                }}
+              >
+                <span style={{ paddingTop: 4 }}>
+                  <Tick size={18} kind="ink" delay={120 + i * 140} />
+                </span>
+                <span
+                  style={{
+                    fontFamily: "var(--font-serif)",
+                    fontSize: "var(--text-body)",
+                    lineHeight: 1.5,
+                    color: "var(--color-text)",
+                  }}
+                >
+                  {n}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <p data-reveal="0" style={{ ...CODA, margin: "56px 0 0", maxWidth: 900 }}>
-          <span style={{ color: ink(0.62) }}>The models are rented.</span> The seller
-          models, the source intelligence, the company graph and the outcome data are ours — and
-          they compound with every run.
+        <p style={CODA}>
+          The models are rented. The seller models, the source intelligence and the company graph
+          are ours — and they compound with every run.
         </p>
       </Section>
 
       {/* ── The source graph ───────────────────────────────────────────── */}
       <Section id="graph" label="The source graph">
-        <Kicker>The source graph</Kicker>
-        <h2 data-reveal="1" style={{ ...H2, margin: "0 0 20px", maxWidth: 900 }}>
-          Where the people are, as a territory our agents navigate.
-        </h2>
-        <p
-          data-reveal="2"
-          style={{
-            fontSize: 18,
-            lineHeight: 1.55,
-            margin: "0 0 40px",
-            maxWidth: 800,
-            color: ink(0.75),
-          }}
-        >
-          Every source we&#39;ve ever touched — registers, team pages, press, filings, job boards —
+        <SectionHead title="Where the companies are, as a territory our agents navigate.">
+          Every source we&#39;ve ever touched — registers, company websites, press, filings, job boards —
           is a node in a graph, connected by what links to what. Agents traverse it in parallel:
-          reaching a node probes it, a page that names the right person turns it red and opens its
-          neighbours, a dead end is recorded so no agent wastes time there again. The graph is live
-          below.
-        </p>
+          reaching a node probes it, a page that names the right role marks it a hit and opens its
+          neighbours, a dead end is recorded so no agent wastes time there again. A simulated
+          traversal is below.
+        </SectionHead>
 
-        <ProductSourceGraph />
-
-        <p
-          data-reveal="0"
-          style={{
-            fontSize: 15,
-            lineHeight: 1.55,
-            color: ink(0.62),
-            margin: "20px 0 0",
-            maxWidth: 800,
-          }}
-        >
-          Every traversal leaves the graph smarter: which sources name the decision-maker for which
-          kind of company, what they cost, where they fail. Person-level knowledge decays in months
-          and stays isolated per seller; company- and source-level knowledge is durable, and it is
-          shared.
-        </p>
+        <figure style={{ margin: 0 }}>
+          <Board>
+            <ProductSourceGraph />
+          </Board>
+          <figcaption
+            style={{
+              fontFamily: "var(--font-sans)",
+              fontSize: 14.5,
+              lineHeight: 1.55,
+              color: "var(--color-ink-2)",
+              maxWidth: "72ch",
+              margin: "20px 0 0",
+            }}
+          >
+            Every traversal leaves the graph smarter: which sources carry the evidence for which kind
+            of company, what they cost, where they fail. It holds companies and sources, never people:
+            that is the part built to last.
+          </figcaption>
+        </figure>
       </Section>
+
+      <BetaBand />
 
       <ContactBand />
     </>

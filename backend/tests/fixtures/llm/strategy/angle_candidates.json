@@ -1,0 +1,19 @@
+{
+  "Mid-sized manufacturers with their own production sites": [
+    {
+      "name": "Hallsta Verkstad AB",
+      "website": "https://hallsta-verkstad.example",
+      "why_candidate": "Listed as a member company with its own production site",
+      "source_url": "https://industriforeningen.example/medlemsforetag"
+    }
+  ],
+  "Foundries and metalworking suppliers": [
+    {
+      "name": "Östgöta Gjuteri AB",
+      "website": "https://ostgota-gjuteri.example",
+      "why_candidate": "Foundry in Sweden",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  "*": []
+}

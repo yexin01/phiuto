@@ -1,0 +1,69 @@
+{
+  "summary": "Nordlys sells CSRD reporting software to mid-sized manufacturers in Sweden that run their own production sites. Lead with manufacturers that are building the reporting function in-house, and treat foundries as a second play until a customer proves it.",
+  "messages": [
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "pillar": "Audit-ready ESRS reports in weeks, not quarters",
+      "proof": "A named customer cut its reporting time in the first year",
+      "status": "stated",
+      "source_id": "S3",
+      "quote": "Bergslagen Stål AB cut its reporting time by 60 percent in the first year."
+    },
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "pillar": "One workspace for every plant",
+      "proof": "A named customer reports for several plants from one workspace",
+      "status": "stated",
+      "source_id": "S3",
+      "quote": "Västkust Pump AB reports for three plants from one workspace."
+    },
+    {
+      "segment_slug": "mid-sized-manufacturers",
+      "pillar": "Proven with foundries",
+      "proof": "Fabricated Foundry AB halved its audit cost with Nordlys",
+      "status": "stated",
+      "source_id": "S3",
+      "quote": "Fabricated Foundry AB halved its audit cost with Nordlys."
+    },
+    {
+      "segment_slug": "foundries-metalworking",
+      "pillar": "Connects directly to plant data instead of spreadsheets",
+      "proof": "The product page says so",
+      "status": "stated",
+      "source_id": "S2",
+      "quote": "Unlike spreadsheet-based consultancies and Reportly, Nordlys connects directly to plant data."
+    },
+    {
+      "segment_slug": "foundries-metalworking",
+      "pillar": "Cuts reporting time by 80 percent",
+      "proof": "",
+      "status": "inferred",
+      "source_id": "",
+      "quote": ""
+    }
+  ],
+  "assumptions": [
+    {
+      "text": "Mid-sized manufacturers are moving sustainability reporting from a consultant to their own team",
+      "falsifier": "Most companies that pass the criteria name a consultancy as the owner of their reporting",
+      "status": "inferred"
+    },
+    {
+      "text": "Foundries buy for the same reason as other manufacturers",
+      "falsifier": "No foundry that passes the criteria shows a sustainability role or a reporting trigger",
+      "status": "unknown"
+    }
+  ],
+  "open_questions": [
+    {
+      "question": "Do you also sell to manufacturers outside Sweden?",
+      "default": "Sweden only, as your site says",
+      "cost_of_default": "Manufacturers in the other Nordic countries are never looked at."
+    },
+    {
+      "question": "Which of your customers are foundries or metalworking suppliers?",
+      "default": "No customer is assumed to be one",
+      "cost_of_default": "The second segment has no lookalike seed of its own and stays a hypothesis."
+    }
+  ]
+}

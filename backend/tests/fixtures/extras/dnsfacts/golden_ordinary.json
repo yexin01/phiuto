@@ -1,0 +1,2579 @@
+{
+ "by_style": {
+  "b64": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "b64long": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "digits": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "hex": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "mixed": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "uuid": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ],
+  "valid": [
+   "Adobe",
+   "Amazon SES",
+   "Anthropic",
+   "Apple",
+   "Atlassian",
+   "Cursor",
+   "Detectify",
+   "DocuSign",
+   "Figma",
+   "Google (site verification)",
+   "HackerOne",
+   "JetBrains",
+   "Meta Business",
+   "Microsoft 365",
+   "Miro",
+   "Mixpanel",
+   "Notion",
+   "OneTrust",
+   "OpenAI",
+   "Probely",
+   "Stripe",
+   "Twilio",
+   "Zapier",
+   "Zoom"
+  ]
+ },
+ "detect_tokens": [
+  [
+   "Microsoft 365",
+   "TXT verification",
+   "MS="
+  ],
+  [
+   "Google (site verification)",
+   "TXT verification",
+   "google-site-verification="
+  ],
+  [
+   "Meta Business",
+   "TXT verification",
+   "facebook-domain-verification="
+  ],
+  [
+   "Apple",
+   "TXT verification",
+   "apple-domain-verification="
+  ],
+  [
+   "Atlassian",
+   "TXT verification",
+   "atlassian-domain-verification="
+  ],
+  [
+   "DocuSign",
+   "TXT verification",
+   "docusign="
+  ],
+  [
+   "Adobe",
+   "TXT verification",
+   "adobe-idp-site-verification="
+  ],
+  [
+   "Stripe",
+   "TXT verification",
+   "stripe-verification="
+  ],
+  [
+   "Zoom",
+   "TXT verification",
+   "zoom-domain-verification="
+  ],
+  [
+   "Notion",
+   "TXT verification",
+   "notion-domain-verification="
+  ],
+  [
+   "Figma",
+   "TXT verification",
+   "figma-domain-verification="
+  ],
+  [
+   "Miro",
+   "TXT verification",
+   "miro-verification="
+  ],
+  [
+   "OpenAI",
+   "TXT verification",
+   "openai-domain-verification="
+  ],
+  [
+   "Anthropic",
+   "TXT verification",
+   "anthropic-domain-verification-"
+  ],
+  [
+   "Cursor",
+   "TXT verification",
+   "cursor-domain-verification-"
+  ],
+  [
+   "HackerOne",
+   "TXT verification",
+   "h1-domain-verification="
+  ],
+  [
+   "Detectify",
+   "TXT verification",
+   "detectify-verification="
+  ],
+  [
+   "Probely",
+   "TXT verification",
+   "Probely="
+  ],
+  [
+   "OneTrust",
+   "TXT verification",
+   "onetrust-domain-verification="
+  ],
+  [
+   "Mixpanel",
+   "TXT verification",
+   "mixpanel-domain-verify="
+  ],
+  [
+   "Twilio",
+   "TXT verification",
+   "twilio-domain-verification="
+  ],
+  [
+   "Zapier",
+   "TXT verification",
+   "zapier-domain-verification-challenge="
+  ],
+  [
+   "JetBrains",
+   "TXT verification",
+   "jetbrains-domain-verification="
+  ],
+  [
+   "Amazon SES",
+   "TXT verification",
+   "amazonses:"
+  ]
+ ],
+ "detect_txt_apex.json": [
+  [
+   "Anthropic",
+   "TXT verification"
+  ],
+  [
+   "Stripe",
+   "TXT verification"
+  ],
+  [
+   "Atlassian",
+   "TXT verification"
+  ],
+  [
+   "Google (site verification)",
+   "TXT verification"
+  ],
+  [
+   "Twilio",
+   "TXT verification"
+  ],
+  [
+   "Mixpanel",
+   "TXT verification"
+  ],
+  [
+   "Apple",
+   "TXT verification"
+  ],
+  [
+   "Microsoft 365",
+   "TXT verification"
+  ],
+  [
+   "Notion",
+   "TXT verification"
+  ],
+  [
+   "HackerOne",
+   "TXT verification"
+  ],
+  [
+   "Miro",
+   "TXT verification"
+  ],
+  [
+   "DocuSign",
+   "TXT verification"
+  ],
+  [
+   "Meta Business",
+   "TXT verification"
+  ],
+  [
+   "Amazon SES",
+   "TXT verification"
+  ]
+ ],
+ "detect_txt_hostile.json": [
+  [
+   "HackerOne",
+   "TXT verification"
+  ],
+  [
+   "Google (site verification)",
+   "TXT verification"
+  ],
+  [
+   "Microsoft 365",
+   "TXT verification"
+  ]
+ ],
+ "detect_txt_redirect.json": [
+  [
+   "Google (site verification)",
+   "TXT verification"
+  ]
+ ],
+ "google_redirect": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": {
+    "basis": "MX",
+    "category": "email",
+    "mapping": "observed",
+    "record_hint": "smtp.google.com",
+    "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+    "vendor": "Google Workspace"
+   },
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "smtp.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    }
+   ]
+  },
+  "hits": [
+   {
+    "angle": "",
+    "basis": "DNS record (MX)",
+    "competitor": "Google Workspace",
+    "confidence": "high",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "smtp.google.com",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   }
+  ],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [
+    {
+     "angle": "",
+     "basis": "DNS record (MX)",
+     "competitor": "Google Workspace",
+     "confidence": "high",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "smtp.google.com",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    }
+   ],
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": {
+    "basis": "MX",
+    "category": "email",
+    "mapping": "observed",
+    "record_hint": "smtp.google.com",
+    "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+    "vendor": "Google Workspace"
+   },
+   "requests": 4,
+   "spf_lookups": 2,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "smtp.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    }
+   ]
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 1,
+     "rtype": "MX",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 2,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 1,
+     "rtype": "TXT",
+     "spf": true,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT _hspf.nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=_hspf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "TXT",
+     "spf": true,
+     "status": 3,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "nxdomain",
+    "query": "TXT _hspf1.nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=_hspf1.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "smtp.google.com",
+    "tier": "free",
+    "title": "Google Workspace (MX)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "google-site-verification=",
+    "tier": "free",
+    "title": "Google (site verification) (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ },
+ "hostile_apex": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": false,
+   "domain": "nordlys.example",
+   "email_provider": null,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc",
+     "record_hint": "mail.zendesk.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Zendesk"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    }
+   ]
+  },
+  "hits": [
+   {
+    "angle": "",
+    "basis": "DNS record (SPF include)",
+    "competitor": "Zendesk",
+    "confidence": "moderate",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "mail.zendesk.com",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   }
+  ],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [
+    {
+     "angle": "",
+     "basis": "DNS record (SPF include)",
+     "competitor": "Zendesk",
+     "confidence": "moderate",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "mail.zendesk.com",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    }
+   ],
+   "complete": false,
+   "domain": "nordlys.example",
+   "email_provider": null,
+   "requests": 2,
+   "spf_lookups": 0,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc",
+     "record_hint": "mail.zendesk.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Zendesk"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    }
+   ]
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "MX",
+     "spf": false,
+     "status": 3,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "nxdomain",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": true,
+     "records": 12,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "mail.zendesk.com",
+    "tier": "free",
+    "title": "Zendesk (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "h1-domain-verification=",
+    "tier": "free",
+    "title": "HackerOne (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "google-site-verification=",
+    "tier": "free",
+    "title": "Google (site verification) (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "MS=",
+    "tier": "free",
+    "title": "Microsoft 365 (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ },
+ "n_tokens": 78,
+ "nordlys": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": {
+    "basis": "MX",
+    "category": "email",
+    "mapping": "observed",
+    "record_hint": "mail.protection.outlook.com",
+    "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+    "vendor": "Microsoft 365"
+   },
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "mail.protection.outlook.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "sendgrid.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "SendGrid"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.atlassian.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed",
+     "record_hint": "pphosted.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Proofpoint"
+    },
+    {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc",
+     "record_hint": "mail.zendesk.com",
+     "source_url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Zendesk"
+    },
+    {
+     "basis": "SPF include",
+     "category": "crm-marketing",
+     "mapping": "vendor-doc",
+     "record_hint": "hubspotemail.net",
+     "source_url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HubSpot"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed",
+     "record_hint": "anthropic-domain-verification-",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Anthropic"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed",
+     "record_hint": "stripe-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Stripe"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "atlassian-sending-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed",
+     "record_hint": "twilio-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Twilio"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed",
+     "record_hint": "mixpanel-domain-verify=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Mixpanel"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "apple-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Apple"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "notion_verify_",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Notion"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "miro-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Miro"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed",
+     "record_hint": "docusign=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "DocuSign"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed",
+     "record_hint": "facebook-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Meta Business"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "amazonses:",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Amazon SES"
+    }
+   ]
+  },
+  "hits": [
+   {
+    "angle": "",
+    "basis": "DNS record (SPF include)",
+    "competitor": "HubSpot",
+    "confidence": "moderate",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "hubspotemail.net",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   },
+   {
+    "angle": "",
+    "basis": "DNS record (SPF include)",
+    "competitor": "Zendesk",
+    "confidence": "moderate",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "mail.zendesk.com",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   },
+   {
+    "angle": "",
+    "basis": "DNS record (SPF include)",
+    "competitor": "google workspace",
+    "confidence": "moderate",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "_spf.google.com",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   },
+   {
+    "angle": "",
+    "basis": "DNS record (MX)",
+    "competitor": "Office 365",
+    "confidence": "high",
+    "evidence": [
+     {
+      "fetched_at": "<t>",
+      "grounded": true,
+      "independence_group": "dns.google",
+      "quote": "mail.protection.outlook.com",
+      "source_kind": "other",
+      "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+     }
+    ],
+    "present": true
+   }
+  ],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [
+    {
+     "angle": "",
+     "basis": "DNS record (SPF include)",
+     "competitor": "HubSpot",
+     "confidence": "moderate",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "hubspotemail.net",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    },
+    {
+     "angle": "",
+     "basis": "DNS record (SPF include)",
+     "competitor": "Zendesk",
+     "confidence": "moderate",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "mail.zendesk.com",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    },
+    {
+     "angle": "",
+     "basis": "DNS record (SPF include)",
+     "competitor": "google workspace",
+     "confidence": "moderate",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "_spf.google.com",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    },
+    {
+     "angle": "",
+     "basis": "DNS record (MX)",
+     "competitor": "Office 365",
+     "confidence": "high",
+     "evidence": [
+      {
+       "fetched_at": "<t>",
+       "grounded": true,
+       "independence_group": "dns.google",
+       "quote": "mail.protection.outlook.com",
+       "source_kind": "other",
+       "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+      }
+     ],
+     "present": true
+    }
+   ],
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": {
+    "basis": "MX",
+    "category": "email",
+    "mapping": "observed",
+    "record_hint": "mail.protection.outlook.com",
+    "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+    "vendor": "Microsoft 365"
+   },
+   "requests": 3,
+   "spf_lookups": 1,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "mail.protection.outlook.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "sendgrid.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "SendGrid"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.atlassian.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed",
+     "record_hint": "pphosted.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Proofpoint"
+    },
+    {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc",
+     "record_hint": "mail.zendesk.com",
+     "source_url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Zendesk"
+    },
+    {
+     "basis": "SPF include",
+     "category": "crm-marketing",
+     "mapping": "vendor-doc",
+     "record_hint": "hubspotemail.net",
+     "source_url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HubSpot"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed",
+     "record_hint": "anthropic-domain-verification-",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Anthropic"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed",
+     "record_hint": "stripe-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Stripe"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "atlassian-sending-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed",
+     "record_hint": "twilio-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Twilio"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed",
+     "record_hint": "mixpanel-domain-verify=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Mixpanel"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "apple-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Apple"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "notion_verify_",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Notion"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "miro-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Miro"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed",
+     "record_hint": "docusign=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "DocuSign"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed",
+     "record_hint": "facebook-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Meta Business"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "amazonses:",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Amazon SES"
+    }
+   ]
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 1,
+     "rtype": "MX",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 22,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 1,
+     "rtype": "TXT",
+     "spf": true,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT _spf.nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "MX",
+     "category": "email",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "mail.protection.outlook.com",
+    "tier": "free",
+    "title": "Microsoft 365 (MX)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "sendgrid.net",
+    "tier": "free",
+    "title": "SendGrid (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "_spf.google.com",
+    "tier": "free",
+    "title": "Google Workspace (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "_spf.atlassian.net",
+    "tier": "free",
+    "title": "Atlassian (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "pphosted.com",
+    "tier": "free",
+    "title": "Proofpoint (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "chat-support",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "mail.zendesk.com",
+    "tier": "free",
+    "title": "Zendesk (SPF include)",
+    "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "crm-marketing",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "hubspotemail.net",
+    "tier": "free",
+    "title": "HubSpot (SPF include)",
+    "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "anthropic-domain-verification-",
+    "tier": "free",
+    "title": "Anthropic (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "stripe-verification=",
+    "tier": "free",
+    "title": "Stripe (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "atlassian-sending-domain-verification=",
+    "tier": "free",
+    "title": "Atlassian (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "google-site-verification=",
+    "tier": "free",
+    "title": "Google (site verification) (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "twilio-domain-verification=",
+    "tier": "free",
+    "title": "Twilio (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "mixpanel-domain-verify=",
+    "tier": "free",
+    "title": "Mixpanel (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "apple-domain-verification=",
+    "tier": "free",
+    "title": "Apple (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "MS=",
+    "tier": "free",
+    "title": "Microsoft 365 (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "notion_verify_",
+    "tier": "free",
+    "title": "Notion (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "h1-domain-verification=",
+    "tier": "free",
+    "title": "HackerOne (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "miro-verification=",
+    "tier": "free",
+    "title": "Miro (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "docusign=",
+    "tier": "free",
+    "title": "DocuSign (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "facebook-domain-verification=",
+    "tier": "free",
+    "title": "Meta Business (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "amazonses:",
+    "tier": "free",
+    "title": "Amazon SES (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ },
+ "nxdomain": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": false,
+   "domain": "",
+   "email_provider": null,
+   "spf_truncated": false,
+   "vendors": []
+  },
+  "hits": [],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [],
+   "complete": false,
+   "domain": "",
+   "email_provider": null,
+   "requests": 2,
+   "spf_lookups": 0,
+   "spf_truncated": false,
+   "vendors": []
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "MX",
+     "spf": false,
+     "status": 3,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "nxdomain",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 3,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "nxdomain",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ },
+ "resolve_mx": [
+  "mail.protection.outlook.com"
+ ],
+ "resolve_txt": [
+  "anthropic-domain-verification-q7x2ab=Zk3pQ8rT1vW5yN0mL4hJ6gFs",
+  "stripe-verification=0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "atlassian-sending-domain-verification=11111111-2222-4333-8444-555555555555",
+  "v=spf1 include:sendgrid.net include:_spf.google.com include:_spf.atlassian.net include:pphosted.com include:_spf.nordlys.example -all",
+  "google-site-verification=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdEf",
+  "twilio-domain-verification=a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5",
+  "mixpanel-domain-verify=44444444-5555-4666-8777-888888888888",
+  "apple-domain-verification=AbCdEfGh12345678",
+  "MS=ms12345678",
+  "notion_verify_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+  "h1-domain-verification=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGh",
+  "miro-verification=0123456789abcdef0123456789abcdef01234567",
+  "docusign=66666666-7777-4888-8999-000000000000",
+  "facebook-domain-verification=abcdefghij0123456789klmnopqrst",
+  "amazonses:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNA=="
+ ],
+ "resolve_txt_hostile": [
+  "v=spf1 include:mail.zendesk.com ~include:spf.protection.outlook.com ~all",
+  "h1-domain-verification=ValidLookingValue0123456789",
+  "google-site-verification=ValidValue_-0123456789abcdef",
+  "MS=ms12345678"
+ ],
+ "selfhosted": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": null,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "sendgrid.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "SendGrid"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.atlassian.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed",
+     "record_hint": "pphosted.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Proofpoint"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed",
+     "record_hint": "anthropic-domain-verification-",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Anthropic"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed",
+     "record_hint": "stripe-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Stripe"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "atlassian-sending-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed",
+     "record_hint": "twilio-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Twilio"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed",
+     "record_hint": "mixpanel-domain-verify=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Mixpanel"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "apple-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Apple"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "notion_verify_",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Notion"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "miro-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Miro"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed",
+     "record_hint": "docusign=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "DocuSign"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed",
+     "record_hint": "facebook-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Meta Business"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "amazonses:",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Amazon SES"
+    }
+   ]
+  },
+  "hits": [],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [],
+   "complete": true,
+   "domain": "nordlys.example",
+   "email_provider": null,
+   "requests": 3,
+   "spf_lookups": 1,
+   "spf_truncated": false,
+   "vendors": [
+    {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "sendgrid.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "SendGrid"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.google.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google Workspace"
+    },
+    {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc",
+     "record_hint": "_spf.atlassian.net",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed",
+     "record_hint": "pphosted.com",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Proofpoint"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed",
+     "record_hint": "anthropic-domain-verification-",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Anthropic"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed",
+     "record_hint": "stripe-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Stripe"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "atlassian-sending-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Atlassian"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "google-site-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Google (site verification)"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed",
+     "record_hint": "twilio-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Twilio"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed",
+     "record_hint": "mixpanel-domain-verify=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Mixpanel"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed",
+     "record_hint": "apple-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Apple"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed",
+     "record_hint": "MS=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Microsoft 365"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "notion_verify_",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Notion"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed",
+     "record_hint": "h1-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "HackerOne"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed",
+     "record_hint": "miro-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Miro"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed",
+     "record_hint": "docusign=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "DocuSign"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed",
+     "record_hint": "facebook-domain-verification=",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Meta Business"
+    },
+    {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed",
+     "record_hint": "amazonses:",
+     "source_url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0",
+     "vendor": "Amazon SES"
+    }
+   ]
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 4,
+     "rtype": "MX",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 22,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 0,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "ok",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "TXT",
+     "spf": true,
+     "status": 3,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "nxdomain",
+    "query": "TXT _spf.nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=_spf.nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email-delivery",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "sendgrid.net",
+    "tier": "free",
+    "title": "SendGrid (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "_spf.google.com",
+    "tier": "free",
+    "title": "Google Workspace (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "collaboration",
+     "mapping": "vendor-doc"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "_spf.atlassian.net",
+    "tier": "free",
+    "title": "Atlassian (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "SPF include",
+     "category": "email-security",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "pphosted.com",
+    "tier": "free",
+    "title": "Proofpoint (SPF include)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "ai",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "anthropic-domain-verification-",
+    "tier": "free",
+    "title": "Anthropic (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "payments",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "stripe-verification=",
+    "tier": "free",
+    "title": "Stripe (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "atlassian-sending-domain-verification=",
+    "tier": "free",
+    "title": "Atlassian (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "google-site-verification=",
+    "tier": "free",
+    "title": "Google (site verification) (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "communications-api",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "twilio-domain-verification=",
+    "tier": "free",
+    "title": "Twilio (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "analytics",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "mixpanel-domain-verify=",
+    "tier": "free",
+    "title": "Mixpanel (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "platform",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "apple-domain-verification=",
+    "tier": "free",
+    "title": "Apple (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "email",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "MS=",
+    "tier": "free",
+    "title": "Microsoft 365 (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "notion_verify_",
+    "tier": "free",
+    "title": "Notion (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "security",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "h1-domain-verification=",
+    "tier": "free",
+    "title": "HackerOne (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "collaboration",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "miro-verification=",
+    "tier": "free",
+    "title": "Miro (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "e-signature",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "docusign=",
+    "tier": "free",
+    "title": "DocuSign (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "advertising",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "facebook-domain-verification=",
+    "tier": "free",
+    "title": "Meta Business (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "hit",
+    "lane": "tech",
+    "meta": {
+     "basis": "TXT verification",
+     "category": "email-delivery",
+     "mapping": "observed"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "amazonses:",
+    "tier": "free",
+    "title": "Amazon SES (TXT verification)",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ },
+ "servfail": {
+  "facts": {
+   "checked_at": "<t>",
+   "complete": false,
+   "domain": "",
+   "email_provider": null,
+   "spf_truncated": false,
+   "vendors": []
+  },
+  "hits": [],
+  "raw": {
+   "checked_at": "<t>",
+   "competitor_hits": [],
+   "complete": false,
+   "domain": "",
+   "email_provider": null,
+   "requests": 2,
+   "spf_lookups": 0,
+   "spf_truncated": false,
+   "vendors": []
+  },
+  "sources": [
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "MX",
+     "spf": false,
+     "status": 2,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "servfail",
+    "query": "MX nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS MX lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=MX&edns_client_subnet=0.0.0.0/0"
+   },
+   {
+    "engine": "dns_over_https",
+    "kind": "query",
+    "lane": "tech",
+    "meta": {
+     "clipped": false,
+     "records": 0,
+     "rtype": "TXT",
+     "spf": false,
+     "status": 2,
+     "throttled": false,
+     "unavailable_run": false,
+     "withheld": false
+    },
+    "outcome": "servfail",
+    "query": "TXT nordlys.example",
+    "snippet": "",
+    "tier": "free",
+    "title": "DNS TXT lookup",
+    "url": "https://dns.google/resolve?name=nordlys.example&type=TXT&edns_client_subnet=0.0.0.0/0"
+   }
+  ]
+ }
+}

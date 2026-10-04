@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 
-import { ACCENT } from "@/lib/tokens";
+import { BG, CUT, INK, PENCIL, ink } from "@/lib/tokens";
 
-const RUN_DURATION_MS = 8200;
+/** How long a run takes, in run time (paused time does not count). */
+export const RUN_DURATION_MS = 8200;
+
+/** Stats reach React at most this often: about 10Hz, not once a frame. */
+const STATS_EVERY_MS = 100;
 
 export type RunStats = { probed: number; hits: number; dead: number; progress: number };
 
@@ -10,11 +14,20 @@ type Node = { x: number; y: number; state: number };
 type Agent = { at: number; to: number; p: number; speed: number };
 
 /**
- * A bounded canvas territory-probe: the same visual grammar the product
- * page's source graph already uses (probed / hit / dead-end squares,
- * travelling agent cursors) but running to completion in `RUN_DURATION_MS`
- * instead of looping forever, and settling instantly under
- * `prefers-reduced-motion` per this repo's established convention.
+ * A bounded canvas territory-probe, painted for the light board: the same
+ * grammar as the product page's source graph, run to completion in
+ * `RUN_DURATION_MS` of run time.
+ *
+ *   not yet probed   non-photo outline   (the board's own blue: not in the proof yet)
+ *   probed           ink square          (set, simply read)
+ *   hit              pencil square       (a signal checked against its source)
+ *   dead end         red cross           (nothing there that could be verified)
+ *   scout            ink ring
+ *
+ * The loop pauses while the canvas is offscreen or the tab is hidden, and the
+ * clock pauses with it, so a run is never finished out of sight. Under
+ * `prefers-reduced-motion` the territory settles at once to its end state.
+ * React hears about progress at ~10Hz; the canvas repaints every frame.
  */
 export function useRunTerritory(
   canvas: RefObject<HTMLCanvasElement | null>,
@@ -25,6 +38,14 @@ export function useRunTerritory(
   const [stats, setStats] = useState<RunStats>({ probed: 0, hits: 0, dead: 0, progress: 0 });
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  /** Repaints the last frame at the current size; survives the run so a finished board redraws on resize. */
+  const repaintRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const onResize = () => repaintRef.current?.();
+    addEventListener("resize", onResize, { passive: true });
+    return () => removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     if (!active) return;
@@ -89,19 +110,21 @@ export function useRunTerritory(
       cv.width = Math.round(W * dpr);
       cv.height = Math.round(H * dpr);
     };
-    resize();
     const px = (n: { x: number }) => PAD + n.x * (W - PAD * 2);
     const py = (n: { y: number }) => PAD + n.y * (H - PAD * 2);
 
     const draw = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      // The sheet is painted, never assumed from whatever sits behind the canvas.
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, W, H);
+
       ctx.lineWidth = 1;
       for (const [i, j] of edges) {
         const a = nodes[i];
         const b = nodes[j];
         if (!a || !b) continue;
-        ctx.strokeStyle = a.state && b.state ? "rgba(243,242,242,0.16)" : "rgba(243,242,242,0.05)";
+        ctx.strokeStyle = a.state && b.state ? ink(0.16) : ink(0.08);
         ctx.beginPath();
         ctx.moveTo(px(a), py(a));
         ctx.lineTo(px(b), py(b));
@@ -111,21 +134,23 @@ export function useRunTerritory(
         const x = px(n);
         const y = py(n);
         if (n.state === 2) {
-          ctx.fillStyle = ACCENT;
+          ctx.fillStyle = PENCIL;
           ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
         } else if (n.state === 1) {
-          ctx.fillStyle = "#f3f2f2";
-          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+          ctx.fillStyle = INK;
+          ctx.fillRect(x - 2, y - 2, 4, 4);
         } else if (n.state === 3) {
-          ctx.strokeStyle = "rgba(243,242,242,0.4)";
+          ctx.strokeStyle = CUT;
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(x - 3, y - 3);
           ctx.lineTo(x + 3, y + 3);
           ctx.moveTo(x + 3, y - 3);
           ctx.lineTo(x - 3, y + 3);
           ctx.stroke();
+          ctx.lineWidth = 1;
         } else {
-          ctx.strokeStyle = "rgba(243,242,242,0.22)";
+          ctx.strokeStyle = ink(0.5);
           ctx.strokeRect(x - 2.5, y - 2.5, 5, 5);
         }
       }
@@ -135,12 +160,38 @@ export function useRunTerritory(
         if (!a || !b) continue;
         const x = px(a) + (px(b) - px(a)) * ag.p;
         const y = py(a) + (py(b) - py(a)) * ag.p;
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x - 5, y - 5, 10, 10);
-        ctx.fillStyle = ACCENT;
-        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+        ctx.fillStyle = BG;
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.lineWidth = 1;
+      }
+    };
+
+    const repaint = () => {
+      resize();
+      draw();
+    };
+    repaintRef.current = repaint;
+    repaint();
+
+    const probe = (n: Node) => {
+      probed++;
+      if (Math.random() < hitRatio) {
+        n.state = 2;
+        hits++;
+      } else if (Math.random() < 0.12) {
+        n.state = 3;
+        dead++;
+      } else {
+        n.state = 1;
       }
     };
 
@@ -150,16 +201,7 @@ export function useRunTerritory(
         for (const j of adj[order[head] as number] ?? []) {
           const n = nodes[j];
           if (!n || n.state !== 0) continue;
-          probed++;
-          if (Math.random() < hitRatio) {
-            n.state = 2;
-            hits++;
-          } else if (Math.random() < 0.12) {
-            n.state = 3;
-            dead++;
-          } else {
-            n.state = 1;
-          }
+          probe(n);
           order.push(j);
           if (probed >= targetProbed) break;
         }
@@ -174,44 +216,41 @@ export function useRunTerritory(
 
     if (reduced) {
       settle();
-      setStats({ probed, hits, dead, progress: 1 });
       draw();
+      setStats({ probed, hits, dead, progress: 1 });
       doneRef.current();
       return;
     }
 
-    const onResize = () => {
-      resize();
-      draw();
-    };
-    addEventListener("resize", onResize, { passive: true });
+    setStats({ probed, hits, dead, progress: 0 });
 
     let raf = 0;
+    let looping = false;
     let finished = false;
-    const startedAt = performance.now();
-    const step = () => {
-      raf = requestAnimationFrame(step);
-      if (!W || finished) return;
-      const elapsed = performance.now() - startedAt;
+    let visible = true;
+    let elapsed = 0;
+    let last = 0;
+    let lastEmit = -Infinity;
+
+    const step = (now: number) => {
+      if (finished) return;
+      if (!visible || document.hidden) {
+        looping = false;
+        return;
+      }
+      // A long gap (a dropped frame, a resumed tab) counts as one frame.
+      const dt = Math.max(0, Math.min(64, now - last));
+      last = now;
+      elapsed += dt;
       const progress = Math.min(1, elapsed / RUN_DURATION_MS);
+      const frames = dt / 16.667;
 
       for (const ag of agents) {
-        ag.p += ag.speed;
+        ag.p += ag.speed * frames;
         if (ag.p >= 1) {
           const arrived = ag.to;
           const n = nodes[arrived];
-          if (n && n.state === 0 && probed < targetProbed) {
-            probed++;
-            if (Math.random() < hitRatio) {
-              n.state = 2;
-              hits++;
-            } else if (Math.random() < 0.12) {
-              n.state = 3;
-              dead++;
-            } else {
-              n.state = 1;
-            }
-          }
+          if (n && n.state === 0 && probed < targetProbed) probe(n);
           const opts = (adj[arrived] ?? []).filter((j) => nodes[j]?.state === 0);
           ag.to = opts.length
             ? (opts[Math.floor(Math.random() * opts.length)] as number)
@@ -222,20 +261,44 @@ export function useRunTerritory(
       }
 
       draw();
-      setStats({ probed, hits, dead, progress });
 
-      if (progress >= 1 && !finished) {
+      if (progress >= 1) {
         finished = true;
-        cancelAnimationFrame(raf);
+        looping = false;
         setStats({ probed, hits, dead, progress: 1 });
         doneRef.current();
+        return;
       }
+      if (now - lastEmit >= STATS_EVERY_MS) {
+        lastEmit = now;
+        setStats({ probed, hits, dead, progress });
+      }
+      raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(step);
+
+    const kick = () => {
+      if (looping || finished || !visible || document.hidden) return;
+      looping = true;
+      last = performance.now();
+      raf = requestAnimationFrame(step);
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) visible = e.isIntersecting;
+        kick();
+      },
+      { threshold: 0.15 },
+    );
+    io.observe(cv);
+    const onVisibility = () => kick();
+    document.addEventListener("visibilitychange", onVisibility);
+    kick();
 
     return () => {
       cancelAnimationFrame(raf);
-      removeEventListener("resize", onResize);
+      io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [active, canvas, targetHits]);
 

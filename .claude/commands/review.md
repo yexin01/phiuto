@@ -31,7 +31,7 @@ RANGE=HEAD                                  # or the range resolved in §1 — a
 FILES=$(git diff --name-only "$RANGE")
 printf '%s\n' "$FILES" | grep -E 'frontend/src/(lib/(site|content)\.ts|app/(page\.tsx|product/page\.tsx))' && echo '→ copy-auditor'
 printf '%s\n' "$FILES" | grep -E 'frontend/src/(app/(layout\.tsx|globals\.css)|components/Nav\.tsx)' && echo '→ render-auditor'
-git diff "$RANGE" -- frontend/src | grep -E '^\+[^+].*(sticky|@keyframes|animation|transition|overflow|marquee|minmax\(|prefers-reduced-motion|aria-modal|role="dialog")' && echo '→ render-auditor (behaviour)'
+git diff "$RANGE" -- frontend/src | grep -E '^\+[^+].*(sticky|@keyframes|animation|transition|overflow|data-proof|mk-|minmax\(|prefers-reduced-motion|aria-modal|role="dialog")' && echo '→ render-auditor (behaviour)'
 ```
 
 `^\+[^+]` not `^\+`, so a `+++ b/<path>` header carrying one of those words in the filename cannot

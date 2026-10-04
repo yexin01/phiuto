@@ -1,0 +1,84 @@
+{
+  "glasskiosken.example": {
+    "seller_name": "Glasskiosken",
+    "seller_country": "Sweden",
+    "language": "sv",
+    "offer": {
+      "value": "Handmade ice cream in cones and cups, sold at a harbour kiosk",
+      "status": "stated",
+      "quote": "Vi säljer handgjord glass i strut och bägare till alla som promenerar längs hamnen.",
+      "source_url": "https://glasskiosken.example/"
+    },
+    "category": {
+      "value": "Ice cream kiosk",
+      "status": "inferred",
+      "quote": "",
+      "source_url": ""
+    },
+    "audience": "b2c",
+    "value_props": [],
+    "qualifying_attributes": [],
+    "disqualifiers": [],
+    "icp_sectors": [],
+    "icp_size_min": 0,
+    "icp_size_max": 0,
+    "icp_geographies": [],
+    "icp_company_types": [],
+    "icp_status": "unknown",
+    "buying_group": [],
+    "competitors": [],
+    "timing_signals": [],
+    "price_band": {
+      "value": "",
+      "status": "unknown",
+      "quote": "",
+      "source_url": ""
+    },
+    "named_customers": [],
+    "tone": "Warm and plain",
+    "gaps_flagged": [
+      "The site sells to people walking by the harbour; it names no business that buys."
+    ]
+  },
+  "parkerad.example": {
+    "seller_name": "",
+    "seller_country": "",
+    "language": "sv",
+    "offer": {
+      "value": "",
+      "status": "unknown",
+      "quote": "",
+      "source_url": ""
+    },
+    "category": {
+      "value": "",
+      "status": "unknown",
+      "quote": "",
+      "source_url": ""
+    },
+    "audience": "unclear",
+    "value_props": [],
+    "qualifying_attributes": [],
+    "disqualifiers": [],
+    "icp_sectors": [],
+    "icp_size_min": 0,
+    "icp_size_max": 0,
+    "icp_geographies": [],
+    "icp_company_types": [],
+    "icp_status": "unknown",
+    "buying_group": [],
+    "competitors": [],
+    "timing_signals": [],
+    "price_band": {
+      "value": "",
+      "status": "unknown",
+      "quote": "",
+      "source_url": ""
+    },
+    "named_customers": [],
+    "tone": "",
+    "gaps_flagged": [
+      "The page says only that the domain is parked."
+    ]
+  }
+}

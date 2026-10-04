@@ -1,0 +1,92 @@
+[
+  [
+    {
+      "name": "Hallsta Verkstad AB",
+      "website": "https://hallsta-verkstad.example",
+      "why_candidate": "Manufacturer in Sweden",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Östgöta Gjuteri AB",
+      "website": "https://ostgota-gjuteri.example",
+      "why_candidate": "Foundry in Sweden",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Småland Plast AB",
+      "website": "https://smaland-plast.example",
+      "why_candidate": "Plastics manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Bergslagen Stål AB",
+      "website": "https://bergslagen-stal.example",
+      "why_candidate": "Steel manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Nordic Consult AB",
+      "website": "https://nordic-consult.example",
+      "why_candidate": "Works with manufacturers",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Some Register Page",
+      "website": "https://www.allabolag.se/5561234567",
+      "why_candidate": "listed",
+      "source_url": ""
+    }
+  ],
+  [
+    {
+      "name": "Dead Site AB",
+      "website": "https://dead-site.example",
+      "why_candidate": "Industrial engineering firm",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Injektion Verktyg AB",
+      "website": "https://injection-ab.example",
+      "why_candidate": "Tooling manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Värmland Stål AB",
+      "website": "https://varmland-stal.example",
+      "why_candidate": "Steel manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  [
+    {
+      "name": "Dalarna Mekan AB",
+      "website": "https://dalarna-mekan.example",
+      "why_candidate": "Resembles Bergslagen Stål AB",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Gotland Glas AB",
+      "website": "https://gotland-glas.example",
+      "why_candidate": "Glass manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  [
+    {
+      "name": "Hallsta Verkstad AB",
+      "website": "https://hallsta-verkstad.example",
+      "why_candidate": "Hiring a sustainability controller",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  [
+    {
+      "name": "Norrland Trä AB",
+      "website": "https://norrland-tra.example",
+      "why_candidate": "Sawmill, manufacturer",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  [],
+  []
+]

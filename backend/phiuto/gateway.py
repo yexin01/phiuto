@@ -1,0 +1,675 @@
+"""The fetch gateway — the only network path to the public web (``identity/12`` §6.2).
+
+Every URL this engine touches arrives from somewhere untrusted: the seller typed
+it, a search tool returned it, or a fetched page linked to it. So one component
+owns egress and enforces, for every hop of every redirect:
+
+* **SSRF rules** — http(s) only, default ports only, no IP literals, and the
+  hostname must resolve exclusively to public addresses (no loopback, private,
+  link-local or metadata ranges).
+* **A deny-list** — social/profile hosts are never fetched. People are found from
+  public evidence; profiles are not scraped (``01``, ``13`` §4).
+* **robots.txt**, per-domain politeness, a global concurrency cap, size and time
+  caps.
+
+The fetching itself is Scrapling's (:mod:`phiuto.scraping`) — an escalation ladder that the
+policy above always runs *in front of*: honest HTTP → JavaScript rendering when a page is an
+empty shell → and, only if the seller has switched evasion on, the stealth tiers. With
+evasion off, a bot wall is reported as ``blocked``, not climbed.
+
+Egress is pinned, not only checked. The checks above are made on the NAME, and a hostile DNS server can answer
+differently when the name is looked up again to connect. So every live connection this engine makes to an address
+somebody else chose — the curl tier, Chromium, the seller-site spider and the robots.txt read — goes through the
+run's egress proxy (:mod:`phiuto.egress`): it resolves the name once (:mod:`phiuto.resolve`), requires every answer
+to be public and connects to exactly that answer, so a name that changes its mind is refused (``gateway_refused``).
+What is not covered, stated rather than hidden: the fixed API hosts of :mod:`phiuto.apiclient` and the register
+download (destinations that are configuration, not input), and — local mode only, and logged — the evasive tiers
+behind a proxy rotator, where Scrapling allows no second proxy. ``docs/security/SECURITY-OVERVIEW.md`` §4 is the
+buyer-facing statement of the same.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import time
+import urllib.robotparser
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urljoin, urlparse
+
+import httpx
+
+from .config import Settings
+from .htmltext import MIN_READABLE_CHARS, Page, extract
+from .resolve import Resolver
+from .scraping import (
+    Fetched, Scraper, ScrapingUnavailable, connect_refused, is_public_address, is_public_network_target, looks_blocked,
+)
+from .store import Store
+
+# ``normalise_url`` and ``registrable_domain`` moved to phiuto.urls (2026-09-29); ``gateway.normalise_url`` stays importable
+# until 2026-10-13, for code another session is still editing
+from .urls import normalise_url, registrable_domain  # noqa: F401
+
+log = logging.getLogger("phiuto.gateway")
+
+# reddit.com joined 2026-09-30 (B5, founder decision 2026-09-28): its robots.txt is "User-agent: * / Disallow: /", which
+# robots handling already obeys; listing it too means no study, redirect or search result can ever reach a Reddit page
+# through this gateway. Reddit is read through its official API or as search results only (phiuto.reddit).
+DENY_HOSTS = {
+    "linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com",
+    "tiktok.com", "threads.net", "snapchat.com", "pinterest.com", "reddit.com",
+}
+_ALLOWED_PORTS = {None, 80, 443}
+_ROBOTS_MAX_BYTES = 512 * 1024
+_ROBOTS_MAX_REDIRECTS = 5      # RFC 9309 §2.3.1.2: "at least five consecutive redirects"
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+# What the gateway reads as a page. RSS and Atom are XML a reader may parse (the newsroom study reads a company's feed); they were
+# refused as ``not_html`` until 2026-09-30, which is why the newsroom fell back to the linked press page.
+_HTML_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "application/xml", "text/xml", "application/rss+xml",
+               "application/atom+xml")
+# The provenance record's fetch outcomes are the ones the live view and the explorer name (frontend FetchOutcome):
+# an HTTP error is an "error" there, with its status in the row's meta.
+_REPORTED_OUTCOME = {"http_error": "error"}
+
+
+def _robots_disallow_all() -> urllib.robotparser.RobotFileParser:
+    """The answer to "we could not read this host's rules" (RFC 9309 §2.3.1.4). Expressed as a
+    parser rather than a sentinel so the caching and the ``can_fetch`` call stay one shape."""
+    rp = urllib.robotparser.RobotFileParser()
+    rp.parse(["User-agent: *", "Disallow: /"])
+    return rp
+
+
+def _exceeds_utf8(text: str, limit: int) -> bool:
+    """Is ``text`` longer than ``limit`` UTF-8 bytes? Asked without ``len(text.encode())``, which
+    materialises a second, larger copy of a page that is already megabytes — precisely the
+    allocation the size cap exists to avoid. UTF-8 never spends less than one byte per character,
+    so the cheap comparison settles the big ones, and the rest are measured a slice at a time."""
+    if len(text) > limit:
+        return True
+    total = 0
+    for start in range(0, len(text), 65536):
+        total += len(text[start:start + 65536].encode("utf-8", "ignore"))
+        if total > limit:
+            return True
+    return False
+
+
+def oversized(html: str, settings: Settings) -> str:
+    """Why a body is too large to read — more bytes than ``fetch_max_bytes``, or more tags than ``max_html_tags`` — or
+    "" when it is not. Asked BEFORE anything parses the body: the parser's cost grows with the tags, a megabyte of
+    ``<div>`` is 200,000 of them, and the page's author chose that number (REVISION 5). Counting ``<`` is one pass in
+    C, and it over-counts — a ``<`` in text or script — which only ever errs toward not reading."""
+    if _exceeds_utf8(html, settings.fetch_max_bytes):
+        return f">{settings.fetch_max_bytes} bytes"
+    if html.count("<") > settings.max_html_tags:
+        return f"more than {settings.max_html_tags} tags"
+    return ""
+
+
+@dataclass
+class FetchResult:
+    url: str
+    final_url: str = ""
+    status: int = 0
+    outcome: str = "ok"   # ok | blocked | http_error | timeout | robots_refused | gateway_refused | too_large | not_html | error
+    tier: str = "http"    # http | render | stealth_http | stealth — which Scrapling engine produced this; "" for none
+    #                      (refused, or failed before any answer)
+    detail: str = ""
+    content_type: str = ""
+    html: str = ""
+    fetched_at: str = ""
+    from_cache: bool = False
+    _page: Page | None = field(default=None, repr=False)
+
+    @property
+    def ok(self) -> bool:
+        return self.outcome == "ok" and bool(self.html)
+
+    @property
+    def page(self) -> Page:
+        if self._page is None:
+            self._page = extract(self.html, self.final_url or self.url)
+        return self._page
+
+
+async def parse_off_loop(result: FetchResult) -> FetchResult:
+    """``result``, its page already parsed — in a worker thread. The parser is pure Python and pays per tag: on the
+    event loop one heavy page stalls every run, every event stream and the health check with it (REVISION 5). The
+    gateway hands back every readable page parsed this way, so the stages reading ``.page`` never parse on the loop."""
+    if result.ok and result._page is None:
+        result._page = await asyncio.to_thread(extract, result.html, result.final_url or result.url)
+    return result
+
+
+class GatewayRefused(Exception):
+    """A policy decision: this URL is one the gateway will not fetch."""
+
+
+class DoesNotResolve(Exception):
+    """Not a refusal — the domain simply does not exist. Reported as such, so the rejected set
+    never reads as if Phiuto chose not to look."""
+
+
+def check_url_shape(url: str) -> None:
+    """The half of the fetch policy that needs no network: scheme, host, port, credentials, the
+    deny-list, IP literals and internal names. Sign-up runs it on the website a client types, so a
+    private address is refused at the form and not ten seconds later inside their first run.
+    ``Gateway._check_url`` runs it first and then resolves the host."""
+    try:
+        parsed = urlparse(url)
+    except ValueError as exc:                # "http://[::1", "http://[::1]./": not a URL, and not a 500 at the sign-up form
+        raise GatewayRefused("not a valid address") from exc
+    if parsed.scheme not in {"http", "https"}:
+        raise GatewayRefused(f"scheme not allowed: {parsed.scheme or '(none)'}")
+    # "localhost." and "10.0.0.1." are those hosts: a trailing dot is a root label, and the checks below compare the name
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise GatewayRefused("no host")
+    if parsed.port not in _ALLOWED_PORTS:
+        raise GatewayRefused(f"port not allowed: {parsed.port}")
+    if parsed.username or parsed.password:
+        raise GatewayRefused("credentials in URL")
+    if registrable_domain(host) in DENY_HOSTS:
+        raise GatewayRefused(f"deny-listed host: {registrable_domain(host)}")
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        raise GatewayRefused("IP-literal host")
+    except ValueError:
+        pass
+    if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+        raise GatewayRefused("internal hostname")
+
+
+class Gateway:
+    def __init__(self, settings: Settings, store: Store, *,
+                 transport: httpx.AsyncBaseTransport | None = None,
+                 trust_transport: bool = False, scraper: Scraper | None = None) -> None:
+        self.s = settings
+        self.store = store
+        # An injected transport means the offline fixture web (or a test): those hosts exist only
+        # in a MockTransport, which Scrapling's curl engine cannot see, so that one case keeps the
+        # plain httpx hop. Every live fetch goes through Scrapling.
+        self._dns_cache: dict[str, bool] = {}
+        self.scraper: Scraper | None = scraper if scraper is not None else (
+            None if transport is not None else Scraper(settings, self._network_guard))
+        # one bounded lookup per name per run, shared with the scraper's proxy when there is one: what the pre-check
+        # judged is what the proxy connects to
+        self.resolver = self.scraper.resolver if self.scraper is not None else Resolver()
+        # ``trust_transport`` is set only for the offline fixture web, whose hosts do
+        # not exist in DNS. It never widens what a live run may reach.
+        self._skip_dns = trust_transport
+        self._client = self._build_client(transport=transport)
+        # live, robots.txt is read through the scraper's pinning proxy like every page: built on first use
+        self._pinned: httpx.AsyncClient | None = None
+        self._pinned_lock = asyncio.Lock()
+        self._robots_unsafe: dict[str, str] = {}      # origin -> why the proxy would not connect to it
+        self._sem = asyncio.Semaphore(settings.fetch_concurrency)
+        self._domain_locks: dict[str, asyncio.Lock] = {}
+        self._domain_last: dict[str, float] = {}
+        self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._robots_locks: dict[str, asyncio.Lock] = {}
+        self._run_cache: dict[str, FetchResult] = {}
+        # the provenance seam (plan workstream D): told once for every answer ``fetch`` gives, whatever it is — the run's
+        # sources table records it. None (a test, the CLI's own fetches) records nothing.
+        self.on_fetch: Callable[[dict[str, Any]], None] | None = None
+        self.fetches = 0
+        self.cache_hits = 0
+        self.refused = 0
+        self.renders = 0
+        self.blocked = 0
+        self.stealth_used = 0
+
+    async def _network_guard(self, url: str) -> bool:
+        return await is_public_network_target(url, self._dns_cache, self.resolver.addresses)
+
+    def _build_client(self, *, transport: httpx.AsyncBaseTransport | None = None, proxy: str | None = None) -> httpx.AsyncClient:
+        settings = self.s
+        return httpx.AsyncClient(
+            transport=transport,
+            proxy=proxy,
+            follow_redirects=False,
+            # no environment proxy: where this engine's traffic goes is decided here, not by
+            # whatever HTTPS_PROXY happens to be set in the shell or container it runs in
+            trust_env=False,
+            timeout=httpx.Timeout(settings.fetch_timeout_s, connect=8.0),
+            headers={
+                "User-Agent": settings.user_agent,
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                "Accept-Language": "en,sv;q=0.8,*;q=0.5",
+            },
+            limits=httpx.Limits(max_connections=settings.fetch_concurrency * 2),
+        )
+
+    async def _robots_client(self) -> httpx.AsyncClient:
+        """The client robots.txt is read with. With no scraper (the offline fixture web) that is the plain client;
+        live it is one that connects through the scraper's egress proxy: this address was checked by NAME a moment
+        ago, and the connection must go to an address that is checked too (a name can answer 'public' to the one and
+        'internal' to the other)."""
+        if self.scraper is None:
+            return self._client
+        async with self._pinned_lock:
+            if self._pinned is None:
+                self._pinned = self._build_client(proxy=await self.scraper.egress_proxy_url())
+            return self._pinned
+
+    async def aclose(self) -> None:
+        if self.scraper is not None:
+            self.scraper.shutdown()             # first, and without an await: see Scraper.shutdown
+        try:
+            await self._client.aclose()
+        finally:
+            try:
+                if self._pinned is not None:
+                    await self._pinned.aclose()
+            finally:                            # one that fails must not skip the browser
+                if self.scraper is not None:
+                    await self.scraper.aclose()
+
+    # ── policy ───────────────────────────────────────────────────────────────
+
+    async def _check_url(self, url: str) -> None:
+        # The pre-DNS half lives in ``check_url_shape`` (module level) so sign-up can run it on a
+        # bare website with no Gateway, no event loop and no resolver. What stays here is the half
+        # that genuinely needs one: an actual DNS lookup, and ``self._skip_dns`` — an instance flag
+        # that exists only for the offline fixture web — so it cannot move with the rest.
+        check_url_shape(url)
+        host = (urlparse(url).hostname or "").lower()
+        if self._skip_dns:
+            return
+        try:
+            addresses = await self.resolver.addresses(host)
+        except TimeoutError:                        # a name whose DNS does not answer in time: slow, not absent
+            raise
+        except OSError as exc:
+            raise DoesNotResolve(host) from exc
+        for literal in addresses:
+            if not is_public_address(literal):      # one definition, shared with the browser route guard
+                # the address stays in the log: what a visitor is told must not map our internal names
+                log.info("refused %s: it resolves to %s", host[:120], literal)
+                raise GatewayRefused("resolves to a non-public address")
+
+    async def _robots_allows(self, url: str) -> bool:
+        parsed = urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        lock = self._robots_locks.setdefault(origin, asyncio.Lock())
+        async with lock:
+            if origin in self._robots_unsafe:
+                raise GatewayRefused(self._robots_unsafe[origin])
+            if origin in self._robots:
+                rp = self._robots[origin]
+            else:
+                try:
+                    rp, durable = await self._fetch_robots(origin)
+                except GatewayRefused as exc:       # the connection-time check said no: a fact about the origin
+                    self._robots_unsafe[origin] = str(exc)
+                    raise
+                # Only a durable answer is remembered. A disallow-all that came from one 503, one
+                # 429 or one reset socket is a fact about this second, not about the origin:
+                # caching it would refuse every later page of that host for the whole run, losing a
+                # domain to a hiccup. It holds for this fetch; the next one asks again — except for
+                # the one URL that was in flight during the hiccup, which keeps its refusal because
+                # ``fetch`` memoises every verdict in ``_run_cache``: one attempt per URL per run is
+                # intended, so a page several stages ask for costs the run one fetch and gives them
+                # all the same answer.
+                if durable:
+                    self._robots[origin] = rp
+        return True if rp is None else rp.can_fetch(self.s.user_agent, url)
+
+    async def _fetch_robots(self, origin: str) -> tuple[urllib.robotparser.RobotFileParser | None, bool]:
+        """``_read_robots`` under ONE deadline for the whole read, every redirect hop included: ``fetch_timeout_s``
+        (ledger Ruling 38). The client's timeout bounds each read, so a host that drips a byte just inside it — for
+        ever — held the fetch, its slot and the run with it. Past the deadline the answer is the one a transport
+        failure gets: we could not read the rules, so this fetch is disallowed, and the next one asks again."""
+        deadline = asyncio.timeout(self.s.fetch_timeout_s)
+        try:
+            async with deadline:
+                return await self._read_robots(origin)
+        except TimeoutError:
+            if not deadline.expired():
+                raise                           # a name whose DNS did not answer in time: the caller's to report
+            return _robots_disallow_all(), False
+
+    async def _read_robots(self, origin: str) -> tuple[urllib.robotparser.RobotFileParser | None, bool]:
+        """Read one origin's rules. ``None`` means "this host published none, so nothing is
+        disallowed"; a disallow-all parser means "we could not read them", which is *not* the
+        same fact and must not be answered with "fetch everything" (RFC 9309 §2.3.1).
+
+        The second element says whether the answer is durable enough to cache for the run: a
+        parsed parser and the 4xx "no rules published" are, and so is a refusal that is a property
+        of the origin itself (policy, or rules we are served but cannot read). A transport failure
+        and a 5xx/429 are not — they disallow this fetch only.
+
+        The client deliberately does not follow redirects — every hop of every fetch is
+        policy-checked by hand — so robots.txt has to be walked here too, exactly as ``_walk``
+        walks a page: a robots.txt URL and its redirect targets are chosen by the same
+        untrusted host as the page, and get the same SSRF rules and deny-list.
+        """
+        target = origin + "/robots.txt"
+        for _hop_no in range(_ROBOTS_MAX_REDIRECTS + 1):
+            try:
+                await self._check_url(target)
+            except GatewayRefused:
+                return _robots_disallow_all(), True   # a policy decision: asking again changes nothing
+            except DoesNotResolve:
+                return _robots_disallow_all(), False  # a name can fail to resolve for a moment
+            mark = self.scraper.refusal_mark(target) if self.scraper is not None else 0
+            try:
+                # streamed and capped: robots.txt is fetched from a host somebody else chose, and
+                # an endless one must cost 512 KiB, not the process's memory
+                async with (await self._robots_client()).stream("GET", target) as resp:
+                    if self.scraper is not None:            # plain http: the egress proxy's own answer, not the origin's
+                        said = self.scraper._egress_verdict({k.lower(): v for k, v in resp.headers.items()})
+                        if said == "refused":
+                            raise connect_refused(target)
+                        if said:
+                            return _robots_disallow_all(), False        # the proxy could not carry it: not the site's word
+                    if resp.status_code in _REDIRECT_STATUSES:
+                        nxt = urljoin(target, resp.headers.get("location", ""))
+                        # same scheme only: an https origin whose rules arrive over http has not
+                        # told us anything we can rely on
+                        if urlparse(nxt).scheme != urlparse(target).scheme:
+                            return _robots_disallow_all(), True
+                        target = nxt
+                        continue
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        # §2.3.1.4 — unavailable means complete disallow, for this fetch only
+                        return _robots_disallow_all(), False
+                    if resp.status_code != 200:
+                        return None, True                    # §2.3.1.3 — 4xx: no rules published
+                    # media types are case-insensitive (RFC 9110 §8.3.1): a host serving TEXT/PLAIN
+                    # publishes rules we can read perfectly well
+                    if "text" not in resp.headers.get("content-type", "text").lower():
+                        return _robots_disallow_all(), True  # served, but not as rules we can parse
+                    body = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        body += chunk
+                        if len(body) >= _ROBOTS_MAX_BYTES:
+                            break
+                    rp = urllib.robotparser.RobotFileParser()
+                    rp.parse(bytes(body[:_ROBOTS_MAX_BYTES]).decode("utf-8", "replace").splitlines())
+                    return rp, True
+            except httpx.HTTPError as exc:
+                if self.scraper is not None and self.scraper.refused_by_egress(target, since=mark):   # https: refused CONNECT
+                    raise connect_refused(target) from exc
+                # a reset or a timeout is not consent — but it is also not an answer about the
+                # origin, so it disallows this fetch without settling the rest of the run
+                return _robots_disallow_all(), False
+        return _robots_disallow_all(), True                  # a chain that never terminates
+
+    async def _politeness(self, url: str) -> None:
+        domain = registrable_domain(url)
+        lock = self._domain_locks.setdefault(domain, asyncio.Lock())
+        async with lock:
+            wait = self._domain_last.get(domain, 0.0) + self.s.per_domain_interval_s - time.monotonic()
+            if wait > 0 and not self._skip_dns:
+                await asyncio.sleep(wait)
+            self._domain_last[domain] = time.monotonic()
+
+    # ── fetch ────────────────────────────────────────────────────────────────
+
+    def _fresh(self, fetched_at: str) -> bool:
+        try:
+            ts = datetime.fromisoformat(fetched_at)
+        except ValueError:
+            return False
+        return datetime.now(timezone.utc) - ts < timedelta(hours=self.s.cache_ttl_hours)
+
+    async def fetch(self, raw_url: str, *, use_cache: bool = True) -> FetchResult:
+        """One page, through the policy. Whatever the answer — a page, a cache hit, a refusal, a timeout — this is the
+        one place it is told to ``on_fetch``; and a readable page comes back already parsed, off the event loop."""
+        result, served = await self._answer(raw_url, use_cache=use_cache)
+        self._tell(result, served)
+        return result
+
+    async def _answer(self, raw_url: str, *, use_cache: bool) -> tuple[FetchResult, str]:
+        """The answer, and where it came from: "live", "run" (this run's cache: every verdict is memoised, so a page
+        several stages ask for costs one fetch) or "store" (a page another run fetched within ``cache_ttl_hours``)."""
+        url = normalise_url(raw_url)
+        if not url:
+            return FetchResult(url=raw_url, outcome="gateway_refused", detail="empty url", tier=""), "live"
+        if url in self._run_cache:
+            self.cache_hits += 1
+            return self._run_cache[url], "run"
+        if use_cache:
+            row = self.store.get_payload(url)
+            if row and row["outcome"] == "ok" and self._fresh(row["fetched_at"]):
+                self.cache_hits += 1
+                result = await parse_off_loop(FetchResult(
+                    url=url, final_url=row["final_url"], status=row["status"], html=row["body"],
+                    content_type=row["content_type"], fetched_at=row["fetched_at"], from_cache=True,
+                ))
+                self._run_cache[url] = result
+                return result, "store"
+        async with self._sem:
+            result = await parse_off_loop(await self._fetch_within_deadline(url))
+        self._run_cache[url] = result
+        if result.ok:
+            self.store.put_payload(url, result.final_url, result.status, result.content_type, result.html)
+        return result, "live"
+
+    def _tell(self, result: FetchResult, served: str) -> None:
+        """``fetch``'s answer, as the provenance record words it: a page served from a cache is a ``cache_hit``; a
+        verdict this run already reached is said again, marked ``repeat`` (asked twice, not fetched twice). A refusal
+        records the address that was asked for and no other: the last hop of a redirect chain it gave up on was never
+        checked, and the record is served to a visitor."""
+        meta: dict[str, Any] = {"http_status": result.status} if result.outcome == "http_error" else {}
+        if served != "live" and result.ok:
+            outcome, tier = "cache_hit", "cache"
+        else:
+            outcome = _REPORTED_OUTCOME.get(result.outcome, result.outcome)
+            tier = result.tier if served == "live" else ""
+            if served == "run":
+                meta["repeat"] = True
+        final_url = "" if result.outcome == "gateway_refused" else result.final_url
+        self.report_fetch(result.url, final_url=final_url, outcome=outcome, tier=tier, size=len(result.html), meta=meta)
+
+    def report_fetch(self, url: str, *, final_url: str = "", outcome: str, tier: str, size: int = 0,
+                     meta: dict[str, Any] | None = None) -> None:
+        """Tell ``on_fetch`` about one page — ``fetch``'s own answers, a browser attempt it set aside, and the pages the
+        seller-site spider fetched outside it (``understand._spider_crawl``). Never raises: provenance is a record of
+        the run, not a condition of it."""
+        if self.on_fetch is None:
+            return
+        try:
+            self.on_fetch({"url": url, "final_url": final_url, "outcome": outcome, "tier": tier, "bytes": size,
+                           "meta": dict(meta or {})})
+        except Exception as exc:
+            log.warning("recording a fetch failed with %s", type(exc).__name__)
+
+    async def _hop(self, url: str, *, stealth: bool) -> Fetched:
+        """One request, no redirect following. Scrapling's HTTP engine live; httpx for fixtures."""
+        if self.scraper is not None:
+            return await self.scraper.http(url, stealth=stealth)
+        async with self._client.stream("GET", url) as resp:
+            ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+            location = resp.headers.get("location", "")
+            body = b""
+            if resp.status_code < 300 and (not ctype or ctype.startswith(_HTML_TYPES)):
+                async for chunk in resp.aiter_bytes():
+                    body += chunk
+                    if len(body) > self.s.fetch_max_bytes:
+                        break
+            try:
+                html = body.decode(resp.charset_encoding or "utf-8", errors="replace")
+            except LookupError:
+                html = body.decode("utf-8", errors="replace")
+            return Fetched(status=resp.status_code, final_url=url, html=html, content_type=ctype,
+                           location=location, truncated=len(body) > self.s.fetch_max_bytes)
+
+    async def _walk(self, url: str, fetched_at: str, *, stealth: bool) -> FetchResult:
+        """Follow redirects ourselves so EVERY hop meets the same policy: SSRF rules, deny-list,
+        robots.txt, politeness. Scrapling could follow them, but only its SSRF rule would apply."""
+        current = url
+        for _hop_no in range(6):
+            await self._check_url(current)
+            if not await self._robots_allows(current):
+                self.refused += 1
+                return FetchResult(url=url, final_url=current, outcome="robots_refused",
+                                   detail="disallowed by robots.txt", fetched_at=fetched_at, tier="")
+            await self._politeness(current)
+            self.fetches += 1
+            got = await self._hop(current, stealth=stealth)
+            if got.status in _REDIRECT_STATUSES and got.location:
+                current = urljoin(current, got.location)
+                continue
+            base = dict(url=url, final_url=current, status=got.status, content_type=got.content_type,
+                        fetched_at=fetched_at, tier=got.tier)
+            why = looks_blocked(got.status, got.html)
+            if why:
+                return FetchResult(**base, outcome="blocked", detail=why)
+            if got.status >= 400:
+                return FetchResult(**base, outcome="http_error", detail=f"HTTP {got.status}")
+            if got.content_type and not got.content_type.startswith(_HTML_TYPES):
+                return FetchResult(**base, outcome="not_html", detail=got.content_type)
+            # ``truncated`` is the http tier saying it stopped the transfer at the cap; the
+            # measurement is the second half, for bodies that arrived whole (the fixture branch),
+            # and the tag count the third: a small body can still be too many tags to parse
+            too_large = f">{self.s.fetch_max_bytes} bytes" if got.truncated else oversized(got.html, self.s)
+            if too_large:
+                return FetchResult(**base, outcome="too_large", detail=too_large)
+            return FetchResult(**base, html=got.html)
+        return FetchResult(url=url, final_url=current, outcome="gateway_refused",
+                           detail="too many redirects", fetched_at=fetched_at, tier="")
+
+    async def _via_browser(self, base: FetchResult, *, stealth: bool) -> FetchResult | None:
+        """Render a URL the policy has already cleared. The browser's own final URL is checked
+        again afterwards — a page can navigate itself somewhere the policy would have refused."""
+        assert self.scraper is not None
+        asked = base.final_url or base.url
+        # what a log line names: the host. A path can carry a person's name or a token, and a browser's error text
+        # quotes whatever the page did (ledger Ruling 30)
+        host = urlparse(asked).hostname or "?"
+        try:
+            got = await self.scraper.browser(asked, stealth=stealth)
+            # a DOM larger than any page we read — the browser tier stopped it, or it came back over the byte or the
+            # tag cap (the render branch had no size cap of its own: Ruling 38) — is not read and is not the page's
+            # answer. It is a row of its own in the record, so the explorer can say why the browser's version was
+            # set aside; the answer stays the honest-HTTP one. Where the page navigated to is not recorded: that
+            # address has not been checked.
+            if got.truncated or oversized(got.html, self.s):
+                log.warning("browser tier skipped for %s: the rendered page is larger than any page read", host)
+                self.report_fetch(base.url, outcome="too_large", tier=got.tier, size=len(got.html),
+                                  meta={"dom_bomb": True})
+                return None
+            await self._check_url(got.final_url)
+            # ...and robots.txt too. The SSRF rules pass a same-site `location.replace()` happily,
+            # but robots.txt is a promise about what this engine *fetches*, not only about what it
+            # types in: a shell that walks itself into a disallowed path must not come back as a
+            # stored page. Falling back to the honest-HTTP result keeps what the site did allow.
+            if got.final_url != asked and not await self._robots_allows(got.final_url):
+                log.warning("browser tier skipped for %s: robots.txt disallows the address the page moved to", host)
+                return None
+        except (ScrapingUnavailable, GatewayRefused, DoesNotResolve) as exc:
+            log.warning("browser tier skipped for %s: %s", host, exc)       # our own words, a host at most
+            return None
+        except Exception as exc:            # a crashed tab costs one page, not the run
+            log.warning("browser tier failed for %s: %s", host, type(exc).__name__)
+            return None
+        if looks_blocked(got.status, got.html):
+            return None
+        html = got.html
+        if got.extra_text:                  # same-site XHR bodies: data the page showed, as text
+            html += "\n<pre data-phiuto-captured-xhr>" + "\n".join(
+                t.replace("<", "&lt;") for t in got.extra_text) + "</pre>"
+        return FetchResult(url=base.url, final_url=got.final_url, status=got.status, content_type="text/html",
+                           html=html, fetched_at=base.fetched_at, tier=got.tier)
+
+    @staticmethod
+    def _is_shell(result: FetchResult) -> bool:
+        page = result.page
+        return (page.looks_rendered_client_side or len(page.text) < MIN_READABLE_CHARS
+                or "enable javascript" in page.text.lower()[:600])
+
+    async def _fetch_within_deadline(self, url: str) -> FetchResult:
+        """``_fetch_live`` under ONE deadline for the whole fetch — every hop with its robots.txt, the browser, the
+        stealth retry: ``3 x fetch_timeout_s + render_timeout_s`` (ledger Ruling 38). Each tier bounds its own
+        requests, and a host that answers just inside each of them, hop after hop, would otherwise hold a fetch slot
+        for as long as it liked."""
+        deadline = asyncio.timeout(self.s.fetch_timeout_s * 3 + self.s.render_timeout_s)
+        try:
+            async with deadline:
+                return await self._fetch_live(url)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            return FetchResult(url=url, final_url=url, outcome="timeout", detail="the whole fetch took too long",
+                               fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), tier="")
+
+    async def _fetch_live(self, url: str) -> FetchResult:
+        fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        try:
+            result = await parse_off_loop(await self._walk(url, fetched_at, stealth=False))
+
+            # rung 2 — the page answered but is an empty JavaScript shell: render it, honestly
+            if (result.ok and self.scraper is not None and self.s.render and self._is_shell(result)
+                    and self.renders < self.s.render_cap):
+                self.renders += 1
+                rendered = await self._via_browser(result, stealth=False)
+                if rendered is not None and len((await parse_off_loop(rendered)).page.text) > len(result.page.text):
+                    result = rendered
+
+            # rung 3 — the site refused an honest client
+            if result.outcome == "blocked":
+                self.blocked += 1
+                if not (self.s.stealth and self.scraper is not None):
+                    result.detail += " — the site refuses automated clients; not circumvented (PHIUTO_STEALTH is off)"
+                    return result
+                self.stealth_used += 1
+                retry = await self._walk(url, fetched_at, stealth=True)
+                if retry.outcome == "blocked" and self.renders < self.s.render_cap:
+                    self.renders += 1
+                    retry = await self._via_browser(retry, stealth=True) or retry
+                result = retry
+            return result
+        except GatewayRefused as exc:
+            self.refused += 1
+            return FetchResult(url=url, final_url=url, outcome="gateway_refused", detail=str(exc), fetched_at=fetched_at,
+                               tier="")
+        except DoesNotResolve as exc:
+            return FetchResult(url=url, final_url=url, outcome="error",
+                               detail=f"the domain {exc} does not exist (DNS)", fetched_at=fetched_at, tier="")
+        except (httpx.TimeoutException, asyncio.TimeoutError):
+            return FetchResult(url=url, final_url=url, outcome="timeout", detail="timed out", fetched_at=fetched_at,
+                               tier="")
+        except Exception as exc:            # curl_cffi / playwright errors: one page, never the run
+            name = type(exc).__name__
+            outcome = "timeout" if "timeout" in name.lower() or "timed out" in str(exc).lower() else "error"
+            return FetchResult(url=url, final_url=url, outcome=outcome, detail=name, fetched_at=fetched_at, tier="")
+
+
+# ── the offline fixture web ──────────────────────────────────────────────────
+
+
+_FIXTURE_DAYS_AGO = re.compile(rb"@-(\d+)d\b")
+
+
+def _dated(content: bytes) -> bytes:
+    """``@-20d`` in a fixture page, written as the date that many days ago — as ``offline._days_ago`` writes it for the
+    model's fixtures, so a signal's date and the date its page prints are one and the same whatever day the run is on (a
+    date the page does not print is not kept: signals.py, Q1 item 1)."""
+    return _FIXTURE_DAYS_AGO.sub(lambda m: (date.today() - timedelta(days=int(m.group(1)))).isoformat().encode(), content)
+
+
+def fixture_transport(root: Path) -> httpx.MockTransport:
+    """Serve ``https://<host>/<path>`` from ``<root>/<host>/<path>.html``. Used by the
+    golden run and by ``PHIUTO_OFFLINE=1`` — a synthetic corpus, so no real person's
+    data ever lands in git or CI (``identity/13`` §0.2). A page may carry ``@-Nd`` for "N days ago" (:func:`_dated`)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        path = request.url.path.strip("/") or "index"
+        base = root / host
+        for candidate in (base / path, base / f"{path}.html", base / path / "index.html"):
+            if candidate.is_file():
+                ctype = "text/plain" if candidate.name == "robots.txt" else "text/html; charset=utf-8"
+                return httpx.Response(200, content=_dated(candidate.read_bytes()), headers={"content-type": ctype})
+        return httpx.Response(404, text="not found", headers={"content-type": "text/html"})
+
+    return httpx.MockTransport(handler)

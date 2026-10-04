@@ -1,0 +1,25 @@
+{
+  "varmland-stal.example": {
+    "fetch": [
+      "https://varmland-stal.example/organisationen",
+      "https://varmland-stal.example/organisationen/nyckelpersoner",
+      "https://www.linkedin.com/in/ylva-pahittad"
+    ],
+    "mentions": [
+      {
+        "name": "Spöke Obefintlig",
+        "title": "Hållbarhetschef",
+        "url": "https://varmland-stal.example/organisationen",
+        "quote": "Spöke Obefintlig — Hållbarhetschef",
+        "date": ""
+      },
+      {
+        "name": "Ylva Påhittad",
+        "title": "Hållbarhetschef",
+        "url": "https://varmland-stal.example/organisationen/nyckelpersoner",
+        "quote": "Ylva Påhittad — Hållbarhetschef",
+        "date": ""
+      }
+    ]
+  }
+}

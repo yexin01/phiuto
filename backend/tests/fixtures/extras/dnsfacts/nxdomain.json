@@ -1,0 +1,1 @@
+{"Status":3,"TC":false,"RD":true,"RA":true,"AD":true,"CD":false,"Question":[{"name":"hubspotemail.net.evil.example.","type":16}],"Authority":[{"name":"evil.example.","type":6,"TTL":900,"data":"ns1.evil.example. anna.exempel.evil.example. 2026092802 1800 900 604800 86400"}],"edns_client_subnet":"0.0.0.0/0"}

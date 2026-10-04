@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Nordic Consult AB",
+  "description": "Konsultbyrå inom hållbarhetsrapportering",
+  "description_quote": "Nordic Consult AB är en konsultbyrå inom hållbarhetsrapportering.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Stockholm",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "Stockholm, Sverige",
+      "source_url": "https://nordic-consult.example/om-oss"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Nordic Consult AB är en konsultbyrå inom hållbarhetsrapportering.",
+      "source_url": "https://nordic-consult.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "A QUOTE THAT IS NOT ON THE PAGE",
+      "source_url": "https://nordic-consult.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "fail",
+      "reason": "It is a consultancy",
+      "quote": "Nordic Consult AB är en konsultbyrå inom hållbarhetsrapportering.",
+      "source_url": "https://nordic-consult.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "undecidable",
+      "reason": "Headcount not stated",
+      "quote": "",
+      "source_url": "https://nordic-consult.example/"
+    }
+  ]
+}

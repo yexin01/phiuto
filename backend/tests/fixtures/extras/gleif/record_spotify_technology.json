@@ -1,0 +1,64 @@
+{
+ "meta": {
+  "goldenCopy": {
+   "publishDate": "2026-09-28T16:00:00Z"
+  }
+ },
+ "data": {
+  "type": "lei-records",
+  "id": "549300B4X0JHWV0DTD60",
+  "attributes": {
+   "lei": "549300B4X0JHWV0DTD60",
+   "entity": {
+    "legalName": {
+     "name": "SPOTIFY TECHNOLOGY S.A.",
+     "language": "lb"
+    },
+    "otherNames": [],
+    "legalAddress": {
+     "language": "lb",
+     "addressLines": [
+      "42-44, avenue de la Gare"
+     ],
+     "mailRouting": null,
+     "city": "Luxembourg",
+     "country": "LU"
+    },
+    "registeredAt": {
+     "id": "RA000432",
+     "other": null
+    },
+    "registeredAs": "B123052",
+    "jurisdiction": "LU",
+    "category": "GENERAL",
+    "subCategory": null,
+    "legalForm": {
+     "id": "5GGB",
+     "other": null
+    },
+    "status": "ACTIVE"
+   },
+   "registration": {
+    "initialRegistrationDate": "2019-05-08T14:30:00Z",
+    "lastUpdateDate": "2023-08-02T13:59:00Z",
+    "status": "LAPSED",
+    "corroborationLevel": "FULLY_CORROBORATED"
+   }
+  },
+  "relationships": {
+   "direct-parent": {
+    "links": {
+     "reporting-exception": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60/direct-parent-reporting-exception"
+    }
+   },
+   "ultimate-parent": {
+    "links": {
+     "reporting-exception": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60/ultimate-parent-reporting-exception"
+    }
+   }
+  },
+  "links": {
+   "self": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60"
+  }
+ }
+}

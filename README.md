@@ -3,14 +3,19 @@
 Goal-driven data acquisition. You define the goal; the agents find, acquire and
 verify the data — and return it structured, with provenance.
 
-This repository holds the web frontend. A Python backend will live beside it in
-`backend/`.
+This repository holds the web frontend, and beside it in `backend/` the **lead engine** — an
+OpenAI key in, a seller's website in (documents optional), a go-to-market playbook and worked leads
+out. The two are independent: the site is static and calls nothing; the engine serves its own UI.
+It runs as a local single-key demo on loopback, or in hosted mode for external clients who bring
+their own key. [`backend/README.md`](backend/README.md) is how to run it,
+[`docs/adr/0009-local-single-key-demo-backend.md`](docs/adr/0009-local-single-key-demo-backend.md)
+and [`docs/adr/0011-hosted-bring-your-own-key-product.md`](docs/adr/0011-hosted-bring-your-own-key-product.md)
+are where it deliberately departs from `identity/12`–`14`, and why.
 
 ```
 phiuto/
 ├── frontend/      Next.js 15 (App Router) + TypeScript — the marketing site
-├── design-demo/   Claude Design handoff bundle — the visual source of truth
-├── backend/       (not yet) Python API
+├── backend/       Python — the lead engine: local demo or hosted product (see backend/README.md)
 ├── .env.example   template; copy to frontend/.env.local and fill in
 └── .gitignore
 ```
@@ -50,57 +55,95 @@ npm run lint         # eslint
 
 ## Routes
 
-| Route      | Prototype it implements  |
-| ---------- | ------------------------ |
-| `/`        | `phiuto-home.dc.html`    |
-| `/product` | `phiuto-product.dc.html` |
+| Route                        | Prototype it implements  | Listed? |
+| ---------------------------- | ------------------------ | ------- |
+| `/`                          | `phiuto-home.dc.html`    | yes     |
+| `/product`                   | `phiuto-product.dc.html` | yes     |
+| `/internal/lead-engine-demo` | —                        | **no**  |
 
 Two public pages: the home page is the pitch, the product page is the detail
 for whoever wants it. `/company`, `/investors`, `/waitlist` and `/identity`
 were removed and are permanently redirected to `/` in `next.config.ts`; their
 content is in git history if it is ever wanted back.
 
+`/internal/lead-engine-demo` is an internal preview of the Lead Engine concept.
+It is committed and prerendered like the other two and is **reachable by anyone
+who knows the URL** — `robots.txt` allows it. What keeps it unlisted is three
+things, none of them access control: a page-level `robots: {index: false,
+follow: false}`, its absence from `routes` in `src/lib/site.ts` (so
+`sitemap.ts`, which derives from that object alone, never emits it), and its
+absence from the nav and the footer. Do not link to it, and do not put anything
+on it the public site may not say.
+
 Contact is the founder's LinkedIn (`LINKEDIN_URL` in `src/lib/site.ts`) — the
-only call to action on the site, in the nav, the mobile menu, both red poster
-fields, the footer and the 404.
+only call to action on the site, in the nav, the mobile menu, the ink contact band,
+the footer and the 404.
 
 ## The design system
 
-Archivo only · `#f3f2f2` ground · `#201e1d` ink · `#ec3013` accent used as a
-poster field, never as decoration · 2px rules and 1px hairlines · zero radius ·
-flush left · numbers over adjectives.
+**The Checked Proof.** Every surface is a fact-checked galley proof: claims are
+set in type, and the checking is drawn on them in an editor's pencil. The full
+system is [`DESIGN.md`](DESIGN.md) (tokens, rules, do's and don'ts, in the
+DESIGN.md format) with a machine-readable sidecar at
+[`.impeccable/design.json`](.impeccable/design.json); product truth is
+[`PRODUCT.md`](PRODUCT.md). Read `DESIGN.md` before styling anything.
 
-The mark is `PhiutoMark` — a pixel "gather" glyph on the design's 7px grid,
-with every presentation the identity board locked: the red tile, the dark badge
-circle, and the naked ink mark. The full spec used to live at `/identity`; that
-page is gone, so `PhiutoMark` itself is now the reference. The previous stroke
-mark survives as `LogoMark`, used only on the accent poster band where a red
-tile cannot sit.
+The short version:
 
-All of it lives as tokens and interaction classes in
-[`frontend/src/app/globals.css`](frontend/src/app/globals.css), ported from
-`design-demo/phiuto-pitch-deck/project/modernist.css`. Change a value there
-rather than in a component.
+- **Two voices.** Literata sets every claim (headlines, prose, a lead as a
+  proof). Schibsted Grotesk is the checker (margin notes, interface, tables,
+  buttons). Mono only for real data. Both load through `next/font/google`.
+- **One colour, one meaning.** Pencil blue `#2152cc` means *checked against a
+  public source* and nothing else, and is never a plain button colour (primary
+  buttons are ink `#1b1b1b`). Graphite `#66665f` is inferred, red `#b8291a` is
+  could-not-verify / gap / error, the highlighter `#ffe357` is the one reason to
+  call. Paper is white; product figures sit on the pale `.board` as `.sheet`s.
+- **Sentence case, no kickers.** No uppercase eyebrow above a heading, no
+  arrow glyphs, no middle-dot captions. The one capitalised element is the
+  `.stamp`.
+- **Nearly square.** 2px radius on controls, hairline rules, almost no cards.
+- **One motion grammar.** Content never fades or slides in. The pencil marks
+  draw themselves once when their proof (`data-proof="scroll"`) scrolls into
+  view; anything that loops carries a Pause control.
+
+The logo is `PhiutoMark`: the pixel "gather" glyph on its red tile, unchanged (brand
+red `#ec3013` exists only in the logo). `Logo.tsx` keeps `LogoMark` and `Wordmark` on
+top of it.
+
+**The entrance.** On the first visit of a browser session to `/` or `/product`, pixels
+gather into the logo, the red tile floods in, "Phiuto" rises letter by letter and the
+logo flies into the nav (`components/Intro.tsx`). An inline script in `<head>`
+(`lib/intro.ts`) decides before first paint, so there is no flash; it is skipped for
+returning visitors (`sessionStorage`), deep links (`#hash`), `prefers-reduced-motion` and
+no-JS, and by click / Escape / the Skip button. `?intro=replay` plays it again. While it
+runs the page is `inert`, paused and scroll-locked; a 7s failsafe removes the overlay if
+the client never takes over.
+
+Tokens live in [`frontend/src/app/globals.css`](frontend/src/app/globals.css) and
+are mirrored in [`frontend/src/lib/tokens.ts`](frontend/src/lib/tokens.ts) for the
+three surfaces that cannot read `var()` (the canvases, the OG image, SVG
+attributes); `node tools/checks/check-token-parity.mjs` fails if the two drift.
+The pencil-mark SVG data URIs in `globals.css` and the favicon in `lib/site.ts`
+are a third copy of three colours; change them together.
 
 Pages are server components. Motion is isolated into a few client components:
 
-| Component            | What it does                                                       |
-| -------------------- | ------------------------------------------------------------------ |
-| `RevealController`   | staged scroll reveals for every `[data-reveal]` element, site-wide  |
-| `Nav`                | read-progress rule, scroll shadow, full-screen menu under 1024px    |
-| `PlanModeDemo`       | the hero's looping goal → plan → run → re-plan → deliver sequence   |
-| `ResultStats`        | the four headline numbers, counted up on first view                 |
-| `OutputViews`        | the same dataset as a pipeline, as an export, as a gap report       |
-| `LeadInspector`      | one lead opened up — evidence, provenance, confidence               |
-| `SourceGraph`        | the live source-intelligence graph — 130 nodes, six crawling agents |
+| Component            | What it does                                                        |
+| -------------------- | ------------------------------------------------------------------- |
+| `RevealController`   | draws the pencil marks of every `data-proof="scroll"` proof in view  |
+| `Nav`                | scroll hairline, full-screen menu under 1024px                       |
+| `PlanModeDemo`       | goal → plan → approval stamp → run; pausable                         |
+| `OutputViews`        | the same dataset as a pipeline, an export, a gap report; arrow-key tabs |
+| `LeadInspector`      | one lead opened up, set as a checked galley                          |
+| `SystemArchitecture` | the checking desk: two runs traced down the rows; pausable           |
+| `SourceGraph`        | the source-intelligence graph, 130 nodes, six agents; pausable       |
+| `ProcessFlow`        | the three steps as a pixel stream: brief, approval gate, checks; pausable |
+| `Intro`              | the once-per-session entrance (see above)                            |
 
-Under `prefers-reduced-motion: reduce` all of them settle straight to their end
-state, with one deliberate exception: `SourceGraph` slows its crawling agents to
-35% rather than freezing, because a graph stopped dead reads as broken rather
-than as still. `SourcesMarquee` (not a table entry — it has no state) swaps its
-scrolling track for the static list; the track's `display` lives in
-`.marquee-track` in `globals.css`, not inline, because an inline value would
-outrank the media query and render both copies at once.
+`components/Proof.tsx` holds the primitives (`Mark`, `Claim`, `SideNote`,
+`Endnotes`, `Galley`, `Stamp`, `Tick`). Under `prefers-reduced-motion: reduce`
+every proof renders fully drawn and every figure settles to its end state; the
+`SourceGraph` and the desk keep a settled frame rather than an empty one.
 
 ## Responsive behaviour
 
@@ -125,11 +168,10 @@ section:
   description.
 
 Hover styling sits behind `@media (hover: hover) and (pointer: fine)` so it does
-not stick to the last-tapped element on a touchscreen, and `.btn` gets a 44px
-minimum height under `pointer: coarse`.
+not stick to the last-tapped element on a touchscreen, and `.btn`, `.chip`, `.tab` and the
+nav CTA get a 44px minimum height under `pointer: coarse`.
 
-Known limit: below 320px (a Galaxy Fold cover screen) the hero heading still
-pushes about 20px past the viewport. 320px is the supported floor.
+320px is the supported floor.
 
 ## Error pages
 
@@ -143,20 +185,23 @@ pushes about 20px past the viewport. 320px is the supported floor.
 
 - `header` / `main` / `footer` landmarks and a skip link to `#main`.
 - The mobile menu is a `role="dialog" aria-modal="true"` with a focus trap;
-  Escape closes it and returns focus to the burger.
-- The results table is a CSS grid, so it carries `table` / `row` /
-  `columnheader` / `cell` roles explicitly — otherwise the headers are not
-  associated with their cells.
-- All three output panels stay mounted (inactive ones `hidden`) so each tab's
-  `aria-controls` points at an element that exists.
+  Escape closes it and returns focus to the menu button.
+- The output panels are a real `tablist` with roving focus and arrow keys, and
+  all three stay mounted (inactive ones `hidden`) so each tab's `aria-controls`
+  points at an element that exists.
+- Margin notes are `aria-hidden` and the same notes are read as an ordered list
+  of endnotes, so a screen reader gets them in reading order.
+- Anything that loops (`PlanModeDemo`, `SystemArchitecture`, `SourceGraph`) has
+  a visible Pause / Play control (WCAG 2.2.2) and pauses offscreen and in a
+  hidden tab. Under `prefers-reduced-motion` nothing loops.
 - Horizontally scrollable regions are tab stops, so `[data-scroll-x]` gives them
   a visible focus ring.
 
-**Known, and a design decision rather than a bug:** the brand palette does not
-meet WCAG AA for normal-size text. White on the `#ec3013` accent measures
-3.76:1, and the muted greys run down to 2.10:1 — both inherited verbatim from
-the design prototypes. Large text still clears the 3:1 bar. Fixing it means
-changing the brand colours, so it is left as-is deliberately.
+**Contrast.** Body text is AA everywhere: ink 17.2:1, secondary ink 9.6:1,
+graphite 5.8:1, pencil 6.7:1, red 6.2:1 on paper. Ink at partial alpha is for
+rules and fills, never for text. A mark that must be seen but is not a verdict
+(an unvisited source, a path taken) is ink at half strength (3.3:1); non-photo
+blue is the board's grid only.
 
 ## Deploying to Vercel
 
@@ -171,25 +216,36 @@ The build is fully static — all 9 routes prerender, plus `robots.txt` and
 sitemap are correct on Vercel with no configuration. Once a custom domain is
 attached, set `NEXT_PUBLIC_SITE_URL` to it.
 
-Security headers (`nosniff`, `Referrer-Policy`, `X-Frame-Options`,
-`Permissions-Policy`, HSTS) are set in `next.config.ts`. A strict
-Content-Security-Policy is deliberately absent — the reveal bootstrap is an
-inline script, so a real CSP needs per-request nonces, which would make every
-page dynamic and give up static prerendering.
+Security headers (a Content-Security-Policy, `Cross-Origin-Opener-Policy`,
+`nosniff`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, HSTS)
+are set in `next.config.ts`. The CSP loads scripts, styles, fonts and images
+only from the site, and lets a page connect only to the site and the scout's
+engine (`NEXT_PUBLIC_ENGINE_URL`). It still allows inline scripts: Next inlines
+its RSC payload, and a nonce policy would make every page dynamic and give up
+static prerendering.
 
 ## Working from the design
 
-`design-demo/` is the exported Claude Design bundle. The `.dc.html` files are
-prototypes, not production code: they run on a small client runtime
-(`support.js`) that compiles `style-hover` attributes into pseudo-class rules
-and `<sc-if>` / `<sc-for>` into control flow. Read them for the *visual*
-contract — px values, colours, copy — and implement in React. They are reference
-material; nothing in `frontend/` imports from them.
+**The design bundle is not in this repository, and no longer sets the look:
+`DESIGN.md` does.** It is the exported Claude
+Design handoff (`phiuto-home.dc.html`, `phiuto-product.dc.html`, the pitch
+deck's `modernist.css`), it has never been tracked in git and it is not present
+in a clone — ask the founder for it. Earlier versions of this README listed a
+`design-demo/` directory at the repository root and called it "the visual source
+of truth"; no such directory exists here.
+
+What the bundle holds, when you have it: the `.dc.html` files are prototypes,
+not production code — they run on a small client runtime (`support.js`) that
+compiles `style-hover` attributes into pseudo-class rules and `<sc-if>` /
+`<sc-for>` into control flow. Read them for the *visual* contract — px values,
+colours, copy — and implement in React. Nothing in `frontend/` imports from
+them, which is why the site builds without them.
 
 ## What is committed and what is not
 
-Committed: application source, configuration, the design bundle, this README, and
-the shared agent harness under `.claude/`.
+Committed: application source, configuration, this README, and the shared agent
+harness under `.claude/`. **Not** the design bundle — it has never been in this
+repository (see "Working from the design").
 
 Never committed (see [`.gitignore`](.gitignore)): `.env` files and any real
 credentials, `node_modules/`, `.next/` and other build output, Python virtualenvs

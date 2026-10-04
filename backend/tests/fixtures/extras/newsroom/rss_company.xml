@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	>
+<!-- Synthetic RSS 2.0 feed on the company's own site, in the shape a WordPress feed was served live on
+     2026-09-29 (dc:creator per item, content:encoded, guid isPermaLink="false"). Every person-shaped value is
+     the placeholder "Anna Exempel" / person@example.com, which the leak tests hunt for. -->
+<channel>
+	<title>Acme Nordic AB</title>
+	<atom:link href="https://acme-nordic.example/feed/" rel="self" type="application/rss+xml" />
+	<link>https://acme-nordic.example/nyheter/</link>
+	<description>Nyheter från Acme Nordic</description>
+	<managingEditor>person@example.com (Anna Exempel)</managingEditor>
+	<webMaster>person@example.com (Anna Exempel)</webMaster>
+	<item>
+		<title>Acme Nordic inleder samarbete med Fjordverk</title>
+		<link>https://acme-nordic.example/nyheter/acme-nordic-inleder-samarbete-med-fjordverk/?utm_source=rss&amp;utm_medium=rss&amp;id=7</link>
+		<dc:creator><![CDATA[Anna Exempel]]></dc:creator>
+		<pubDate>Thu, 10 Sep 2026 08:00:00 +0200</pubDate>
+		<category><![CDATA[Press]]></category>
+		<guid isPermaLink="false">https://acme-nordic.example/?p=101</guid>
+		<description><![CDATA[Anna Exempel, vd, berättar om samarbetet. Kontakt: person@example.com, +46 70 000 00 00]]></description>
+		<content:encoded><![CDATA[<p>Anna Exempel säger att samarbetet är viktigt.</p>]]></content:encoded>
+	</item>
+	<item>
+		<title>Acme Nordic öppnar kontor i Oslo</title>
+		<link>https://acme-nordic.example/nyheter/acme-nordic-oppnar-kontor-i-oslo/</link>
+		<dc:creator><![CDATA[Anna Exempel]]></dc:creator>
+		<pubDate>Sat, 22 Aug 2026 09:30:00 +0200</pubDate>
+		<author>person@example.com (Anna Exempel)</author>
+		<description><![CDATA[Kontoret leds av Anna Exempel.]]></description>
+	</item>
+	<item>
+		<title>Anna Exempel utsedd till ny vd för Acme Nordic</title>
+		<link>https://acme-nordic.example/nyheter/anna-exempel-utsedd-till-ny-vd/</link>
+		<dc:creator><![CDATA[Anna Exempel]]></dc:creator>
+		<pubDate>Tue, 01 Sep 2026 07:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title><![CDATA[Acme Nordic lanserar ny plattform för kvalitetsdata]]></title>
+		<link>https://acme-nordic.example/nyheter/ny-plattform/</link>
+		<pubDate>Wed, 01 Jul 2026 10:00:00 GMT</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic tar in 40 miljoner kronor i ny finansiering</title>
+		<link>https://acme-nordic.example/nyheter/finansiering/</link>
+		<pubDate>Mon, 15 Jun 2026 06:00:00 +0000</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic tecknar ramavtal med Region Exempelstad</title>
+		<link>https://acme-nordic.example/nyheter/ramavtal/</link>
+		<pubDate>Wed, 20 May 2026 12:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title>Sommarhälsning från oss alla</title>
+		<link>https://acme-nordic.example/nyheter/sommarhalsning/</link>
+		<pubDate>Sat, 20 Jun 2026 12:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic på mässan i höst</title>
+		<link>https://acme-nordic.example/nyheter/massan/</link>
+	</item>
+	<item>
+		<title>Acme Nordic firar tio år</title>
+		<link>https://acme-nordic.example/nyheter/tio-ar/</link>
+		<pubDate>Fri, 01 Jan 2027 12:00:00 +0100</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic expanderar till Tyskland</title>
+		<link>https://acme-nordic.example/nyheter/tyskland/</link>
+		<pubDate>Tue, 10 Jan 2023 12:00:00 +0100</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic inleder samarbete med Fjordverk</title>
+		<link>https://acme-nordic.example/nyheter/acme-nordic-inleder-samarbete-med-fjordverk/?utm_source=rss&amp;utm_medium=rss&amp;id=7</link>
+		<pubDate>Thu, 10 Sep 2026 08:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic samarbetar med en ny aktör</title>
+		<link>https://evil.example/phish</link>
+		<pubDate>Thu, 10 Sep 2026 08:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title>Acme Nordic lanserar en app</title>
+		<link>javascript:alert(document.cookie)</link>
+		<pubDate>Thu, 10 Sep 2026 08:00:00 +0200</pubDate>
+	</item>
+	<item>
+		<title>Anna Exempel om framtiden</title>
+		<link>https://acme-nordic.example/author/anna-exempel/</link>
+		<pubDate>Thu, 10 Sep 2026 08:00:00 +0200</pubDate>
+	</item>
+</channel>
+</rss>

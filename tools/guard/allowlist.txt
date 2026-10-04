@@ -13,6 +13,9 @@
 .github/workflows/ci.yml
 .github/workflows/audit.yml
 .github/dependabot.yml
+docs/security/staged-hardstop/.github/dependabot.yml
+docs/security/staged-hardstop/.github/workflows/audit.yml
+docs/security/staged-hardstop/.github/workflows/ci.yml
 .githooks/pre-commit
 .githooks/pre-merge-commit
 .githooks/pre-push

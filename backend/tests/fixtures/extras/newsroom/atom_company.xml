@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic Atom 1.0 feed (RFC 4287 shape; not verified against a live company feed). The author block and the
+     entry content carry the placeholder person, which must never leave the module. -->
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://blog.acme-nordic.example/">
+  <title>Acme Nordic – blogg</title>
+  <link rel="self" type="application/atom+xml" href="https://blog.acme-nordic.example/atom.xml"/>
+  <link rel="alternate" type="text/html" href="https://blog.acme-nordic.example/"/>
+  <id>tag:acme-nordic.example,2026:blog</id>
+  <updated>2026-09-12T10:00:00Z</updated>
+  <author>
+    <name>Anna Exempel</name>
+    <email>person@example.com</email>
+    <uri>https://acme-nordic.example/author/anna-exempel/</uri>
+  </author>
+  <entry>
+    <title type="html">&lt;b&gt;Acme Nordic&lt;/b&gt; och Fjordverk inleder partnerskap</title>
+    <link rel="alternate" type="text/html" href="https://blog.acme-nordic.example/2026/09/partnerskap"/>
+    <link rel="enclosure" href="https://cdn.thirdparty.example/image.jpg"/>
+    <id>tag:acme-nordic.example,2026:1</id>
+    <published>2026-09-12T08:00:00+02:00</published>
+    <updated>2026-09-12T10:00:00+02:00</updated>
+    <author><name>Anna Exempel</name><email>person@example.com</email></author>
+    <summary>Anna Exempel berättar om partnerskapet.</summary>
+    <content type="html">&lt;p&gt;Anna Exempel, person@example.com&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">Acme Nordic unveils <em>Quality Cloud</em></div></title>
+    <link href="2026/08/quality-cloud"/>
+    <id>tag:acme-nordic.example,2026:2</id>
+    <updated>2026-08-03T09:15:00Z</updated>
+  </entry>
+  <entry>
+    <title>Acme Nordic wins framework agreement with the national grid operator</title>
+    <link rel="alternate" href="https://blog.acme-nordic.example/2026/07/framework"/>
+    <id>tag:acme-nordic.example,2026:3</id>
+    <published>2026-07-14</published>
+  </entry>
+</feed>

@@ -45,7 +45,7 @@ Every check in an agent file carries one line naming the exact command or observ
 it, so a reader can re-run it without reconstructing the agent's reasoning:
 
 ```
-Verify by: grep -o -F '.marquee-track' .next/static/css/*.css | wc -l        # 0 ⇒ swallowed
+Verify by: grep -o -F '.mk-check' .next/static/css/*.css | wc -l        # 0 ⇒ swallowed
 Verify by: header.getBoundingClientRect().top after scrollTo(0,1200) — must be 0 with scrollY > 100
 ```
 
@@ -61,9 +61,9 @@ Carry the line into any finding tagged `unconfirmed`, so the user can close it i
   you, the finding was a guess — retier it.
 - Do not use a green build as the observation for something a build cannot see. That blindness is
   the reason these agents exist at all.
-- Do not report an accepted baseline as a finding. Each agent lists its own (the ~13px `/product`
-  overflow at 320px, the sub-320px hero, the brand palette's contrast); they are this repo's
-  standing false-🛑 generators.
+- Do not report an accepted baseline as a finding. Each agent lists its own (today only the sub-320px
+  layout; the old 320px `/product` overflow and the palette-contrast exemption are gone, so a
+  regression in either is a real finding).
 - Do not delete a blocker-shaped suspicion you could not confirm. Demote it and hand over the command.
 - Do not tag something `unconfirmed` to dodge work when the command is one Bash call away. Run it.
 

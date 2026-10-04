@@ -1,316 +1,638 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { ACCENT, ACCENT_DEEP, BG, INK, SURFACE, ink } from "@/lib/tokens";
+import { Tick } from "@/components/Proof";
+import { CUT, GRAPHITE, INK, INK_2, ink } from "@/lib/tokens";
 
-const DEEP = ACCENT_DEEP;
-const MONO = "var(--font-mono)";
+/**
+ * Plan mode, set as a proof.
+ *
+ * One sheet, read top to bottom: the goal the scout read from the seller's
+ * website, in set type, the plan it builds (each line confirmed with a drawn
+ * tick), then the run. A public run has no client budget and no approval
+ * step: it runs on public sources only, inside the operator's limits.
+ *
+ * The sheet never changes height. Every region reserves the room its
+ * fullest state needs (a hidden copy in the same grid cell), and the parts
+ * that have not happened yet are hidden rather than removed, so the page
+ * never jumps while the run plays.
+ *
+ * The server renders the settled end of a run, so the sheet is complete
+ * without JavaScript and under reduced motion. The script starts only when
+ * the sheet approaches the viewport, and pauses offscreen and in a hidden
+ * tab. Each 40ms tick touches a ref; React only hears about a change the
+ * reader can see, and only the part of the sheet that shows it re-renders.
+ *
+ * Place it on a `.board`. Do not put it inside a `data-proof` container: it
+ * sets `data-proof="play"` on itself once a run is live, so the marks draw
+ * as they are made.
+ */
 
 type Phase =
   | "typing"
   | "planning"
-  | "budget"
-  | "budgetPicked"
-  | "approval"
-  | "approved"
   | "executing"
   | "evaluating"
   | "replan"
   | "verifying"
   | "done";
 
-type LogLine = { a: string; m: string; g: string; gc: string };
-type Step = { d: number; ph?: Phase; cov?: number; attempt?: number; log?: LogLine };
+type LogLine = { actor: string; text: string; mark?: "check" | "cut" };
 
-/** The goal, in the seller's own words. Cycles once a run completes. */
+/** `d` is the dwell in 40ms ticks. The other fields change what the sheet shows. */
+type Step = {
+  d: number;
+  ph?: Phase;
+  plan?: number;
+  cov?: number;
+  attempt?: number;
+  log?: LogLine;
+};
+
+/** The goal, as the scout set it from the seller's website. Cycles once a run completes. */
 const GOALS = [
-  "Find 50 Swedish companies in CSRD scope and, at each, the person who owns sustainability reporting — with evidence, one buying signal, none of my current customers.",
-  "Find 50 Swedish manufacturers hiring a maintenance lead, and the person who owns maintenance spend at each.",
-  "Find 50 Nordic SaaS companies that raised this year, and whoever owns the sales stack there.",
+  "Find 50 Swedish companies in CSRD scope and, at each, the role that owns sustainability reporting — with evidence, one buying signal, none of your current customers.",
+  "Find 50 Swedish manufacturers hiring a maintenance lead, and the role that owns maintenance spend at each.",
+  "Find 50 Nordic SaaS companies that raised this year, and the role that owns the sales stack there.",
+];
+
+/** The plan the scout builds from the goal. */
+const PLAN: { label: string; value: string }[] = [
+  { label: "Criteria", value: "6 testable: company fit, one dated signal, your exclusions" },
+  { label: "Sources", value: "Bolagsverket, company websites, press, filings, job posts" },
+  { label: "Expected yield", value: "Estimated 38–46 of 50" },
 ];
 
 /**
- * One full run of Plan Mode: the goal is interviewed into testable criteria, a
- * budget ceiling is set and the plan approved before anything is spent, a swarm
- * executes, the evaluator refuses the first attempt, and the re-plan closes the
- * gap inside the same €0 ceiling — ending on an honest account of what it could
- * not complete.
- *
- * `d` is the dwell in 40ms ticks.
+ * One full run: the goal is compiled into testable criteria and a plan, the
+ * swarm executes on public sources only, the evaluator refuses the first
+ * attempt, and the re-plan closes the gap inside the same €0 ceiling, ending
+ * on an honest account of what it could not complete.
  */
 const SCRIPT: Step[] = [
   { d: 8, ph: "planning" },
-  {
-    d: 16,
-    log: {
-      a: "Scout",
-      m: "“mid-sized” — by headcount, or actually in CSRD scope? Which competitors do you lose to?",
-      g: "?",
-      gc: DEEP,
-    },
-  },
-  {
-    d: 14,
-    log: {
-      a: "Criteria",
-      m: "6 testable criteria — company fit · named decision-maker · dated role · one signal",
-      g: "✓",
-      gc: INK,
-    },
-  },
-  {
-    d: 14,
-    log: {
-      a: "Sources",
-      m: "Bolagsverket · company websites · press · filings · job posts",
-      g: "✓",
-      gc: INK,
-    },
-  },
-  { d: 24, ph: "budget" },
-  {
-    d: 18,
-    ph: "budgetPicked",
-    log: {
-      a: "Budget",
-      m: "ceiling set to €0 — public sources only, enforced in code",
-      g: "✓",
-      gc: ACCENT,
-    },
-  },
-  { d: 24, ph: "approval" },
-  { d: 14, ph: "approved" },
-  {
-    d: 12,
-    ph: "executing",
-    log: { a: "Orchestrator", m: "plan dispatched to the scouting swarm", g: "✓", gc: ACCENT },
-  },
+  { d: 14, plan: 1 },
+  { d: 14, plan: 2 },
+  // The finished plan holds a moment before the run starts.
+  { d: 40, plan: 3 },
+  { d: 12, ph: "executing", log: { actor: "Orchestrator", text: "Plan dispatched to the scouting swarm." } },
   {
     d: 17,
     cov: 34,
-    log: {
-      a: "Universe",
-      m: "Bolagsverket — 412 companies match the hard filters, 6 of yours excluded",
-      g: "…",
-      gc: ACCENT,
-    },
+    log: { actor: "Universe", text: "Bolagsverket: 412 companies match the hard filters, 6 of yours excluded." },
   },
   {
     d: 17,
     cov: 48,
-    log: {
-      a: "People",
-      m: "team, management and press pages — 63 named candidates",
-      g: "…",
-      gc: ACCENT,
-    },
+    log: { actor: "Fit", text: "Company websites and filings: 63 tested against your criteria." },
   },
   {
     d: 17,
     cov: 58,
-    log: { a: "Entity", m: "person → role → company, each link dated and sourced", g: "✓", gc: INK },
+    log: { actor: "Entity", text: "Each company resolved to one record by org.nr, every claim dated and sourced.", mark: "check" },
   },
   {
     d: 19,
     cov: 68,
-    log: {
-      a: "Confirm",
-      m: "public profiles read within terms — to confirm a role, never to discover one",
-      g: "…",
-      gc: ACCENT,
-    },
+    log: { actor: "Confirm", text: "Company pages only. No team page is read for names, no personal profile is opened." },
   },
   {
-    d: 30,
+    d: 32,
     ph: "evaluating",
     log: {
-      a: "Evaluator",
-      m: "34 of 50 qualifying — signals thin, 16 without a named person — not satisfied",
-      g: "!",
-      gc: DEEP,
+      actor: "Evaluator",
+      text: "34 of 50 qualifying, 16 without a dated signal. Not satisfied.",
+      mark: "cut",
     },
   },
   {
     d: 26,
     ph: "replan",
     attempt: 2,
-    log: {
-      a: "Re-plan",
-      m: "attempt 2, inside the €0 ceiling — add filings, job posts and news; no paid sources",
-      g: "↺",
-      gc: ACCENT,
-    },
+    log: { actor: "Re-plan", text: "Attempt 2, inside the €0 ceiling: add filings, job posts and news. No paid sources." },
   },
   {
     d: 18,
     ph: "executing",
     cov: 82,
-    log: {
-      a: "Acquisition",
-      m: "annual reports + job posts — 7 more people, 22 buying signals",
-      g: "…",
-      gc: ACCENT,
-    },
+    log: { actor: "Acquisition", text: "Annual reports and job posts: 7 more companies, 22 buying signals." },
   },
   {
     d: 20,
     ph: "verifying",
-    log: {
-      a: "Verification",
-      m: "every current role corroborated from a second, independent source",
-      g: "✓",
-      gc: INK,
-    },
+    log: { actor: "Verification", text: "Every signal corroborated from a second, independent source.", mark: "check" },
   },
   {
     d: 28,
     ph: "done",
     log: {
-      a: "Evaluator",
-      m: "41 of 50 at €0 — 9 fit the company but no person is public. Closing them: ~€120. Your call.",
-      g: "✓",
-      gc: ACCENT,
+      actor: "Evaluator",
+      text: "41 of 50 at €0. 9 could not be tested from public pages. Closing them: a longer search. Your call.",
     },
   },
   { d: 180 },
 ];
 
-/** Which of the five header pips are lit. */
-const STAGE_INDEX: Record<Phase, number> = {
+const LAST = SCRIPT.length - 1;
+
+/** What the sheet shows once step `i` has been applied. */
+type Derived = { phase: Phase; plan: number; logs: number; cov: number; attempt: number };
+
+const BEFORE: Derived = { phase: "typing", plan: 0, logs: 0, cov: 0, attempt: 1 };
+
+const AT: Derived[] = SCRIPT.reduce<Derived[]>((acc, st) => {
+  const p = acc.length ? acc[acc.length - 1] : BEFORE;
+  acc.push({
+    phase: st.ph ?? p.phase,
+    plan: st.plan ?? p.plan,
+    logs: p.logs + (st.log ? 1 : 0),
+    cov: st.cov ?? p.cov,
+    attempt: st.attempt ?? p.attempt,
+  });
+  return acc;
+}, []);
+
+const LOG: LogLine[] = SCRIPT.flatMap((s) => (s.log ? [s.log] : []));
+
+/** The run lines the window shows three at a time; the last line is the report, not the window. */
+const WINDOW = 3;
+/** The three longest window lines, laid out invisibly so the window keeps its height at any width. */
+const LOG_SIZER = LOG.slice(0, -1)
+  .sort((a, b) => b.text.length - a.text.length)
+  .slice(0, WINDOW);
+
+/** Coarse order of the phases, for "has the sheet reached this part yet". */
+const ORDER: Record<Phase, number> = {
   typing: 0,
   planning: 1,
-  budget: 2,
-  budgetPicked: 2,
-  approval: 2,
-  approved: 2,
-  executing: 3,
-  evaluating: 3,
-  replan: 3,
-  verifying: 3,
-  done: 4,
+  executing: 2,
+  evaluating: 2,
+  replan: 2,
+  verifying: 2,
+  done: 3,
 };
 
-type State = {
-  phase: Phase;
-  gi: number;
-  chars: number;
-  si: number;
-  wait: number;
-  log: LogLine[];
-  cov: number;
-  covT: number;
-  cost: number;
-  attempt: number;
+const STATUS: Record<Phase, string> = {
+  typing: "Not started",
+  planning: "Not started",
+  executing: "Running",
+  evaluating: "Evaluating",
+  replan: "Re-planning",
+  verifying: "Verifying",
+  done: "Delivered, gap reported",
 };
 
-const INITIAL: State = {
-  phase: "typing",
-  gi: 0,
-  chars: 0,
-  si: -1,
-  wait: 0,
-  log: [],
-  cov: 0,
-  covT: 0,
-  cost: 0,
-  attempt: 1,
-};
-
-/** The end state, shown when the visitor has asked for reduced motion. */
-const RESTING: State = {
-  ...INITIAL,
-  phase: "done",
-  chars: GOALS[0].length,
-  si: SCRIPT.length - 1,
-  log: SCRIPT.flatMap((s) => (s.log ? [s.log] : [])),
-  cov: 82,
-  covT: 82,
-  attempt: 2,
-};
-
-function applyStep(s: State, i: number): State {
-  const st = SCRIPT[i];
-  return {
-    ...s,
-    si: i,
-    wait: 0,
-    ...(st.ph ? { phase: st.ph } : null),
-    ...(st.cov != null ? { covT: st.cov } : null),
-    ...(st.attempt != null ? { attempt: st.attempt } : null),
-    ...(st.log ? { log: s.log.concat([st.log]) } : null),
-  };
-}
-
-function tick(s: State): State {
-  if (s.phase === "typing") {
-    const goal = GOALS[s.gi];
-    if (s.chars < goal.length) return { ...s, chars: s.chars + 2 };
-    return applyStep(s, 0);
-  }
-  const cov = s.cov < s.covT ? Math.min(s.covT, s.cov + 2) : s.cov;
-  if (s.wait + 1 >= SCRIPT[s.si].d) {
-    if (s.si + 1 < SCRIPT.length) return applyStep({ ...s, cov }, s.si + 1);
-    return { ...INITIAL, gi: (s.gi + 1) % GOALS.length };
-  }
-  return { ...s, cov, wait: s.wait + 1 };
-}
-
-const CAPS: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 800,
-  letterSpacing: "0.14em",
-  textTransform: "uppercase",
-};
-
-const CHIP: React.CSSProperties = {
-  border: `1px solid ${ink(0.4)}`,
-  padding: "8px 14px",
-  fontFamily: MONO,
-  fontSize: 13,
-  fontWeight: 700,
-};
-
-const ROW: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  flexWrap: "wrap",
-};
-
-const BUDGET_LABEL: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 800,
-  letterSpacing: "0.1em",
-  textTransform: "uppercase",
-  color: ink(0.55),
-};
-
-/** The three artefacts a finished run hands back. */
-const DELIVERABLES: { title: string; body: string; accent?: boolean }[] = [
-  { title: "Pipeline", body: "41 leads + opener drafts" },
-  { title: "Export sheet", body: "CSV · JSON · CRM push" },
-  { title: "Gap report", body: "9 company-only · ~€120 to close", accent: true },
+/** The three things a finished run hands back. */
+const DELIVERED: { label: string; body: string; gap?: true }[] = [
+  { label: "Pipeline", body: "41 companies with the role to reach" },
+  { label: "Export sheet", body: "CSV, JSON and an HTML report" },
+  { label: "Gap report", body: "9 that could not be tested, and why", gap: true },
 ];
 
+/** The visible state. Everything else is derived from `si`. */
+type Snap = { gi: number; chars: number; si: number; cov: number };
+
+/** The settled end of a run: what the server renders and what reduced motion keeps. */
+const RESTING: Snap = { gi: 0, chars: GOALS[0].length, si: LAST, cov: AT[LAST].cov };
+
+const fresh = (gi: number): Snap => ({ gi, chars: 0, si: -1, cov: 0 });
+
+/* ── styles ──────────────────────────────────────────────────────────────── */
+
+const PAD = "clamp(18px, 3.2vw, 32px)";
+/** Every key on the sheet (plan labels, the scout, run actors, deliverables) hangs in one column. */
+const KEY: CSSProperties = { flex: "0 0 118px" };
+const KEY_GAP = 16;
+const HAIR = `1px solid ${ink(0.12)}`;
+/** Children of a stacking grid all take its one cell; the cell is as tall as the tallest. */
+const CELL: CSSProperties = { gridArea: "1 / 1" };
+const shown = (on: boolean): CSSProperties => ({ visibility: on ? "visible" : "hidden" });
+
+/* ── parts ───────────────────────────────────────────────────────────────── */
+
+/** A section of the sheet: its place in the sequence, then its name. Ink once the run has reached it. */
+function Label({ n, reached, children }: { n: number; reached: boolean; children: ReactNode }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        fontSize: "var(--text-micro)",
+        fontWeight: 650,
+        lineHeight: 1.3,
+        color: reached ? INK : GRAPHITE,
+        transition: "color 220ms ease",
+      }}
+    >
+      <span style={{ minWidth: "1.6em", color: GRAPHITE, fontVariantNumeric: "tabular-nums" }}>{n}</span>
+      {children}
+    </div>
+  );
+}
+
+function Caret() {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: "inline-block",
+        width: 1.5,
+        height: "1.05em",
+        marginLeft: 1,
+        verticalAlign: "-0.17em",
+        background: INK,
+        animation: "phiuto-caret 1s step-end infinite",
+      }}
+    />
+  );
+}
+
+const GoalPart = memo(function GoalPart({
+  gi,
+  chars,
+  typing,
+}: {
+  gi: number;
+  chars: number;
+  typing: boolean;
+}) {
+  return (
+    <div style={{ padding: `24px ${PAD} 0` }}>
+      <Label n={1} reached>
+        The goal, read from your website
+      </Label>
+      {/* The goal is set, not typed into a box: Literata, a hanging open quote, and room kept for the longest goal. */}
+      <p
+        style={{
+          display: "grid",
+          margin: "10px 0 0",
+          fontFamily: "var(--font-serif)",
+          fontSize: "clamp(17px, 1.45vw, 20px)",
+          fontWeight: 440,
+          lineHeight: 1.48,
+          letterSpacing: "-0.004em",
+          textIndent: "-0.42em",
+          color: INK,
+        }}
+      >
+        {GOALS.map((g) => (
+          <span key={g} aria-hidden="true" style={{ ...CELL, visibility: "hidden" }}>
+            “{g}”
+          </span>
+        ))}
+        <span style={CELL}>
+          “{GOALS[gi].slice(0, chars)}
+          {typing ? <Caret /> : "”"}
+        </span>
+      </p>
+    </div>
+  );
+});
+
+/** A line of the plan: printed label, the scout's value, and the checker's tick once it is confirmed. */
+function PlanRow({
+  label,
+  filled,
+  confirmed,
+  children,
+}: {
+  label: string;
+  filled: boolean;
+  confirmed: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr) 18px",
+        columnGap: 12,
+        alignItems: "start",
+        padding: "10px 0",
+        borderBottom: HAIR,
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: `2px ${KEY_GAP}px` }}>
+        <span
+          style={{
+            ...KEY,
+            fontSize: 14,
+            fontWeight: 550,
+            lineHeight: 1.45,
+            color: filled ? INK : GRAPHITE,
+            transition: "color 220ms ease",
+          }}
+        >
+          {label}
+        </span>
+        <span
+          className={filled ? "mk-note" : undefined}
+          style={{
+            flex: "1 1 15em",
+            minWidth: 0,
+            fontSize: 14.5,
+            lineHeight: 1.45,
+            color: INK,
+            ...shown(filled),
+          }}
+        >
+          {children}
+        </span>
+      </div>
+      <span style={{ display: "block", width: 18, height: 18, paddingTop: 2 }}>
+        {confirmed ? <Tick size={16} kind="ink" delay={340} label="Confirmed" /> : null}
+      </span>
+    </li>
+  );
+}
+
+const PlanPart = memo(function PlanPart({ count, reached }: { count: number; reached: boolean }) {
+  return (
+    <div style={{ padding: `28px ${PAD} 0` }}>
+      <Label n={2} reached={reached}>
+        The scout’s plan
+      </Label>
+      <ul style={{ listStyle: "none", margin: "10px 0 0", padding: 0, borderTop: `1px solid ${ink(0.28)}` }}>
+        {PLAN.map((row, i) => (
+          <PlanRow key={row.label} label={row.label} filled={i < count} confirmed={i < count}>
+            {row.value}
+          </PlanRow>
+        ))}
+      </ul>
+    </div>
+  );
+});
+
+function LogRow({ line, live, sizer }: { line: LogLine; live?: boolean; sizer?: boolean }) {
+  return (
+    <div
+      className={live ? "mk-note" : undefined}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr) 16px",
+        columnGap: 12,
+        alignItems: "start",
+        fontSize: 14,
+        lineHeight: 1.45,
+      }}
+    >
+      <span style={{ display: "flex", flexWrap: "wrap", columnGap: KEY_GAP }}>
+        <span style={{ ...KEY, fontWeight: 650, color: line.mark === "cut" ? CUT : INK }}>
+          {line.actor}
+        </span>
+        <span style={{ flex: "1 1 15em", minWidth: 0, color: INK_2 }}>{line.text}</span>
+      </span>
+      <span style={{ display: "block", width: 16, height: 16, paddingTop: 2 }}>
+        {line.mark && !sizer ? (
+          <Tick
+            size={15}
+            kind={line.mark}
+            delay={360}
+            label={line.mark === "cut" ? "Not satisfied" : "Checked"}
+          />
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+function Report() {
+  const verdict = LOG[LOG.length - 1];
+  return (
+    <>
+      <p
+        style={{
+          margin: 0,
+          fontFamily: "var(--font-serif)",
+          fontSize: "clamp(16.5px, 1.3vw, 17.5px)",
+          fontWeight: 450,
+          lineHeight: 1.45,
+          color: INK,
+        }}
+      >
+        {verdict.text}
+      </p>
+      <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0 }}>
+        {DELIVERED.map((d, i) => (
+          <li
+            key={d.label}
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              columnGap: KEY_GAP,
+              padding: "7px 0",
+              borderTop: `1px solid ${ink(i === 0 ? 0.28 : 0.12)}`,
+              fontSize: 14,
+              lineHeight: 1.45,
+            }}
+          >
+            <span style={{ ...KEY, fontWeight: 650, color: d.gap ? CUT : INK }}>{d.label}</span>
+            <span style={{ flex: "1 1 14em", minWidth: 0, color: INK_2 }}>{d.body}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** Coverage against the goal: a thin ink rule filling left to right, and the figure beside it. */
+function Coverage({ cov }: { cov: number }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: `6px ${KEY_GAP}px`, marginTop: 22 }}>
+      <span style={{ ...KEY, fontSize: "var(--text-note)", color: INK_2 }}>Coverage</span>
+      {/* Bar and figure travel together: on a narrow sheet they wrap under the label as one. */}
+      <span style={{ flex: "1 1 180px", display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+        <span
+          aria-hidden="true"
+          style={{ position: "relative", flex: 1, height: 3, background: ink(0.12), overflow: "hidden" }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: INK,
+              transform: `scaleX(${cov / 100})`,
+              transformOrigin: "left",
+              transition: "transform 240ms linear",
+            }}
+          />
+        </span>
+        <span
+          style={{
+            minWidth: "3.1em",
+            textAlign: "right",
+            fontSize: 15,
+            fontWeight: 650,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {cov}%
+        </span>
+      </span>
+    </div>
+  );
+}
+
+const RunPart = memo(function RunPart({
+  logs,
+  cov,
+  attempt,
+  phase,
+}: {
+  logs: number;
+  cov: number;
+  attempt: number;
+  phase: Phase;
+}) {
+  const order = ORDER[phase];
+  const pre = order < 2;
+  const done = phase === "done";
+  const running = !pre && !done;
+  const from = Math.max(0, logs - WINDOW);
+
+  return (
+    <div style={{ padding: `24px ${PAD} 26px` }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          gap: "4px 16px",
+        }}
+      >
+        <Label n={3} reached={!pre}>
+          The run
+        </Label>
+        <span style={{ fontSize: "var(--text-note)", fontWeight: 550, color: pre ? GRAPHITE : INK }}>
+          {STATUS[phase]}
+        </span>
+      </div>
+
+      <div style={{ display: "grid", marginTop: 14 }}>
+        <div aria-hidden="true" style={{ ...CELL, visibility: "hidden", display: "flex", flexDirection: "column", gap: 8 }}>
+          {LOG_SIZER.map((line) => (
+            <LogRow key={line.text} line={line} sizer />
+          ))}
+        </div>
+
+        <p style={{ ...CELL, margin: 0, fontSize: 14, color: GRAPHITE, ...shown(pre) }}>
+          Nothing has run, and nothing has been spent.
+        </p>
+
+        <div
+          style={{
+            ...CELL,
+            alignSelf: "start",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            ...shown(running),
+          }}
+        >
+          {LOG.slice(from, logs).map((line, k) => (
+            <LogRow key={from + k} line={line} live />
+          ))}
+        </div>
+
+        <div className={done ? "mk-note" : undefined} style={{ ...CELL, alignSelf: "start", ...shown(done) }}>
+          <Report />
+        </div>
+      </div>
+
+      <Coverage cov={cov} />
+
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "4px 20px",
+          marginTop: 10,
+          fontSize: "var(--text-note)",
+          lineHeight: 1.45,
+        }}
+      >
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>Attempt {attempt} of 2</span>
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>€0 spent</span>
+        <span style={{ color: GRAPHITE }}>Public sources only, enforced in code</span>
+      </div>
+    </div>
+  );
+});
+
+/* ── the sheet ───────────────────────────────────────────────────────────── */
+
 export function PlanModeDemo() {
-  const [s, setS] = useState<State>(INITIAL);
-  const rootRef = useRef<HTMLDivElement>(null);
-
+  const [snap, setSnap] = useState<Snap>(RESTING);
+  /** True once a run has started from its goal: from then on, marks draw as they are made. */
+  const [live, setLive] = useState(false);
+  const [paused, setPaused] = useState(false);
+  /** False in server HTML and under reduced motion: nothing moves, so no pause control. */
+  const [motion, setMotion] = useState(false);
+  const rootRef = useRef<HTMLElement>(null);
   /**
-   * The run is a 25Hz state update over a large tree, so it is gated twice: it
-   * never starts under reduced motion, and otherwise only ticks while the demo
-   * is actually on screen and the tab is in the foreground.
+   * Read inside the effect below without adding `paused` to its deps: this
+   * effect keeps the run's whole state in the local `cur` variable for cheap
+   * 40ms ticks, so re-running it on every pause toggle would snap `cur` back
+   * to RESTING and visibly rewind whatever was mid-run. The toggle handler
+   * sets this ref and calls the effect's own `sync` (via `syncRef`) directly.
    */
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setS(RESTING);
-      return;
-    }
+  const pausedRef = useRef(false);
+  const syncRef = useRef<() => void>(() => {});
 
+  const togglePaused = () => {
+    const next = !pausedRef.current;
+    pausedRef.current = next;
+    setPaused(next);
+    syncRef.current();
+  };
+
+  useEffect(() => {
+    // Reduced motion keeps the settled sheet: every part of the run, already done.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setMotion(true);
+
+    let cur: Snap = RESTING;
+    let wait = 0;
     let id: ReturnType<typeof setInterval> | undefined;
+
+    const commit = (next: Snap) => {
+      cur = next;
+      setSnap(next);
+    };
+    const restart = (gi: number) => {
+      wait = 0;
+      commit(fresh(gi));
+      setLive(true);
+    };
+
+    /** One 40ms tick. Most ticks only count down a dwell and render nothing. */
+    const step = () => {
+      const { gi, chars, si, cov } = cur;
+      if (si < 0) {
+        const len = GOALS[gi].length;
+        if (chars < len) commit({ ...cur, chars: Math.min(len, chars + 2) });
+        else {
+          wait = 0;
+          commit({ ...cur, si: 0 });
+        }
+        return;
+      }
+      const target = AT[si].cov;
+      const nextCov = cov < target ? Math.min(target, cov + 2) : cov;
+      wait += 1;
+      if (wait >= SCRIPT[si].d) {
+        wait = 0;
+        if (si < LAST) commit({ ...cur, si: si + 1, cov: nextCov });
+        else restart((gi + 1) % GOALS.length);
+        return;
+      }
+      if (nextCov !== cov) commit({ ...cur, cov: nextCov });
+    };
+
     const start = () => {
-      if (id === undefined) id = setInterval(() => setS(tick), 40);
+      if (id === undefined) id = setInterval(step, 40);
     };
     const stop = () => {
       if (id !== undefined) {
@@ -320,22 +642,34 @@ export function PlanModeDemo() {
     };
 
     const node = rootRef.current;
-    // No observer (or no element to observe) — fall back to running unconditionally.
+    // No observer (or no element to observe): dwell on the settled sheet, then run.
     if (typeof IntersectionObserver === "undefined" || !node) {
       start();
       return stop;
     }
 
     let onScreen = false;
+    let seen = false;
     const sync = () => {
-      if (onScreen && document.visibilityState !== "hidden") start();
+      if (onScreen && document.visibilityState !== "hidden" && !pausedRef.current) start();
       else stop();
     };
+    syncRef.current = sync;
 
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) onScreen = e.isIntersecting;
-      sync();
-    });
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          onScreen = e.isIntersecting;
+          if (!onScreen || seen) continue;
+          seen = true;
+          // Still below the fold, inside the look-ahead margin: begin from the goal, unseen, so the
+          // reader watches the whole run. Already on screen: keep the settled sheet and let it dwell.
+          if (e.boundingClientRect.top >= window.innerHeight) restart(0);
+        }
+        sync();
+      },
+      { rootMargin: "0px 0px 20% 0px" },
+    );
     io.observe(node);
     document.addEventListener("visibilitychange", sync);
 
@@ -343,316 +677,58 @@ export function PlanModeDemo() {
       io.disconnect();
       document.removeEventListener("visibilitychange", sync);
       stop();
+      syncRef.current = () => {};
     };
   }, []);
 
-  const preRun =
-    s.phase === "typing" ||
-    s.phase === "planning" ||
-    s.phase === "budget" ||
-    s.phase === "budgetPicked" ||
-    s.phase === "approval" ||
-    s.phase === "approved";
-
-  const stageIdx = STAGE_INDEX[s.phase] ?? 0;
-  const logLines = s.phase === "done" ? s.log.slice(-3) : s.log.slice(-5);
-  const phaseLabel =
-    s.phase === "executing"
-      ? `Executing · attempt ${s.attempt}`
-      : {
-          typing: "Define goal",
-          planning: "Planning",
-          budget: "Set budget ceiling",
-          budgetPicked: "Budget set — €0",
-          approval: "Awaiting approval",
-          approved: "Approving",
-          executing: "",
-          evaluating: "Evaluating",
-          replan: "Re-planning",
-          verifying: "Verifying",
-          done: "✓ Delivered · gap reported",
-        }[s.phase];
+  const d = snap.si < 0 ? BEFORE : AT[snap.si];
+  const order = ORDER[d.phase];
 
   return (
-    <div
+    <figure
       ref={rootRef}
-      data-reveal="2"
+      className="sheet"
+      data-proof={live ? "play" : undefined}
+      aria-label="Plan mode, an illustrated run"
       style={{
-        border: `2px solid ${INK}`,
-        background: SURFACE,
-        display: "flex",
-        flexDirection: "column",
-        boxShadow: "0 12px 32px rgba(45,43,43,0.16)",
+        width: "100%",
+        maxWidth: 780,
+        margin: "0 auto",
+        borderRadius: "var(--radius-sm)",
+        color: INK,
+        fontFamily: "var(--font-sans)",
       }}
     >
-      {/* header — stage pips and the phase readout */}
       <div
         style={{
           display: "flex",
-          alignItems: "center",
           justifyContent: "space-between",
-          padding: "14px 20px",
-          borderBottom: `1px solid ${ink(0.4)}`,
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "4px 16px",
+          padding: `13px ${PAD} 12px`,
+          borderBottom: HAIR,
         }}
       >
-        <span style={CAPS}>Plan mode</span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-          <span style={{ display: "inline-flex", gap: 4 }}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <span
-                key={i}
-                style={{
-                  width: 8,
-                  height: 8,
-                  background: i <= stageIdx ? ACCENT : ink(0.25),
-                  transition: "background 0.3s",
-                }}
-              />
-            ))}
-          </span>
-          <span
-            style={{
-              ...CAPS,
-              letterSpacing: "0.12em",
-              textAlign: "right",
-              color: preRun ? ink(0.55) : ACCENT,
-            }}
-          >
-            {phaseLabel}
-          </span>
-        </span>
-      </div>
-
-      {/* the goal — typed in, with a blinking caret */}
-      <div style={{ padding: 20, borderBottom: `1px solid ${ink(0.25)}` }}>
-        <div style={{ ...CAPS, color: ink(0.55), margin: "0 0 10px" }}>Goal</div>
-        <div
-          data-fluid-h
-          style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.45, height: 100, overflow: "hidden" }}
-        >
-          {GOALS[s.gi].slice(0, s.chars)}
-          <span
-            style={{
-              display: "inline-block",
-              width: 9,
-              height: 19,
-              background: ACCENT,
-              verticalAlign: -3,
-              marginLeft: 3,
-              animation: "phiuto-caret 1s step-end infinite",
-            }}
-          />
+        <span style={{ fontSize: 14, fontWeight: 650 }}>Plan mode</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <span style={{ fontSize: "var(--text-micro)", color: GRAPHITE }}>Illustrative</span>
+          {motion ? (
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={togglePaused}
+              style={{ fontSize: "var(--text-note)", fontWeight: 550 }}
+            >
+              {paused ? "Play the run" : "Pause the run"}
+            </button>
+          ) : null}
         </div>
       </div>
 
-      {/* the run */}
-      <div
-        style={{
-          padding: "18px 20px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 9,
-          height: 302,
-        }}
-      >
-        <div style={{ ...CAPS, color: ink(0.55) }}>
-          {preRun ? "Acquisition plan" : "Multi-agent run"}
-        </div>
-
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflow: "hidden",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "flex-end",
-            gap: 9,
-          }}
-        >
-          {logLines.map((line, i) => (
-            <div
-              key={`${line.a}-${i}`}
-              style={{
-                display: "flex",
-                gap: 10,
-                alignItems: "baseline",
-                fontFamily: MONO,
-                fontSize: 13,
-                lineHeight: 1.45,
-                color: ink(0.8),
-              }}
-            >
-              <span style={{ color: ACCENT }}>▸</span>
-              <span style={{ flex: 1 }}>
-                <b style={{ fontWeight: 700 }}>{line.a}</b> — {line.m}
-              </span>
-              <span style={{ color: line.gc, fontWeight: 700 }}>{line.g}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* the ceiling is offered, then taken — nothing runs on an open budget */}
-        {s.phase === "budget" && (
-          <div style={ROW}>
-            <span style={BUDGET_LABEL}>Budget ceiling</span>
-            <span style={CHIP}>€0 — public only</span>
-            <span style={{ ...CHIP, color: ink(0.55) }}>€150</span>
-            <span style={{ ...CHIP, color: ink(0.55) }}>€300</span>
-          </div>
-        )}
-
-        {s.phase === "budgetPicked" && (
-          <div style={ROW}>
-            <span style={BUDGET_LABEL}>Budget ceiling</span>
-            <span
-              style={{
-                ...CHIP,
-                border: `1px solid ${ACCENT}`,
-                background: ACCENT,
-                color: BG,
-              }}
-            >
-              ✓ €0 — public only
-            </span>
-            <span style={{ ...CHIP, color: ink(0.35) }}>€150</span>
-            <span style={{ ...CHIP, color: ink(0.35) }}>€300</span>
-          </div>
-        )}
-
-        {s.phase === "approval" && (
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                background: ACCENT,
-                color: BG,
-                fontFamily: "var(--font-heading)",
-                fontWeight: 800,
-                fontSize: 14,
-                padding: "11px 18px",
-              }}
-            >
-              Approve plan — €0 ceiling · est. 38–46 of 50
-            </span>
-            <span style={{ fontSize: 12.5, color: ink(0.55) }}>
-              nothing runs before approval
-            </span>
-          </div>
-        )}
-
-        {s.phase === "approved" && (
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <span
-              style={{
-                display: "inline-flex",
-                background: INK,
-                color: BG,
-                fontFamily: "var(--font-heading)",
-                fontWeight: 800,
-                fontSize: 14,
-                padding: "11px 18px",
-              }}
-            >
-              ✓ Plan approved
-            </span>
-            <span style={{ fontSize: 12.5, color: ink(0.55) }}>
-              dispatching the scouting swarm…
-            </span>
-          </div>
-        )}
-
-        {s.phase === "done" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: 8 }}>
-            {DELIVERABLES.map((d, i) => (
-              <div
-                key={d.title}
-                style={{
-                  border: d.accent
-                    ? `2px solid ${ACCENT}`
-                    : `1px solid ${ink(0.4)}`,
-                  padding: "10px 12px",
-                  animation: "phiuto-rise 0.45s ease both",
-                  animationDelay: `${i * 0.12}s`,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 800,
-                    letterSpacing: "0.08em",
-                    textTransform: "uppercase",
-                    ...(d.accent ? { color: ACCENT } : null),
-                  }}
-                >
-                  {d.title}
-                </div>
-                <div style={{ fontSize: 12.5, color: ink(0.62), marginTop: 4 }}>
-                  {d.body}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* coverage against the goal, and what it cost to get there */}
-      <div
-        style={{
-          padding: "16px 20px",
-          borderTop: `2px solid ${ink(0.4)}`,
-          display: "flex",
-          flexDirection: "column",
-          gap: 10,
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span
-            style={{
-              fontSize: 13,
-              fontWeight: 800,
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: ink(0.55),
-            }}
-          >
-            Coverage
-          </span>
-          <span
-            style={{
-              fontSize: 16,
-              fontWeight: 800,
-              color: s.phase === "done" ? ACCENT : INK,
-              transition: "color 0.3s",
-            }}
-          >
-            {s.cov}%
-          </span>
-        </div>
-        <div style={{ height: 6, background: ink(0.15) }}>
-          <div
-            style={{
-              height: 6,
-              background: ACCENT,
-              width: `${s.cov}%`,
-              transition: "width 0.2s linear",
-            }}
-          />
-        </div>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            fontSize: 13,
-            color: ink(0.55),
-          }}
-        >
-          <span>
-            attempt {s.attempt} of 2 · €{s.cost} spent
-          </span>
-          <span>€0 ceiling — set by you, enforced in code</span>
-        </div>
-      </div>
-    </div>
+      <GoalPart gi={snap.gi} chars={snap.chars} typing={snap.si < 0} />
+      <PlanPart count={d.plan} reached={order >= 1} />
+      <RunPart logs={d.logs} cov={snap.cov} attempt={d.attempt} phase={d.phase} />
+    </figure>
   );
 }

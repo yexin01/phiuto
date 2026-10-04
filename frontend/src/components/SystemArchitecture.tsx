@@ -1,452 +1,561 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { ACCENT, ACCENT_DEEP, ACCENT_TINT, ACCENT_TINT_STRONG, INK, ink } from "@/lib/tokens";
+import { Tick } from "./Proof";
 
-const DEEP = ACCENT_DEEP;
-const DIVIDER = ink(0.4);
+type Key =
+  | "orchestrator"
+  | "requirements"
+  | "sourceintel"
+  | "strategy"
+  | "acquisition"
+  | "entity"
+  | "verification"
+  | "evaluator"
+  | "memory";
 
-type Tone = "run" | "ok" | "warn";
-const TONES: Record<Tone, string> = { run: ACCENT, ok: INK, warn: DEEP };
+/** Where a row sits on the desk: the owner, a specialist under it, the verdict, the ledger carried forward. */
+type Tier = "owner" | "specialist" | "verdict" | "memory";
 
-/** One line of the trace: which component lit up, what it reported, and — when
- *  the baton moves down a level — which arrow travels with it. */
-type Step = { k: string; t: string; tone: Tone; arrow?: number };
-type Run = { label: string; endLabel: string; steps: Step[] };
-
-/**
- * Two consecutive runs for the same seller. The first has to re-plan to close
- * the gap; the second starts from memory and is satisfied on the first attempt.
- * That difference is the whole argument of the section.
- */
-const RUNS: Run[] = [
-  {
-    label: "run 1 · your first search — simulated trace",
-    endLabel: "run 1 complete — memory updated",
-    steps: [
-      { k: "orchestrator", t: "goal accepted · ceiling €0", tone: "run" },
-      { k: "requirements", t: "6 criteria compiled · 3 questions asked", tone: "ok", arrow: 0 },
-      { k: "sourceintel", t: "34 candidate sources", tone: "ok" },
-      { k: "strategy", t: "rung A — register + websites", tone: "ok" },
-      { k: "acquisition", t: "412 companies · 63 named people", tone: "run" },
-      { k: "entity", t: "397 companies · 58 dated roles", tone: "ok" },
-      { k: "verification", t: "34 roles corroborated", tone: "run" },
-      { k: "evaluator", t: "34 of 50 — not satisfied", tone: "warn", arrow: 1 },
-      { k: "strategy", t: "re-plan → rung B (filings, job posts) ↺", tone: "warn" },
-      { k: "acquisition", t: "+7 people · 22 signals", tone: "run" },
-      { k: "verification", t: "corroborated ✓", tone: "ok" },
-      { k: "evaluator", t: "41 of 50 — deliver + gap report", tone: "ok" },
-      { k: "memory", t: "+6 sources · +397 companies · seller model v3", tone: "run", arrow: 2 },
-    ],
-  },
-  {
-    label: "run 2 · same seller, sharper model",
-    endLabel: "run 2 complete — fewer steps, lower cost per qualified lead",
-    steps: [
-      { k: "orchestrator", t: "goal accepted · ceiling €0", tone: "run" },
-      { k: "requirements", t: "seller model reused — 1 question", tone: "ok", arrow: 0 },
-      { k: "strategy", t: "starts at rung B — from memory", tone: "ok" },
-      { k: "acquisition", t: "473 companies · 96 people", tone: "run" },
-      { k: "entity", t: "84% of companies reused", tone: "ok" },
-      { k: "verification", t: "corroborated ✓", tone: "ok" },
-      { k: "evaluator", t: "48 of 50 — satisfied first attempt", tone: "ok", arrow: 1 },
-      { k: "memory", t: "reuse ↑ · cost per qualified lead ↓", tone: "run", arrow: 2 },
-    ],
-  },
-];
-
-const IDLE_LABEL = "live trace — simulated";
-const TICK_MS = 640;
-/** Beats the finished trace holds on its end label before the next run starts. */
-const HOLD = 3;
-
-function Icon({
-  size = 18,
-  stroke = INK,
-  children,
-}: {
-  size?: number;
-  stroke?: string;
-  children: ReactNode;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={stroke}
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      style={{ display: "block", flex: "none" }}
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  );
+/** An identifier from the delivered record: the one place mono belongs. */
+function Ident({ children }: { children: ReactNode }) {
+  return <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.92em" }}>{children}</span>;
 }
 
-/** The six specialised components between the objective and the verdict. */
-const CELLS: { k: string; title: string; body: string; icon: ReactNode }[] = [
+const DESK: { k: Key; tier: Tier; name: string; job: ReactNode }[] = [
+  {
+    k: "orchestrator",
+    tier: "owner",
+    name: "Orchestrator",
+    job: "Owns the sales objective, the budget and the stopping rules. The only component that can decide to stop.",
+  },
   {
     k: "requirements",
-    title: "Scouting interview",
-    body: "your brief → a seller model and testable lead criteria; every assumption is surfaced, never guessed",
-    icon: (
-      <Icon>
-        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-        <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-        <path d="M10 9H8" />
-        <path d="M16 13H8" />
-        <path d="M16 17H8" />
-      </Icon>
-    ),
+    tier: "specialist",
+    name: "Seller model",
+    job: "Reads your website into a seller model and testable lead criteria. Every assumption is surfaced, never guessed.",
   },
   {
     k: "sourceintel",
-    title: "Source intelligence",
-    body: "what each source holds, how it's accessed, on what legal basis, what it costs, when it breaks",
-    icon: (
-      <Icon>
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </Icon>
-    ),
+    tier: "specialist",
+    name: "Source intelligence",
+    job: "What each source holds, how it’s accessed, on what legal basis, what it costs, when it breaks.",
   },
   {
     k: "strategy",
-    title: "Strategy",
-    body: "scores search paths on yield, fit quality, freshness, cost, access and compliance",
-    icon: (
-      <Icon>
-        <path d="M16 3h5v5" />
-        <path d="M8 3H3v5" />
-        <path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" />
-        <path d="m15 9 6-6" />
-      </Icon>
-    ),
+    tier: "specialist",
+    name: "Strategy",
+    job: "Scores search paths on yield, fit quality, freshness, cost, access and compliance.",
   },
   {
     k: "acquisition",
-    title: "Acquisition & extraction",
-    body: "registers, team pages, press, filings, job posts → structured claims",
-    icon: (
-      <Icon>
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="7 10 12 15 17 10" />
-        <line x1="12" x2="12" y1="15" y2="3" />
-      </Icon>
-    ),
+    tier: "specialist",
+    name: "Acquisition & extraction",
+    job: "Registers, company websites, press, filings and job posts, turned into structured claims.",
   },
   {
     k: "entity",
-    title: "Person & company resolution",
-    body: "one company = one record (org.nr); one person = one dated role at one company, with the evidence attached",
-    icon: (
-      <Icon>
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-      </Icon>
-    ),
+    tier: "specialist",
+    name: "Company resolution",
+    job: "One company is one record (org.nr), with the evidence attached.",
   },
   {
     k: "verification",
-    title: "Verification",
-    body: "cross-checks the current role and the company fit against independent sources; circular corroboration is detected",
-    icon: (
-      <Icon>
-        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1 1 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-        <path d="m9 12 2 2 4-4" />
-      </Icon>
+    tier: "specialist",
+    name: "Verification",
+    job: "Cross-checks the company fit and the signals against independent sources. Circular corroboration is detected.",
+  },
+  {
+    k: "evaluator",
+    tier: "verdict",
+    name: "Goal evaluator",
+    job: (
+      <>
+        Sorts every lead into qualifying, <Ident>company_only</Ident>, disqualified or undecidable,
+        and says “unattainable within constraints” out loud.
+      </>
     ),
+  },
+  {
+    k: "memory",
+    tier: "memory",
+    name: "Memory",
+    job: "Every run writes back: the seller model, strategies, failures, costs, source behaviour, resolved companies. Learning from the outcomes you mark is planned.",
   },
 ];
 
-const MONO = "var(--font-mono)";
-
-const BAND: CSSProperties = {
-  border: `2px solid ${INK}`,
-  padding: "16px 22px",
-  display: "flex",
-  alignItems: "baseline",
-  gap: "12px 24px",
-  flexWrap: "wrap",
-  transition: "background 0.4s, opacity 0.4s",
+/** One status the trace writes into a row's margin. */
+type Line = {
+  t: string;
+  /** The criterion was not met: a red cut, never the pencil. */
+  cut?: boolean;
+  /** The checker's red note under a cut line. */
+  note?: string;
+  /** The component was not called on this run. */
+  skip?: boolean;
 };
-
-const BAND_NAME: CSSProperties = {
-  fontSize: 16,
-  fontWeight: 800,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-};
-
-const BAND_GLOSS: CSSProperties = { fontSize: 15, color: ink(0.7), flex: 1 };
-
-const ARROW: CSSProperties = {
-  fontSize: 15,
-  color: ink(0.45),
-  padding: "5px 0 5px 22px",
-  transition: "color 0.3s",
-};
-
-type Trace = {
-  runIdx: number;
-  /** The prototype's `archI`: -2 idles, -1 clears and titles the run, then steps. */
-  i: number;
-  label: string;
-  statuses: Record<string, { t: string; tone: Tone }>;
-  started: boolean;
-};
-
-const IDLE: Trace = { runIdx: 0, i: -2, label: IDLE_LABEL, statuses: {}, started: false };
+type Step = { k: Key; line: Line };
+type Run = { title: string; sub: string; end: string; steps: Step[] };
 
 /**
- * The architecture diagram with the trace running through it. A component lights
- * up as the run reaches it, everything else dims to 45%, the arrow it hands the
- * baton to turns accent, and the statuses accumulate down the page until the run
- * ends and the whole thing settles back for a few beats.
+ * Two consecutive runs for the same seller. The first has to re-plan to close
+ * the gap: the evaluator cuts its first pass and the specialists go round a
+ * second time. The second starts from memory and is satisfied on the first
+ * attempt. That difference is the whole argument of the section, so the two
+ * runs sit side by side in the margin and the settled desk shows both.
+ */
+const RUNS: Run[] = [
+  {
+    title: "Run 1",
+    sub: "Your first search",
+    end: "Complete, memory updated.",
+    steps: [
+      { k: "orchestrator", line: { t: "Goal accepted, ceiling €0" } },
+      { k: "requirements", line: { t: "6 criteria compiled from your website" } },
+      { k: "sourceintel", line: { t: "34 candidate sources" } },
+      { k: "strategy", line: { t: "Rung A: register and websites" } },
+      { k: "acquisition", line: { t: "412 companies, 63 tested" } },
+      { k: "entity", line: { t: "397 companies resolved" } },
+      { k: "verification", line: { t: "34 corroborated" } },
+      {
+        k: "evaluator",
+        line: { t: "34 of 50, not satisfied", cut: true, note: "Criterion unmet, re-plan." },
+      },
+      { k: "strategy", line: { t: "Re-plan to rung B: filings, job posts" } },
+      { k: "acquisition", line: { t: "+7 companies, 22 signals" } },
+      { k: "verification", line: { t: "Corroborated" } },
+      { k: "evaluator", line: { t: "41 of 50, deliver and gap report" } },
+      { k: "memory", line: { t: "+6 sources, +397 companies, seller model v3" } },
+    ],
+  },
+  {
+    title: "Run 2",
+    sub: "Same seller, sharper model",
+    end: "Complete. Fewer steps, lower cost per qualified lead.",
+    steps: [
+      { k: "orchestrator", line: { t: "Goal accepted, ceiling €0" } },
+      { k: "requirements", line: { t: "Seller model reused" } },
+      { k: "sourceintel", line: { t: "Skipped", skip: true } },
+      { k: "strategy", line: { t: "Starts at rung B, from memory" } },
+      { k: "acquisition", line: { t: "473 companies, 96 tested" } },
+      { k: "entity", line: { t: "84% of companies reused" } },
+      { k: "verification", line: { t: "Corroborated" } },
+      { k: "evaluator", line: { t: "48 of 50, satisfied first attempt" } },
+      { k: "memory", line: { t: "Reuse up, cost per qualified lead down" } },
+    ],
+  },
+];
+
+/**
+ * The trace as a timeline of beats. Each run takes a start beat, one beat per
+ * step and an end beat; the desk then holds, settled, before starting over.
+ * Everything on screen derives from the beat alone, so a tick is one integer
+ * update, never a walk over accumulated state.
+ */
+const OFFSET = [0, RUNS[0].steps.length + 2];
+/** The beat at which both runs are written and ended: the settled desk. */
+const SETTLED = OFFSET[1] + RUNS[1].steps.length + 1;
+/** Beats the settled desk holds before the trace starts over. */
+const HOLD = 5;
+const TOTAL = SETTLED + 1 + HOLD;
+/** Slow enough to read a status before the next one is written. */
+const TICK_MS = 820;
+
+function progress(beat: number, r: number) {
+  const n = RUNS[r].steps.length;
+  const b = Math.min(beat, SETTLED) - OFFSET[r];
+  if (b < 0) return { written: 0, running: false, ended: false };
+  return { written: Math.min(b, n), running: b <= n, ended: b > n };
+}
+
+/* ── type roles ─────────────────────────────────────────────────────────── */
+
+const SANS = "var(--font-sans)";
+const SERIF = "var(--font-serif)";
+
+/** Text on the left, the checker's margin on the right; the margin folds under its row below 1024px. */
+const ROW_GRID: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1.08fr) minmax(0, 1fr)",
+  columnGap: "clamp(24px, 3.6vw, 56px)",
+  rowGap: 14,
+};
+
+/** The margin: one column per run. */
+const RUN_GRID: CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+  columnGap: "clamp(14px, 2vw, 28px)",
+  alignItems: "start",
+};
+
+const RULE: Record<"first" | "group" | "row" | "carry", string> = {
+  first: "0",
+  group: "1px solid var(--color-divider)",
+  row: "1px solid var(--color-hairline)",
+  // A total line in a ledger: memory is what the run carries forward.
+  carry: "3px double var(--color-divider)",
+};
+
+function ruleFor(i: number): string {
+  const tier = DESK[i].tier;
+  if (i === 0) return RULE.first;
+  if (tier === "memory") return RULE.carry;
+  if (tier === "verdict" || DESK[i - 1].tier !== "specialist") return RULE.group;
+  return RULE.row;
+}
+
+function StatusLine({ line, on, delay }: { line: Line; on: boolean; delay: number }) {
+  const colour = line.cut
+    ? "var(--color-cut)"
+    : line.skip
+      ? "var(--color-graphite)"
+      : "var(--color-text)";
+  return (
+    <div
+      className={on ? "mk-note" : undefined}
+      aria-hidden={on ? undefined : true}
+      style={
+        {
+          display: "grid",
+          gridTemplateColumns: "14px minmax(0, 1fr)",
+          columnGap: 8,
+          alignItems: "start",
+          // Unwritten lines hold their space, so the desk never reflows as the
+          // trace runs and the page below it never jumps.
+          visibility: on ? "visible" : "hidden",
+          ["--mk-delay" as string]: `${delay}ms`,
+        } as CSSProperties
+      }
+    >
+      <span style={{ display: "flex", paddingTop: 2.5 }}>
+        {line.skip ? null : <Tick size={14} kind={line.cut ? "cut" : "ink"} delay={delay + 120} />}
+      </span>
+      <span
+        style={{
+          fontFamily: SANS,
+          fontSize: "var(--text-note)",
+          fontWeight: line.cut ? 550 : 400,
+          lineHeight: 1.4,
+          color: colour,
+          overflowWrap: "anywhere",
+        }}
+      >
+        {line.t}
+        {line.note ? (
+          <span style={{ display: "block", marginTop: 2, fontWeight: 650, color: "var(--color-cut)" }}>
+            {line.note}
+          </span>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The checking desk: how a search is worked, as a ruled sequence rather than a
+ * diagram of boxes. The orchestrator owns the line; six specialists sit under
+ * it; the evaluator gives the verdict; memory carries the run forward. Each row
+ * sets its name in type and its job in the checker's voice, and the right
+ * margin holds what the row reported on each of two runs.
  *
- * Ported from the prototype's `archRuns` / `archTick`: 640ms a step, driven by an
- * observer on #system so it only runs while the section is on screen, and — like
- * `afterFx(false)` — never starts at all under reduced motion.
+ * The trace runs down the rows: the row in hand takes the board's surface and
+ * a pencil underline, each status is written into its margin with a tick, and
+ * run 1's unmet criterion is cut in red before a second pass ticks through.
+ *
+ * The desk renders settled, both runs written, in server HTML, and that is
+ * what reduced motion keeps. Otherwise, once on screen, it holds settled for a
+ * few beats, then clears and replays; it pauses offscreen, in a hidden tab,
+ * and on request. Rows are proofs (`data-proof="scroll"`), so on first view
+ * their statuses are written in as each row scrolls into place.
+ *
+ * Export name and zero props are a contract: another route reuses this. It
+ * observes its own root, so it no longer depends on an ancestor `#system`.
  */
 export function SystemArchitecture() {
-  const [trace, setTrace] = useState<Trace>(IDLE);
+  const root = useRef<HTMLDivElement>(null);
+  const [clock, setClock] = useState({ beat: SETTLED, cycle: 0 });
+  const [paused, setPaused] = useState(false);
+  /** False in server HTML and under reduced motion: nothing moves, so no pause control. */
+  const [motion, setMotion] = useState(false);
 
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const sys = document.getElementById("system");
-    if (!sys) return;
+    setMotion(true);
+    const el = root.current;
+    if (!el) return;
 
     let timer: ReturnType<typeof setInterval> | undefined;
-    const tick = () =>
-      setTrace((p) => {
-        const run = RUNS[p.runIdx];
-        const i = p.i + 1;
-        if (i === -1) return { ...p, i, label: run.label, statuses: {}, started: true };
-        if (i < run.steps.length) {
-          const st = run.steps[i];
-          return { ...p, i, statuses: { ...p.statuses, [st.k]: { t: st.t, tone: st.tone } } };
-        }
-        if (i === run.steps.length) return { ...p, i, label: run.endLabel };
-        if (i >= run.steps.length + HOLD)
-          return { ...p, runIdx: (p.runIdx + 1) % RUNS.length, i: -2 };
-        return { ...p, i };
+    let visible = false;
+
+    const advance = () =>
+      setClock((p) => {
+        const beat = (p.beat + 1) % TOTAL;
+        return { beat, cycle: beat === 0 ? p.cycle + 1 : p.cycle };
       });
+
+    const sync = () => {
+      const go = visible && !document.hidden && !paused;
+      if (go && timer === undefined) timer = setInterval(advance, TICK_MS);
+      else if (!go && timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+    };
 
     const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            if (!timer) timer = setInterval(tick, TICK_MS);
-          } else {
-            clearInterval(timer);
-            timer = undefined;
-          }
-        });
+        // Several entries can be queued; the last one is the current state.
+        visible = entries[entries.length - 1].isIntersecting;
+        sync();
       },
-      { threshold: 0.2 },
+      // Runs only while the desk is in the reading band of the viewport, not
+      // while a sliver of it shows at the edge.
+      { threshold: 0, rootMargin: "-15% 0px -15% 0px" },
     );
-    io.observe(sys);
+    io.observe(el);
+    document.addEventListener("visibilitychange", sync);
 
     return () => {
       io.disconnect();
+      document.removeEventListener("visibilitychange", sync);
       clearInterval(timer);
     };
-  }, []);
+  }, [paused]);
 
-  const run = RUNS[trace.runIdx];
-  const step = trace.i >= 0 && trace.i < run.steps.length ? run.steps[trace.i] : null;
-  const active = step?.k ?? null;
-  const activeArrow = step?.arrow ?? null;
+  // Once the trace replays, every row must draw its marks as they are written,
+  // including a row that was on screen at a hard load (RevealController leaves
+  // those static) or one armed offscreen and not yet reached.
+  useEffect(() => {
+    if (clock.cycle === 0) return;
+    root.current
+      ?.querySelectorAll<HTMLElement>("[data-proof]")
+      .forEach((el) => el.setAttribute("data-proof", "play"));
+  }, [clock.cycle]);
 
-  /** Only the lit component keeps full opacity; before the loop ever runs the
-   *  reveal controller owns opacity, so leave it alone. */
-  const dim = (k: string) => (active ? (k === active ? 1 : 0.45) : trace.started ? 1 : undefined);
-  const bg = (k: string) =>
-    k === active
-      ? k === "memory"
-        ? ACCENT_TINT_STRONG
-        : ACCENT_TINT
-      : k === "memory"
-        ? ACCENT_TINT
-        : undefined;
-
-  const status = (k: string, style: CSSProperties) => {
-    const s = trace.statuses[k];
-    return (
-      <span
-        style={{
-          fontFamily: MONO,
-          opacity: s ? 1 : 0,
-          transition: "opacity 0.4s, color 0.4s",
-          ...(s ? { color: TONES[s.tone] } : null),
-          ...style,
-        }}
-      >
-        {s?.t ?? ""}
-      </span>
-    );
-  };
-
-  const arrow = (n: number, reveal: string) => (
-    <div
-      data-reveal={reveal}
-      style={{
-        ...ARROW,
-        ...(activeArrow === n ? { color: ACCENT, fontWeight: 700 } : null),
-      }}
-    >
-      ↓
-    </div>
-  );
+  const { beat, cycle } = clock;
+  const runs = RUNS.map((_, r) => progress(beat, r));
+  /** The row the trace is on, if any: the last step written by the running run. */
+  let activeKey: Key | null = null;
+  for (let r = 0; r < RUNS.length; r++) {
+    const p = runs[r];
+    if (p.running && p.written > 0) activeKey = RUNS[r].steps[p.written - 1].k;
+  }
+  /** On first view the settled statuses are written in row by row; later lines land as they come. */
+  const first = cycle === 0;
 
   return (
-    <>
+    <div ref={root} role="group" aria-label="The system, with a simulated trace of two runs">
+      {/* Header: the caption, the pause control, and the two runs over the margin. */}
       <div
-        data-reveal="3"
-        style={{ display: "flex", gap: 10, alignItems: "center", margin: "0 0 14px" }}
+        data-margin
+        style={{ ...ROW_GRID, padding: "0 12px", borderBottom: "1px solid var(--color-text)" }}
       >
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            background: ACCENT,
-            display: "inline-block",
-            animation: "phiuto-caret 1.1s step-end infinite",
-          }}
-        />
-        <span style={{ fontFamily: MONO, fontSize: 13, color: ink(0.6) }}>
-          {trace.label}
-        </span>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr", maxWidth: 1080 }}>
         <div
-          data-reveal="0"
-          style={{ ...BAND, background: bg("orchestrator"), opacity: dim("orchestrator") }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <Icon size={19}>
-              <circle cx="12" cy="12" r="10" />
-              <circle cx="12" cy="12" r="6" />
-              <circle cx="12" cy="12" r="2" />
-            </Icon>
-            <span style={BAND_NAME}>Orchestrator</span>
-          </span>
-          <span style={{ ...BAND_GLOSS, minWidth: 240 }}>
-            owns the sales objective, the budget and the stopping rules — the only component that
-            can decide to stop
-          </span>
-          {status("orchestrator", { fontSize: 12.5, whiteSpace: "nowrap" })}
-        </div>
-
-        {arrow(0, "0")}
-
-        <div
-          data-reveal="1"
           style={{
-            borderTop: `1px solid ${DIVIDER}`,
-            borderLeft: `1px solid ${DIVIDER}`,
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "4px 16px",
+            minHeight: 44,
+            alignSelf: "end",
+            paddingBottom: 6,
           }}
         >
-          {CELLS.map((c) => (
-            <div
-              key={c.k}
-              style={{
-                padding: "18px 20px",
-                borderRight: `1px solid ${DIVIDER}`,
-                borderBottom: `1px solid ${DIVIDER}`,
-                transition: "background 0.4s, opacity 0.4s",
-                background: bg(c.k),
-                opacity: dim(c.k),
-              }}
+          <span
+            style={{
+              fontFamily: SANS,
+              fontSize: "var(--text-micro)",
+              lineHeight: 1.45,
+              color: "var(--color-graphite)",
+            }}
+          >
+            Simulated trace. Illustrative figures.
+          </span>
+          {motion ? (
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => setPaused((p) => !p)}
+              style={{ fontSize: "var(--text-note)", fontWeight: 550 }}
             >
-              {c.icon}
-              <div
+              {paused ? "Play the trace" : "Pause the trace"}
+            </button>
+          ) : null}
+        </div>
+        <div style={{ ...RUN_GRID, alignItems: "end" }}>
+          {RUNS.map((run, r) => (
+            <div key={run.title} style={{ position: "relative", padding: "0 0 11px" }}>
+              <span
                 style={{
-                  fontSize: 15,
-                  fontWeight: 800,
-                  letterSpacing: "0.06em",
-                  textTransform: "uppercase",
-                  margin: "10px 0 6px",
+                  display: "block",
+                  fontFamily: SANS,
+                  fontSize: 14.5,
+                  fontWeight: 650,
+                  lineHeight: 1.3,
                 }}
               >
-                {c.title}
-              </div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.5, color: ink(0.65) }}>
-                {c.body}
-              </div>
-              {status(c.k, { display: "block", fontSize: 12, marginTop: 8, minHeight: 15 })}
+                {run.title}
+              </span>
+              <span
+                style={{
+                  display: "block",
+                  fontFamily: SANS,
+                  fontSize: "var(--text-micro)",
+                  lineHeight: 1.4,
+                  color: "var(--color-graphite)",
+                }}
+              >
+                {run.sub}
+              </span>
+              {/* The run in progress is underlined in ink, the way a tab marks the sheet in hand. */}
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  bottom: -1,
+                  height: 2,
+                  background: "var(--color-text)",
+                  transform: `scaleX(${runs[r].running ? 1 : 0})`,
+                  transformOrigin: "left",
+                  transition: "transform 260ms var(--ease-out)",
+                }}
+              />
             </div>
           ))}
         </div>
+      </div>
 
-        {arrow(1, "1")}
+      <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {DESK.map((row, i) => {
+          const active = row.k === activeKey;
+          const big = row.tier !== "specialist";
+          return (
+            <li
+              key={row.k}
+              data-margin
+              data-proof="scroll"
+              style={{
+                ...ROW_GRID,
+                padding: "18px 12px 19px",
+                borderTop: ruleFor(i),
+                background: active ? "var(--color-surface)" : "transparent",
+                transition: "background-color 240ms var(--ease-out)",
+              }}
+            >
+              <div
+                style={{
+                  minWidth: 0,
+                  // The specialists sit under the orchestrator: indented, not boxed.
+                  paddingLeft: big ? 0 : "clamp(0px, 2.4vw, 28px)",
+                }}
+              >
+                <p
+                  style={{
+                    margin: "0 0 5px",
+                    fontFamily: SERIF,
+                    fontSize: big ? 21 : 18.5,
+                    fontWeight: big ? 520 : 500,
+                    lineHeight: 1.22,
+                    letterSpacing: "-0.01em",
+                    color: "var(--color-text)",
+                  }}
+                >
+                  <span
+                    key={active ? `on-${beat}` : "off"}
+                    className={active ? "mk-check" : undefined}
+                    style={active ? ({ ["--mk-dur" as string]: "520ms" } as CSSProperties) : undefined}
+                  >
+                    {row.name}
+                  </span>
+                </p>
+                <p
+                  style={{
+                    margin: 0,
+                    maxWidth: "62ch",
+                    fontFamily: SANS,
+                    fontSize: 14.5,
+                    lineHeight: 1.5,
+                    color: "var(--color-ink-2)",
+                  }}
+                >
+                  {row.job}
+                </p>
+              </div>
 
-        <div
-          data-reveal="2"
-          style={{ ...BAND, background: bg("evaluator"), opacity: dim("evaluator") }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <Icon size={19}>
-              <path d="m12 14 4-4" />
-              <path d="M3.34 19a10 10 0 1 1 17.32 0" />
-            </Icon>
-            <span style={BAND_NAME}>Goal evaluator</span>
-          </span>
-          <span style={{ ...BAND_GLOSS, minWidth: 240 }}>
-            qualifying · company_only · disqualified · undecidable — and “unattainable within
-            constraints”, said out loud
-          </span>
-          {status("evaluator", { fontSize: 12.5, whiteSpace: "nowrap" })}
-        </div>
+              <div style={RUN_GRID}>
+                {RUNS.map((run, r) => {
+                  const mine = run.steps
+                    .map((s, idx) => ({ s, idx }))
+                    .filter(({ s }) => s.k === row.k);
+                  return (
+                    <div key={run.title} style={{ display: "grid", rowGap: 7, alignContent: "start", minWidth: 0 }}>
+                      {mine.map(({ s, idx }, j) => {
+                        const on = idx < runs[r].written;
+                        return (
+                          <StatusLine
+                            // A new key when a line is written, so it mounts, and draws, afresh.
+                            key={`${idx}-${on ? `w${cycle}` : "h"}`}
+                            line={s.line}
+                            on={on}
+                            delay={first ? 120 + j * 160 + r * 260 : 0}
+                          />
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
 
-        {arrow(2, "2")}
-
-        <div
-          data-reveal="2"
-          style={{
-            ...BAND,
-            border: `2px solid ${ACCENT}`,
-            justifyContent: "space-between",
-            background: bg("memory"),
-            opacity: dim("memory"),
-          }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            <Icon size={19} stroke={DEEP}>
-              <ellipse cx="12" cy="5" rx="9" ry="3" />
-              <path d="M3 5V19A9 3 0 0 0 21 19V5" />
-              <path d="M3 12A9 3 0 0 0 21 12" />
-            </Icon>
-            <span style={{ ...BAND_NAME, color: DEEP }}>Memory</span>
-          </span>
-          <span style={{ ...BAND_GLOSS, color: ink(0.75), minWidth: 260 }}>
-            every run and every outcome you mark writes back — the seller model, strategies,
-            failures, costs, source behaviour, resolved companies. Your second search starts smarter
-            than your first.
-          </span>
-          {status("memory", { fontSize: 12.5, whiteSpace: "nowrap" })}
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 800,
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: ACCENT,
-            }}
-          >
-            where it compounds
-          </span>
+      {/* Foot: how each run ended. */}
+      <div
+        data-margin
+        data-proof="scroll"
+        style={{
+          ...ROW_GRID,
+          rowGap: 0,
+          padding: "14px 12px 16px",
+          borderTop: "1px solid var(--color-hairline)",
+          borderBottom: "1px solid var(--color-text)",
+        }}
+      >
+        <div />
+        <div style={RUN_GRID}>
+          {RUNS.map((run, r) => {
+            const on = runs[r].ended;
+            return (
+              <p
+                key={`${run.title}-${on ? `w${cycle}` : "h"}`}
+                className={on ? "mk-note" : undefined}
+                aria-hidden={on ? undefined : true}
+                style={
+                  {
+                    margin: 0,
+                    visibility: on ? "visible" : "hidden",
+                    fontFamily: SANS,
+                    fontSize: "var(--text-note)",
+                    fontWeight: 550,
+                    lineHeight: 1.4,
+                    color: "var(--color-text)",
+                    overflowWrap: "anywhere",
+                    ["--mk-delay" as string]: first ? `${520 + r * 260}ms` : "0ms",
+                  } as CSSProperties
+                }
+              >
+                {run.end}
+              </p>
+            );
+          })}
         </div>
       </div>
-    </>
+    </div>
   );
 }

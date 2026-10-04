@@ -116,8 +116,8 @@ the production build differ in precisely the ways that break builds.
 3. **Metadata and route handlers.** `frontend/src/app/robots.ts`, `frontend/src/app/sitemap.ts` and
    `frontend/src/app/layout.tsx` read `siteUrl` from `frontend/src/lib/site.ts` at build time; a bad value
    throws in `new URL(siteUrl)` and fails everything. `frontend/src/app/opengraph-image.tsx` also runs
-   at build time but does *not* touch `siteUrl` — it fetches Archivo from Google Fonts and
-   returns `null` on failure by design, so a font outage degrades the card, not the build.
+   at build time but does *not* touch `siteUrl` — it fetches Literata and Schibsted Grotesk (four
+   font instances) from Google Fonts and returns `null` on failure by design, so a font outage degrades the card, not the build.
 4. **Node version mismatch.** `frontend/.nvmrc` pins `24` (what CI's `setup-node` reads) and
    `engines.node` in `frontend/package.json` pins `24.x`. Your shell may be on a different
    major — check `node -v` before trusting a local reproduction. A failure that appears only

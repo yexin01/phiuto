@@ -1,0 +1,105 @@
+{
+  "summary": "Nordlys sells CSRD reporting software to mid-sized manufacturers in Sweden that run their own production sites. The sharpest play is manufacturers that are moving the reporting from a consultant to their own team.",
+  "segments": [
+    {
+      "slug": "mid-sized-manufacturers",
+      "name": "Mid-sized manufacturers with their own production sites",
+      "rationale": {
+        "text": "The seller's own site names this group, and both named customers belong to it.",
+        "status": "stated",
+        "source_id": "S1",
+        "quote": "Nordlys is CSRD reporting software for mid-sized manufacturers in Sweden."
+      },
+      "sectors": ["Manufacturing", "Industrial engineering"],
+      "criteria": [
+        {
+          "slug": "own-production",
+          "text": "Runs its own production sites",
+          "kind": "hard",
+          "test_hint": "the company's own description of its plants, on its home or about page",
+          "status": "stated",
+          "source_id": "S2",
+          "quote": "Built for companies that run their own production sites."
+        },
+        {
+          "slug": "size",
+          "text": "Has roughly 50 to 500 employees",
+          "kind": "soft",
+          "test_hint": "headcount stated on the site; most sites do not state it",
+          "status": "stated",
+          "source_id": "S2",
+          "quote": "Best for manufacturers with 50 to 500 employees that fall under the CSRD."
+        },
+        {
+          "slug": "budget",
+          "text": "Has budget set aside for sustainability software this year",
+          "kind": "hard",
+          "test_hint": "",
+          "status": "inferred",
+          "source_id": "",
+          "quote": ""
+        },
+        {
+          "slug": "multi-plant",
+          "text": "Reports for more than one plant",
+          "kind": "soft",
+          "test_hint": "a locations or plants page listing several sites",
+          "status": "stated",
+          "source_id": "S3",
+          "quote": "THIS SENTENCE IS NOT ON THE SITE AND MUST BE DEMOTED"
+        }
+      ],
+      "disqualifiers": [
+        {
+          "text": "Consultancies and agencies",
+          "status": "stated",
+          "source_id": "S4",
+          "quote": "We do not work with consultancies or agencies"
+        }
+      ],
+      "seed_customers": ["Bergslagen Stål AB", "Västkust Pump AB", "Fabricated Foundry AB"]
+    },
+    {
+      "slug": "foundries-metalworking",
+      "name": "Foundries and metalworking suppliers",
+      "rationale": {
+        "text": "Foundries and metalworking suppliers report plant by plant, which is what the product is built around.",
+        "status": "inferred",
+        "source_id": "",
+        "quote": ""
+      },
+      "sectors": ["Foundries and metalworking"],
+      "criteria": [
+        {
+          "slug": "own-foundry",
+          "text": "Operates its own foundry or metalworking plant",
+          "kind": "hard",
+          "test_hint": "what the company says it makes, and where",
+          "status": "inferred",
+          "source_id": "",
+          "quote": ""
+        },
+        {
+          "slug": "interested",
+          "text": "Is interested in replacing its sustainability consultant",
+          "kind": "soft",
+          "test_hint": "",
+          "status": "inferred",
+          "source_id": "",
+          "quote": ""
+        },
+        {
+          "slug": "casting-lines",
+          "text": "Runs at least 37 casting lines",
+          "kind": "hard",
+          "test_hint": "the company's production page",
+          "status": "inferred",
+          "source_id": "",
+          "quote": ""
+        }
+      ],
+      "disqualifiers": [],
+      "seed_customers": ["Bergslagen Stål AB"]
+    }
+  ]
+}

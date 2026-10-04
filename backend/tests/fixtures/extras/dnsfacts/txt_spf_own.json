@@ -1,0 +1,1 @@
+{"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"_spf.nordlys.example.","type":16}],"Answer":[{"name":"_spf.nordlys.example.","type":16,"TTL":300,"data":"v=spf1 include:mail.zendesk.com include:21890000.spf04.hubspotemail.net include:hubspotemail.net.evil.example ~all"}],"edns_client_subnet":"0.0.0.0/0","Comment":"Response from 192.0.2.53."}

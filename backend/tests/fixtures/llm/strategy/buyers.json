@@ -1,0 +1,48 @@
+{
+  "fetch": [
+    "https://industrijobb.example/jobb/hallbarhetscontroller-koping",
+    "https://www.linkedin.com/jobs/search?keywords=hallbarhetscontroller"
+  ],
+  "output": {
+    "roles": [
+      {
+        "segment_slug": "",
+        "function": "Sustainability",
+        "relation": "decision_maker",
+        "titles_local": ["Hållbarhetschef", "Hållbarhetscontroller", "Miljö- och hållbarhetschef"],
+        "titles_en": ["Head of Sustainability", "ESG Controller"],
+        "status": "stated",
+        "source_id": "W5"
+      },
+      {
+        "segment_slug": "",
+        "function": "Finance",
+        "relation": "influencer",
+        "titles_local": ["Ekonomichef", "Redovisningschef"],
+        "titles_en": ["CFO", "Financial Controller"],
+        "status": "inferred",
+        "source_id": ""
+      }
+    ],
+    "recipes": [
+      {
+        "segment_slug": "mid-sized-manufacturers",
+        "archetype": "AR3",
+        "source_type": "job_posts",
+        "query": "Hållbarhetscontroller tillverkande företag lediga jobb",
+        "source_url": "https://industrijobb.example/jobb/hallbarhetscontroller-koping",
+        "qualify_with": ["mid-sized-manufacturers:c1"],
+        "rationale": "A manufacturer hiring its first sustainability controller is building the function in-house"
+      },
+      {
+        "segment_slug": "mid-sized-manufacturers",
+        "archetype": "AR3",
+        "source_type": "job_posts",
+        "query": "site:linkedin.com/jobs Hållbarhetscontroller tillverkning Sverige",
+        "source_url": "https://www.linkedin.com/jobs/search?keywords=hallbarhetscontroller",
+        "qualify_with": [],
+        "rationale": "The largest source of job posts"
+      }
+    ]
+  }
+}

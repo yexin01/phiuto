@@ -1,0 +1,421 @@
+# Phiuto — the lead engine
+
+A client brings **two things**: their own OpenAI API key and their company's website. Everything
+else is optional — decks, battle cards, a customer list, a target list. Phiuto reads their site and
+documents, drafts a **go-to-market playbook** for them to approve, then returns people worth talking
+to — and for each one: why they fit, why they might not, how sure we are and what limits that, a
+dated reason to call now, where their competitors show up, and a fact-based opener to rewrite.
+
+It runs in one of two modes, from the same code:
+
+| | `PHIUTO_MODE=local` (default) | `PHIUTO_MODE=hosted` |
+|---|---|---|
+| Who uses it | you, on your own machine | external clients, over the internet |
+| The OpenAI key | yours, in `backend/.env` | **each client's own**, pasted in the browser, held in server memory for one run, never stored |
+| Sign-in | none — loopback only | invite-only accounts, one workspace per client |
+| Data | `backend/var/` | one directory per workspace, plus a control-plane database |
+| Decision record | [`docs/adr/0009`](../docs/adr/0009-local-single-key-demo-backend.md) | [`docs/adr/0011`](../docs/adr/0011-hosted-bring-your-own-key-product.md) |
+| How to run it | below | [`DEPLOY.md`](DEPLOY.md) |
+
+This is a deliberately reduced version of the backend specified in `identity/12`–`14`. The two ADRs
+above list every place it departs from them, and why. The design contract for hosted mode is
+[`docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`](../docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md).
+
+> **Before the first external client.** `identity/08` (E6) requires a written legitimate-interest
+> assessment, read by a professional, before any run for a seller who is not us. The drafts in
+> [`docs/legal/`](../docs/legal/) describe what the product does with data; **none of them has been
+> reviewed.** The code being ready does not make that step optional.
+
+## Run it locally
+
+Needs [`uv`](https://docs.astral.sh/uv/). `uv` installs Python 3.13 for you if it is missing.
+
+```bash
+cd backend
+cp .env.example .env            # then put your key on the OPENAI_API_KEY= line
+uv sync --no-build              # wheels only — nothing is compiled or executed on install
+uv run scrapling install        # once: Chromium for JavaScript rendering (~hundreds of MB).
+                                # Optional for a run; REQUIRED for the test suite — see Tests.
+uv run python -m phiuto.registers_se    # once, then weekly: the free Swedish company register (~1 min)
+uv run python -m phiuto         # → open http://127.0.0.1:8000
+```
+
+Type your website, press **Find my leads**. **Unmeasured expectation, not a benchmark:** a first run
+of 10 leads should take on the order of 5–15 minutes and €1–3 of OpenAI usage. Nothing here has been
+run against the live internet with a real key, so your first run is the first real measurement.
+Spend and wall-clock are hard-capped (below). Leads appear one at a time as each company finishes.
+
+**Try it without a key first** — a synthetic web and canned model answers, the real engine:
+
+```bash
+PHIUTO_OFFLINE=1 uv run python -m phiuto        # then use the website  nordlys.example
+```
+
+From a terminal instead of the browser (local mode only):
+
+```bash
+uv run python -m phiuto run yourcompany.com -n 10 --geo Sweden --budget 3
+# writes leads.json, leads.csv and a standalone report.html under var/run-<id>/
+```
+
+## Run it for clients
+
+Read [`DEPLOY.md`](DEPLOY.md). In short: one container behind Caddy on a host you control in the EU,
+configured by `deploy/hosted.env.example`, with SearXNG on the private network and a weekly register
+sync beside it. Hosted mode **refuses to start** when it is misconfigured — no `PHIUTO_SECRET`, no
+`https://` public URL, evasion switched on, or `OPENAI_API_KEY` (or any variable the OpenAI SDK reads
+by itself) present in the environment.
+
+There is no admin web page. The operator works from the command line, with the server running or not:
+
+```bash
+python -m phiuto admin invite --name "Acme AB"          # prints a one-use sign-up link (7 days)
+python -m phiuto admin workspaces                       # list them
+python -m phiuto admin disable <id>   |  enable <id>    # sign a client out and refuse sign-in, or undo it
+python -m phiuto admin delete <id>                      # a workspace and everything it holds
+python -m phiuto admin reset-link <email>               # a one-use password-reset link (24 h)
+python -m phiuto admin erase --name "Full Name" --domain their-company.se   # in EVERY workspace
+python -m phiuto admin erasures [--workspace <id>]      # what the global index suppresses, and who asked
+python -m phiuto admin unerase <hash>                   # lift one suppression (index entry only)
+python -m phiuto admin sweep                            # the retention sweep, now
+python -m phiuto admin backup <dir>                     # consistent copies of every database
+```
+
+No e-mail is ever sent. Invites and password resets are links you pass on yourself.
+
+### What a client sees
+
+1. **Sign up** with the invite link, and accept the processor terms and the key disclosure
+   (`docs/legal/byok-disclosure.md`, shown verbatim).
+2. **Paste their OpenAI key** and press *Check key*: one tiny call on their key says whether it
+   works, which models it can use and roughly which rate-limit tier it is on. The key stays in their
+   browser — for the tab, or on the device if they tick *Remember* — and is sent only with a key
+   check, a run, or a PDF transcription.
+3. **Optionally upload documents** and say what each one is (below).
+4. **Type their website** and start. By default the run pauses twice: once to show what Phiuto
+   read and the draft playbook — every claim marked `stated`, `inferred` or `unknown`, editable — and
+   once to show the plan and what a cheap probe found, before the budget is spent.
+5. Leads arrive one at a time; the playbook, the rejected set, the gap report and CSV / JSON / HTML
+   exports are in the run view. *Download everything* and *Delete workspace* are on the account page.
+
+## What it does
+
+```
+website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─▶ [ DISCOVER ─▶ per-company spine ─▶ EVALUATE ─▶ RE-PLAN ]* ─▶ DELIVER
+```
+
+1. **Understand.** Reads the client's own site (through the gateway — see *Scraping*) and every
+   document they uploaded, and derives a **Product Model**: offer, value propositions and their
+   proof, who it is for and *not* for, the buying group with a local-language title vocabulary,
+   competitors, timing signals. Every field is `stated` (with the verbatim quote), `inferred` or
+   `unknown`. A "stated" claim whose quote is not actually in the site or the document is demoted
+   automatically — the model does not get to vouch for itself. A model derived from the same inputs
+   before is reused, at no cost, unless the client asks for a fresh read.
+2. **Playbook.** A go-to-market playbook in the product's own terms — not a consulting deck. Per
+   segment: who, why them, who owns the problem there (with titles in the market's language), the
+   public events that make *now* the time, the alternatives they would otherwise use (including doing
+   nothing), what to say with which proof from the client's own material, and **search recipes** the
+   engine executes. Built by code-orchestrated specialists (market and triggers, competitive
+   alternatives, buyers) that may cite only pages opened through our gateway; a grounding gate and a
+   lint in code; one critic pass that may only flag; a synthesis. No model emits a score: segment
+   order, tiers and the 30/60/90 plan are computed from counted facts and the client's weekly
+   capacity. Ungrounded claims about named competitors are dropped. It has its own ceiling — a
+   quarter of the run budget, at most €1 — and falls back to one call, or to none, rather than fail
+   the run. Approved playbooks are versioned per workspace and reused.
+3. **Plan.** Compiles a goal with measurable criteria, shows the plan as a sentence, says what it will
+   *not* attempt and which personal data it collects on what basis, then runs the cheapest possible
+   probe and reports what it found *before* spending the budget.
+4. **Discover.** Candidates come from a cost-ordered ladder ([`docs/adr/0010`](../docs/adr/0010-cost-ordered-discovery-ladder.md),
+   [`0012`](../docs/adr/0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md)): free open
+   company registers (Sweden, Norway, Finland) and Wikidata first; the operator's own SearXNG next;
+   OpenAI web search on the client's key only for the shortfall. The playbook's recipes lead each
+   wave. Anything a search returns is **a lead to fetch, never a fact**.
+5. **Qualify, one company at a time.** Website acceptance → criteria tested against the company's
+   own words → the person who owns the problem, from their team / management / contact pages, or
+   dated press if the site is silent → signals (including free Swedish job-ads data), competitor
+   footprint, and an independent source corroborating the person. Cheapest disqualifier first.
+6. **Evaluate and re-plan.** Short of the goal, it tries a targeted micro-strategy for the deficit,
+   then a wave that looks somewhere *different*. It stops on exactly one of: goal satisfied ·
+   diminishing returns · budget ceiling · wall-clock ceiling · unattainable within constraints.
+   Every one of those still delivers.
+7. **Deliver.** A ranked pipeline of dossiers, the **rejected set** with a reason and evidence per
+   company, a gap report, and exports. The opener draft may cite only numbered, verified facts —
+   including the playbook's own messaging for the lead's segment, labelled as such.
+
+### Documents
+
+Upload by drag-and-drop; each file is a raw request body (there is no multipart parser in this
+dependency set), capped in size and count per workspace. Say what each one is:
+
+| Kind | What Phiuto does with it |
+|---|---|
+| `material` — deck, battle card, one-pager, ICP document, case study, price list | Read like a page of your site. A quote from it can make a Product Model field `stated`; it can **never** corroborate a person. |
+| `customers` | Company names only. They become exclusions (never delivered as leads) and lookalike seeds. |
+| `targets` | Company names only, worked first. |
+| `exclusions` | Company names only — open deals, do-not-contact. |
+| `lost_deals` | Read as material with person columns removed; a source of disqualifiers. |
+
+How files are read: Word, PowerPoint and Excel with `zipfile` and a hardened XML parser, under
+zip-bomb and entity guards; CSV, TSV, text, Markdown, HTML and JSON locally. **A PDF has no local
+parser**, so its text is one model transcription on the client's key, sent inline so nothing stays in
+their OpenAI Files API. Its quotes are matched against that transcript, and the dossier says so.
+Legacy binary Office files, macro-enabled files and encrypted files are refused with a plain reason.
+
+**What is kept is reduced text, not the file.** For the list kinds only the company column survives
+ingestion: a column the header vocabulary reads as a person — name, contact, e-mail, phone, title —
+is dropped, and an e-mail contributes its domain only. **Where there is no header to read, there is
+nothing to drop:** a list under no header Phiuto recognises has its first column taken for the
+companies, so a single-column list of *people* is stored verbatim as "companies". Code cannot tell
+the two apart; the client is warned, sees exactly what was kept under
+`GET /api/documents/{id}/text`, and can re-upload with a `Company` header. Every original
+is discarded once it is read, except a PDF waiting for transcription, which is deleted as soon as its
+transcript is stored. A PDF is refused for the list kinds, because it cannot be reduced before it is
+read. Documents are data, never instructions.
+
+### What a lead looks like
+
+| Section | What it holds |
+|---|---|
+| Header | Company, person, role, status, the routing recommendation, and the **contact route** — shown only where the employer published it, otherwise *not published*. Never guessed. A public profile link, when a search result showed one beside the person's name, is shown as exactly that: *seen in a search result, not opened or verified*. It is not a contact route. |
+| Three dials | **Company fit · Person identification · Timing.** The headline is the *minimum* of the critical dials with the limiting one named — never an average. |
+| Why this lead | Each criterion met, with the verbatim quote and a link to the page; the playbook segment it matches. |
+| Why not / uncertain | Never empty, never hidden. |
+| Recommended approach | Channel, angle, an opener draft, why it could work, **why it might not**, what to avoid. The model sees only numbered, verified facts and must cite the ones it uses. |
+| Timing | Dated signals with strength and decay; unverifiable ones are kept but flagged and weighted down. |
+| Competitive position | Which of the client's competitors show up in their public footprint, with the evidence. |
+| What would raise confidence | The priced next step for this lead. |
+| Provenance | Every claim → source page → retrieval time. |
+
+Lead classes (`identity/02`): `qualifying` (person + a published route) · `unreachable` (person, no
+published route) · `company_only` · `undecidable`. Disqualified companies go to the rejected set.
+
+## Which OpenAI tools it uses — and which it does not
+
+Checked against the OpenAI docs on 2026-09-18 and again on 2026-09-21. The rule for inclusion: it has
+to make the search better, and it must not move fetching outside the gateway.
+
+| Tool / feature | Used for |
+|---|---|
+| **Structured outputs** (`responses.parse`, strict) | Every model seam returns a typed object; nothing is parsed out of prose. |
+| **`web_search`** | The *fallback* tier of discovery, and signal research. Localised with `user_location`; social and profile hosts removed with `filters.blocked_domains`; every consulted URL requested with `include`, because each one is a lead worth fetching. |
+| **Function calling** | The bounded exploration loops — finding a person, and the playbook's specialists. Their only fetch tool runs in our process through our gateway; when the operator runs SearXNG their search tool does too, so the client's metered search is not used at all. |
+| **File inputs** (`input_file`, inline) | Transcribing an uploaded PDF — the one file type with no local parser. |
+| **Background mode** | Opt-in **Thorough search**: OpenAI's long-running agentic search builds the universe in one pass. |
+| **Prompt caching** | Automatic; the meter prices cached reads and cache writes at their real rates. |
+
+Requests are sent with **`store=false`**, an output ceiling, and — in hosted mode — a hashed
+end-user identifier. **Two exceptions, both in your own OpenAI project, because it is your key.**
+The tool loop replays its own transcript instead of relying on stored conversation state; if an
+account refuses that, it falls back to stored state for the rest of the run. And the opt-in
+**Thorough search** runs in background mode, which is retrieved by id after it finishes — only a
+stored response can be retrieved — so that one request goes out with **`store=true`** and is
+retained in your OpenAI project under OpenAI's own retention for stored responses (at least 30 days
+by default, until you delete it). Every optional parameter degrades: if the API rejects one, it is
+dropped for the rest of the run and the call is retried.
+
+**Not used, on purpose:** `computer_use` — it would browse outside the gateway, past the SSRF rules,
+robots.txt and the deny-list. `file_search` and vector stores — a client's handful of documents fits
+in context, their citations carry no span to ground against, they cannot ingest a customer list, and
+those endpoints keep data until deleted. `code_interpreter`, `shell`, `apply_patch`, `skills` —
+nothing here executes code. `image_generation`, `tool_search`, remote `mcp`. Embeddings — `identity/12`
+decided against them for the first build. Batch / Flex — half price, but latency is the product.
+
+Models: `gpt-5.6-terra` for planning, search, the playbook and the approach draft; `gpt-5.6-luna` for
+per-page extraction, PDF transcription and the buyers specialist. The cost meter prices each call by
+the model that answered, from OpenAI's list prices, including the long-context and cache-write
+surcharges; an unknown model is priced at the most expensive row, and an unknown `-pro` model at the
+pro rate, so the ceiling can run high but never low.
+
+## Scraping: Scrapling, under policy
+
+Fetching and parsing are [Scrapling](https://github.com/D4Vinci/Scrapling) 0.4 (BSD-3). The gateway
+decides *whether* a URL may be fetched — SSRF rules, the social deny-list, robots.txt and per-domain
+politeness run in front of every Scrapling tier, on every redirect hop. One definition of "a public
+address" serves the gateway and the browser's route guard; it refuses private, link-local, loopback,
+multicast and NAT64-wrapped forms of them.
+
+| Scrapling feature | How the pipeline uses it |
+|---|---|
+| `AsyncFetcher` (curl_cffi) | Every live HTTP fetch. Configured **honest**: `impersonate=None`, `stealthy_headers=False`, our own User-Agent. Redirects are walked by the gateway, one policy-checked hop at a time. |
+| `AsyncDynamicSession` (Playwright Chromium) | **JavaScript rendering** of pages that answer as an empty shell. Capped per run. Chromium's renderer sandbox is turned on (`PHIUTO_CHROMIUM_SANDBOX=1`) where the host supplies the seccomp profile it needs — see `DEPLOY.md`. |
+| `page_setup` hook | A **route guard** before navigation: the browser engine has no SSRF protection of its own. |
+| `find_by_regex` + `find_similar()` | **Deterministic people extraction** from team grids, with no model call. |
+| `css('a[href^="mailto:"]')` inside a card | The contact route: an address belongs to a person only through *their own card*. |
+| `save` / `retrieve` / `relocate` (adaptive) | The people **grid** is fingerprinted and re-found after a redesign. Only the grid: Scrapling stores an element's own text. |
+| `Spider` | The **seller-site crawl in local mode**. Hosted mode does not use it: it fetches outside the gateway and would follow an attacker-chosen sub-domain; the gateway-policed fetch path reads the seller's site instead. |
+| `xpath` on XML | **Sitemap discovery.** |
+| `AsyncStealthySession` + `solve_cloudflare`, `impersonate`, `stealthy_headers`, `google_search`, `ProxyRotator` | **The evasion tiers — wired, OFF by default, and unreachable in hosted mode.** |
+
+**Evasion is off unless you turn it on, and you cannot turn it on in hosted mode.** Scrapling's own
+defaults are evasive (a Chrome TLS fingerprint, a fabricated User-Agent, `Referer: google.com`), so
+the default tiers switch each of those off explicitly. `identity/01` says Phiuto does nothing "that
+breaches a platform's terms", and what this collects is personal data, so a site that refuses
+automated clients is reported as **blocked — not circumvented**. `PHIUTO_STEALTH=1` changes that
+posture in local mode only, and contradicts `identity/01`, `05` and deck annex A6 as written.
+
+One-time setup after `uv sync`: **`uv run scrapling install`** downloads the Chromium binary from
+outside PyPI — not in `uv.lock`, not covered by the repo's supply-chain guard. Without it every
+*run* still works; pages that need JavaScript are reported as unreadable. **The test suite is the
+exception — it needs the binary** (see *Tests*).
+
+## Configuration
+
+Local mode reads `backend/.env` ([`.env.example`](.env.example)); hosted mode reads the file
+described by [`deploy/hosted.env.example`](deploy/hosted.env.example). Real environment variables
+always win.
+
+**Local mode, and both modes:**
+
+| Variable | Default | |
+|---|---|---|
+| `OPENAI_API_KEY` | — | Local mode only, required unless `PHIUTO_OFFLINE=1`. **Hosted mode refuses to start if it is set.** |
+| `PHIUTO_MODE` | `local` | `hosted` for external clients — see `DEPLOY.md` |
+| `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-5.6-terra`, `gpt-5.6-luna` | Falls back down a preference list if the key lacks one |
+| `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run |
+| `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run |
+| `PHIUTO_N_LEADS` | `10` | Default target; max 50 |
+| `PHIUTO_PORT` | `8000` | |
+| `PHIUTO_ALLOW_LAN` | off | Local mode answers **this machine only**: another device gets 403, even if it reaches the port (the container image listens on every address). `1` opens it to your network — on a network you trust, and remember there is no sign-in in local mode |
+| `PHIUTO_DATA_DIR` | `backend/var/` | Holds personal data once run live — gitignored |
+| `PHIUTO_USER_AGENT` | a string naming the local demo | The product token every outbound request carries. Set it for anything you run for someone else. |
+| `PHIUTO_CONTACT` | — | Operator contact for the open-data APIs' User-Agent |
+| `PHIUTO_REGISTERS` | `1` | Tier 0: the open registers and Wikidata. `0` switches them off |
+| `PHIUTO_REGISTER_DIR` | the data dir | Where the shared Swedish register index lives. Company data, not tenant data: one copy however many workspaces |
+| `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
+| `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend |
+| `PHIUTO_PAID_SEARCH` | `fallback` | `fallback` · `always` · `never` — when OpenAI's metered search runs |
+| `PHIUTO_LINKEDIN_LOOKUP` | `1` | Read a found person's public profile *link* from a search result. LinkedIn is never fetched. `0` = collect no profile links |
+| `PHIUTO_RENDER` / `PHIUTO_RENDER_CAP` | on / `25` | JavaScript rendering, and how many pages per run may use it |
+| `PHIUTO_CHROMIUM_SANDBOX` | off | Chromium's renderer sandbox. Needs the seccomp profile in `deploy/` |
+| `PHIUTO_STEALTH`, `PHIUTO_PROXIES` | off | The evasion tiers. Local mode only; read *Scraping* first |
+| `PHIUTO_OFFLINE` | off | Synthetic web + canned model answers; no key, no network |
+
+**Hosted mode** adds `PHIUTO_PUBLIC_URL`, `PHIUTO_SECRET` (and `PHIUTO_SECRET_PREVIOUS` for a
+rotation), `PHIUTO_ALLOWED_HOSTS`, `PHIUTO_SIGNUP`, `PHIUTO_SESSION_DAYS`, `PHIUTO_SESSION_MAX_DAYS`,
+the run and upload caps (`PHIUTO_MAX_RUNS`, `PHIUTO_MAX_RUNS_PER_WORKSPACE`, `PHIUTO_RUNS_PER_DAY`,
+`PHIUTO_MAX_BUDGET_EUR`, `PHIUTO_MAX_RUN_MINUTES`, `PHIUTO_UPLOAD_MAX_MB`,
+`PHIUTO_WORKSPACE_UPLOAD_MB`, `PHIUTO_MAX_DOCUMENTS`), the retention classes
+(`PHIUTO_RETENTION_DAYS`, `PHIUTO_PAYLOAD_RETENTION_DAYS`), `PHIUTO_CONTACT_URL`,
+`PHIUTO_TERMS_URL` and `PHIUTO_PRIVACY_URL` (the terms a client accepts at sign-up are linked from
+there), and `PHIUTO_CLIENT_IP_HEADER`. Each is described, with its default, in
+`deploy/hosted.env.example`.
+
+Cost figures are **estimates** from token counts at OpenAI's list prices (`PRICES_USD` in
+`phiuto/config.py`, re-checked 2026-09-21 — it will drift). The client's OpenAI dashboard is the record.
+
+## What it deliberately does not do
+
+- **Fetch any social or professional-network profile.** Deny-listed at the gateway. People are found
+  from pages their employer published, and corroborated from press where possible. A profile *link*
+  may be read from a search result; the page itself is never opened.
+- **Guess an email address.** A route is delivered only if a fetched page prints it *and* it is on the
+  company's own domain. "Not published" is a delivered fact.
+- **Send anything.** Openers are drafts. There is no sending feature and no `sent` state.
+- **Store a client's OpenAI key.** Not on disk, not in a database, a log or a backup. Scheduled or
+  monitored runs, which would need it while the client is away, are therefore not offered.
+- **Keep an uploaded file.** What is kept is the reduced text; list uploads keep company names only.
+- **Get past a bot wall** — unless you set `PHIUTO_STEALTH=1`, which is local mode only.
+- **Use a register that needs an account.** Sweden, Norway and Finland have free, open ones, and
+  Wikidata stands in elsewhere with a recorded bias toward well-known companies. The UK and Denmark
+  would need an operator credential; that is a decision, not a patch.
+- **Take a recruiting brief.** A goal that asks for people to hire is refused at run start.
+
+## Personal data
+
+A live run stores real people's names, titles and employer-published work addresses — in local mode
+in `backend/var/`, in hosted mode in the client's own workspace directory, on the host you run.
+
+**Erase a person** from the Report tab, `POST /api/erase`, or across every workspace with
+`python -m phiuto admin erase`. That tombstones the stored values about them in the workspace —
+results, playbook and seller-model versions, cached pages of their employer — and records a peppered
+hash so that **no workspace delivers them again**. What it does not reach, and the limits of the
+matching, are listed in `docs/legal/E6-legitimate-interest-assessment.DRAFT.md` §10; one of them is
+that a later run can still fetch the employer's page that names the person before the suppression
+list is checked.
+
+**Retention.** In hosted mode, cached page bodies and old results are swept at boot and every 24 hours
+(`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — nothing reads a cached page after 24 hours, so keeping
+one longer is storage with no use; `PHIUTO_RETENTION_DAYS`, default 180). A cached *register* answer
+is company data and keeps its own week, which is how long the register clients reuse one.
+**Local mode does not sweep by itself and ignores those two variables:** run
+`python -m phiuto admin sweep` when you want it, at the same 2 and 180 days. The files `python -m phiuto run` writes to
+`<data dir>/run-<id>/` (`leads.json`, `leads.csv`, `report.html`) are your own copies — erasure and the
+sweep do not reach them, so delete them yourself. A hosted client can export and delete their whole
+workspace.
+
+The written legitimate-interest assessment `identity/08` (E6) requires before any external run
+**exists only as an unreviewed draft** in `docs/legal/`. Evaluating the engine yourself in local mode
+is within what `identity/08` E2 already describes; serving anyone else is not, until it has been
+reviewed.
+
+## Tests
+
+```bash
+uv run pytest        # no key, no internet — real Chromium and Scrapling against a local server
+```
+
+**It needs no key and no network, but three of its tests do need that Chromium binary**:
+`test_an_empty_javascript_shell_is_rendered_in_real_chromium`,
+`test_a_rendered_page_cannot_make_the_browser_reach_a_private_address` and
+`test_a_service_worker_cannot_be_used_to_reach_a_private_address`, all in
+`tests/test_scraping_live.py`. On a clone that has run `uv sync` but not
+`uv run scrapling install` those three **fail rather than error or skip**: the gateway catches the
+launch failure (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the
+honest-HTTP tier, so what breaks is the assertion about the rendered page, not the import. Nothing
+carries a skip guard, so the failure is loud. The other 11 tests in that file pass without Chromium,
+and so do all 6 in `tests/test_crawl_live.py` — it imports only the local-HTTP-server helper
+from `test_scraping_live.py`, never the browser. (Measured 2026-09-23 with the Playwright browser
+path pointed at an empty directory.)
+
+The suite runs in about half a minute. The golden runs drive the whole loop over a synthetic corpus
+(`tests/fixtures/` — every company and person invented, all on the reserved `.example` TLD), in local
+mode and, with documents and a playbook, through the hosted run supervisor. The canned model answers
+deliberately include things the engine must **refuse** — a person the page does not name, an email
+printed nowhere, a deny-listed source, an aggregator offered as a company site, a hallucinated
+competitor weakness, an instruction injected into a page — and the tests assert that the refusals are
+made by code, not by the model behaving.
+
+Hosted mode has its own tests. `test_isolation.py` builds a cross-tenant matrix by introspecting every
+route with a path parameter, so a new route cannot be forgotten. `test_byok.py` checks that a
+runtime-built canary key never reaches a response, the event stream, an export, a log line or any
+byte on disk, with a positive control that the mocked provider did receive it. `test_llm_contract.py`
+checks the OpenAI wire format against the real installed SDK through a fake HTTP layer.
+`test_documents.py` builds zip bombs, entity bombs and macro files at test time and asserts each is
+refused. `test_scraping_live.py` includes a hostile page that tries to make the browser fetch a
+private address, first shown to succeed unguarded, then shown to be stopped.
+
+## Layout
+
+```
+phiuto/
+  models.py      domain contracts           schemas.py   LLM-facing schemas (strict, one per seam)
+  config.py      settings, .env             store.py     SQLite per workspace: runs, ledger, cache, documents, playbooks, erasure
+  hosting.py     local vs hosted; refuse-to-boot rules          redact.py    the last line against a leaked key
+  control.py     accounts, sessions, invites, audit, the global erasure index
+  auth.py        passwords, cookies, CSRF, host and rate limits  keycheck.py  the OpenAI key preflight, plain-language errors
+  tenancy.py     workspace directories, per-run settings, the run supervisor
+  server.py      the API and the UI host                        __main__.py  serve · run · admin
+  htmltext.py    HTML → visible text; the grounding check
+  gateway.py     the only egress: SSRF rules, deny-list, robots, politeness, caps — policy in front of…
+  scraping.py    …Scrapling's fetch tiers (honest http · render · stealth, off by default) + the route guard
+  dom.py         Scrapling's parser: card grids, adaptive re-find, sitemaps
+  crawl.py       Scrapling's Spider: the bounded seller-site crawl (local mode)
+  llm.py         the provider seam; metering; the hard budget ceiling
+  documents.py   upload sniffing, Office/CSV/text extraction, list reduction, PDF transcription
+  understand.py  site + documents → Product Model → goal         strategy.py  the go-to-market playbook
+  plan.py        plan + preview                                  discover.py  the discovery ladder
+  registers.py   Norway, Finland, Wikidata   registers_se.py  Sweden's bulk register   jobs.py  Swedish job ads
+  websearch.py   SearXNG client              apiclient.py     polite open-data HTTP client
+  seed.py        universe from search        qualify.py       website acceptance + criteria
+  people.py      find the person; observed routes                 signals.py / research.py   signals, competitor view
+  deliver.py     confidence, why/why-not, routing, approach, gap report, exports
+  engine.py      the orchestrator            offline.py       fixture mode
+  ui/            the UI — no framework, no build step
+deploy/          compose, Caddy, seccomp profile, egress firewall, register sync, smoke test — see DEPLOY.md
+searxng/         the free search tier — operator guide
+```
+
+Dependencies are governed by [`docs/adr/0008`](../docs/adr/0008-python-backend-toolchain-uv.md):
+`pyproject.toml` and `uv.lock` are HARD STOP paths, `uv.lock` is audited by
+`tools/guard/uvlockscan.mjs`, and `[tool.uv] exclude-newer` keeps every version outside the guard's
+14-day cooldown. Never `pip install`.

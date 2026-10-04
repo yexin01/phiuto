@@ -1,0 +1,1622 @@
+{
+ "archive_uncorroborated": {
+  "events": [
+   {
+    "age_days": 46,
+    "basis": "the site's own sitemap dates every page of this section within the last 18 months, the earliest to 2026-08-14",
+    "date": "2026-08-14",
+    "detail": "4 distinct pages of this section in the site's own sitemap, every one last changed within the last 18 months; last-modified dates, not the day the section first appeared",
+    "is_new": true,
+    "kind": "market",
+    "label": "Norwegian section",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "market/NO",
+    "page_url": "https://fjordtech.example/no/",
+    "pages": 4,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "age_days": 89,
+    "basis": "first archived by the Internet Archive on 2026-07-02",
+    "date": "2026-07-02",
+    "detail": "the day the Internet Archive first captured this page, not necessarily the day it went up",
+    "is_new": true,
+    "kind": "market",
+    "label": "Norwegian section",
+    "market": "NO",
+    "observed_at": "<now>",
+    "page_class": "market/NO",
+    "page_url": "https://fjordtech.example/no/",
+    "pages": 1,
+    "source": "archive",
+    "url": "https://web.archive.org/web/20260702101500/https://fjordtech.example/no/"
+   },
+   {
+    "age_days": 9,
+    "basis": "the site's own sitemap dates this page to 2026-09-20",
+    "date": "2026-09-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "changelog",
+    "label": "changelog",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "changelog",
+    "page_url": "https://fjordtech.example/changelog",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "age_days": 19,
+    "basis": "the site's own sitemap dates this page to 2026-09-10",
+    "date": "2026-09-10",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "pricing page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing",
+    "page_url": "https://www.fjordtech.example/pricing",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "age_days": 28,
+    "basis": "the site's own sitemap dates this page to 2026-09-01",
+    "date": "2026-09-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "German pricing page",
+    "market": "DE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:DE",
+    "page_url": "https://fjordtech.example/de/preise",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "age_days": 35,
+    "basis": "the site's own sitemap dates this page to 2026-08-25",
+    "date": "2026-08-25",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Norwegian customer stories page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:NO",
+    "page_url": "https://fjordtech.example/no/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "age_days": 40,
+    "basis": "the site's own sitemap dates this page to 2026-08-20",
+    "date": "2026-08-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Norwegian pricing page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:NO",
+    "page_url": "https://fjordtech.example/no/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "age_days": 90,
+    "basis": "the site's own sitemap dates this page to 2026-07-01",
+    "date": "2026-07-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "careers",
+    "label": "careers page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "careers",
+    "page_url": "https://fjordtech.example/careers",
+    "pages": 2,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "age_days": 106,
+    "basis": "the site's own sitemap dates this page to 2026-06-15",
+    "date": "2026-06-15",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "integrations",
+    "label": "integrations page for HubSpot",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "integrations/hubspot",
+    "page_url": "https://fjordtech.example/integrations/hubspot",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "age_days": 118,
+    "basis": "the site's own sitemap dates this page to 2026-06-03",
+    "date": "2026-06-03",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Swedish customer stories page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:SE",
+    "page_url": "https://fjordtech.example/sv/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "age_days": 119,
+    "basis": "the site's own sitemap dates this page to 2026-06-02",
+    "date": "2026-06-02",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Swedish pricing page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:SE",
+    "page_url": "https://fjordtech.example/sv/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/priser"
+   },
+   {
+    "age_days": 147,
+    "basis": "the site's own sitemap dates this page to 2026-05-05",
+    "date": "2026-05-05",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "trust",
+    "label": "trust or security page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "trust",
+    "page_url": "https://fjordtech.example/legal/subprocessors",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/legal/subprocessors"
+   }
+  ],
+  "signals": [
+   {
+    "age_days": 46,
+    "date": "2026-08-14",
+    "evidence": [
+     {
+      "fetched_at": "2026-09-29T11:59:00+00:00",
+      "grounded": false,
+      "independence_group": "fjordtech.example",
+      "quote": "",
+      "source_kind": "company_site",
+      "url": "https://fjordtech.example/no/"
+     }
+    ],
+    "strength": 0.134,
+    "strength_label": "weak",
+    "summary": "Their sitemap dates every page of their Norwegian section (4 pages) within the last 18 months, the earliest to 2026-08-14, while it dates other pages of the site earlier.",
+    "type": "expansion",
+    "verified": false
+   }
+  ],
+  "sources": [
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "sitemaps_listed": 1,
+     "what": "robots"
+    },
+    "outcome": "ok",
+    "query": "the company's robots.txt",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/robots.txt"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "children": 5,
+     "children_skipped": 10,
+     "entries": 15,
+     "kind": "index",
+     "truncated": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/sitemap_index.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 10,
+     "entries": 10,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/market-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 34,
+     "entries": 36,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/page-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "entries": 1,
+     "kind": "index",
+     "nested_index_ignored": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-7.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "what": "sitemap"
+    },
+    "outcome": "http_error",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-6.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 7,
+     "entries": 7,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-5.xml"
+   },
+   {
+    "engine": "wayback_cdx",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "attempt": 1,
+     "rows": 16,
+     "status": 0,
+     "truncated": false
+    },
+    "outcome": "ok",
+    "query": "fjordtech.example: first capture of the home page and each section landing page",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://web.archive.org/cdx/search/cdx?url=fjordtech.example&matchType=host"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-14",
+     "is_new": true,
+     "page_class": "market/NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian section",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "engine": "wayback_cdx",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-07-02",
+     "is_new": true,
+     "page_class": "market/NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian section",
+    "url": "https://web.archive.org/web/20260702101500/https://fjordtech.example/no/"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-20",
+     "is_new": false,
+     "page_class": "changelog"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "changelog",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-10",
+     "is_new": false,
+     "page_class": "pricing"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "pricing page",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-01",
+     "is_new": false,
+     "page_class": "pricing:DE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "German pricing page",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-25",
+     "is_new": false,
+     "page_class": "customers:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian customer stories page",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-20",
+     "is_new": false,
+     "page_class": "pricing:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian pricing page",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-07-01",
+     "is_new": false,
+     "page_class": "careers"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "careers page",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-15",
+     "is_new": false,
+     "page_class": "integrations/hubspot"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "integrations page for HubSpot",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-03",
+     "is_new": false,
+     "page_class": "customers:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish customer stories page",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-02",
+     "is_new": false,
+     "page_class": "pricing:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish pricing page",
+    "url": "https://fjordtech.example/sv/priser"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-05-05",
+     "is_new": false,
+     "page_class": "trust"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "trust or security page",
+    "url": "https://fjordtech.example/legal/subprocessors"
+   }
+  ]
+ },
+ "sitemap_and_archive": {
+  "events": [
+   {
+    "age_days": 46,
+    "basis": "the site's own sitemap dates every page of this section within the last 18 months, the earliest to 2026-08-14",
+    "date": "2026-08-14",
+    "detail": "4 distinct pages of this section in the site's own sitemap, every one last changed within the last 18 months; last-modified dates, not the day the section first appeared",
+    "is_new": true,
+    "kind": "market",
+    "label": "Norwegian section",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "market/NO",
+    "page_url": "https://fjordtech.example/no/",
+    "pages": 4,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "age_days": 89,
+    "basis": "first archived by the Internet Archive on 2026-07-02",
+    "date": "2026-07-02",
+    "detail": "the day the Internet Archive first captured this page, not necessarily the day it went up",
+    "is_new": true,
+    "kind": "market",
+    "label": "Norwegian section",
+    "market": "NO",
+    "observed_at": "<now>",
+    "page_class": "market/NO",
+    "page_url": "https://fjordtech.example/no/",
+    "pages": 1,
+    "source": "archive",
+    "url": "https://web.archive.org/web/20260702101500/https://fjordtech.example/no/"
+   },
+   {
+    "age_days": 149,
+    "basis": "first archived by the Internet Archive on 2026-05-03",
+    "date": "2026-05-03",
+    "detail": "the day the Internet Archive first captured this page, not necessarily the day it went up",
+    "is_new": true,
+    "kind": "integrations",
+    "label": "integrations page for Zapier",
+    "market": "",
+    "observed_at": "<now>",
+    "page_class": "integrations/zapier",
+    "page_url": "https://fjordtech.example/integrations/zapier/",
+    "pages": 1,
+    "source": "archive",
+    "url": "https://web.archive.org/web/20260503120000/https://fjordtech.example/integrations/zapier/"
+   },
+   {
+    "age_days": 9,
+    "basis": "the site's own sitemap dates this page to 2026-09-20",
+    "date": "2026-09-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "changelog",
+    "label": "changelog",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "changelog",
+    "page_url": "https://fjordtech.example/changelog",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "age_days": 19,
+    "basis": "the site's own sitemap dates this page to 2026-09-10",
+    "date": "2026-09-10",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "pricing page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing",
+    "page_url": "https://www.fjordtech.example/pricing",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "age_days": 28,
+    "basis": "the site's own sitemap dates this page to 2026-09-01",
+    "date": "2026-09-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "German pricing page",
+    "market": "DE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:DE",
+    "page_url": "https://fjordtech.example/de/preise",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "age_days": 35,
+    "basis": "the site's own sitemap dates this page to 2026-08-25",
+    "date": "2026-08-25",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Norwegian customer stories page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:NO",
+    "page_url": "https://fjordtech.example/no/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "age_days": 40,
+    "basis": "the site's own sitemap dates this page to 2026-08-20",
+    "date": "2026-08-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Norwegian pricing page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:NO",
+    "page_url": "https://fjordtech.example/no/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "age_days": 90,
+    "basis": "the site's own sitemap dates this page to 2026-07-01",
+    "date": "2026-07-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "careers",
+    "label": "careers page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "careers",
+    "page_url": "https://fjordtech.example/careers",
+    "pages": 2,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "age_days": 106,
+    "basis": "the site's own sitemap dates this page to 2026-06-15",
+    "date": "2026-06-15",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "integrations",
+    "label": "integrations page for HubSpot",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "integrations/hubspot",
+    "page_url": "https://fjordtech.example/integrations/hubspot",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "age_days": 118,
+    "basis": "the site's own sitemap dates this page to 2026-06-03",
+    "date": "2026-06-03",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Swedish customer stories page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:SE",
+    "page_url": "https://fjordtech.example/sv/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "age_days": 119,
+    "basis": "the site's own sitemap dates this page to 2026-06-02",
+    "date": "2026-06-02",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Swedish pricing page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:SE",
+    "page_url": "https://fjordtech.example/sv/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/priser"
+   }
+  ],
+  "signals": [
+   {
+    "age_days": 46,
+    "date": "2026-08-14",
+    "evidence": [
+     {
+      "fetched_at": "2026-09-29T11:59:00+00:00",
+      "grounded": false,
+      "independence_group": "fjordtech.example",
+      "quote": "",
+      "source_kind": "company_site",
+      "url": "https://fjordtech.example/no/"
+     }
+    ],
+    "strength": 0.134,
+    "strength_label": "weak",
+    "summary": "Their sitemap dates every page of their Norwegian section (4 pages) within the last 18 months, the earliest to 2026-08-14, while it dates other pages of the site earlier.",
+    "type": "expansion",
+    "verified": false
+   },
+   {
+    "age_days": 149,
+    "date": "2026-05-03",
+    "evidence": [
+     {
+      "fetched_at": "<now>",
+      "grounded": false,
+      "independence_group": "archive.org",
+      "quote": "",
+      "source_kind": "other",
+      "url": "https://web.archive.org/web/20260503120000/https://fjordtech.example/integrations/zapier/"
+     }
+    ],
+    "strength": 0.0475,
+    "strength_label": "weak",
+    "summary": "First seen on their site: an integrations page for Zapier — first archived by the Internet Archive on 2026-05-03.",
+    "type": "product_launch",
+    "verified": false
+   }
+  ],
+  "sources": [
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "sitemaps_listed": 1,
+     "what": "robots"
+    },
+    "outcome": "ok",
+    "query": "the company's robots.txt",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/robots.txt"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "children": 5,
+     "children_skipped": 10,
+     "entries": 15,
+     "kind": "index",
+     "truncated": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/sitemap_index.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 10,
+     "entries": 10,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/market-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 34,
+     "entries": 37,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/page-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "entries": 1,
+     "kind": "index",
+     "nested_index_ignored": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-7.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "what": "sitemap"
+    },
+    "outcome": "http_error",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-6.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 7,
+     "entries": 7,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-5.xml"
+   },
+   {
+    "engine": "wayback_cdx",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "attempt": 1,
+     "rows": 16,
+     "status": 0,
+     "truncated": false
+    },
+    "outcome": "ok",
+    "query": "fjordtech.example: first capture of the home page and each section landing page",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://web.archive.org/cdx/search/cdx?url=fjordtech.example&matchType=host"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-14",
+     "is_new": true,
+     "page_class": "market/NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian section",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "engine": "wayback_cdx",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-07-02",
+     "is_new": true,
+     "page_class": "market/NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian section",
+    "url": "https://web.archive.org/web/20260702101500/https://fjordtech.example/no/"
+   },
+   {
+    "engine": "wayback_cdx",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-05-03",
+     "is_new": true,
+     "page_class": "integrations/zapier"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "integrations page for Zapier",
+    "url": "https://web.archive.org/web/20260503120000/https://fjordtech.example/integrations/zapier/"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-20",
+     "is_new": false,
+     "page_class": "changelog"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "changelog",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-10",
+     "is_new": false,
+     "page_class": "pricing"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "pricing page",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-01",
+     "is_new": false,
+     "page_class": "pricing:DE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "German pricing page",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-25",
+     "is_new": false,
+     "page_class": "customers:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian customer stories page",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-20",
+     "is_new": false,
+     "page_class": "pricing:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian pricing page",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-07-01",
+     "is_new": false,
+     "page_class": "careers"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "careers page",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-15",
+     "is_new": false,
+     "page_class": "integrations/hubspot"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "integrations page for HubSpot",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-03",
+     "is_new": false,
+     "page_class": "customers:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish customer stories page",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-02",
+     "is_new": false,
+     "page_class": "pricing:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish pricing page",
+    "url": "https://fjordtech.example/sv/priser"
+   }
+  ]
+ },
+ "sitemap_only": {
+  "events": [
+   {
+    "age_days": 46,
+    "basis": "the site's own sitemap dates every page of this section within the last 18 months, the earliest to 2026-08-14",
+    "date": "2026-08-14",
+    "detail": "4 distinct pages of this section in the site's own sitemap, every one last changed within the last 18 months; last-modified dates, not the day the section first appeared",
+    "is_new": true,
+    "kind": "market",
+    "label": "Norwegian section",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "market/NO",
+    "page_url": "https://fjordtech.example/no/",
+    "pages": 4,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "age_days": 9,
+    "basis": "the site's own sitemap dates this page to 2026-09-20",
+    "date": "2026-09-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "changelog",
+    "label": "changelog",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "changelog",
+    "page_url": "https://fjordtech.example/changelog",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "age_days": 19,
+    "basis": "the site's own sitemap dates this page to 2026-09-10",
+    "date": "2026-09-10",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "pricing page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing",
+    "page_url": "https://www.fjordtech.example/pricing",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "age_days": 28,
+    "basis": "the site's own sitemap dates this page to 2026-09-01",
+    "date": "2026-09-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "German pricing page",
+    "market": "DE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:DE",
+    "page_url": "https://fjordtech.example/de/preise",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "age_days": 35,
+    "basis": "the site's own sitemap dates this page to 2026-08-25",
+    "date": "2026-08-25",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Norwegian customer stories page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:NO",
+    "page_url": "https://fjordtech.example/no/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "age_days": 40,
+    "basis": "the site's own sitemap dates this page to 2026-08-20",
+    "date": "2026-08-20",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Norwegian pricing page",
+    "market": "NO",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:NO",
+    "page_url": "https://fjordtech.example/no/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "age_days": 90,
+    "basis": "the site's own sitemap dates this page to 2026-07-01",
+    "date": "2026-07-01",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "careers",
+    "label": "careers page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "careers",
+    "page_url": "https://fjordtech.example/careers",
+    "pages": 2,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "age_days": 106,
+    "basis": "the site's own sitemap dates this page to 2026-06-15",
+    "date": "2026-06-15",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "integrations",
+    "label": "integrations page for HubSpot",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "integrations/hubspot",
+    "page_url": "https://fjordtech.example/integrations/hubspot",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "age_days": 118,
+    "basis": "the site's own sitemap dates this page to 2026-06-03",
+    "date": "2026-06-03",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "customers",
+    "label": "Swedish customer stories page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "customers:SE",
+    "page_url": "https://fjordtech.example/sv/kunder",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "age_days": 119,
+    "basis": "the site's own sitemap dates this page to 2026-06-02",
+    "date": "2026-06-02",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "pricing",
+    "label": "Swedish pricing page",
+    "market": "SE",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "pricing:SE",
+    "page_url": "https://fjordtech.example/sv/priser",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/sv/priser"
+   },
+   {
+    "age_days": 147,
+    "basis": "the site's own sitemap dates this page to 2026-05-05",
+    "date": "2026-05-05",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false,
+    "kind": "trust",
+    "label": "trust or security page",
+    "market": "",
+    "observed_at": "2026-09-29T11:59:00+00:00",
+    "page_class": "trust",
+    "page_url": "https://fjordtech.example/legal/subprocessors",
+    "pages": 1,
+    "source": "sitemap",
+    "url": "https://fjordtech.example/legal/subprocessors"
+   }
+  ],
+  "signals": [
+   {
+    "age_days": 46,
+    "date": "2026-08-14",
+    "evidence": [
+     {
+      "fetched_at": "2026-09-29T11:59:00+00:00",
+      "grounded": false,
+      "independence_group": "fjordtech.example",
+      "quote": "",
+      "source_kind": "company_site",
+      "url": "https://fjordtech.example/no/"
+     }
+    ],
+    "strength": 0.134,
+    "strength_label": "weak",
+    "summary": "Their sitemap dates every page of their Norwegian section (4 pages) within the last 18 months, the earliest to 2026-08-14, while it dates other pages of the site earlier.",
+    "type": "expansion",
+    "verified": false
+   }
+  ],
+  "sources": [
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "sitemaps_listed": 1,
+     "what": "robots"
+    },
+    "outcome": "ok",
+    "query": "the company's robots.txt",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/robots.txt"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "children": 5,
+     "children_skipped": 10,
+     "entries": 15,
+     "kind": "index",
+     "truncated": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/sitemap_index.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 10,
+     "entries": 10,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": false,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/market-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 34,
+     "entries": 36,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/page-sitemap.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "entries": 1,
+     "kind": "index",
+     "nested_index_ignored": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-7.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "what": "sitemap"
+    },
+    "outcome": "http_error",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-6.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "query",
+    "lane": "website",
+    "meta": {
+     "dated": 7,
+     "entries": 7,
+     "kind": "urlset",
+     "truncated": false,
+     "trusted": true,
+     "what": "sitemap"
+    },
+    "outcome": "ok",
+    "query": "one of the company's sitemap files",
+    "snippet": "",
+    "tier": "free",
+    "title": "",
+    "url": "https://fjordtech.example/landing-sitemap-5.xml"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-14",
+     "is_new": true,
+     "page_class": "market/NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian section",
+    "url": "https://fjordtech.example/no/"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-20",
+     "is_new": false,
+     "page_class": "changelog"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "changelog",
+    "url": "https://fjordtech.example/changelog"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-10",
+     "is_new": false,
+     "page_class": "pricing"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "pricing page",
+    "url": "https://www.fjordtech.example/pricing"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-09-01",
+     "is_new": false,
+     "page_class": "pricing:DE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "German pricing page",
+    "url": "https://fjordtech.example/de/preise"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-25",
+     "is_new": false,
+     "page_class": "customers:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian customer stories page",
+    "url": "https://fjordtech.example/no/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-08-20",
+     "is_new": false,
+     "page_class": "pricing:NO"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Norwegian pricing page",
+    "url": "https://fjordtech.example/no/priser"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-07-01",
+     "is_new": false,
+     "page_class": "careers"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "careers page",
+    "url": "https://fjordtech.example/careers"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-15",
+     "is_new": false,
+     "page_class": "integrations/hubspot"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "integrations page for HubSpot",
+    "url": "https://fjordtech.example/integrations/hubspot"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-03",
+     "is_new": false,
+     "page_class": "customers:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish customer stories page",
+    "url": "https://fjordtech.example/sv/kunder"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-06-02",
+     "is_new": false,
+     "page_class": "pricing:SE"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "Swedish pricing page",
+    "url": "https://fjordtech.example/sv/priser"
+   },
+   {
+    "engine": "sitemap",
+    "kind": "hit",
+    "lane": "website",
+    "meta": {
+     "date": "2026-05-05",
+     "is_new": false,
+     "page_class": "trust"
+    },
+    "outcome": "ok",
+    "query": "",
+    "snippet": "",
+    "tier": "free",
+    "title": "trust or security page",
+    "url": "https://fjordtech.example/legal/subprocessors"
+   }
+  ]
+ }
+}

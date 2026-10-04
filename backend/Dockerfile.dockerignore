@@ -1,0 +1,29 @@
+# Build-context allow-list for backend/Dockerfile.
+#
+# Why this name: BuildKit reads "<Dockerfile name>.dockerignore" next to the Dockerfile and
+# prefers it over a plain .dockerignore (https://docs.docker.com/build/concepts/context/).
+# It is deliberately NOT a dotfile: tools/guard/guard.sh refuses new dotfiles entering the repo.
+#
+# Allow-list, not deny-list: everything is ignored, then exactly what the build needs is let back
+# in. A file nobody thought about — backend/.env, var/ (personal data), .venv, a database dump —
+# therefore never reaches the builder, local or remote.
+**
+
+# the dependency set (bind-mounted into the deps stage, never copied into a layer)
+!pyproject.toml
+!uv.lock
+!.python-version
+
+# the application
+!phiuto
+
+# synthetic fixtures — PHIUTO_OFFLINE=1 reads them at RUN time (the keyless smoke test)
+!tests/fixtures
+
+# the register-sync service's loop — ONE file. Nothing else under deploy/ enters the image:
+# above all not a filled-in env file someone left there.
+!deploy/register-sync.py
+
+# never bytecode from the developer's machine
+**/__pycache__
+**/*.pyc

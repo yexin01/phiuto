@@ -1,6 +1,6 @@
 # ADR-0002 — Two pages, one CTA — LinkedIn — and no forms
 
-**Status:** Accepted
+**Status:** Accepted, amended 2026-09-30 (see *Amendment*)
 **Date:** 2026-09-10 (documents a decision taken 2026-09-09)
 
 ## Context
@@ -116,3 +116,22 @@ a careful human read.
 - [`../../frontend/src/lib/site.ts`](../../frontend/src/lib/site.ts) — `routes`, `LINKEDIN_URL`, `footerColumns`, per-page metadata
 - [`../superpowers/specs/2026-09-07-waitlist-capture-design.md`](../superpowers/specs/2026-09-07-waitlist-capture-design.md) — the withdrawn waitlist design (history)
 - `identity/01-identity.md`, `identity/02-product.md` — what the two pages are allowed to claim
+
+## Amendment 2026-09-30 — a third public route, `/scout`
+
+The founder asked for the public scout (a no-login beta, ADR-0013's design) to be reachable from
+the site: a nav link, a footer link, and buttons on both pages. That changes decisions 1 and 3
+above, and this section records it instead of leaving the ADR silently false.
+
+- **Decision 1 becomes three public pages:** `/`, `/product` and `/scout` (plus `/scout/run`, the
+  run view). `/scout` is in `routes`, the nav and the footer. It is in the sitemap, and indexable,
+  **only when `SCOUT_LIVE`** (`frontend/src/app/scout/live.ts`): a build without an engine
+  URL keeps it `noindex` and out of the sitemap.
+- **Decision 3 becomes two calls to action:** LinkedIn (talk to the founder) and the scout (try it).
+  Every scout button and label reads `SCOUT_OPEN` (engine URL **and** privacy URL set), so the site
+  says "opening soon" until a visitor can really run one.
+- **Decision 4 is unchanged for the site** (no forms, no site route handlers): the scout's one
+  input lives on `/scout` and calls the engine on its own origin. **The "no compliance surface"
+  consequence no longer holds for `/scout`:** it needs a published privacy notice
+  (`docs/legal/privacy-notice.DRAFT.md`, Part C) before it opens, and that review is still open.
+- `/internal/lead-engine-demo` stays unlisted and unlinked.

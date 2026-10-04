@@ -1,0 +1,46 @@
+{
+  "findings": [
+    {
+      "check": "S1_criterion_observable",
+      "verdict": "fail",
+      "target": "foundries-metalworking:c2",
+      "reason": "A count of casting lines is rarely published, and this figure is on no page that was read.",
+      "fix": "drop"
+    },
+    {
+      "check": "S1_criterion_observable",
+      "verdict": "fail",
+      "target": "mid-sized-manufacturers:c1",
+      "reason": "Owning production sites may be hard to confirm from a website alone.",
+      "fix": "drop"
+    },
+    {
+      "check": "S3_segment_reachable",
+      "verdict": "fail",
+      "target": "foundries-metalworking",
+      "reason": "No list page was opened that enumerates foundries; the segment rests on one trade-press article.",
+      "fix": "ask_seller"
+    },
+    {
+      "check": "C1_no_ungrounded_competitor_claim",
+      "verdict": "fail",
+      "target": "mid-sized-manufacturers:a4",
+      "reason": "The in-house alternative is an inference and should read as one.",
+      "fix": "demote"
+    },
+    {
+      "check": "R1_recipe_executable",
+      "verdict": "fail",
+      "target": "does-not-exist:r9",
+      "reason": "One recipe reads as a topic, not as something a search could run.",
+      "fix": "drop"
+    },
+    {
+      "check": "F1_no_fluff",
+      "verdict": "pass",
+      "target": "",
+      "reason": "The wording is plain.",
+      "fix": "none"
+    }
+  ]
+}

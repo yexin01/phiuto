@@ -1,0 +1,100 @@
+"""The free tiers of the cost ladder (``docs/adr/0010``), as one run configures them.
+
+Registers, the free web search, Sweden's job-ads API and the operator's rule for the client's paid search — built
+once per run, closed with it. Everything that asks "may this run search for free, or must it buy?" asks it here, so
+the ladder is decided in one place instead of being re-derived (and drifting) in ``research``, ``signals``,
+``people`` and ``strategy``. Discovery keeps its own deficit rule (``discover.Discovery``), which is a different
+question: how many candidates are still missing, not how one company is researched.
+
+Moved out of ``discover`` on 2026-09-29; the old names there stay until 2026-10-13.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Literal
+
+from .apiclient import ApiClient
+from .config import Settings
+from .jobs import JOBTECH_HOST, JobAds
+from .registers import REGISTER_HOSTS, Register, build_registers
+from .registers_se import SwedenRegister
+from .store import Store
+from .websearch import RunSearch, Searxng
+
+log = logging.getLogger("phiuto.sources")
+
+PaidSearch = Literal["fallback", "always", "never"]
+
+
+@dataclass
+class Sources:
+    """The free tiers, as configured by the operator. Built once per run, closed with it."""
+
+    registers: list[Register] = field(default_factory=list)
+    web: RunSearch | None = None
+    paid_search: PaidSearch = "fallback"
+    jobs: JobAds | None = None          # Sweden's open job-ads API: hiring signals by organisation number
+    _clients: list[ApiClient | Searxng] = field(default_factory=list)
+
+    @property
+    def paid_allowed(self) -> bool:
+        return self.paid_search != "never"
+
+    @property
+    def free_search(self) -> RunSearch | None:
+        """The free search tier *for per-company work* (signals, corroboration, exploration), or
+        None. ``always`` means the metered search runs everywhere it did before the ladder, so
+        those three keep their paid path; the free tiers then only add candidates."""
+        if self.paid_search == "always" or self.web is None or not self.web.available:
+            return None
+        return self.web
+
+    @property
+    def web_capped(self) -> bool:
+        """The free search tier is configured and this run has asked every question it may — not a broken tier. The
+        discovery ladder's question: it searches the free tier under every ``paid_search`` rule, so its callers must
+        see the cap under "always" too (review B4 M-2)."""
+        return self.web is not None and self.web.capped
+
+    @property
+    def free_cap_spent(self) -> bool:
+        """The run's free search tier is configured and has used its whole cap. From here on a company's research and
+        exploration get what is free — and nothing is bought to make up for the cap (founder decision 2026-09-24). A
+        BROKEN tier (its circuit open) is not spent: ADR-0010 still lets that fall back to the paid search. Under
+        "always" per-company work never searches the free tier (:attr:`free_search`), so its cap is not theirs."""
+        return self.paid_search != "always" and self.web_capped
+
+    def company_search(self) -> tuple[RunSearch | None, bool]:
+        """``(free, paid_ok)`` for ONE company's research: the free tier to search with (or None), and whether the
+        client's paid search may be bought when there is none. The same answer for signals, people, exploration and
+        the playbook: with a free tier, only that; with none, paid only if the operator allows it AND the free cap was
+        not simply used up."""
+        return self.free_search, self.paid_allowed and not self.free_cap_spent
+
+    async def aclose(self) -> None:
+        for client in self._clients:
+            await client.aclose()
+
+
+def make_sources(s: Settings, store: Store) -> Sources:
+    paid: PaidSearch = s.paid_search if s.paid_search in ("fallback", "always", "never") else "fallback"  # type: ignore[assignment]
+    if s.offline:
+        return Sources(paid_search=paid)
+    sources = Sources(paid_search=paid)
+    if s.registers:
+        api = ApiClient(REGISTER_HOSTS | {JOBTECH_HOST}, user_agent=s.open_data_user_agent, min_interval_s=1.0)
+        # Sweden first (docs/adr/0012): its register is a local index of the free bulk file
+        sources.registers = [SwedenRegister(s.registers_path), *build_registers(api, store)]
+        sources.jobs = JobAds(api)
+        sources._clients.append(api)
+    if s.searxng_url:
+        try:
+            backend = Searxng(s.searxng_url, user_agent=s.user_agent)
+        except ValueError as exc:
+            log.warning("free search tier disabled: %s", exc)
+        else:
+            sources.web = RunSearch(backend, cap=s.search_query_cap)
+            sources._clients.append(backend)
+    return sources

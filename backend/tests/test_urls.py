@@ -1,0 +1,127 @@
+"""phiuto.urls — which page, which host, which site: the one home of URL and host identity.
+
+Every function here used to be written two to four times with slightly different edges (``gateway``, ``models``,
+``strategy``, ``people``, ``techdetect``, ``sitefacts``), and the sliced version of ``registrable_domain`` read the host
+out of a ``?d=`` query — the shape an injected page uses to carry data to an address it composes.
+"""
+
+import ast
+import inspect
+
+import pytest
+
+from phiuto import gateway, models, urls
+from phiuto.urls import host_key, hostname, is_or_under, normalise_url, page_key, registrable_domain, same_site
+
+
+# ── hostname: the host a fetch would connect to ──────────────────────────────
+
+@pytest.mark.parametrize("raw, want", [
+    ("https://www.Acme.SE/x?y=1#z", "www.acme.se"),
+    ("acme.se", "acme.se"),                                        # a bare host is a host
+    ("acme.se:8080/path", "acme.se"),                              # …with a port, and a path
+    ("https://acme.se.:443/", "acme.se"),                          # a trailing dot is the same host
+    ("https://user:pw@acme.se/", "acme.se"),
+    ("https://good.example@evil.example/", "evil.example"),        # what is BEFORE the @ is not the host
+    ("https://good.example:80@evil.example/", "evil.example"),
+    ("https://evil.example#@good.example/", "evil.example"),
+    ("https://x.example?d=y.acme.example", "x.example"),           # a query is not a host
+    ("https://x.example#.acme.example", "x.example"),
+    ("http://[2001:db8::1]:8080/a", "2001:db8::1"), ("http://[::1]/", "::1"),      # an IPv6 literal, without brackets
+    ("http://127.0.0.1:3000/", "127.0.0.1"),
+    ("https://ÅRE.se/", "åre.se"),                                 # not folded to ASCII: that is host_key's job
+    ("", ""), ("   ", ""), (None, ""), ("http://", ""), ("http://[bad", ""), ("https://[::1", ""),
+])
+def test_hostname_is_parsed_out_of_the_url_not_sliced(raw, want):
+    assert hostname(raw) == want
+
+
+# ── host_key: what two places are compared by ────────────────────────────────
+
+@pytest.mark.parametrize("raw, want", [
+    ("https://www.Acme.SE:8443/x", "acme.se"),
+    ("WWW.ACME.SE", "acme.se"),
+    ("https://ÅRE.se/", "xn--re-xia.se"), ("xn--re-xia.se", "xn--re-xia.se"),   # 'åre.se' and its punycode are one host
+    ("https://évil.example/", "xn--vil-9la.example"),
+    ("https://acme.se。", "acme.se"),                                             # an ideographic full stop is a dot
+    ("upload://doc/name.pdf", ""),                                               # a document has no host
+    ("", ""), ("http://[bad", ""),
+])
+def test_host_key_is_ascii_lower_case_with_no_port_or_www(raw, want):
+    assert host_key(raw) == want
+
+
+# ── registrable_domain ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw, want", [
+    ("https://www.acme.se/x", "acme.se"), ("HTTP://ACME.SE", "acme.se"), ("acme.se", "acme.se"),
+    ("https://a.b.acme.se/p", "acme.se"), ("acme.se:8080", "acme.se"), ("user@acme.se", "acme.se"),
+    ("acme.co.uk", "acme.co.uk"), ("https://a.b.acme.co.uk/p", "acme.co.uk"), ("https://a.b.c.acme.com.au/", "acme.com.au"),
+    ("acme.se.", "acme.se"), ("https://acme.se./p", "acme.se"), ("www.www.acme.se", "acme.se"),
+    ("localhost", "localhost"), ("http://localhost:3000", "localhost"), ("127.0.0.1", "127.0.0.1"), ("", ""), ("   ", ""),
+    ("http://[::1]:80/", "::1"),
+])
+def test_registrable_domain_groups_by_the_last_two_labels_and_a_few_known_pairs(raw, want):
+    assert registrable_domain(raw) == want
+
+
+@pytest.mark.parametrize("raw, want", [
+    # the case B3 found: the sliced version read these as acme.example, so a page could make "its own site" the target
+    ("https://x.example?d=y.acme.example", "x.example"),
+    ("https://collect.attacker.example#.acme.example", "attacker.example"),
+    ("https://collect.attacker.example?d=customer-list.acme.example", "attacker.example"),
+    ("https://evil.example#@nordlys.example/", "evil.example"),
+    ("https://nordlys.example@evil.example/", "evil.example"),
+    ("https://x.acme.se?d=x.acme.se", "acme.se"),
+])
+def test_a_query_a_fragment_or_userinfo_never_becomes_the_domain(raw, want):
+    assert registrable_domain(raw) == want
+
+
+# ── same_site / is_or_under ──────────────────────────────────────────────────
+
+def test_same_site_compares_registrable_domains_and_never_calls_two_nothings_the_same():
+    assert same_site("https://acme.se/a", "https://www.acme.se/b") and same_site("shop.acme.se", "acme.se:443")
+    assert not same_site("https://acme.se/", "https://acme.example/") and not same_site("https://acme.se/", "")
+    assert not same_site("", "") and not same_site("http://[bad", "http://[bad")
+    assert not same_site("https://acme.se/", "https://acme.se.evil.example/")
+
+
+@pytest.mark.parametrize("host, domain, want", [
+    ("hs-scripts.com", "hs-scripts.com", True), ("js.hs-scripts.com", "hs-scripts.com", True),
+    ("evil-hs-scripts.com", "hs-scripts.com", False), ("hs-scripts.com.evil.example", "hs-scripts.com", False),
+    ("com", "hs-scripts.com", False), ("", "hs-scripts.com", False), ("hs-scripts.com", "", False), ("", "", False),
+])
+def test_is_or_under_is_a_label_boundary_not_a_suffix(host, domain, want):
+    assert is_or_under(host, domain) is want
+
+
+# ── page_key / normalise_url ─────────────────────────────────────────────────
+
+def test_one_page_however_it_is_spelled():
+    spellings = ["https://www.Acme.se/team/", "http://acme.se/team", "acme.se/team#top", "HTTPS://ACME.SE/team/#x"]
+    assert len({page_key(s) for s in spellings}) == 1
+    assert page_key("https://acme.se/team?id=1") != page_key("https://acme.se/team")      # a query is another request
+    assert page_key("https://acme.se/") == page_key("https://acme.se") == "acme.se"
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("acme.se", "https://acme.se/"), ("  https://ACME.se/A#frag ", "https://acme.se/A"), ("http://acme.se", "http://acme.se/"),
+    ("", ""), ("   ", ""),
+])
+def test_normalise_url_is_the_url_the_gateway_fetches(raw, want):
+    assert normalise_url(raw) == want
+
+
+# ── where the names live ─────────────────────────────────────────────────────
+
+def test_the_old_locations_still_name_the_same_functions():
+    """Moved 2026-09-29; modules another session is editing still import the old names until 2026-10-13."""
+    assert gateway.normalise_url is urls.normalise_url and models.registrable_domain is urls.registrable_domain
+
+
+def test_the_module_imports_nothing_from_the_package():
+    """A leaf, so anything may import it — and it can never be part of a cycle."""
+    tree = ast.parse(inspect.getsource(urls))
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level]
+    assert {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} <= {"__future__", "urllib.parse"}

@@ -1,0 +1,558 @@
+/* Phiuto UI — the run view: the stage rail, the tabs (leads, model, playbook, plan, rejected,
+ * report), the review pause with the model AND the playbook, the dossier. Same rule as app.js:
+ * nothing is ever written with innerHTML; every string from a page or a model is a text node;
+ * link() refuses anything but http(s). */
+"use strict";
+
+const STATUS = {
+  qualifying: ["Ready to reach", "ok"], unreachable: ["Person found, no direct route", "warn"],
+  company_only: ["Company only", ""], undecidable: ["Undecidable", ""], disqualified: ["Disqualified", ""],
+};
+const ROUTE = {
+  personal_priority: ["Personal, priority", "ink"], personal_standard: ["Personal, standard", ""],
+  sequence_candidate: ["Sequence candidate", ""], hold_for_signal: ["Hold for signal", ""], skip: ["Skip", ""],
+};
+const REASON = {
+  failed_hard_criterion: "Failed a hard criterion", excluded_by_seller: "Excluded by your own list",
+  person_not_publicly_identifiable: "No person publicly identifiable", unresolvable_entity: "Could not be resolved to a company site",
+  not_attempted: "Not attempted", duplicate: "Duplicate",
+};
+const STAGES = [["understand", "Understand", "read your site and documents"], ["playbook", "Playbook", "segments, triggers, recipes"],
+  ["plan", "Plan", "and a cheap probe"], ["find", "Find", "companies, people, signals"], ["deliver", "Deliver", "dossiers"]];
+// deliver.py writes these two prefixes; they are matched here, never parsed further
+const PLAYBOOK_MATCH = "Matches your playbook segment: ";
+const PLAYBOOK_FACT = "From your playbook — ";
+
+/* ── the run view ─────────────────────────────────────────────────────────── */
+function openRun(runId) {
+  closeStream();
+  // reviewStale belongs to the pause: cleared here as well as in route(), so the invariant lives in
+  // the function that resets the run view rather than depending on which caller reached it
+  Object.assign(state, { runId, run: null, log: [], tab: "leads", pause: null, erase: null, reviewStale: null });
+  mount($main, h("p", { class: "empty" }, "Loading the run…"));
+  refresh().then(() => {
+    if (state.runId !== runId) return;
+    openStream(runId);             // a finished run's stream sends its ledger once, then "end"
+  }).catch((e) => { if (!(e instanceof ApiError && e.status === 401)) mount($main, h("p", { class: "notice", role: "alert" }, e.message), h("a", { href: "#/", class: "back" }, "Start")); });
+}
+/* The ledger as server-sent events. The server ends each response after about 15 seconds WITHOUT an
+ * "end" frame, and the browser reconnects by itself from the last id it saw: that "error" arrives
+ * with readyState CONNECTING and needs nothing from us — above all no refresh, which would rebuild
+ * the page every 15 seconds. Only a stream the browser gave up on (CLOSED: a 401 or 404 on the
+ * reconnect, a server that is gone) is followed by one refresh — a 401 then goes to #/signin through
+ * api() — and, while the run is still live, one new stream a few seconds later. */
+function openStream(runId) {
+  const es = new EventSource(`/api/runs/${runId}/events`);
+  state.es = es;
+  es.onmessage = (msg) => {
+    let ev; try { ev = JSON.parse(msg.data); } catch { return; }
+    state.log.push(ev);
+    scheduleRefresh(["stage", "model", "strategy", "plan", "await", "done", "error"].includes(ev.kind) ? 0 : 700);
+  };
+  es.addEventListener("end", () => { closeStream(); refresh().catch(() => {}); });
+  es.onerror = () => {
+    if (es.readyState !== EventSource.CLOSED) return;        // the 15-second rotation: the browser reconnects
+    if (state.es === es) state.es = null;
+    if (state.runId !== runId || (state.run && TERMINAL.includes(state.run.status))) return;
+    refresh().then(() => {
+      if (state.runId !== runId || state.es || !state.run || TERMINAL.includes(state.run.status)) return;
+      clearTimeout(state.reopenTimer);
+      state.reopenTimer = setTimeout(() => { if (state.runId === runId && !state.es) openStream(runId); }, 3000);
+    }).catch(() => {});
+  };
+}
+function scheduleRefresh(ms) {
+  clearTimeout(state.refreshTimer);
+  state.refreshTimer = setTimeout(() => refresh().catch(() => {}), ms);
+}
+async function refresh() {
+  if (!state.runId) return;
+  const id = state.runId;
+  const run = await api(`/api/runs/${id}`);
+  if (state.runId !== id || run.id !== id) return;
+  state.run = run;
+  renderRun();
+}
+
+function stageIndex(run) {
+  if (run.status === "done") return 99;
+  const order = STAGES.map((s) => s[0]);
+  if (run.stage === "understand") return run.strategy || state.log.some((e) => e.kind === "strategy") ? 1 : 0;
+  if (run.stage === "model") return 1;                  // the pause: model and playbook are on the table
+  return Math.max(0, order.indexOf(run.stage));
+}
+
+/* Where the keyboard is, so a re-render can put it back: the review pause and the erase card are the
+ * same nodes after a refresh (they are cached), everything else is found again by its id. */
+function focusMark() {
+  const el = document.activeElement;
+  if (!el || el === document.body || !$main.contains(el)) return null;
+  const mark = { el, id: el.id || "" };
+  try { mark.start = el.selectionStart; mark.end = el.selectionEnd; mark.dir = el.selectionDirection; } catch { /* no selection on this input type */ }
+  return mark;
+}
+function focusRestore(mark) {
+  if (!mark) return;
+  const target = document.contains(mark.el) ? mark.el : mark.id ? document.getElementById(mark.id) : null;
+  if (!target || document.activeElement === target) return;
+  target.focus({ preventScroll: true });
+  if (mark.start != null && typeof target.setSelectionRange === "function") {
+    try { target.setSelectionRange(mark.start, mark.end, mark.dir || "none"); } catch { /* not a text input */ }
+  }
+}
+/* What THIS run spent on its playbook, from the ledger's one "strategy" event (understand._playbook):
+ * {eur, reused}, or null until that event has arrived. Not run.strategy.cost_eur — a reused playbook
+ * keeps the cost of the run that derived it, though this run spent nothing on it. */
+function playbookSpend() {
+  const ev = state.log.find((e) => e.kind === "strategy" && e.data && typeof e.data.cost_eur === "number");
+  return ev ? { eur: ev.data.cost_eur, reused: !!ev.data.reused } : null;
+}
+/* The sidebar's cost line before the run is totalled: never €0.00 while the key is being spent. */
+function costSoFar(run, live) {
+  if (run.result) return [eur(run.result.total_cost_eur), null];
+  const pb = playbookSpend();
+  const note = !pb ? null : pb.reused ? "The playbook was reused, at no model cost."
+    : "The playbook stage: ≈ " + eur(pb.eur) + ".";
+  return [live ? "not totalled yet" : "not totalled", note && (note + (live ? " The rest is totalled when the run ends." : ""))];
+}
+/* One panel that cannot be laid out (a row stored in an older shape) says so in its own place; the
+ * rest of the run view — the review pause above all — stays usable. */
+function safePanel(key, run, result) {
+  try { return PANELS[key](run, result); }
+  catch (e) { return h("p", { class: "notice" }, "This part of the run could not be laid out: " + (e && e.message ? e.message : "an unexpected shape") + ". The JSON export has everything that was stored."); }
+}
+
+function renderRun() {
+  const run = state.run; if (!run) return;
+  renderChrome();
+  const result = run.result || {};
+  result.leads = result.leads || []; result.rejected = result.rejected || [];
+  const at = stageIndex(run);
+  const live = !TERMINAL.includes(run.status);
+  const tabs = [["leads", `Leads (${result.leads.length})`], ["model", "What I understood"], ["playbook", "Playbook"], ["plan", "Plan"],
+    ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"]];
+  const named = result.leads.filter((l) => l.person).length;
+  const docs = run.documents || [];
+  const pause = run.status === "awaiting_user" ? reviewPause(run) : null;
+  if (!pause) state.pause = null;
+  else if (state.pause.sync) state.pause.sync();          // the cached pause's cost line follows the ledger
+  const [cost, costNote] = costSoFar(run, live);
+  const scroll = window.scrollY;
+  const focus = focusMark();
+  // outside <main>, and only when it changes: a re-render must not read the status out again
+  const statusLine = "Status: " + runStatusText(run) + (run.stage ? ", stage " + run.stage : "") + ".";
+  if ($runstatus.textContent !== statusLine) $runstatus.textContent = statusLine;
+
+  mount($main,
+    h("div", { class: "runhead" },
+      // focusable from code only: an approval moves the keyboard here, since the pause it was in is gone
+      h("div", {}, h("a", { href: "#/", class: "back" }, "New search"), h("h1", { class: "runtitle", id: "run-title", tabindex: "-1" }, host(run.website)),
+        h("p", {}, run.goal ? run.goal.statement : run.status === "interrupted" ? "Interrupted." : run.status === "awaiting_user" ? "The site is read. Waiting for your review."
+          : TERMINAL.includes(run.status) ? "Stopped before a goal was set." : run.model ? "The site is read. Setting the goal…" : "Reading the site…"),
+        docs.length ? h("p", { class: "src" }, "Documents used: " + docs.map((d) => d.name + " (" + (KIND_LABEL[d.kind] || d.kind).toLowerCase() + ")").join(", ")) : null),
+      h("div", { class: "start" },
+        live ? h("button", { class: "btn ghost small", type: "button", on: { click: () => api(`/api/runs/${run.id}/cancel`, { method: "POST", body: {} }).then(() => refresh()).catch((e) => say(e.message)) } }, "Cancel") : null,
+        run.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(run.id) } }, "Run again") : null,
+        run.result ? ["csv", "json", "html"].map((fmt) => h("a", { class: "btn ghost small", href: `/api/runs/${run.id}/export/${fmt}`, download: true }, fmt.toUpperCase())) : null)),
+    h("ol", { class: "rail", "aria-label": "Stages" }, STAGES.map(([key, name, sub], i) => h("li", { class: i < at ? "done" : i === at ? "on" : "", "aria-current": i === at ? "step" : null }, name,
+      h("small", {}, key === "playbook" && i < at && !run.strategy ? "skipped, no playbook this run" : sub)))),
+    run.status === "failed" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "The run stopped. "), run.error_help ? run.error_help.message : run.error || "") : null,
+    run.status === "cancelled" ? h("div", { class: "notice" }, h("b", {}, "Cancelled. "), run.result ? "What it found before it was stopped is below." : "It was stopped before it found anything.") : null,
+    run.status === "interrupted" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "Interrupted. "), run.error || "The server restarted while this run was in progress.", run.result ? " What it found so far stays exportable." : " It had not found anything to export yet.", " “Run again” fills in the start screen; pages already fetched are cached", keyFromBrowser() ? ", and the key is asked for again if this browser no longer holds it." : ".") : null,
+    pause,
+    h("div", { class: "layout" },
+      h("div", { style: { minWidth: "0" } },
+        h("div", { class: "tabs", role: "tablist", "aria-label": "Run views" }, tabs.map(([key, label]) => h("button", { type: "button", role: "tab", id: "tab-" + key, "aria-controls": "panel",
+          "aria-selected": String(state.tab === key), tabindex: state.tab === key ? "0" : "-1",
+          on: { click: () => { state.tab = key; renderRun(); const t = document.getElementById("tab-" + key); if (t) t.focus(); }, keydown: tabKeys } }, label))),
+        h("div", { class: "panel", role: "tabpanel", id: "panel", "aria-labelledby": "tab-" + state.tab }, safePanel(state.tab, run, result))),
+      h("aside", { class: "side", "aria-label": "Run summary" },
+        h("h2", {}, "So far"),
+        // two counts, not "7 / 3": the engine may deliver more leads than were asked for, and a fraction would read as progress
+        [["Leads asked for", run.goal ? run.goal.n_leads : "…"], ["Leads with a named person", named], ["Ready to reach", result.leads.filter((l) => l.status === "qualifying").length],
+          ["Company only", result.leads.filter((l) => l.status === "company_only").length], ["Rejected, with a reason", result.rejected.length],
+          ["Estimated cost", cost]].map(([k, v]) => h("div", { class: "stat" }, h("span", {}, k), h("b", {}, v))),
+        costNote ? h("p", { class: "src", id: "cost-note" }, costNote) : null,
+        h("h2", { style: { marginTop: "18px" } }, live ? "Live" : "Ledger"),
+        h("div", { class: "log", id: "log", tabindex: "0", role: "log", "aria-label": "Run log" }, state.log.map((ev) => h("div", { class: ev.kind },
+          h("span", { class: "t", title: ev.ts ? ev.ts + " UTC" : null }, String(ev.ts || "").slice(11, 19)),
+          h("span", {}, h("span", { class: "k" }, String(ev.kind).replace(/_/g, " ")), " ", ev.message)))))));
+  const log = document.getElementById("log"); if (log) log.scrollTop = log.scrollHeight;
+  window.scrollTo(0, scroll);
+  focusRestore(focus);
+}
+/* Arrow keys move between tabs (WAI-ARIA tabs pattern); Tab leaves the tab list. */
+function tabKeys(e) {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const all = Array.from(e.currentTarget.parentNode.querySelectorAll("[role=tab]"));
+  const next = all[(all.indexOf(e.currentTarget) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+  next.click();
+}
+
+/* ── the review pause: the model AND the playbook ─────────────────────────── */
+/* Built once per pause and kept in state.pause, so a refresh or a tab click does not throw away
+ * what the seller has typed. */
+function reviewPause(run) {
+  const key = run.id + ":" + run.stage;
+  if (state.pause && state.pause.key === key) return state.pause.el;
+  const isModel = run.stage === "model";
+  if (isModel && state.tab === "leads") state.tab = "model";      // the model and the playbook are what is under review
+  const s = state.session;
+  const ceiling = (run.options && run.options.budget_eur) || s.defaults.budget_eur;
+  // what the playbook cost THIS run, from the ledger (playbookSpend); filled in by sync() on each
+  // render, because the pause is built once and the ledger may not have arrived yet
+  const spentNote = h("span", {});
+  const sync = () => {
+    const pb = run.strategy ? playbookSpend() : null;
+    const text = !pb ? "" : pb.reused ? "; the playbook was reused, at no model cost" : pb.eur ? `; the playbook stage has cost ≈ ${eur(pb.eur)} of it` : "";
+    if (spentNote.textContent !== text) spentNote.textContent = text;
+  };
+  const box = h("textarea", { class: "json", id: "model-json", spellcheck: false });
+  let modelDirty = false;
+  if (isModel) { box.value = JSON.stringify(run.model, null, 2); box.addEventListener("input", () => { modelDirty = true; }); }
+  // a playbook the editor cannot lay out (a row stored in an older shape) is shown read-only, and the
+  // run can still be approved as it is, or cancelled
+  let editor = null, readOnly = null;
+  if (isModel && run.strategy) {
+    try { editor = playbookEditor(run.strategy); }
+    catch (e) {
+      let shown; try { shown = renderPlaybook(run.strategy, { exportable: false }); } catch { shown = null; }
+      readOnly = h("div", {}, h("p", { class: "src" }, "This playbook cannot be corrected here (" + (e && e.message ? e.message : "an unexpected shape") + "). Approving keeps it as it is."), shown);
+    }
+  }
+  const n = h("input", { type: "number", id: "plan-n", inputmode: "numeric", min: "1", max: String(s.limits.max_n_leads), placeholder: String(run.goal ? run.goal.n_leads : "") });
+  // role="alert" works for the 422 path, where this element is already in the document when the
+  // message is mounted. It does NOT announce the stale-review sentence below, which is mounted before
+  // insertion — the status line (role="status") is what announces that one.
+  const err = h("div", { class: "notice", id: "review-notice", hidden: true, role: "alert" });
+  // A refused approval that reloads this pause (409 review_stale) leaves its sentence here, because
+  // the `err` it was written into belonged to the pause the reload threw away. Shown once, in the
+  // pause the seller is now looking at, beside the fields they are about to correct again. The stash
+  // carries the pause it belongs to: found by review, an unconsumed sentence (the 409 arrived and the
+  // run then ended, so no pause was built) surfaced on the NEXT run's first review, telling that
+  // seller their corrections were dropped when nothing had happened.
+  if (state.reviewStale && state.reviewStale.key === key) {
+    mount(err, state.reviewStale.message);
+    err.hidden = false;
+    state.reviewStale = null;
+  }
+  const btn = h("button", { class: "btn accent", type: "button" }, `Approve and spend up to ${eur(ceiling)}`);
+  const send = async () => {
+    const body = { stage: run.stage };
+    err.hidden = true;
+    if (editor) editor.clearErrors();
+    // the browser's own check first: a blank segment name is refused here, not after a round trip
+    if (editor && editor.reportValidity && !editor.reportValidity()) return;
+    try {
+      if (isModel && modelDirty) body.model = JSON.parse(box.value);
+      if (editor) { const edited = editor.collect(); if (edited) body.strategy = edited; }
+      if (!isModel && n.value.trim()) body.options = { n_leads: Number(n.value) };
+      // An edit is approved against the copy it was made FROM: the server refuses (409 review_stale)
+      // when the stored model or playbook changed meanwhile — an erasure or a deleted document while
+      // this pause was open — so a browser cannot put a removed person back as the seller's own edit.
+      if (body.model || body.strategy) body.review_token = run.review_token;
+    } catch (e) { mount(err, "That JSON does not parse: " + e.message); err.hidden = false; return; }
+    btn.disabled = true;
+    try {
+      const r = await api(`/api/runs/${run.id}/approve`, { method: "POST", body });
+      // said in the status line, not in `err`: this pause is thrown away by the refresh below
+      say(r && r.ok === false ? "Nothing is parked here any more — the run has moved on or ended." : "Approved. The run continues.");
+      state.pause = null;
+      await refresh();
+      // the button that had the keyboard went with the pause: the run's title takes it (found again by id on each render)
+      const title = document.getElementById("run-title");
+      if (title && state.runId === run.id) title.focus();
+    } catch (e) {
+      if (e.status === 409 && e.code === "review_stale") {
+        // The stored copy moved under this pause — an erasure or a deleted document rewrote the run's
+        // model or playbook while it was open — so nothing was saved. Reload the pause so the next
+        // correction is made from what Phiuto holds now.
+        //
+        // NOT into `err`, which lives in this pause's DOM and goes with the refresh below: the seller
+        // would have watched their typing revert with no reason given. The sentence is handed to the
+        // pause the refresh builds, tagged with THIS pause so it can never surface on another run's
+        // review, and the status line announces it.
+        //
+        // Our own wording, not the server's: `review_stale` is the contract, and the server's sentence
+        // ends by asking for a reload that this branch has just performed.
+        const why = "The playbook changed while you were reviewing it — an erasure or a deleted document rewrote "
+          + "what Phiuto stored. Nothing you typed was saved, and the run is still waiting. This pause has been "
+          + "reloaded from what Phiuto holds now; make your corrections again.";
+        state.reviewStale = { key, message: why };
+        say(why);
+        state.pause = null;
+        await refresh();
+        // the refresh dropped focus to <body> on a page thousands of pixels tall: put it on the
+        // explanation, which sits directly above the approve button the seller just pressed. When the
+        // run ended inside this window there is no pause and no notice, so fall back to the run's
+        // title the way the success path does — never leave the keyboard on <body>.
+        const notice = document.getElementById("review-notice");
+        if (notice && !notice.hidden) { notice.tabIndex = -1; notice.focus(); }
+        else { const title = document.getElementById("run-title"); if (title && state.runId === run.id) title.focus(); }
+        return;
+      }
+      // a 422 names the fields; the run stays parked and the edits stay on screen
+      const rest = editor && e.errors && e.errors.length ? editor.showErrors(e.errors) : e.errors;
+      const allPlaced = e.status === 422 && e.errors && e.errors.length && !(rest && rest.length);
+      mount(err, allPlaced ? "Some fields are not valid. Each one says why, beside it." : e.message, rest && rest.length ? fieldErrors({ errors: rest }) : null,
+        e.status === 422 ? h("p", {}, "Nothing was saved and the run is still waiting. Correct the fields and approve again.") : null);
+      err.hidden = false;
+    } finally { btn.disabled = false; }
+  };
+  btn.addEventListener("click", send);
+  const el = h("section", { class: "notice review", "aria-labelledby": "review-heading" }, h("div", { class: "review-sheet" },
+    h("h2", { id: "review-heading" }, isModel ? "Review: what I read, and the playbook" : "Review: the plan"),
+    h("p", {}, isModel ? "Here is what I read from your site and documents, and the playbook I drew from it. I marked what I inferred — correct me. "
+      : "This is the plan, and what a cheap probe found. ",
+      // what approving does with a correction, and nothing more: the server decides a claim's status,
+      // and the tabs show what it decided after the approval
+      isModel ? "What you correct is used as you write it, and a corrected playbook is saved as a new approved version. Nothing is searched, and nothing more is spent on the key, until you approve."
+        : (run.plan && run.plan.preview ? run.plan.preview.narrative : "")),
+    isModel ? h("p", { class: "src" }, "The Product Model is laid out in the “What I understood” tab below; the playbook in full is in the “Playbook” tab.") : null,
+    isModel ? h("details", { class: "edit" }, h("summary", {}, "Correct the Product Model (JSON)"), h("label", { class: "sr", for: "model-json" }, "Product Model as JSON"), box) : h("p", {}, h("label", { class: "f inline", for: "plan-n" }, "Change the number of leads", n)),
+    editor ? h("details", { class: "edit", open: true }, h("summary", {}, "Correct the playbook: segment names, criteria, titles and search recipes"),
+      // engine.py after the model pause: a model edit is used as posted; otherwise an approved playbook
+      // edit is folded into the Product Model again (understand.model_for_approved_playbook). The search
+      // reads the run's playbook for its angles, the approach drafts for the segment and its messaging.
+      h("p", { class: "src" }, "What a playbook correction changes in this run: the Product Model the search reads is drawn again from the approved playbook — its job titles, sectors and triggers, and any hard criterion every segment shares — unless you also correct the Product Model JSON above; then your JSON is what the search reads, and the playbook is not folded into it. The search angles are built from the segment names, the search recipes and the criteria a recipe tests against. Segment names and titles decide which segment a lead is matched to and which messaging its approach draft uses."),
+      editor.el) : null,
+    readOnly ? h("details", { class: "edit", open: true }, h("summary", {}, "The playbook"), readOnly) : null,
+    isModel && !run.strategy ? h("p", { class: "src" }, (run.extras || {}).strategy === "off" ? "No playbook for this run: it was switched off." : "No playbook for this run: the budget was below the playbook's floor, or the stage could not run. The ledger says which.") : null,
+    err,
+    // the sign-off line: spend starts at this button, so the checker's stamp sits on its rule
+    h("p", { class: "approve" }, h("span", { class: "stamp", "aria-hidden": "true" }, "Sign-off", h("small", {}, "ceiling " + eur(ceiling))),
+      btn, " ", h("span", { class: "src" }, `${eur(ceiling)} is this run's hard ceiling`, spentNote, ". Estimates from token counts; your OpenAI dashboard is the record."))));
+  state.pause = { key, el, sync };
+  sync();
+  return el;
+}
+
+/* ── panels ───────────────────────────────────────────────────────────────── */
+const fld = (f) => (f ? h("div", {}, f.value, " ", statusChip(f.status), evidence(f.evidence)) : "—");
+
+const PANELS = {
+  leads(run, result) {
+    if (!result.leads.length) return h("p", { class: "empty" }, run.status === "done" ? "No company fit the criteria. The Rejected tab shows why — that is usually where the fix is." : "Companies flow through one at a time; leads appear here as each one finishes.");
+    return h("div", { class: "tablewrap", role: "region", "aria-label": "Leads, scrolls sideways", tabindex: "0" }, h("table", {},
+      h("caption", { class: "sr" }, "Leads, best first. Open a row for its dossier."),
+      h("thead", {}, h("tr", {}, ["#", "Company", "Person", "Status", "Do what", "Confidence", "Timing"].map((t) => h("th", { scope: "col" }, t)))),
+      h("tbody", {}, result.leads.map((l) => {
+        const [sLabel, sKind] = STATUS[l.status] || [l.status, ""];
+        const [rLabel, rKind] = l.routing ? ROUTE[l.routing.route] || ["", ""] : ["", ""];
+        const top = l.signals && l.signals[0];
+        return h("tr", { class: "lead", tabindex: "0", id: /^[A-Za-z0-9_-]{1,64}$/.test(l.id || "") ? "lead-" + l.id : null, "aria-label": "Open the dossier for " + l.company.name,
+          on: { click: (e) => openDossier(l, e.currentTarget), keydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDossier(l, e.currentTarget); } } } },
+          h("td", {}, l.rank), h("td", {}, h("b", {}, l.company.name), h("span", { class: "sub" }, [l.company.city, l.company.country].filter(Boolean).join(", ") || l.company.domain)),
+          h("td", {}, l.person ? [l.person.name, h("span", { class: "sub" }, l.person.title)] : h("span", { class: "sub" }, "nobody publicly identifiable")),
+          h("td", {}, chip(sLabel, sKind)), h("td", {}, rLabel ? chip(rLabel, rKind) : ""),
+          h("td", {}, h("b", {}, pct(l.confidence.headline)), h("span", { class: "sub" }, "limited by " + l.confidence.limited_by), h("div", { class: "bar" + (l.confidence.headline < 0.6 ? " low" : "") }, h("i", { style: { width: pct(l.confidence.headline) } }))),
+          h("td", {}, top ? [chip(top.strength_label, top.strength_label === "strong" ? (top.verified ? "signal" : "ink") : ""), h("span", { class: "sub" }, top.summary)] : h("span", { class: "sub" }, "no signal found")));
+      }))));
+  },
+
+  model(run) {
+    const m = run.model; if (!m) return h("p", { class: "empty" }, run.status === "interrupted" ? "The run was interrupted before the site was read." : "Reading the site…");
+    return h("div", {},
+      h("div", { class: "card" }, h("h3", {}, "The Product Model of ", m.seller_name),
+        h("p", { class: "src" }, "Read from " + plural(m.pages_read.length, "page", "pages") + " of your own site and documents. A ‘stated’ claim whose quote is not on the page is demoted automatically."),
+        h("div", { class: "src legend" }, h("span", {}, chip("stated", "ok"), " the material says it"), h("span", {}, chip("inferred"), " I concluded it"), h("span", {}, chip("unknown", "warn"), " not found")),
+        h("dl", { class: "kv" }, h("dt", {}, "Offer"), h("dd", {}, fld(m.offer)), h("dt", {}, "Category"), h("dd", {}, fld(m.category)),
+          h("dt", {}, "Price band"), h("dd", {}, fld(m.price_band)), h("dt", {}, "Tone"), h("dd", {}, m.tone || "—"))),
+      h("div", { class: "card" }, h("h3", {}, "Who it is for"), h("dl", { class: "kv" },
+        h("dt", {}, "Sectors"), h("dd", {}, (m.icp.sectors || []).join(", ") || "—", " ", statusChip(m.icp.status)),
+        h("dt", {}, "Size"), h("dd", {}, m.icp.size_min || m.icp.size_max ? `${m.icp.size_min || 1}–${m.icp.size_max || "…"} employees` : "not stated"),
+        h("dt", {}, "Geography"), h("dd", {}, (m.icp.geographies || []).join(", ") || "not stated on the site"),
+        h("dt", {}, "Must be true"), h("dd", {}, m.qualifying_attributes.length ? m.qualifying_attributes.map(fld) : "none on file"),
+        h("dt", {}, "Not for"), h("dd", {}, m.disqualifiers.length ? m.disqualifiers.map(fld) : "none on file"))),
+      h("div", { class: "card" }, h("h3", {}, "Who owns the problem"), m.buying_group.length ? m.buying_group.map((r) => h("p", {}, h("b", {}, r.function), ", " + rel(r.relation) + " ", statusChip(r.status), h("span", { class: "sub src" }, r.titles.join(", ")))) : h("p", { class: "src" }, "Not found.")),
+      h("div", { class: "card" }, h("h3", {}, "Value propositions"), m.value_props.length ? m.value_props.map((v) => h("div", { class: "claim" }, h("b", {}, v.claim), " ", statusChip(v.status), v.proof ? h("div", { class: "src" }, "Proof: " + v.proof) : null, evidence(v.evidence))) : h("p", { class: "src" }, "None found.")),
+      h("div", { class: "card" }, h("h3", {}, "Against whom, and when"), h("dl", { class: "kv" },
+        h("dt", {}, "Competitors"), h("dd", {}, m.competitors.length ? m.competitors.map((c) => h("div", {}, h("b", {}, c.name), c.angle ? ": " + c.angle : "")) : "none named"),
+        h("dt", {}, "Timing signals"), h("dd", {}, m.timing_signals.length ? m.timing_signals.map(fld) : "none found"),
+        h("dt", {}, "Named customers"), h("dd", {}, (m.named_customers || []).join(", ") || "none found", h("div", { class: "src" }, "These are excluded from the search.")))),
+      m.gaps_flagged.length ? h("div", { class: "card" }, h("h3", {}, "What I could not work out"), list(m.gaps_flagged)) : null,
+      run.goal && run.goal.assumptions.length ? h("div", { class: "card" }, h("h3", {}, "Defaults I applied, none silently"), list(run.goal.assumptions)) : null);
+  },
+
+  playbook(run) {
+    if (!run.strategy) {
+      const mode = (run.extras || {}).strategy;
+      return h("p", { class: "empty" }, run.model ? (mode === "off" ? "No playbook: it was switched off for this run." : "No playbook for this run: the budget was below the playbook's floor, or the stage could not run. The ledger says which.")
+        : run.status === "interrupted" ? "The run was interrupted before a playbook was written." : "The playbook is written right after the site is read.");
+    }
+    return renderPlaybook(run.strategy, { exportNote: "The export is the playbook of your most recent run that has one, which may not be this run." });
+  },
+
+  plan(run) {
+    const p = run.plan, g = run.goal; if (!p || !g) return h("p", { class: "empty" }, run.status === "interrupted" ? "The run was interrupted before a plan was made." : "Planning…");
+    return h("div", {},
+      h("div", { class: "card" }, h("h3", {}, "The plan, as a sentence"), h("p", {}, p.sentence), h("p", {}, p.archetypes.map((a) => [chip(a), " "]))),
+      p.preview ? h("div", { class: "card" }, h("h3", {}, "Preview: a small sample, and what it suggests (estimates)"), h("p", {}, p.preview.narrative)) : null,
+      h("div", { class: "card" }, h("h3", {}, "Completion criteria"), g.criteria.map((c) => h("p", {}, chip(c.kind, c.kind === "hard" ? "ink" : ""), " ", c.text, " ", h("span", { class: "src" }, "(" + c.status + ")")))),
+      h("div", { class: "card tablewrap" }, h("h3", {}, "Strategy ladder"), h("table", {}, h("thead", {}, h("tr", {}, ["Rung", "Purpose", "Sources", "Est. €"].map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, p.rungs.map((r) => h("tr", {}, h("td", {}, h("span", { class: "seq" }, r.id), h("b", {}, r.title)), h("td", {}, r.purpose, h("span", { class: "sub src" }, r.capabilities.join(", "))), h("td", {}, r.sources.join("; ")), h("td", {}, r.est_cost_eur.toFixed(2))))))),
+      h("div", { class: "card" }, h("h3", {}, "What will not be attempted"), list(p.wont_attempt)),
+      h("div", { class: "card" }, h("h3", {}, "Personal data: what, and on what basis"), list(p.personal_data)),
+      h("div", { class: "card" }, h("h3", {}, "It stops when"), list(p.stop_conditions)));
+  },
+
+  rejected(run, result) {
+    if (!result.rejected.length) return h("p", { class: "empty" }, "Nothing has been rejected yet.");
+    const groups = {};
+    for (const r of result.rejected) (groups[r.reason_code] = groups[r.reason_code] || []).push(r);
+    return h("div", {}, h("p", { class: "src" }, "Everything excluded is here with its reason. If one reason dominates, the criterion behind it is probably wrong — not the companies."),
+      Object.entries(groups).map(([code, rows]) => h("div", { class: "card" }, h("h3", {}, (REASON[code] || code) + " (" + rows.length + ")"),
+        rows.map((r) => h("div", { class: "claim" }, h("b", {}, r.company_name), r.domain ? h("span", { class: "src" }, "  " + r.domain) : null, h("div", {}, r.reason), evidence(r.evidence))))));
+  },
+
+  report(run, result) {
+    const g = result.gap_report;
+    if (!g) return h("div", {}, h("p", { class: "empty" }, "The gap report is written when the run finishes."), eraseCard());
+    const max = Math.max(1, ...g.funnel.map((f) => f.count));
+    return h("div", {},
+      h("div", { class: "card" }, h("h3", {}, "Gap report"), h("p", {}, g.narrative), chip("ended: " + g.termination.replace(/_/g, " "), g.termination === "goal_satisfied" ? "ok" : "warn"),
+        g.next_steps.length ? [h("h3", { style: { marginTop: "14px" } }, "What it would take"), list(g.next_steps)] : null),
+      h("div", { class: "card funnel" }, h("h3", {}, "Funnel"), g.funnel.map((f) => h("div", {}, h("span", {}, f.label), h("span", { class: "track" }, h("i", { style: { width: (f.count / max * 100) + "%" } })), h("b", {}, f.count)))),
+      h("div", { class: "card" }, h("h3", {}, "Where the leads came from"), g.source_yield.map((s) => h("p", {}, h("b", {}, s.label), ": " + s.count + " leads — " + s.note))),
+      h("div", { class: "card tablewrap" }, h("h3", {}, "Cost by model seam, estimated from token counts at OpenAI list prices"), h("table", {}, h("thead", {}, h("tr", {}, ["Seam", "Model", "Calls", "Tokens in", "of which cached", "Tokens out", "Searches", "≈ €"].map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, result.costs.map((c) => h("tr", {}, h("td", {}, h("code", {}, c.seam)), h("td", {}, c.model || "—"), h("td", {}, c.calls), h("td", {}, c.input_tokens), h("td", {}, c.cached_tokens || 0), h("td", {}, c.output_tokens), h("td", {}, c.searches), h("td", {}, c.est_eur.toFixed(3))))))),
+      eraseCard());
+  },
+};
+
+/* Built once per run and kept in state.erase, like the review pause: a refresh (a live run refreshes
+ * on its events) must not empty what the seller is typing. */
+function eraseCard() {
+  if (state.erase && state.erase.runId === state.runId) return state.erase.el;
+  const name = h("input", { type: "text", id: "erase-name", autocomplete: "off", maxlength: 200 });
+  const dom = h("input", { type: "text", id: "erase-domain", placeholder: "company-domain.se", autocomplete: "off", maxlength: 300 });
+  const out = h("p", { class: "src", role: "status" });
+  const btn = h("button", { class: "btn ghost small", type: "button" }, "Erase");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    mount(out);
+    try {
+      const r = await api("/api/erase", { method: "POST", body: { name: name.value, domain: dom.value } });
+      name.value = dom.value = "";
+      /* The report grows fingerprints_failed only when part of the erasure did NOT happen
+       * (tenancy._fingerprint_note). Saying "Erased." anyway would be telling the seller — and
+       * through them the person who asked — that something finished when it did not. */
+      const rewritten = `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten.`;
+      const said = r.fingerprints_failed
+        ? `Not everything was removed: some stored layout fingerprints for that company are still there. Everything else the erasure reached was removed, and ${rewritten} Please tell the operator.`
+        : `Erased. ${rewritten}`;
+      out.textContent = said; say(said);
+      refresh().catch(() => {});
+    }
+    catch (e) { out.textContent = e.message; }
+    finally { btn.disabled = false; }
+  });
+  const el = h("div", { class: "card" }, h("h3", {}, "Erase a person"),
+    h("p", { class: "src" }, "One step: removes every stored value about them across all runs of this workspace, and blocks them from being collected again in every workspace on this server."),
+    h("div", { class: "grid" }, field("Full name", name), field("Their company's domain", dom)), h("p", {}, btn), out);
+  state.erase = { runId: state.runId, el };
+  return el;
+}
+
+/* ── the dossier (identity/14 §8.1) ───────────────────────────────────────── */
+/* A line that came from the playbook is shown as such: the seller can tell it from a fact about
+ * the lead. */
+function labelled(text) {
+  if (text.startsWith(PLAYBOOK_MATCH)) return h("li", {}, chip("playbook", "ink"), " ", "Matches your playbook segment: ", h("b", {}, text.slice(PLAYBOOK_MATCH.length)));
+  if (text.startsWith(PLAYBOOK_FACT)) return h("li", {}, chip("from your playbook", "ink"), " ", text.slice(PLAYBOOK_FACT.length));
+  return h("li", {}, text);
+}
+const labelledList = (items) => (items && items.length ? h("ul", { class: "clean" }, items.map(labelled)) : h("p", { class: "src" }, "None recorded."));
+
+/* The person's public profile as a SEARCH RESULT showed it (models.Person.profile_url): a link for
+ * the seller to open, never a verified fact and never a contact route. */
+function profileLink(p) {
+  if (!p || !p.profile_url || !/^https?:\/\//i.test(p.profile_url)) return null;
+  const name = /(^|\.)linkedin\.com$/i.test(host(p.profile_url)) ? "LinkedIn" : host(p.profile_url);
+  return h("p", { class: "src profile" }, link(p.profile_url, name), ", seen in a search result, not opened or verified");
+}
+
+function openDossier(l, opener) {
+  const c = l.confidence, run = state.run;
+  const [sLabel, sKind] = STATUS[l.status] || [l.status, ""];
+  const [rLabel, rKind] = l.routing ? ROUTE[l.routing.route] || ["", ""] : ["", ""];
+  const limit = (c.limited_by || "").startsWith("company") ? "fit" : (c.limited_by || "").startsWith("timing") ? "timing" : "person";
+  const dial = (key, label, val, note) => h("div", { class: "dial" + (key === limit ? " limit" : "") + (val < 0.6 ? " low" : "") }, h("span", {}, label),
+    h("span", { class: "meter" }, h("i", { style: { width: pct(val) } })), h("b", {}, pct(val)), h("span", {}, note));
+  const route = l.person && l.person.contact_route;
+  const mark = run.outcomes[l.id];
+  const back = opener || document.activeElement;
+  const close = () => {
+    $drawer.hidden = true; mount($drawer); document.removeEventListener("keydown", onKey); state.drawerClose = null;
+    // the row that opened it may have been rebuilt by a refresh meanwhile: find it again by its id
+    const to = back && document.contains(back) ? back : back && back.id ? document.getElementById(back.id) : null;
+    if (to) to.focus();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") close();
+    else if (e.key === "Tab") {           // keep the keyboard inside the dialog while it is open
+      const f = Array.from(sheet.querySelectorAll("a[href],button,input,select,textarea,[tabindex='0']")).filter((x) => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
+  };
+  if (typeof state.drawerClose === "function") { document.removeEventListener("keydown", state.drawerKey); }
+  document.addEventListener("keydown", onKey);
+  state.drawerClose = close; state.drawerKey = onKey;
+  const sec = (title, ...body) => h("section", { class: "card" }, h("h3", {}, title), body);
+
+  const sheet = h("div", { class: "sheet" },
+    h("div", { class: "sheet-bar" }, h("span", {}, "Lead dossier"), h("button", { class: "btn ghost small close", type: "button", on: { click: close } }, "Close")),
+    h("div", { class: "dossier-head" }, h("h2", { id: "dossier-title" }, l.company.name), h("div", { class: "src byline" }, link(l.company.website, host(l.company.website)),
+      l.company.orgnr ? h("span", {}, "org.nr ", h("code", {}, l.company.orgnr)) : null, l.company.employees ? h("span", {}, l.company.employees + " employees") : null),
+      h("p", {}, l.company.description),
+      h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "Nobody in the target function is publicly identifiable.")),
+      profileLink(l.person),
+      h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),
+      h("p", {}, chip(sLabel, sKind), " ", rLabel ? chip(rLabel, rKind) : "", " ", l.routing && !l.routing.automation_allowed ? chip("below the automation floor, human only", "warn") : ""),
+      l.routing ? h("p", {}, l.routing.reason) : null),
+    h("div", { class: "dials" }, dial("fit", "Company fit", c.company_fit, "does it meet the criteria?"), dial("person", "Person identification", c.person_identification, "right person, that role, now?"), dial("timing", "Timing", c.timing, "a live reason to call?")),
+    h("p", { class: "src" }, h("b", {}, pct(c.headline) + ", limited by " + c.limited_by + ". "), "The headline is the weakest critical dial, never an average. Every number is computed from corroboration, source and recency; no model produced it."),
+    sec("Why this lead", labelledList(l.why)),
+    sec("Why not, and what is uncertain", list(l.why_not), c.basis.length ? h("div", { class: "src" }, c.basis.join(" ")) : null),
+    l.approach ? sec("Recommended approach", h("dl", { class: "kv" }, h("dt", {}, "Channel"), h("dd", {}, l.approach.channel), h("dt", {}, "Angle"), h("dd", {}, l.approach.angle)),
+      h("div", { class: "opener" }, l.approach.opener),
+      h("button", { class: "btn ghost small", type: "button", on: { click: (e) => navigator.clipboard.writeText(l.approach.opener).then(() => { e.target.textContent = "Copied"; }, () => say("The browser refused the clipboard. Select the draft and copy it.")) } }, "Copy the draft"),
+      h("span", { class: "src" }, "  A draft for you to rewrite. Phiuto never sends anything."),
+      h("h4", {}, "Why it could work"), list(l.approach.success_factors),
+      h("h4", {}, "Why it might not"), list(l.approach.risk_factors),
+      h("h4", {}, "Facts worth raising"), labelledList(l.approach.facts_to_mention),
+      l.approach.avoid.length ? [h("h4", {}, "Avoid"), list(l.approach.avoid)] : null) : null,
+    sec("Timing", l.signals.length ? l.signals.map((s, i) => h("div", { class: "claim" }, chip(s.strength_label, s.strength_label === "strong" ? (i === 0 && s.verified ? "signal" : "ink") : ""), " ", s.verified ? "" : chip("unverified", "warn"), " ", s.summary,
+      h("span", { class: "src" }, s.date ? "  " + s.date + (s.age_days != null ? ` (${s.age_days} days ago)` : "") : "  undated"), evidence(s.evidence))) : h("p", {}, "No dated buying signal was found. That is unknown timing, not bad timing.")),
+    sec("Competitive position", l.competitor_view.length ? l.competitor_view.map((v) => h("div", { class: "claim" }, h("b", {}, v.competitor), ": " + v.basis + " ", chip(v.confidence + " confidence"), v.angle ? h("p", {}, h("b", {}, "Your angle: "), v.angle) : null, evidence(v.evidence))) : h("p", {}, "None of your named competitors shows up in their public footprint.")),
+    l.buying_group.length ? sec("Buying group", l.buying_group.map((p) => {
+      const ev = evidence(p.evidence);        // every Person is grounded: its source, shown as the person's own is
+      return h("div", { class: "claim" }, h("b", {}, p.name), ", " + p.title + " ", chip(rel(p.relation)), profileLink(p), ev,
+        h("p", { class: "src" }, !ev.length ? "No source was stored with this person." : p.corroborated ? "Corroborated by a second, independent source." : "Single source. The role is as current as that page."));
+    })) : null,
+    sec("Criteria", l.criteria.map((k) => h("div", { class: "claim" }, chip(k.verdict, k.verdict === "pass" ? "ok" : k.verdict === "fail" ? "accent" : "warn"), " ", k.text, h("div", { class: "src" }, k.reason), evidence(k.evidence)))),
+    l.raise_confidence.length ? sec("What would raise confidence", list(l.raise_confidence)) : null,
+    l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : "Single source. The role is as current as that page.")) : null,
+    // store.get_outcomes feeds the run view and the JSON exports only: no stage reads a mark back
+    sec("What happened?", h("p", { class: "src" }, "One click. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Phiuto does not yet use it to change later searches."),
+      h("div", { class: "marks" }, state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(mark === m), on: { click: async (e) => {
+        const pressed = e.currentTarget;
+        try {
+          await api(`/api/runs/${run.id}/leads/${l.id}/outcome`, { method: "POST", body: { mark: m } });
+          run.outcomes[l.id] = m;
+          if (state.run && state.run !== run && state.run.id === run.id && state.run.outcomes) state.run.outcomes[l.id] = m;
+          // in place: rebuilding the sheet would reset its scroll and move the keyboard to Close
+          for (const b of pressed.parentNode.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === pressed));
+          say("Marked " + m + ".");
+        }
+        catch (err) { say(err.message); }
+      } } }, m)))));
+  $drawer.setAttribute("aria-labelledby", "dossier-title");
+  $drawer.removeAttribute("aria-label");
+  mount($drawer, sheet);
+  $drawer.hidden = false;
+  $drawer.onclick = (e) => { if (e.target === $drawer) close(); };
+  sheet.querySelector(".close").focus();
+}

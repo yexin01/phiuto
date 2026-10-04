@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Värmland Stål AB",
+  "description": "Valsar och härdar specialstål",
+  "description_quote": "Värmland Stål AB valsar och härdar specialstål i vårt eget valsverk i Hagfors.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Hagfors",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "Hagfors, Värmland, Sverige",
+      "source_url": "https://varmland-stal.example/kontakt"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Värmland Stål AB valsar och härdar specialstål i vårt eget valsverk i Hagfors.",
+      "source_url": "https://varmland-stal.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "i vårt eget valsverk i Hagfors",
+      "source_url": "https://varmland-stal.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Värmland Stål AB valsar och härdar specialstål i vårt eget valsverk i Hagfors.",
+      "source_url": "https://varmland-stal.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "undecidable",
+      "reason": "Headcount not stated",
+      "quote": "",
+      "source_url": "https://varmland-stal.example/"
+    }
+  ]
+}

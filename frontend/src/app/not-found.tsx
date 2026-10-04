@@ -1,7 +1,7 @@
 import Link from "next/link";
+import { Claim, Endnotes, Galley, Stamp, Tick, type Note } from "@/components/Proof";
 import { Section } from "@/components/Section";
-import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
-import { ACCENT, INK, ink } from "@/lib/tokens";
+import { routes } from "@/lib/site";
 
 // Next emits its own `noindex` for a not-found render, so this deliberately
 // does not add a second robots tag.
@@ -10,134 +10,160 @@ export const metadata = {
   description: "This page does not exist. Every page the site does have is listed here.",
 };
 
+const CUT: Note = { n: 1, kind: "cut", verdict: "Can't verify.", src: "No page at this address." };
+
 const DESTINATIONS: { label: string; href: string; gloss: string }[] = [
-  { label: "Home", href: routes.home, gloss: "what Phiuto does, and a run you can watch" },
+  { label: "Home", href: routes.home, gloss: "What Phiuto does, and a run you can watch." },
   {
     label: "Product",
     href: routes.product,
-    gloss: "the pipeline, the system behind it, and where the data comes from",
+    gloss: "The pipeline, the system behind it, and where the data comes from.",
   },
 ];
 
+/** When each mark lands, in ms after first paint: cut the address, tick what exists, stamp it. */
+const T = { cut: 380, tick: [1150, 1330], stamp: 1720 };
+
+const ADDRESS_ID = "not-found-address";
+
 /**
- * 404, in the house style: state the fact, then hand over the whole map.
- * Someone lands here from a stale link, so the useful thing is the list of
- * pages that do exist — not an apology.
+ * The address as the reader typed it. Not-found is prerendered once for every
+ * unknown path, so the server cannot know which one was asked for; this runs
+ * while the HTML is parsed, before first paint, and writes it in. The span it
+ * fills suppresses the hydration warning for its one text node. Without
+ * JavaScript, or after a client-side navigation (React leaves inserted
+ * scripts inert), the fallback wording stays, and the proof still reads.
+ */
+const FILL_ADDRESS = `(function(){try{var e=document.getElementById("${ADDRESS_ID}");if(!e)return;var p=location.pathname;try{p=decodeURI(p)}catch(_){}e.textContent=location.host+p}catch(_){}})();`;
+
+/**
+ * 404 as a small proof. The address that was asked for is set as a claim and
+ * cut, because nothing is served there; the two pages that do exist are
+ * ticked beneath it. Someone lands here from a stale link, so the useful
+ * thing is the map of what exists, not an apology.
  */
 export default function NotFound() {
   return (
     <Section
       label="Page not found"
       rule={false}
-      padding="clamp(56px,8vw,96px) clamp(20px,4.5vw,32px) clamp(64px,8vw,100px)"
+      padding="clamp(40px, 6vw, 88px) var(--page-pad) clamp(88px, 10vw, 144px)"
     >
-      <div
-        data-cols
+      <h1
         style={{
-          display: "grid",
-          gridTemplateColumns: "7fr 5fr",
-          gap: 72,
-          alignItems: "start",
+          fontSize: "var(--text-h1)",
+          fontWeight: 540,
+          lineHeight: 1.02,
+          letterSpacing: "-0.028em",
+          margin: "0 0 clamp(28px, 3.2vw, 48px)",
         }}
       >
-        <div>
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 800,
-              letterSpacing: "0.16em",
-              textTransform: "uppercase",
-              color: ACCENT,
-              margin: "0 0 24px",
-            }}
-          >
-            Error 404
-          </div>
-          <h1
-            style={{
-              fontSize: "clamp(34px,4.5vw,54px)",
-              fontWeight: 800,
-              letterSpacing: "-0.02em",
-              lineHeight: 1.06,
-              margin: "0 0 20px",
-              maxWidth: 820,
-            }}
-          >
-            <span style={{ display: "block" }}>This page does not exist.</span>
-            <span style={{ display: "block" }}>The data still does.</span>
-          </h1>
-          <p
-            style={{
-              fontSize: 19,
-              lineHeight: 1.55,
-              margin: "0 0 40px",
-              maxWidth: 560,
-              color: ink(0.75),
-            }}
-          >
-            Nothing is served at this address — the link is either stale or mistyped. The site is
-            two pages, and both are listed here.
-          </p>
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-            <Link
-              href={routes.home}
-              className="btn btn-accent"
-              style={{ fontSize: 16, padding: "14px 26px" }}
-            >
-              Back to the home page
-            </Link>
-            <a
-              href={LINKEDIN_URL}
-              target="_blank"
-              rel="noopener"
-              className="btn btn-outline"
-              style={{ fontSize: 16, padding: "14px 26px" }}
-            >
-              {CONTACT_LABEL}
-            </a>
-          </div>
-        </div>
+        <span style={{ display: "block" }}>This page does not exist.</span>
+        <span style={{ display: "block" }}>The data still does.</span>
+      </h1>
 
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 800,
-              letterSpacing: "0.12em",
-              textTransform: "uppercase",
-              color: ink(0.45),
-              margin: "0 0 14px",
-            }}
-          >
-            Every page
-          </div>
-          {DESTINATIONS.map((d, i) => (
-            <Link
-              key={d.href}
-              href={d.href}
-              data-stack-sm
-              className="row-hover"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(120px,160px) 1fr",
-                gap: 20,
-                alignItems: "baseline",
-                padding: "14px 0",
-                textDecoration: "none",
-                color: INK,
-                borderTop:
-                  i === 0 ? `2px solid ${ink(0.4)}` : `1px solid ${ink(0.25)}`,
-                ...(i === DESTINATIONS.length - 1
-                  ? { borderBottom: `2px solid ${ink(0.4)}` }
-                  : null),
-              }}
-            >
-              <span style={{ fontSize: 18, fontWeight: 800 }}>{d.label}</span>
-              <span style={{ fontSize: 15, color: ink(0.55) }}>{d.gloss}</span>
-            </Link>
-          ))}
-        </div>
-      </div>
+      <Galley play="play">
+        <p
+          style={{
+            fontFamily: "var(--font-serif)",
+            fontSize: "clamp(23px, 2.3vw, 32px)",
+            fontWeight: 450,
+            lineHeight: 1.3,
+            letterSpacing: "-0.012em",
+            overflowWrap: "anywhere",
+            margin: 0,
+            paddingTop: 22,
+            borderTop: "1px solid var(--color-hairline)",
+          }}
+        >
+          <Claim note={CUT} delay={T.cut}>
+            <span id={ADDRESS_ID} suppressHydrationWarning>
+              The address you followed
+            </span>
+          </Claim>
+          {/* The sheet is stamped once the checker is through with it. */}
+          <span className="sidenote sidenote--plain" aria-hidden="true" style={{ marginTop: 18 }}>
+            <Stamp kind="cut" date="Error 404" delay={T.stamp} rotate={-4}>
+              Not found
+            </Stamp>
+          </span>
+        </p>
+        <script dangerouslySetInnerHTML={{ __html: FILL_ADDRESS }} />
+
+        <Endnotes notes={[CUT]} label="The checker's note" />
+
+        <p
+          style={{
+            fontFamily: "var(--font-serif)",
+            fontSize: "var(--text-lede)",
+            lineHeight: 1.55,
+            color: "var(--color-ink-2)",
+            maxWidth: "58ch",
+            margin: "clamp(24px, 2.6vw, 36px) 0 clamp(32px, 3.6vw, 52px)",
+          }}
+        >
+          Nothing is served at this address — the link is either stale or mistyped. The site is two
+          pages, and both are listed here.
+        </p>
+
+        <nav aria-label="Every page">
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, borderBottom: "1px solid var(--color-hairline)" }}>
+            {DESTINATIONS.map((d, i) => (
+              <li
+                key={d.href}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "22px minmax(0, 1fr)",
+                  columnGap: 16,
+                  alignItems: "baseline",
+                  padding: "14px 0 16px",
+                  borderTop: "1px solid var(--color-hairline)",
+                }}
+              >
+                {/* Optical: the tick sits on the label's cap height, not its line box. */}
+                <span style={{ display: "flex", alignSelf: "start", paddingTop: 17 }}>
+                  <Tick size={18} kind="ink" delay={T.tick[i]} />
+                </span>
+                <div
+                  data-stack-sm
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 190px) minmax(0, 1fr)",
+                    columnGap: 24,
+                    alignItems: "baseline",
+                  }}
+                >
+                  <Link
+                    href={d.href}
+                    className="btn-quiet"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifySelf: "start",
+                      fontFamily: "var(--font-serif)",
+                      fontSize: "clamp(24px, 2.2vw, 30px)",
+                      fontWeight: 500,
+                      letterSpacing: "-0.014em",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    {d.label}
+                  </Link>
+                  <span
+                    style={{
+                      fontSize: "var(--text-ui)",
+                      lineHeight: 1.5,
+                      color: "var(--color-ink-2)",
+                    }}
+                  >
+                    {d.gloss}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Galley>
     </Section>
   );
 }

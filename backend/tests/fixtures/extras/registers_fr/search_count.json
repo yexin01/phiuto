@@ -1,0 +1,19 @@
+{
+  "_fixture": "Shape recorded from GET https://recherche-entreprises.api.gouv.fr/search?activite_principale=62.01Z&tranche_effectif_salarie=21,22&etat_administratif=A&minimal=true&per_page=5&page=1&nature_juridique=<the 88 codes> on 2026-09-29 (total_results 271 live). minimal=true WITHOUT include: no siege, no dirigeants, no finances, no complements. Row values are synthetic.",
+  "results": [
+    {
+      "siren": "900100001", "siren_conserve": null, "nom_complet": "LOGICIELS DU NORD (LDN)", "nom_raison_sociale": "LOGICIELS DU NORD",
+      "sigle": "LDN", "nombre_etablissements": 4, "nombre_etablissements_ouverts": 2, "activite_principale": "62.01Z",
+      "activite_principale_naf25": "62.10Y", "categorie_entreprise": "PME", "caractere_employeur": null,
+      "annee_categorie_entreprise": "2023", "date_creation": "2004-10-19", "date_fermeture": null,
+      "date_mise_a_jour": "2026-09-28T12:09:35", "date_mise_a_jour_insee": "2026-09-25T13:17:09.539",
+      "date_mise_a_jour_rne": "2026-09-27T05:49:19", "etat_administratif": "A", "nature_juridique": "5710",
+      "section_activite_principale": "J", "tranche_effectif_salarie": "21", "annee_tranche_effectif_salarie": "2023",
+      "statut_diffusion": "O"
+    }
+  ],
+  "total_results": 271,
+  "page": 1,
+  "per_page": 1,
+  "total_pages": 271
+}

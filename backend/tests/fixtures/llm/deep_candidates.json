@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Norrland Trä AB",
+    "website": "https://norrland-tra.example",
+    "why_candidate": "Sawmill — found in a trade-association member list",
+    "source_url": "https://branschnytt.example/medlemmar"
+  },
+  {
+    "name": "Hallsta Verkstad AB",
+    "website": "https://hallsta-verkstad.example",
+    "why_candidate": "duplicate of a probe result",
+    "source_url": ""
+  }
+]

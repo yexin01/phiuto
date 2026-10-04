@@ -1,0 +1,2447 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Phiuto lead engine: the Checked Proof, in Operate mode.
+
+   The same world as the site (frontend/src/app/globals.css), restrained for
+   work: colour is state, marks are evidence, nothing gets in the way. This
+   file is self-contained (it cannot import globals.css), so the token values
+   below are a copy of that file's first :root block. Change them together,
+   and with frontend/src/lib/tokens.ts.
+
+   Palette law, one colour, one meaning:
+     ink        set type, everything simply said, the primary button
+     pencil     checked against a public source: verified, stated, passed
+     graphite   inferred, not stated; metadata; captions
+     cut        could not be verified, a gap, an error, a rejection
+     highlight  the one reason to call now: a fill, never text
+     nonphoto   the board's grid, decoration only
+   Blue is never decoration and never a plain call to action.
+
+   <main> is rebuilt on every ledger event and every tab click (run.js), so
+   nothing inside it animates in: an entrance would replay several times a
+   second. Only the drawer and the status line, both outside <main>, move.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* ── type: self-hosted (fonts/README.md). The CSP allows fonts from 'self'. ── */
+
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("fonts/literata-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Literata";
+  font-style: italic;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("fonts/literata-italic-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("fonts/schibsted-grotesk-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Metric-matched fallbacks (the values next/font computes), so the swap does not reflow the page. */
+@font-face {
+  font-family: "Literata Fallback";
+  src: local("Times New Roman");
+  ascent-override: 99.62%;
+  descent-override: 26.07%;
+  line-gap-override: 0%;
+  size-adjust: 118.15%;
+}
+@font-face {
+  font-family: "Schibsted Grotesk Fallback";
+  src: local("Arial");
+  ascent-override: 93.46%;
+  descent-override: 24.67%;
+  line-gap-override: 0%;
+  size-adjust: 104.49%;
+}
+
+/* ── tokens ───────────────────────────────────────────────────────────────── */
+
+:root {
+  /* Paper, board, ink (globals.css) */
+  --color-bg: #ffffff;
+  --color-surface: #f3f6f9;
+  --color-surface-soft: #f9fafb;
+  --color-text: #1b1b1b;
+  --color-ink-2: #454542;
+  --color-graphite: #66665f;
+  --color-divider: rgba(27, 27, 27, 0.28);
+  --color-hairline: rgba(27, 27, 27, 0.12);
+
+  /* The checker's marks (globals.css) */
+  --color-pencil: #2152cc;
+  --color-pencil-deep: #173c9c;
+  --color-pencil-wash: #e8effb;
+  --color-pencil-wash-strong: #d3e1f8;
+  --color-cut: #b8291a;
+  --color-cut-wash: #fbeae7;
+  --color-highlight: #ffe357;
+  --color-nonphoto: #9fcdef;
+
+  /* Derived for this surface only: the same ink, pencil and cut at partial strength. */
+  --color-hairline-soft: rgba(27, 27, 27, 0.07);
+  --color-ink-hover: #3a3a38;
+  --color-ink-press: #000000;
+  --color-ink-wash: rgba(27, 27, 27, 0.04);
+  --color-ink-wash-strong: rgba(27, 27, 27, 0.08);
+  --color-control-hover: rgba(27, 27, 27, 0.5);
+  --color-scrollbar: rgba(27, 27, 27, 0.32);
+  --color-pencil-line: rgba(33, 82, 204, 0.32);
+  --color-cut-line: rgba(184, 41, 26, 0.26);
+  --color-backdrop: rgba(27, 27, 27, 0.32);
+  --color-grid: rgba(159, 205, 239, 0.28);
+
+  /* Type. Literata sets the claims; Schibsted Grotesk is the checker. */
+  --font-serif: "Literata", "Literata Fallback", Georgia, "Times New Roman", serif;
+  --font-sans: "Schibsted Grotesk", "Schibsted Grotesk Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Role scale (globals.css); the engine uses the product roles. */
+  --text-h1: clamp(34px, 4.2vw, 56px);
+  --text-page: clamp(30px, 3.2vw, 44px);
+  --text-h3: clamp(20px, 1.7vw, 24px);
+  --text-lede: clamp(18px, 1.4vw, 21px);
+  --text-body: 17px;
+  --text-ui: 15px;
+  --text-note: 13.5px;
+  --text-micro: 12.5px;
+
+  --radius-sm: 2px;
+  --radius-lg: 4px;
+
+  /* Paper lifted off the board (globals.css). */
+  --shadow-sm: 0 1px 1px rgba(27, 27, 27, 0.04), 0 1px 3px rgba(27, 27, 27, 0.06);
+  --shadow-md: 0 1px 2px rgba(27, 27, 27, 0.05), 0 10px 28px -10px rgba(27, 27, 27, 0.16);
+  --shadow-lg: 0 2px 4px rgba(27, 27, 27, 0.05), 0 28px 56px -20px rgba(27, 27, 27, 0.22);
+
+  --page-max: 1320px;
+  --page-pad: clamp(16px, 4.5vw, 40px);
+  --top-h: 64px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Drawn shapes, used as masks (painted in currentColor) and backgrounds.
+     img-src allows data: URIs; the colour of a mask comes from background-color. */
+  --shape-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3.2 11.2C4.8 12 6.3 13.6 7.7 16.2C10.2 10.6 13.3 6.4 17.2 3' fill='none' stroke='%23000' stroke-width='2.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --shape-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4.6 4.8C8.6 8.8 11.9 12.2 15.8 15.6M15.6 4.6C11.5 8.6 8.4 12 4.6 15.7' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  --shape-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.4 1.6L6.9 5L3.4 8.4' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --shape-back: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M6.6 1.6L3.1 5L6.6 8.4' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* ── base ─────────────────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--color-scrollbar) transparent;
+  /* The sticky bar wraps to two or three rows on a narrow screen (65px on a wide one,
+     up to ~147px): what focus scrolls into view must clear it (WCAG 2.4.11). */
+  scroll-padding-top: 5rem;
+}
+@media (max-width: 1099px) {
+  html {
+    scroll-padding-top: 9.5rem;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 1.55;
+  font-weight: 400;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  caret-color: var(--color-pencil);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-serif);
+  font-weight: 540;
+  font-optical-sizing: auto;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--color-text);
+  margin: 0;
+}
+
+/* A sub-heading inside a block is the checker's label, not a claim. */
+h4 {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0;
+  margin: 22px 0 6px;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+b,
+strong {
+  font-weight: 650;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--color-divider);
+  transition: text-decoration-color 150ms ease, color 150ms ease;
+}
+
+/* Every link link() builds leads to a source the engine read: set in pencil. */
+a[rel~="noreferrer"] {
+  color: var(--color-pencil);
+  text-decoration-color: var(--color-pencil-line);
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--color-surface);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
+
+/* Tabular figures only on an element that holds nothing but a number: under
+   `tnum` this face gives a comma, period and colon the width of a digit, which
+   spreads the punctuation of any line of running text. Never set it on a table. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: var(--color-highlight);
+  color: var(--color-text);
+}
+
+/* A class that sets display would otherwise beat the browser's own [hidden]. */
+[hidden] {
+  display: none !important;
+}
+
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--color-pencil);
+  outline-offset: 3px;
+}
+main:focus,
+main:focus-visible {
+  outline: none;
+}
+
+/* Visually hidden, still read by screen readers. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--color-text);
+  color: var(--color-bg);
+  font-weight: 650;
+  font-size: 15px;
+  padding: 12px 20px;
+  text-decoration: none;
+}
+.skip:focus {
+  left: 8px;
+  top: 8px;
+}
+
+/* ── the slug line: brand, mode, account ──────────────────────────────────── */
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  min-height: var(--top-h);
+  /* The brand lines up with the page column at every width. */
+  padding: 10px max(var(--page-pad), calc(50% - var(--page-max) / 2 + var(--page-pad)));
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.brandlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.brandlink .mark {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.brandlink .word {
+  display: inline-block;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 620;
+  letter-spacing: -0.012em;
+  line-height: 1;
+  /* The serif's x-height sits the word slightly high beside the logo. */
+  transform: translateY(1px);
+}
+.brand small {
+  padding-left: 14px;
+  border-left: 1px solid var(--color-hairline);
+  font-size: var(--text-note);
+  font-weight: 550;
+  line-height: 20px;
+  color: var(--color-graphite);
+  white-space: nowrap;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--color-ink-2);
+}
+.meta a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 6px;
+  font-size: 14.5px;
+  font-weight: 550;
+  color: var(--color-text);
+  text-decoration: none;
+  text-underline-offset: 0.35em;
+}
+.meta .ws {
+  font-weight: 650;
+  color: var(--color-text);
+  padding: 0 4px;
+}
+/* The account group steps away from the state chips across a hairline. */
+.meta > .chip + .ws,
+.meta > .chip + a {
+  margin-left: 8px;
+  padding-left: 16px;
+  border-left: 1px solid var(--color-hairline);
+}
+.meta .btn {
+  margin-left: 6px;
+}
+
+@media (max-width: 640px) {
+  /* On a phone the slug line scrolls away with the page. */
+  .top {
+    position: static;
+    padding-top: 8px;
+    padding-bottom: 10px;
+  }
+}
+
+/* ── the page column, the colophon, the status line ───────────────────────── */
+
+main {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: clamp(28px, 4vw, 52px) var(--page-pad) 88px;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--page-pad) 40px;
+  font-size: var(--text-note);
+  line-height: 1.5;
+  color: var(--color-graphite);
+}
+.foot::before {
+  content: "";
+  display: block;
+  height: 1px;
+  margin-bottom: 18px;
+  background: var(--color-hairline);
+}
+
+.status {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 45;
+  max-width: min(480px, calc(100vw - 32px));
+}
+.status span {
+  display: inline-block;
+  padding: 11px 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--color-bg);
+  background: var(--color-text);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── the checker's marks (globals.css) ────────────────────────────────────
+   Inline marks are backgrounds cloned per line fragment, so a quote that
+   wraps is marked on every line. Static here: nothing in <main> animates.
+   The stroke shapes are SVG data URIs, which cannot read var(): their hex
+   values are copies of --color-pencil and --color-cut. */
+
+.mk-check,
+.mk-cut {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background-repeat: no-repeat;
+}
+.mk-check {
+  --mk-h: 0.34em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%232152cc'/%3E%3C/svg%3E");
+  background-position: 0 100%;
+  background-size: 100% var(--mk-h);
+  padding-bottom: 0.06em;
+}
+.mk-cut {
+  --mk-h: 0.3em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23b8291a'/%3E%3C/svg%3E");
+  background-position: 0 58%;
+  background-size: 100% var(--mk-h);
+  color: var(--color-graphite);
+}
+.mk-infer {
+  text-decoration: underline dotted var(--color-graphite);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+/* The checker's rubber stamp: an artifact, so it is set in stamp capitals. */
+.stamp {
+  --stamp-rot: -4deg;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 11px 5px;
+  border: 2px solid currentColor;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 2px var(--color-bg), inset 0 0 0 3px currentColor;
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  white-space: nowrap;
+  transform: rotate(var(--stamp-rot));
+  opacity: 0.92;
+  user-select: none;
+  pointer-events: none;
+}
+.stamp small {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── the board and the sheet ──────────────────────────────────────────────── */
+
+.board {
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+.sheet {
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── shared text roles ────────────────────────────────────────────────────── */
+
+/* The checker's metadata line. */
+.src {
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-graphite);
+}
+p.src,
+div.src {
+  margin: 6px 0;
+}
+.src b {
+  color: var(--color-ink-2);
+}
+
+.sub {
+  color: var(--color-graphite);
+}
+td .sub,
+span.sub.src {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Nothing here yet: the set line a compositor leaves for copy to come. */
+.empty {
+  max-width: 62ch;
+  padding: 24px 0;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+
+.card .empty {
+  padding: 10px 0 4px;
+  font-size: 15.5px;
+}
+
+/* A drawn back-link: the chevron is a stroke, not a glyph. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: var(--text-note);
+  font-weight: 600;
+  color: var(--color-ink-2);
+  text-decoration: none;
+}
+.back::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: var(--shape-back) center / contain no-repeat;
+  mask: var(--shape-back) center / contain no-repeat;
+  transition: transform 180ms var(--ease-out);
+}
+
+ul.clean {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+ul.clean li {
+  position: relative;
+  margin: 6px 0;
+  padding-left: 18px;
+}
+/* A set en rule as the bullet. */
+ul.clean li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.78em;
+  width: 8px;
+  height: 1px;
+  background: var(--color-graphite);
+}
+ul.errors li {
+  color: var(--color-cut);
+}
+ul.errors li::before {
+  background: var(--color-cut);
+}
+ul.warnings li {
+  font-size: var(--text-note);
+  color: var(--color-graphite);
+}
+
+/* A quote read on a page, set as the quoted matter of a proof. */
+blockquote.q {
+  margin: 8px 0 2px;
+  padding: 0;
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  line-height: 1.62;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+blockquote.q .mk-check {
+  --mk-h: 0.24em;
+}
+blockquote.q .mk-cut {
+  --mk-h: 0.24em;
+}
+
+/* An evidence line: the source, the checker's verdict, when it was fetched. */
+.evidence + .evidence {
+  margin-top: 4px;
+}
+.evline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.verdict {
+  font-weight: 600;
+}
+.verdict.check {
+  color: var(--color-pencil);
+}
+.verdict.cut {
+  color: var(--color-cut);
+}
+.verdict.infer {
+  color: var(--color-graphite);
+}
+/* A page that did not carry the quote is still linked, but not in pencil. */
+.evline:has(.verdict.cut) a {
+  color: var(--color-ink-2);
+  text-decoration-color: var(--color-divider);
+}
+
+/* A number that carries sequence: a small graphite numeral beside its heading. */
+.seq {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-right: 6px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-graphite);
+  vertical-align: 0.14em;
+}
+
+/* ── chips: state, by the palette law ─────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  max-width: 100%;
+  padding: 1px 7px;
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 550;
+  line-height: 1.35;
+  letter-spacing: 0;
+  white-space: nowrap;
+  vertical-align: 1px;
+  color: var(--color-graphite);
+  background: var(--color-surface);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+/* Checked, stated, passed: blue pencil, with a drawn tick. */
+.chip.ok {
+  color: var(--color-pencil-deep);
+  background: var(--color-pencil-wash);
+}
+.chip.ok::before,
+.chip.accent::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: var(--shape-tick) center / contain no-repeat;
+  mask: var(--shape-tick) center / contain no-repeat;
+}
+/* Unknown, caution: graphite on a hairline. */
+.chip.warn {
+  color: var(--color-graphite);
+  background: transparent;
+  border-color: var(--color-divider);
+}
+/* Missing, failed, refused: the red pencil, with a drawn cross. */
+.chip.accent {
+  color: var(--color-cut);
+  background: var(--color-cut-wash);
+}
+.chip.accent::before {
+  width: 10px;
+  height: 10px;
+  -webkit-mask-image: var(--shape-cross);
+  mask-image: var(--shape-cross);
+}
+/* Said plainly and firmly: a hard criterion, the seller's own playbook. */
+.chip.ink {
+  color: var(--color-text);
+  background: var(--color-bg);
+  border-color: var(--color-text);
+}
+/* The one reason to call now: the highlighter, behind ink. */
+.chip.signal {
+  color: var(--color-text);
+  background: var(--color-highlight);
+  font-weight: 650;
+}
+h2 .chip,
+h3 .chip {
+  vertical-align: 0.2em;
+}
+
+/* ── buttons ──────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 20px;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  color: var(--color-bg);
+  background: var(--color-text);
+  border: 1px solid var(--color-text);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 100ms ease;
+}
+.btn:active {
+  background: var(--color-ink-press);
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+.btn.ghost {
+  color: var(--color-text);
+  background: transparent;
+  border-color: var(--color-divider);
+}
+.btn.ghost:active {
+  background: var(--color-ink-wash-strong);
+}
+.btn.small {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: var(--text-note);
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .btn.small {
+    min-height: 44px;
+  }
+}
+
+/* ── forms ────────────────────────────────────────────────────────────────── */
+
+label.f {
+  display: block;
+  font-size: var(--text-note);
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--color-ink-2);
+}
+label.f small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-graphite);
+}
+label.f input,
+label.f textarea,
+label.f select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+label.f.inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+label.f.inline input,
+label.f.inline select {
+  width: auto;
+  margin: 0;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+input[type="url"],
+textarea,
+select {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: var(--color-text);
+  background: var(--color-bg);
+  /* 3.3:1 on paper: a field's boundary is its only cue, so it meets 1.4.11 */
+  border: 1px solid var(--color-control-hover);
+  border-radius: var(--radius-sm);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.4L6 7.8L9.5 4.4' fill='none' stroke='%2366665f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-graphite);
+  opacity: 1;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--color-pencil);
+  outline-offset: 2px;
+  border-color: var(--color-text);
+  box-shadow: 0 0 0 3px var(--color-pencil-wash-strong);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--color-text);
+  cursor: pointer;
+}
+[aria-invalid="true"] {
+  border-color: var(--color-cut) !important;
+  box-shadow: 0 0 0 3px var(--color-cut-wash) !important;
+}
+/* The invalid field keeps its red border; focus is the outline, in ink. */
+[aria-invalid="true"]:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 3px;
+}
+.fielderr {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--text-note);
+  line-height: 1.4;
+  color: var(--color-cut);
+}
+
+.grid {
+  display: grid;
+  gap: 18px 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  margin-top: 16px;
+}
+
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  cursor: pointer;
+}
+.check input {
+  margin-top: 2px;
+}
+.check b {
+  color: var(--color-text);
+}
+
+textarea.json {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  margin-top: 8px;
+  padding: 14px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  background: var(--color-surface-soft);
+  border-color: var(--color-hairline);
+}
+
+/* Disclosure: a drawn caret that turns, not the browser's triangle. */
+summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--color-text);
+  text-underline-offset: 0.25em;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background-color: currentColor;
+  -webkit-mask: var(--shape-caret) center / contain no-repeat;
+  mask: var(--shape-caret) center / contain no-repeat;
+  transition: transform 180ms var(--ease-out);
+}
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* ── notices: info, error, and the review pause look different ────────────── */
+
+/* Info: a quiet hairline box. */
+.notice {
+  margin: 0 0 20px;
+  padding: 14px 18px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  background: var(--color-bg);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+}
+.notice b {
+  color: var(--color-text);
+}
+.notice > p {
+  margin: 6px 0 0;
+}
+.notice > :first-child {
+  margin-top: 0;
+}
+.notice .btn {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+/* An error: the red pencil on its wash. */
+.notice[role="alert"] {
+  color: var(--color-cut);
+  background: var(--color-cut-wash);
+  border-color: var(--color-cut-line);
+}
+.notice[role="alert"] b {
+  color: var(--color-cut);
+}
+.notice[role="alert"] p {
+  color: var(--color-ink-2);
+}
+.notice ul.clean {
+  margin: 8px 0 0;
+}
+.card .notice,
+form .notice {
+  margin: 12px 0;
+}
+
+/* The review pause: a sheet on the board. Approval is the marked point where
+   spend starts, so its row is set below a double rule with the checker's
+   stamp on it, and its button is the one strong ink button on the sheet. */
+.notice.review {
+  margin: 28px 0 8px;
+  padding: clamp(12px, 2.6vw, 32px);
+  color: var(--color-text);
+  font-size: var(--text-ui);
+  border: 0;
+  border-radius: 0;
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+.review-sheet {
+  max-width: 1000px;
+  padding: clamp(20px, 3.4vw, 44px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+.review-sheet > h2 {
+  font-size: var(--text-h3);
+  margin-bottom: 14px;
+}
+.review-sheet > p:not(.src):not(.approve) {
+  max-width: 68ch;
+  margin: 10px 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  color: var(--color-ink-2);
+}
+.review-sheet > p.src {
+  max-width: 76ch;
+}
+.review-sheet > p label.f.inline {
+  font-family: var(--font-sans);
+}
+.review details.edit {
+  margin-top: 18px;
+  border-top: 1px solid var(--color-hairline);
+}
+.review details.edit > summary {
+  font-size: var(--text-ui);
+}
+.review details.edit > .src {
+  max-width: 76ch;
+}
+.review .notice {
+  margin: 18px 0 0;
+}
+.approve {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 3px double var(--color-text);
+}
+.approve .btn {
+  min-height: 50px;
+  padding: 0 26px;
+  font-size: 16px;
+}
+.approve > .src {
+  flex: 1 1 280px;
+  max-width: 62ch;
+}
+.approve .stamp {
+  position: absolute;
+  right: 4px;
+  top: 0;
+  transform: translateY(-58%) rotate(var(--stamp-rot));
+}
+
+/* The playbook editor inside the pause. */
+.editor .card {
+  padding: 18px 0 20px;
+}
+.editor .card:first-child {
+  border-top: 0;
+  padding-top: 8px;
+}
+.edrow {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  padding: 12px 0;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+.edfield {
+  min-width: 0;
+}
+/* The slug line is sticky, so a field the browser scrolls to (reportValidity()
+   on a refused input, or focus() on the first field a 422 named) would land
+   underneath it. This keeps its height clear, with room for the slug line
+   wrapping to two rows on a run with many chips (about 100px). */
+.editor input,
+.editor select,
+.editor textarea {
+  scroll-margin-top: 7rem;
+}
+
+/* ── blocks: sections of the proof, separated by hairlines ────────────────── */
+
+.card {
+  padding: 22px 0 24px;
+  border-top: 1px solid var(--color-hairline);
+}
+.card > h2 {
+  font-size: 22px;
+  margin-bottom: 10px;
+}
+.card > h3 {
+  font-size: 19px;
+  margin-bottom: 10px;
+}
+.card p {
+  margin: 8px 0;
+}
+.card > p:first-of-type:not(.src) {
+  max-width: 72ch;
+}
+.panel > div > .card:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.claim {
+  padding: 12px 0;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+h3 + .claim,
+h4 + .claim {
+  border-top: 0;
+  padding-top: 4px;
+}
+.claim > b {
+  font-weight: 650;
+}
+
+dl.kv {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr);
+  margin: 4px 0 0;
+  font-size: var(--text-ui);
+}
+.kv dt,
+.kv dd {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+.kv > :nth-child(-n + 2) {
+  border-top: 0;
+}
+.kv dt {
+  padding-right: 16px;
+  font-size: var(--text-note);
+  font-weight: 550;
+  color: var(--color-graphite);
+}
+.kv dd {
+  overflow-wrap: anywhere;
+}
+
+/* A proof table: sans headers in graphite, hairline rules, tabular figures. */
+.tablewrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+th {
+  text-align: left;
+  vertical-align: bottom;
+  padding: 10px 12px;
+  font-size: var(--text-micro);
+  font-weight: 650;
+  color: var(--color-graphite);
+  border-bottom: 1px solid var(--color-divider);
+  white-space: nowrap;
+}
+td {
+  padding: 14px 12px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-hairline);
+}
+/* `overflow-wrap: anywhere` is inherited from the page and makes a cell's minimum width
+   nothing, so an auto-layout table squeezes the identity columns into a letter-by-letter
+   ribbon ("Hallst / a / Verkst / ad AB"). `break-word` only breaks a word that cannot fit. */
+td,
+th {
+  overflow-wrap: break-word;
+}
+th:first-child,
+td:first-child {
+  padding-left: 6px;
+}
+/* The leads table scrolls inside its wrapper rather than squeezing its last column into a ribbon. */
+div.tablewrap:not(.card) > table {
+  min-width: 780px;
+}
+div.tablewrap:not(.card) td:last-child,
+div.tablewrap:not(.card) th:last-child {
+  min-width: 160px;
+}
+.card.tablewrap table {
+  margin-top: 6px;
+  min-width: 560px;
+}
+/* Money and counts align on the right: the last column of both tables, and the cost table's counts.
+   Two rules, so a browser without :has() still keeps the first. */
+.card.tablewrap td:last-child,
+.card.tablewrap th:last-child {
+  text-align: right;
+}
+.card.tablewrap table:has(th:nth-child(8)) :is(td, th):nth-child(n + 3) {
+  text-align: right;
+}
+td .seq {
+  font-size: 12.5px;
+}
+
+tr.lead {
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+tr.lead:focus-visible {
+  outline: 2px solid var(--color-pencil);
+  outline-offset: -2px;
+  background: var(--color-surface-soft);
+}
+/* A chip elsewhere never wraps; in a table cell the longest one ("below the automation
+   floor") would otherwise set the whole column's width, so here it may. */
+td .chip {
+  white-space: normal;
+}
+/* Company and person are what the row is about: they keep room before anything else does. */
+tr.lead td:nth-child(2) {
+  min-width: 8.5rem;
+}
+tr.lead td:nth-child(3) {
+  min-width: 8.75rem;
+}
+/* "Ready to reach", with its tick, sits on one line; only a long status wraps. */
+tr.lead td:nth-child(4) {
+  min-width: 9.5rem;
+}
+tr.lead td:first-child {
+  width: 2.8em;
+  font-weight: 550;
+  color: var(--color-graphite);
+}
+/* The company is the claim: set in type. */
+tr.lead td:nth-child(2) b {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+tr.lead td:nth-child(6) > b {
+  font-size: 15px;
+}
+.bar {
+  width: 88px;
+  height: 4px;
+  margin-top: 8px;
+  background: var(--color-hairline);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-text);
+}
+.bar.low i {
+  background: var(--color-cut);
+}
+
+/* ── the start screen ─────────────────────────────────────────────────────── */
+
+.hero {
+  padding-top: clamp(4px, 1.6vw, 20px);
+}
+.hero h1 {
+  max-width: 17ch;
+  margin-bottom: 18px;
+  font-size: var(--text-h1);
+  font-weight: 540;
+  line-height: 1.04;
+  letter-spacing: -0.024em;
+}
+.hero > p {
+  max-width: 60ch;
+  margin-bottom: 32px;
+  font-family: var(--font-serif);
+  font-size: var(--text-lede);
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.hero form > .start > input[type="text"] {
+  flex: 1 1 320px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 0 18px;
+  font-size: 18px;
+  border-color: var(--color-text);
+}
+.hero form > .start > .btn {
+  min-height: 54px;
+  padding: 0 28px;
+  font-size: 16px;
+}
+.gate {
+  min-height: 1.45em;
+}
+p.src.gate {
+  margin: 10px 0 0;
+}
+.hero form > .notice {
+  margin-top: 14px;
+}
+.hero form > .card {
+  margin-top: 28px;
+}
+.hero form > .card + .card {
+  margin-top: 0;
+}
+
+.keypanel > h3,
+.disclosure h3,
+.docs > h3 {
+  font-size: 19px;
+  margin-bottom: 8px;
+}
+.keypanel .start {
+  margin-top: 8px;
+}
+.keypanel .start input[type="password"] {
+  flex: 1 1 260px;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+.keypanel > label.f {
+  margin-top: 16px;
+}
+.disclosure ul.clean li {
+  margin: 6px 0;
+}
+.keyreport {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.keyreport p {
+  margin: 4px 0;
+}
+
+.docs .start {
+  align-items: stretch;
+  margin-top: 16px;
+}
+/* The drop zone is a patch of the board: put your documents on it. */
+.drop {
+  flex: 1 1 320px;
+  min-width: 0;
+  min-height: 64px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding: 14px 18px;
+  font-size: 14px;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.drop b {
+  color: var(--color-text);
+}
+.drop #drop-hint {
+  font-size: var(--text-note);
+  color: var(--color-graphite);
+}
+.drop.over {
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
+}
+ul.kinds {
+  margin: 14px 0 10px;
+}
+ul.kinds li {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: 12px;
+  margin: 4px 0;
+  padding-left: 0;
+}
+ul.kinds li::before {
+  display: none;
+}
+ul.kinds li b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.usecount {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  color: var(--color-ink-2);
+}
+.uploads {
+  margin-top: 8px;
+}
+.doclist {
+  margin-top: 8px;
+}
+.docrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: flex-start;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-hairline);
+}
+.docrow .usebox {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+  padding-top: 2px;
+  font-size: 13px;
+  color: var(--color-graphite);
+  cursor: pointer;
+}
+.docrow .docmain {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.docrow .docmain > div + div {
+  margin-top: 4px;
+}
+.docrow .docacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.src.refusal {
+  margin-top: 4px;
+  color: var(--color-cut);
+}
+pre.doctext {
+  max-height: 320px;
+  margin: 10px 0 0;
+  padding: 14px 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+}
+
+details.opt {
+  margin-top: 28px;
+  border-top: 1px solid var(--color-hairline);
+  padding-top: 4px;
+}
+details.opt > summary {
+  font-size: var(--text-ui);
+}
+h3.sub {
+  margin: 28px 0 6px;
+  font-size: 19px;
+}
+fieldset.modes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.runs {
+  margin-top: 56px;
+}
+.runs h2 {
+  margin-bottom: 10px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.runrow {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-top: 1px solid var(--color-hairline);
+  transition: background-color 150ms ease;
+}
+.runrow:last-child {
+  border-bottom: 1px solid var(--color-hairline);
+}
+.runrow .runlink {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 16px;
+  padding: 12px 0;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.runrow .runlink > span:first-child {
+  font-weight: 600;
+}
+
+/* With earlier runs, the start screen is a galley: the job on the left, the
+   ledger of earlier proofs in the margin, a hairline between. */
+@media (min-width: 1024px) {
+  main:has(> .hero + .runs) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    column-gap: clamp(40px, 4.6vw, 72px);
+    align-items: start;
+  }
+  main:has(> .hero + .runs) > * {
+    grid-column: 1 / -1;
+  }
+  main:has(> .hero + .runs) > .hero {
+    grid-column: 1;
+  }
+  main:has(> .hero + .runs) > .runs {
+    grid-column: 2;
+    align-self: stretch;
+    margin-top: 0;
+    padding-left: clamp(20px, 2.4vw, 32px);
+    border-left: 1px solid var(--color-hairline);
+  }
+  main:has(> .hero + .runs) > .runs .runrow {
+    margin: 0;
+    padding: 0;
+  }
+  main:has(> .hero + .runs) > .runs .runlink {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+
+/* ── sign-in, join, reset: a sheet on the board ───────────────────────────── */
+
+body:has(main > .authbox) {
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+.authbox {
+  max-width: 560px;
+  margin: clamp(0px, 3vw, 36px) auto 0;
+  padding: clamp(22px, 4vw, 44px);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+.authbox h1 {
+  margin-bottom: 14px;
+  font-size: var(--text-page);
+  letter-spacing: -0.02em;
+}
+.authbox > p {
+  margin: 12px 0;
+}
+.authbox > p.src {
+  font-size: 14px;
+}
+.authbox label.f {
+  margin-top: 18px;
+}
+.authbox > p:has(> .btn) {
+  margin-top: 22px;
+}
+.authbox .btn.accent {
+  min-height: 50px;
+  padding: 0 26px;
+  font-size: 16px;
+}
+.authbox .notice {
+  margin: 16px 0 0;
+}
+.terms-card {
+  margin-top: 22px;
+  padding: 18px 20px 16px;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+}
+.terms {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--color-text);
+}
+.terms a {
+  color: var(--color-text);
+}
+.terms-card details {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.terms-card .disclosure {
+  padding: 4px 0 8px;
+}
+
+/* ── account, defaults, the playbook page ─────────────────────────────────── */
+
+.page {
+  max-width: 960px;
+}
+.page > h1 {
+  margin: 14px 0 10px;
+  font-size: var(--text-page);
+  letter-spacing: -0.02em;
+}
+.page > p.src {
+  max-width: 72ch;
+  margin-bottom: 24px;
+  font-size: 14.5px;
+}
+.card.danger {
+  border-top-color: var(--color-cut-line);
+}
+/* Deleting a workspace is a cut, so its button is the red pencil, not ink. */
+.card.danger .btn {
+  color: var(--color-cut);
+  background: transparent;
+  border-color: var(--color-cut);
+}
+.card.danger .btn:active {
+  background: var(--color-cut-wash);
+}
+
+/* ── the playbook ─────────────────────────────────────────────────────────── */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend > p {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+}
+.segment > h3 {
+  font-size: var(--text-h3);
+}
+.segment > h4 {
+  margin-top: 24px;
+}
+.step {
+  margin: 8px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 1px solid var(--color-divider);
+}
+.step + .step {
+  margin-top: 12px;
+}
+.claim > h4 {
+  margin-top: 4px;
+}
+
+/* ── the run view ─────────────────────────────────────────────────────────── */
+
+.runhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+}
+.runhead > div:first-child {
+  min-width: 0;
+  flex: 1 1 520px;
+}
+.runhead h1 {
+  margin: 10px 0 10px;
+  font-size: var(--text-page);
+  letter-spacing: -0.022em;
+}
+.runhead h1:focus-visible {
+  outline-offset: 6px;
+}
+.runhead h1 + p {
+  max-width: 68ch;
+  font-family: var(--font-serif);
+  font-size: var(--text-lede);
+  line-height: 1.5;
+  color: var(--color-ink-2);
+}
+.runhead .start {
+  gap: 8px;
+}
+
+/* The stages as a step list: a drawn tick for what is done, the sheet in hand
+   in ink, graphite numerals for what is still to come. */
+.rail {
+  counter-reset: stage;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0 18px;
+  margin: 32px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.rail li {
+  counter-increment: stage;
+  position: relative;
+  min-width: 0;
+  padding: 14px 0 0 30px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--color-graphite);
+  border-top: 1px solid var(--color-hairline);
+}
+.rail li::before {
+  content: counter(stage);
+  position: absolute;
+  left: 0;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-graphite);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-sm);
+}
+.rail li.done {
+  color: var(--color-text);
+  border-top-color: var(--color-text);
+}
+.rail li.done::before {
+  content: "";
+  border: 0;
+  background-color: var(--color-text);
+  -webkit-mask: var(--shape-tick) center / 18px 18px no-repeat;
+  mask: var(--shape-tick) center / 18px 18px no-repeat;
+}
+.rail li.on {
+  color: var(--color-text);
+  padding-top: 13px;
+  border-top: 2px solid var(--color-text);
+}
+.rail li.on::before {
+  top: 11px;
+  color: var(--color-bg);
+  background: var(--color-text);
+  border-color: var(--color-text);
+}
+.rail small {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--text-micro);
+  font-weight: 400;
+  color: var(--color-graphite);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 0 clamp(28px, 3.4vw, 56px);
+  margin-top: 28px;
+}
+
+/* Tabs: the sheet in hand is underlined in ink. */
+.tabs {
+  display: flex;
+  gap: 0 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-hairline);
+  scrollbar-width: thin;
+}
+.tabs button {
+  position: relative;
+  flex: none;
+  margin-bottom: -1px;
+  padding: 12px 0 13px;
+  font-size: var(--text-ui);
+  font-weight: 550;
+  color: var(--color-ink-2);
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.tabs button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 260ms var(--ease-out), background-color 150ms ease;
+}
+.tabs button[aria-selected="true"] {
+  color: var(--color-text);
+}
+.tabs button[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+.tabs button:focus-visible {
+  outline-offset: -2px;
+}
+.panel {
+  min-width: 0;
+  padding-top: 26px;
+}
+/* An empty panel is the bare board, waiting for its first sheet. */
+.panel > p.empty {
+  max-width: none;
+  padding: clamp(36px, 6vw, 64px) 24px;
+  text-align: center;
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+/* The margin of the run: counts, then the ledger. */
+.side {
+  min-width: 0;
+  padding-left: clamp(20px, 2.4vw, 32px);
+  border-left: 1px solid var(--color-hairline);
+}
+.side h2 {
+  margin: 12px 0 8px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.side h2 + .stat {
+  border-top: 1px solid var(--color-divider);
+}
+.side h2:not(:first-child) {
+  padding-top: 12px;
+}
+.stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 14px;
+  color: var(--color-ink-2);
+  border-bottom: 1px solid var(--color-hairline);
+}
+.stat b {
+  font-weight: 650;
+  color: var(--color-text);
+  text-align: right;
+}
+#cost-note {
+  margin-top: 10px;
+}
+
+/* The ledger: a light sans log, graphite times in the margin of each entry. */
+.log {
+  max-height: 440px;
+  overflow: auto;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-ink-2);
+  border-top: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--color-hairline);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.log:focus-visible {
+  outline-offset: 2px;
+}
+.log > div {
+  display: grid;
+  grid-template-columns: 4.6em minmax(0, 1fr);
+  gap: 0 10px;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.log > div + div {
+  border-top: 1px solid var(--color-hairline-soft);
+}
+.log .t {
+  font-weight: 400;
+  color: var(--color-graphite);
+  white-space: nowrap;
+}
+.log .k {
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-graphite);
+}
+/* Routine entries need no label; a stage or the end is a heading in the ledger. */
+.log .info .k,
+.log .stage .k,
+.log .done .k {
+  display: none;
+}
+.log .stage,
+.log .done {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.log > .stage + div,
+.log > div + .stage,
+.log > div + .done {
+  border-top-color: var(--color-hairline);
+}
+.log .lead .k {
+  color: var(--color-text);
+}
+.log .error,
+.log .erasure_incomplete {
+  color: var(--color-cut);
+}
+.log .error .k,
+.log .erasure_incomplete .k,
+.log .rejected .k {
+  color: var(--color-cut);
+}
+
+/* The funnel: counts measured in ink along a hairline track. */
+.funnel > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr) 3.4em;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 7px 0;
+  font-size: 14px;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+.funnel > h3 + div {
+  border-top: 0;
+}
+.funnel .track {
+  height: 6px;
+  background: var(--color-hairline);
+}
+.funnel .track i {
+  display: block;
+  height: 100%;
+  background: var(--color-text);
+}
+.funnel b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── the dossier: a sheet set like a galley ───────────────────────────────── */
+
+.drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--color-backdrop);
+}
+.drawer .sheet {
+  scroll-padding-top: 72px;
+  --sheet-pad: clamp(18px, 3.6vw, 44px);
+  width: min(820px, 100%);
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--sheet-pad) 72px;
+  box-shadow: var(--shadow-lg);
+}
+/* The sheet's slug line. Sticky, not fixed: the focus trap skips an element
+   whose offsetParent is null, which a fixed one's is. */
+.sheet-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  margin: 0 calc(-1 * var(--sheet-pad)) 28px;
+  padding: 8px var(--sheet-pad);
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-hairline);
+}
+.sheet-bar > span {
+  font-size: var(--text-note);
+  font-weight: 600;
+  color: var(--color-graphite);
+}
+.dossier-head h2 {
+  margin-bottom: 10px;
+  font-size: clamp(30px, 3.6vw, 42px);
+  line-height: 1.06;
+  letter-spacing: -0.022em;
+}
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 18px;
+}
+.byline code {
+  padding: 0;
+  font-size: 0.95em;
+  color: var(--color-ink-2);
+  background: none;
+}
+.dossier-head > .byline + p {
+  max-width: 64ch;
+  margin: 16px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-lede);
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+.dossier-head > p {
+  margin: 10px 0;
+}
+.dossier-head .who {
+  margin-top: 20px;
+  padding-top: 16px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 1.35;
+  border-top: 1px solid var(--color-hairline);
+}
+.dossier-head .who b {
+  font-weight: 560;
+}
+/* What is not there is said plainly, in the red pencil: a gap. */
+.dossier-head em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--color-cut);
+}
+.dossier-head .who em {
+  font-weight: 500;
+}
+.profile {
+  margin: 4px 0 0;
+}
+.profile a {
+  color: var(--color-ink-2);
+  text-decoration-color: var(--color-divider);
+}
+
+/* Three dials, measured: label, an ink measure, the figure, what it asks. */
+.dials {
+  margin: 26px 0 10px;
+  border-top: 1px solid var(--color-divider);
+}
+.dial {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 3.4em minmax(0, 1.25fr);
+  grid-template-areas: "label meter num note";
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.dial > span:first-child {
+  grid-area: label;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.dial > .meter {
+  grid-area: meter;
+  height: 4px;
+  background: var(--color-hairline);
+}
+.dial > .meter i {
+  display: block;
+  height: 100%;
+  background: var(--color-text);
+}
+.dial > b {
+  grid-area: num;
+  font-size: 17px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dial > span:last-child {
+  grid-area: note;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-graphite);
+}
+/* The dial that sets the headline is set bold on a faint band; a dial under
+   60% is a gap, its measure in the red pencil (the lead table's rule). */
+.dial.limit {
+  margin: 0 -10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  background: var(--color-surface-soft);
+}
+.dial.limit > span:first-child {
+  font-weight: 700;
+}
+.dial.low > .meter i {
+  background: var(--color-cut);
+}
+.sheet > p.src {
+  margin: 10px 0 8px;
+}
+.sheet .card > h3 {
+  font-size: 20px;
+}
+.opener {
+  margin: 14px 0 12px;
+  padding: 18px 20px;
+  font-family: var(--font-serif);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  background: var(--color-surface-soft);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+}
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.marks .btn[aria-pressed="true"] {
+  color: var(--color-bg);
+  background: var(--color-text);
+  border-color: var(--color-text);
+}
+
+/* ── hover, only where there is a pointer to hover with ───────────────────── */
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    text-decoration-color: currentColor;
+  }
+  .meta a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+  }
+  .back:hover {
+    color: var(--color-text);
+  }
+  .back:hover::before {
+    transform: translateX(-2px);
+  }
+  .btn:not(.ghost):not(:disabled):hover {
+    background: var(--color-ink-hover);
+    border-color: var(--color-ink-hover);
+  }
+  .btn.ghost:not(:disabled):hover {
+    background: var(--color-ink-wash);
+    border-color: var(--color-text);
+  }
+  .card.danger .btn:not(:disabled):hover {
+    background: var(--color-cut-wash);
+    border-color: var(--color-cut);
+  }
+  .marks .btn[aria-pressed="true"]:hover {
+    background: var(--color-ink-hover);
+  }
+  .tabs button:hover {
+    color: var(--color-text);
+  }
+  .tabs button:not([aria-selected="true"]):hover::after {
+    transform: scaleX(1);
+    background: var(--color-divider);
+  }
+  summary:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--color-divider);
+  }
+  input:hover:not(:focus-visible):not(:disabled),
+  textarea:hover:not(:focus-visible):not(:disabled),
+  select:hover:not(:focus-visible):not(:disabled) {
+    border-color: var(--color-text);
+  }
+  .hero form > .start > input[type="text"]:hover:not(:focus-visible) {
+    border-color: var(--color-text);
+  }
+  .drop:hover {
+    border-color: var(--color-text);
+  }
+  tr.lead:hover {
+    background: var(--color-surface-soft);
+  }
+  .runrow:hover {
+    background: var(--color-surface-soft);
+  }
+  .runrow:hover .runlink > span:first-child {
+    text-decoration: underline;
+    text-decoration-color: var(--color-divider);
+    text-underline-offset: 0.2em;
+  }
+}
+
+/* ── widths ───────────────────────────────────────────────────────────────── */
+
+@media (max-width: 1023px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    margin-top: 36px;
+    padding-top: 8px;
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--color-hairline);
+  }
+}
+
+@media (max-width: 719px) {
+  /* The stages as a column: the step in hand keeps its description. */
+  .rail {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 24px;
+  }
+  .rail li,
+  .rail li.on {
+    padding: 9px 0 9px 30px;
+  }
+  .rail li::before {
+    top: 8px;
+  }
+  .rail li.on::before {
+    top: 7px;
+  }
+  .rail li:not(.on) small {
+    display: none;
+  }
+  .rail li:last-child {
+    border-bottom: 1px solid var(--color-hairline);
+  }
+
+  dl.kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kv dt {
+    padding-bottom: 0;
+  }
+  .kv dd {
+    padding-top: 2px;
+    border-top: 0;
+  }
+  .kv > :nth-child(2) {
+    border-top: 0;
+  }
+
+  .dial {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "label num"
+      "meter meter"
+      "note note";
+    gap: 6px 12px;
+  }
+
+  .funnel > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+  .funnel > div > span:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .funnel > div > b {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .funnel .track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  ul.kinds li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .approve .stamp {
+    right: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .chip {
+    white-space: normal;
+  }
+  /* A long label wraps inside its button rather than pushing past the column. */
+  .btn {
+    white-space: normal;
+    line-height: 1.25;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    text-align: center;
+  }
+  .brand small {
+    display: none;
+  }
+  .hero form > .start > .btn {
+    flex: 1 1 100%;
+  }
+  .review-sheet {
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+/* ── motion: only outside <main> ──────────────────────────────────────────── */
+
+@keyframes phiuto-backdrop {
+  from {
+    background-color: transparent;
+  }
+}
+@keyframes phiuto-sheet-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+@keyframes phiuto-status-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    animation: phiuto-backdrop 200ms ease both;
+  }
+  .drawer .sheet {
+    animation: phiuto-sheet-in 280ms var(--ease-out) both;
+  }
+  .status span {
+    animation: phiuto-status-in 220ms var(--ease-out) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Forced colours drop background-color, and these marks are painted with it: the
+   tick, the meters, the selected tab's rule and a done stage would vanish. */
+@media (forced-colors: active) {
+  .chip.ok::before,
+  .chip.accent::before,
+  .rail li.done::before,
+  .back::before,
+  summary::before,
+  .tabs button::after,
+  .bar i,
+  .dial .meter i,
+  .funnel .track i {
+    background-color: CanvasText;
+  }
+}

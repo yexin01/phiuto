@@ -1,0 +1,8 @@
+# robots.txt of a synthetic company site (fixture)
+User-agent: *
+Disallow: /admin/
+
+SITEMAP: https://fjordtech.example/sitemap_index.xml
+Sitemap: https://evil.example/sitemap.xml
+Sitemap: javascript:alert(1)
+Sitemap: https://fjordtech.example/sitemap-images.xml.gz

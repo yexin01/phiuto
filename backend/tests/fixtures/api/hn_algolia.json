@@ -1,0 +1,37 @@
+{
+  "*": {
+    "hits": [
+      {"objectID": "41000001", "title": "Ask HN: How do you do CSRD reporting without spreadsheets?",
+       "url": "", "author": "canary_hn_submitter", "points": 212, "num_comments": 143, "created_at_i": 1758000000,
+       "created_at": "2025-09-16T05:20:00Z", "story_text": "CANARY STORY TEXT the submitter's words",
+       "comment_text": "CANARY COMMENT", "_tags": ["story", "author_canary_hn_submitter", "story_41000001"],
+       "_highlightResult": {"author": {"value": "canary_hn_submitter"}}},
+      {"objectID": "41000002", "title": "Show HN: An open-source data model for ESRS disclosures",
+       "url": "https://canary-link.example/jane-doe-personal-blog", "author": "canary_hn_submitter", "points": 150,
+       "num_comments": 61, "created_at_i": 1757000000, "story_text": "CANARY STORY TEXT the submitter's words",
+       "_tags": ["story", "author_canary_hn_submitter", "story_41000002"]},
+      {"objectID": "41000003", "title": "Why sustainability reporting software is hard to buy",
+       "url": "https://canary-link.example/jane-doe-personal-blog/buying", "author": "canary_hn_submitter",
+       "points": 88, "num_comments": 40, "created_at_i": 1756000000},
+      {"objectID": "41000004", "title": "Founder Anna Svensson on moving CSRD reporting off spreadsheets",
+       "url": "https://canary-link.example/jane-doe-personal-blog/interview", "author": "canary_hn_submitter",
+       "points": 64, "num_comments": 12, "created_at_i": 1755000000},
+      {"objectID": "hn-not-an-id", "title": "A hit whose id is not a Hacker News story's", "points": 500,
+       "author": "canary_hn_submitter"},
+      {"objectID": "41000007", "title": null, "comment_text": "CANARY COMMENT", "author": "canary_hn_submitter",
+       "points": null, "_tags": ["comment", "author_canary_hn_submitter"]},
+      {"objectID": "41000008", "title": "Thanks @canary_handle for the ESRS template", "points": 30,
+       "num_comments": 2, "created_at_i": 1754000000, "author": "canary_hn_submitter"}
+    ]
+  },
+  "Reportly": {
+    "hits": [
+      {"objectID": "41000005", "title": "Reportly vs. consultants for a first ESRS report",
+       "url": "https://canary-link.example/jane-doe-personal-blog/reportly", "author": "canary_hn_submitter",
+       "points": 40, "num_comments": 18, "created_at_i": 1753000000,
+       "story_text": "CANARY STORY TEXT the submitter's words"},
+      {"objectID": "41000001", "title": "Ask HN: How do you do CSRD reporting without spreadsheets?",
+       "url": "", "author": "canary_hn_submitter", "points": 212, "num_comments": 143, "created_at_i": 1758000000}
+    ]
+  }
+}

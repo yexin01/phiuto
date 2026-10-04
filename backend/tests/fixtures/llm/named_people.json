@@ -1,0 +1,60 @@
+{
+  "_comment": "tests/test_people_off.py only: a public scout over pages that NAME people (progress Ruling 47) — a company that fits, one that fails a hard criterion on a sentence naming someone — and two candidates named like a person (Ruling 61): karin-lindqvist.example states no company on its own pages, lindqvist-konsult.example prints its AB in the footer. Merged into candidates.json's first batch and research.json by that test alone, so no other run sees them. Every company and person here is invented.",
+  "candidates": [
+    {
+      "name": "Mälardalens Svets AB",
+      "website": "https://malardalens-svets.example",
+      "why_candidate": "Welding shop in Sweden",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Karin Lindqvist Konsult",
+      "website": "https://karin-lindqvist.example",
+      "why_candidate": "Industrial consultant",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Karin Lindqvist Konsult AB",
+      "website": "https://lindqvist-konsult.example",
+      "why_candidate": "Industrial consultancy",
+      "source_url": "https://branschnytt.example/lista"
+    },
+    {
+      "name": "Västerås Rådgivning AB",
+      "website": "https://vasteras-radgivning.example",
+      "why_candidate": "Industrial advisers",
+      "source_url": "https://branschnytt.example/lista"
+    }
+  ],
+  "research": {
+    "malardalens-svets.example": {
+      "signals": [
+        {
+          "type": "leadership_change",
+          "summary": "Erik Berg appointed CFO",
+          "date": "@-15d",
+          "url": "https://branschnytt.example/erik-berg-utsedd-till-ny-cfo",
+          "quote": "Erik Berg utsedd till ny CFO på Mälardalens Svets AB.",
+          "competitor": ""
+        },
+        {
+          "type": "expansion",
+          "summary": "Expanding the Västerås workshop, alongside new CFO Erik Berg",
+          "date": "@-15d",
+          "url": "https://branschnytt.example/erik-berg-utsedd-till-ny-cfo",
+          "quote": "Bolaget bygger samtidigt ut verkstaden i Västerås.",
+          "competitor": ""
+        },
+        {
+          "type": "news_mention",
+          "summary": "Trade press reports rising demand for welded steel structures",
+          "date": "@-30d",
+          "url": "https://industrinytt.example/artiklar/per-ekstrom-om-efterfragan",
+          "quote": "Efterfrågan på svetsade stålkonstruktioner ökar i hela regionen.",
+          "competitor": ""
+        }
+      ],
+      "person_mentions": []
+    }
+  }
+}

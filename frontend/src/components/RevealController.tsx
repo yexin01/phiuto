@@ -3,108 +3,122 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect } from "react";
 
-const EASE = "cubic-bezier(0.16,1,0.3,1)";
-
 /** useLayoutEffect warns when a client component is rendered on the server. */
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
+const SCROLL = '[data-proof="scroll"]';
+
 /**
- * Scroll reveal, ported from the prototype's `setupFx()`.
+ * Draws the checker's marks when a proof scrolls into view.
  *
- * Elements opt in with `data-reveal="<n>"`, where n stages the entrance
- * (n * 110ms). Anything below the fold rises 26px as it scrolls into view.
- * `data-reveal="auto"` derives its stagger from sibling order instead.
+ * The page's content never animates in: sections are there on first paint.
+ * What arrives is the checking — a galley marked `data-proof="scroll"` has
+ * its pencil marks drawn, in order, the first time it enters the viewport.
+ * That is the site's one motion grammar below the hero.
  *
- * Two things differ from the prototype, both deliberate:
+ * The contract, for any component that wants it:
+ *   data-proof="scroll"   on a container of .mk-* marks, notes, stamps.
+ * Server-rendered, the attribute matches no hiding rule, so without
+ * JavaScript every mark is simply drawn. This controller arms containers
+ * that have not been seen yet ("wait": marks hidden) and plays them on
+ * intersection ("play"). A container already in view on a hard load has
+ * painted fully checked and is left alone; hiding it now would flash.
  *
- * 1. On a hard load, content already in the viewport is left alone rather than
- *    faded in. The prototype hides it and fades it up, which on a server-
- *    rendered page means the largest element — the hero heading — is invisible
- *    until hydration, and Largest Contentful Paint waits for JS. Painting it
- *    immediately is worth more than a 0.3s fade.
- * 2. It re-runs on navigation. The prototype is one page per file, so mounting
- *    once was enough; here the layout persists across routes and a run-once
- *    effect would leave every page after the first with no entrance at all.
- *    On navigation the work happens before paint, so the fade is free.
+ * Proofs mounted after load (the internal demo mounts stages on click) are
+ * caught by a MutationObserver, whose callback runs before the next paint,
+ * so they are armed without a flash.
+ *
+ * `data-reveal` is accepted and ignored: sections no longer fade in.
  */
 export function RevealController() {
   const pathname = usePathname();
 
   useIsomorphicLayoutEffect(() => {
-    // The first run is a hard load, whose first paint has already happened; any
-    // later run is a client navigation, which has not painted yet. That is what
-    // makes fading in above-the-fold content safe on navigation but not on load.
-    const isNavigation = Boolean(document.body.dataset.phiutoRevealed);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // A hard load has already painted; a client navigation has not.
+    const painted = !document.body.dataset.phiutoRevealed;
     document.body.dataset.phiutoRevealed = "1";
 
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const els = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
-
-    if (reduced) {
-      els.forEach((el) => {
-        el.style.opacity = "";
-        el.style.transform = "";
-        el.style.transitionDelay = "";
-        el.style.transition = "";
-      });
-      return;
-    }
-
-    const vh = innerHeight;
-    const below: HTMLElement[] = [];
-
-    els.forEach((el) => {
-      const r = el.getBoundingClientRect();
-      if (r.top < vh * 0.92) {
-        el.style.transform = "";
-        el.style.transitionDelay = "0ms";
-        if (!isNavigation) {
-          // Already painted and visible — leave it that way.
-          el.style.opacity = "";
-          el.style.transition = "";
-          return;
-        }
-        el.style.transition = "opacity 0.3s ease-out";
-        el.style.opacity = "0";
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            el.style.opacity = "1";
-          }),
-        );
-        return;
-      }
-      el.style.opacity = "0";
-      el.style.transform = "translateY(26px)";
-      el.style.transition = `opacity 0.65s ${EASE}, transform 0.65s ${EASE}`;
-      below.push(el);
-    });
+    if (typeof IntersectionObserver === "undefined") return;
 
     const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((e) => {
-          if (!e.isIntersecting) return;
-          const el = e.target as HTMLElement;
-          const v = el.getAttribute("data-reveal");
-          let d: number;
-          if (v === "auto") {
-            const sibs = Array.from(el.parentElement?.children ?? []).filter((c) =>
-              c.hasAttribute("data-reveal"),
-            );
-            d = Math.max(0, sibs.indexOf(el)) * 90;
-          } else {
-            d = (Number(v) || 0) * 110;
-          }
-          el.style.transitionDelay = `${d}ms`;
-          el.style.opacity = "1";
-          el.style.transform = "translateY(0)";
-          io.unobserve(el);
-        });
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          e.target.setAttribute("data-proof", "play");
+          io.unobserve(e.target);
+        }
       },
-      { threshold: 0.12, rootMargin: "0px 0px -60px 0px" },
+      // Trigger when the proof's top edge crosses a line 18% up from the bottom
+      // of the viewport. A ratio threshold (30% visible) can never be met by a
+      // proof taller than about three viewports, which would leave its marks
+      // and notes hidden for good; an edge crossing has no such failure.
+      { threshold: 0, rootMargin: "0px 0px -18% 0px" },
     );
 
-    below.forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    const arm = (el: HTMLElement, hasPainted: boolean) => {
+      // Armed by an earlier run of this effect (React's dev double-invoke, or a
+      // route change that kept the element): its observer is gone, so watch it again.
+      if (el.getAttribute("data-proof") === "wait") {
+        io.observe(el);
+        return;
+      }
+      if (el.dataset.proofArmed) return;
+      el.dataset.proofArmed = "1";
+      const r = el.getBoundingClientRect();
+      const inView = r.top < innerHeight * 0.92 && r.bottom > 0;
+      if (inView && hasPainted) return;
+      if (inView) {
+        el.setAttribute("data-proof", "play");
+        return;
+      }
+      el.setAttribute("data-proof", "wait");
+      io.observe(el);
+    };
+
+    // A proof near the very end of a page can be scrolled into view but never
+    // above the trigger line, because there is nothing below it to scroll past.
+    // At the bottom of the document, anything armed and on screen at all plays.
+    let queued = false;
+    const flushAtBottom = () => {
+      queued = false;
+      if (innerHeight + scrollY < document.documentElement.scrollHeight - 4) return;
+      document.querySelectorAll<HTMLElement>('[data-proof="wait"]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top >= innerHeight || r.bottom <= 0) return;
+        el.setAttribute("data-proof", "play");
+        io.unobserve(el);
+      });
+    };
+    const checkBottom = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(flushAtBottom);
+    };
+    addEventListener("scroll", checkBottom, { passive: true });
+
+    document.querySelectorAll<HTMLElement>(`${SCROLL},[data-proof="wait"]`).forEach((el) => arm(el, painted));
+
+    const mo = new MutationObserver((records) => {
+      for (const r of records) {
+        r.addedNodes.forEach((node) => {
+          if (!(node instanceof HTMLElement)) return;
+          if (node.matches(SCROLL)) arm(node, false);
+          node.querySelectorAll<HTMLElement>(SCROLL).forEach((el) => arm(el, false));
+        });
+      }
+      // A short page may already be scrolled to its end when a proof mounts.
+      checkBottom();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    checkBottom();
+
+    return () => {
+      io.disconnect();
+      mo.disconnect();
+      removeEventListener("scroll", checkBottom);
+    };
   }, [pathname]);
 
   return null;

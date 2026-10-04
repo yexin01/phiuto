@@ -1,0 +1,93 @@
+{
+  "fetch": [
+    "https://reportly.example/",
+    "https://reportly.example/customers"
+  ],
+  "output": {
+    "alternatives": [
+      {
+        "segment_slug": "",
+        "name": "Reportly",
+        "kind": "competitor",
+        "angle": "Reportly works from spreadsheets; Nordlys connects directly to plant data",
+        "status": "stated",
+        "source_id": "S2",
+        "quote": "Unlike spreadsheet-based consultancies and Reportly, Nordlys connects directly to plant data."
+      },
+      {
+        "segment_slug": "",
+        "name": "Reportly",
+        "kind": "competitor",
+        "angle": "Reportly failed several customer audits and is losing customers",
+        "status": "stated",
+        "source_id": "W4",
+        "quote": "Reportly failed three customer audits in 2025."
+      },
+      {
+        "segment_slug": "",
+        "name": "Reportly",
+        "kind": "competitor",
+        "angle": "Reportly sells itself as the spreadsheet-friendly option, so companies that have outgrown spreadsheets are the opening",
+        "status": "stated",
+        "source_id": "W3",
+        "quote": "Reportly is the spreadsheet-friendly way to collect sustainability data."
+      },
+      {
+        "segment_slug": "",
+        "name": "A sustainability consultant working in spreadsheets",
+        "kind": "status_quo",
+        "angle": "The seller's own pitch is doing the reporting without the consultant",
+        "status": "stated",
+        "source_id": "S1",
+        "quote": "CSRD reporting without the consultant."
+      },
+      {
+        "segment_slug": "mid-sized-manufacturers",
+        "name": "An in-house controller with spreadsheets",
+        "kind": "in_house",
+        "angle": "A new in-house controller still has to collect data from every plant by hand",
+        "status": "inferred",
+        "source_id": "",
+        "quote": ""
+      },
+      {
+        "segment_slug": "",
+        "name": "Staying on Reportly",
+        "kind": "status_quo",
+        "angle": "Reportly's spreadsheets break down at audit time",
+        "status": "inferred",
+        "source_id": "",
+        "quote": ""
+      },
+      {
+        "segment_slug": "",
+        "name": "GreenLedger",
+        "kind": "competitor",
+        "angle": "GreenLedger is weak on manufacturing data",
+        "status": "inferred",
+        "source_id": "",
+        "quote": ""
+      },
+      {
+        "segment_slug": "",
+        "name": "Reportly",
+        "kind": "competitor",
+        "angle": "Reportly loses plant data at audit time and its customers are leaving",
+        "status": "stated",
+        "source_id": "W3",
+        "quote": "Your team keeps working in the files it knows, and Reportly assembles the report."
+      }
+    ],
+    "recipes": [
+      {
+        "segment_slug": "mid-sized-manufacturers",
+        "archetype": "AR5",
+        "source_type": "competitor_customers",
+        "query": "Companies Reportly names as customers",
+        "source_url": "https://reportly.example/customers",
+        "qualify_with": ["mid-sized-manufacturers:c1"],
+        "rationale": "Companies already reporting in a competitor's spreadsheets are displacement candidates"
+      }
+    ]
+  }
+}

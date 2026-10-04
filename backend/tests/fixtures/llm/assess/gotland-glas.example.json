@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Gotland Glas AB",
+  "description": "Blåser och härdar planglas",
+  "description_quote": "Gotland Glas AB blåser och härdar planglas i vårt eget glasbruk i Visby, Gotland, Sverige.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Visby",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "Visby, Gotland, Sverige",
+      "source_url": "https://gotland-glas.example/"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Gotland Glas AB blåser och härdar planglas i vårt eget glasbruk i Visby, Gotland, Sverige.",
+      "source_url": "https://gotland-glas.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "i vårt eget glasbruk i Visby",
+      "source_url": "https://gotland-glas.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Gotland Glas AB blåser och härdar planglas i vårt eget glasbruk i Visby, Gotland, Sverige.",
+      "source_url": "https://gotland-glas.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "undecidable",
+      "reason": "Headcount not stated",
+      "quote": "",
+      "source_url": "https://gotland-glas.example/"
+    }
+  ]
+}

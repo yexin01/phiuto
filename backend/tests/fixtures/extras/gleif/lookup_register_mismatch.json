@@ -1,0 +1,76 @@
+{
+ "meta": {
+  "goldenCopy": {
+   "publishDate": "2026-09-28T16:00:00Z"
+  },
+  "pagination": {
+   "currentPage": 1,
+   "perPage": 5,
+   "from": 1,
+   "to": 1,
+   "total": 1,
+   "lastPage": 1
+  }
+ },
+ "data": [
+  {
+   "type": "lei-records",
+   "id": "5493000SYNTHKLARNA10",
+   "attributes": {
+    "lei": "5493000SYNTHKLARNA10",
+    "entity": {
+     "legalName": {
+      "name": "Exempel Bank AB",
+      "language": "sv"
+     },
+     "otherNames": [],
+     "legalAddress": {
+      "language": "sv",
+      "addressLines": [
+       "Sveavägen 46"
+      ],
+      "mailRouting": null,
+      "city": "Stockholm",
+      "country": "SE"
+     },
+     "registeredAt": {
+      "id": "RA000544",
+      "other": null
+     },
+     "registeredAs": "898 579 685",
+     "jurisdiction": "SE",
+     "category": "GENERAL",
+     "subCategory": null,
+     "legalForm": {
+      "id": "XJHM",
+      "other": null
+     },
+     "status": "ACTIVE"
+    },
+    "registration": {
+     "initialRegistrationDate": "2016-03-04T02:15:00Z",
+     "lastUpdateDate": "2026-02-12T07:16:00Z",
+     "status": "ISSUED",
+     "corroborationLevel": "FULLY_CORROBORATED"
+    }
+   },
+   "relationships": {
+    "direct-parent": {
+     "links": {
+      "relationship-record": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHKLARNA10/direct-parent-relationship",
+      "lei-record": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHKLARNA10/direct-parent"
+     }
+    },
+    "ultimate-parent": {
+     "links": {
+      "relationship-record": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHKLARNA10/ultimate-parent-relationship",
+      "lei-record": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHKLARNA10/ultimate-parent"
+     }
+    }
+   },
+   "links": {
+    "self": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHKLARNA10"
+   }
+  }
+ ]
+}

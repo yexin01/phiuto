@@ -1,0 +1,8 @@
+{
+  "name": "Fiktivia AB",
+  "description": "<p>Fiktivia is led by our CEO Anna Exempel. Write to person@example.com.</p>",
+  "jobs": [
+    {"title": "Hållbarhetscontroller", "shortcode": "F1A2B3C4D5", "code": "", "employment_type": "Full-time", "telecommuting": false, "department": "Hållbarhet", "url": "https://apply.workable.com/j/F1A2B3C4D5", "shortlink": "https://apply.workable.com/j/F1A2B3C4D5", "application_url": "https://apply.workable.com/j/F1A2B3C4D5/apply", "published_on": "2026-09-10", "created_at": "2026-09-08", "country": "Sweden", "city": "Malmö", "state": "Skåne län", "education": "", "experience": "Mid-Senior level", "function": "Other", "industry": "Industrial Automation", "locations": [{"country": "Sweden", "countryCode": "SE", "city": "Malmö", "region": "Skåne län", "hidden": false}]},
+    {"title": "Säljare till Stockholm", "shortcode": "F1A2B3C4D6", "code": "", "employment_type": "Full-time", "telecommuting": false, "department": "Försäljning", "url": "https://apply.workable.com/j/F1A2B3C4D6", "shortlink": "https://apply.workable.com/j/F1A2B3C4D6", "application_url": "https://apply.workable.com/j/F1A2B3C4D6/apply", "published_on": "", "created_at": "2026-08-20", "country": "Sweden", "city": "Stockholm", "state": "Stockholms län", "education": "", "experience": "Associate", "function": "Sales", "industry": "Industrial Automation", "locations": []}
+  ]
+}

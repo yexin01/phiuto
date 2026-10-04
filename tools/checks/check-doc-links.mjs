@@ -130,11 +130,6 @@ const ACCEPTED = [
     target: "components/WaitlistForm.tsx",
     why: "same ADR, same deletion. The site has no forms at all now.",
   },
-  {
-    file: "README.md",
-    target: "design-demo/phiuto-pitch-deck/project/modernist.css",
-    why: "provenance for the design tokens. The design bundle is deliberately NOT in this repo, so the path names where the values came from, not a file to open.",
-  },
 ];
 
 const rel = (abs) => relative(ROOT, abs).split("\\").join("/");

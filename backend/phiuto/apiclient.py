@@ -1,0 +1,181 @@
+"""JSON over HTTP to a **fixed, configured** set of service hosts — never the public web.
+
+The fetch gateway (:mod:`phiuto.gateway`) exists because every URL it sees is untrusted: a
+seller typed it, a search returned it, a page linked to it. This client is the opposite case,
+and the same category as the OpenAI endpoint: the open-data registers and the operator's own
+SearXNG instance are **named in configuration**, and no URL that arrived from a page, a model
+or a user can reach this code — the host allow-list is fixed at construction and every request
+is checked against it. That is also why the gateway cannot carry these calls: a self-hosted
+SearXNG lives on loopback or a private network, which is exactly what the gateway must refuse.
+
+What it enforces instead:
+
+* **The allow-list**, on every request, with redirects never followed.
+* **Process-wide politeness per host.** In a hosted deployment every tenant's run shares the
+  same free upstream, so the spacing is kept at module level — not per run, not per client.
+* An honest, descriptive ``User-Agent`` (Wikimedia's API policy requires one; the registers
+  deserve one), a response-size cap, and timeouts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+log = logging.getLogger("phiuto.apiclient")
+# httpx logs every request's full URL at INFO ("HTTP Request: GET https://…"): a path that carries an identifier (a
+# provider's invitee address, a registry's company number) would be written by whoever raises the root logger to INFO.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+_MAX_BYTES = 4_000_000
+# host → monotonic time of the last request. Module-level on purpose: see the docstring.
+# No asyncio primitive is held across event loops — check-and-set between awaits is atomic.
+_LAST_REQUEST: dict[str, float] = {}
+
+
+class ApiUnavailable(Exception):
+    """The service could not answer. Callers treat this as "this tier yielded nothing" and
+    fall through to the next one — a free source failing must never cost the run."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@contextmanager
+def expected_shape(source: str) -> Iterator[None]:
+    """The parsing boundary. An API that answers HTTP 200 with valid JSON in a shape we did not
+    expect is *unavailable*, not a crash: open-data APIs change without notice (both Nordic
+    registers re-coded their industry classes within a year), and an ``AttributeError`` from deep
+    inside an adapter would otherwise escape every ``except ApiUnavailable`` above it and fail the
+    whole run. Wrap everything that reads a response body in this."""
+    try:
+        yield
+    except ApiUnavailable:
+        raise
+    except (AttributeError, TypeError, KeyError, IndexError, ValueError) as exc:
+        raise ApiUnavailable(f"{source}: the response did not have the expected shape ({type(exc).__name__})") from exc
+
+
+class ApiClient:
+    def __init__(self, allowed_hosts: set[str], *, user_agent: str, min_interval_s: float = 0.5,
+                 timeout_s: float = 20.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._allowed = {h.lower() for h in allowed_hosts}
+        self._interval = min_interval_s
+        # trust_env=False: httpx otherwise reads HTTPS_PROXY/HTTP_PROXY/ALL_PROXY (and a .netrc) from the
+        # process, so an operator's leftover would carry these calls through an endpoint they chose, TLS
+        # terminated there. hosting.load_hosting refuses those variables in hosted mode, but an enumeration
+        # of names can never be proven complete — this does not depend on getting the list right.
+        self._client = httpx.AsyncClient(
+            transport=transport, follow_redirects=False, trust_env=False,
+            timeout=httpx.Timeout(timeout_s, connect=8.0),
+            headers={"User-Agent": user_agent, "Accept": "application/json"})
+        self.calls = 0
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def _space(self, host: str) -> None:
+        while True:
+            wait = _LAST_REQUEST.get(host, 0.0) + self._interval - time.monotonic()
+            if wait <= 0:
+                _LAST_REQUEST[host] = time.monotonic()
+                return
+            await asyncio.sleep(wait)
+
+    def _allowed_host(self, url: str) -> str:
+        """The URL's host, checked against the allow-list before anything is sent."""
+        host = (urlparse(url).hostname or "").lower()
+        if host not in self._allowed:
+            raise ApiUnavailable(f"host not on this client's allow-list: {host or '(none)'}")
+        return host
+
+    async def _json(self, method: str, url: str, host: str, **request: Any) -> Any:
+        """One request to an allowed ``host`` and its JSON answer: spaced, counted, size-capped. A failure says the host
+        and the status or the exception's type — never the body, which can echo what was sent (a credential)."""
+        await self._space(host)
+        self.calls += 1
+        try:
+            # streamed, and cut off as it INFLATES: ``request()`` read and decompressed the whole body before the cap
+            # looked at it (a 194 KB gzip became 200 MB in memory first). An answer that is not a 200 is never read.
+            async with self._client.stream(method, url, **request) as resp:
+                if resp.status_code != 200:
+                    raise ApiUnavailable(f"{host}: HTTP {resp.status_code}", status=resp.status_code)
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > _MAX_BYTES:
+                        raise ApiUnavailable(f"{host}: response larger than {_MAX_BYTES} bytes")
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise ApiUnavailable(f"{host}: {type(exc).__name__}") from exc
+        try:
+            return json.loads(b"".join(chunks))
+        except ValueError as exc:
+            raise ApiUnavailable(f"{host}: the response was not JSON") from exc
+
+    async def get_json(self, url: str, params: dict[str, Any] | None = None, *,
+                       headers: dict[str, str] | None = None, timeout_s: float | None = None) -> Any:
+        host = self._allowed_host(url)
+        return await self._json("GET", url, host, params=params, headers=headers,
+                                **({"timeout": timeout_s} if timeout_s else {}))
+
+    async def post_form(self, url: str, data: dict[str, str], *, headers: dict[str, str] | None = None,
+                        auth: tuple[str, str] | None = None) -> dict[str, Any]:
+        """A form POST to a configured service — an OAuth token endpoint (``phiuto.studies.reddit``) — and its JSON
+        object, with :meth:`get_json`'s discipline: the allow-list first, no redirect, the spacing, the size cap.
+        ``auth`` is HTTP Basic; neither it nor the body is ever logged or put in an error."""
+        host = self._allowed_host(url)
+        answer = await self._json("POST", url, host, data=data, headers=headers,
+                                  **({"auth": auth} if auth is not None else {}))
+        if not isinstance(answer, dict):
+            raise ApiUnavailable(f"{host}: the response was not a JSON object")
+        return answer
+
+    async def get_bytes(self, url: str, *, start: int | None = None, end: int | None = None,
+                        suffix: int | None = None, max_bytes: int = _MAX_BYTES) -> tuple[bytes, int | None]:
+        """Raw bytes of a bulk file: the whole body, ``start``..``end`` (inclusive), or the last
+        ``suffix`` bytes. Returns the body and the file's full size when the server states it.
+
+        A range request the server answers with the WHOLE file (200 instead of 206) is refused rather
+        than read: the files this is for are ~105 MB, and reading one company's 13 KB report must never
+        turn into downloading the part. The body is streamed and cut off at ``max_bytes`` either way."""
+        host = self._allowed_host(url)
+        headers = {"Accept": "*/*"}
+        if suffix is not None:
+            headers["Range"] = f"bytes=-{suffix}"
+        elif start is not None:
+            headers["Range"] = f"bytes={start}-{'' if end is None else end}"
+        await self._space(host)
+        self.calls += 1
+        try:
+            async with self._client.stream("GET", url, headers=headers) as resp:
+                if resp.status_code not in (200, 206):
+                    raise ApiUnavailable(f"{host}: HTTP {resp.status_code}", status=resp.status_code)
+                if "Range" in headers and resp.status_code != 206:
+                    raise ApiUnavailable(f"{host}: the byte range was ignored — not downloading the whole file")
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ApiUnavailable(f"{host}: response larger than {max_bytes} bytes")
+                    chunks.append(chunk)
+                total: int | None = None
+                content_range = resp.headers.get("content-range", "")
+                if "/" in content_range and content_range.rsplit("/", 1)[1].isdigit():
+                    total = int(content_range.rsplit("/", 1)[1])
+                elif resp.status_code == 200 and resp.headers.get("content-length", "").isdigit():
+                    total = int(resp.headers["content-length"])
+        except httpx.HTTPError as exc:
+            raise ApiUnavailable(f"{host}: {type(exc).__name__}") from exc
+        return b"".join(chunks), total

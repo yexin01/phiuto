@@ -1,0 +1,162 @@
+# Hosted Phiuto on Fly.io — the MANAGED ALTERNATIVE to deploy/docker-compose.yml.
+#
+# ┌──────────────────────────────────────────────────────────────────────────────────────────┐
+# │ UNTESTED ON FLY. Nothing in this file has been deployed. It was written on 2026-09-21    │
+# │ from Fly's reference docs (https://fly.io/docs/reference/configuration/,                 │
+# │ https://fly.io/docs/flyctl/deploy/). Deploy it to a staging app first and check every    │
+# │ item under "UNKNOWN ON FLY" below before a client touches it.                            │
+# └──────────────────────────────────────────────────────────────────────────────────────────┘
+#
+# Why the compose file is the recommendation and this is not (backend/DEPLOY.md):
+#   - Chromium's sandbox needs a custom seccomp profile plus CAP_SYS_CHROOT. Fly gives no
+#     control over either. Whether the sandbox starts inside a Fly microVM is unknown, so
+#     PHIUTO_CHROMIUM_SANDBOX is NOT set here: pages are rendered with Chromium's sandbox OFF,
+#     next to personal data and, for the length of a run, a client's OpenAI key in memory.
+#   - deploy/egress-firewall.sh has no equivalent here: there is no host firewall you control.
+#     DNS rebinding stays open at the network layer on Fly.
+#   - Fly stops a Machine at most 300 s after the signal (kill_timeout); a run lasts up to
+#     45 minutes. Every deploy interrupts the runs in flight — they become `interrupted`.
+#   - A Fly volume lives on ONE physical server and is not replicated. Fly's own docs advise
+#     two volumes per app; this architecture can only ever use one.
+#   - Nothing here schedules the weekly refresh of Sweden's company-register index
+#     (docs/adr/0012). The compose file has a sidecar for it; one Machine running one process
+#     has not. See UNKNOWN ON FLY 7.
+#
+# One Machine, one volume, always. Approvals and client keys live in that process's memory.
+#
+# Commands (flag names read from Fly's docs on 2026-09-21; not executed). Run from backend/:
+#   fly apps create <app>
+#   fly volumes create phiuto_data --app <app> --region arn --size 10 --snapshot-retention 30
+#   fly secrets set --app <app> --stage PHIUTO_SECRET=... PHIUTO_PUBLIC_URL=https://<host> \
+#       PHIUTO_TERMS_URL=https://... PHIUTO_PRIVACY_URL=https://... PHIUTO_CONTACT_URL=https://... \
+#       OPENAI_API_KEY=sk-...
+#   fly deploy . --config deploy/fly.toml --dockerfile Dockerfile --ignorefile Dockerfile.dockerignore --ha=false
+#   fly scale count 1 --app <app>      # and never more
+# --dockerfile and --ignorefile are passed explicitly because this file sits in deploy/, not
+# beside the Dockerfile, and because a remote builder may not pick up the name
+# "Dockerfile.dockerignore" by itself. Without the ignore file the build context would include
+# backend/.env and backend/var/.
+# `OPENAI_API_KEY` is REQUIRED — hosted mode now refuses to boot WITHOUT it, because every run
+# spends Phiuto's own key (docs/adr/0013), checked once at start-up alongside every other
+# refuse-to-boot check: `python -m phiuto serve` exits 2 and lists every problem otherwise. (The
+# exit-2 mechanism was measured on the image 2026-09-22 — DEPLOY.md's "Verified and not verified" —
+# but that pass exercised the OLD trigger, a key that was SET; this key joined the refuse-to-boot
+# checks afterwards.) A Machine missing it would fail its health check the same way. It MUST
+# be set with `fly secrets set`, above, never written into [env] below, where it would sit in the
+# repo in plain text. DEPLOY.md step 8 has the same checks as a preflight command — on Fly, run it
+# with `fly ssh console -C`. Untested on Fly.
+
+app = "phiuto-app"                # placeholder — Fly app names are global; choose your own
+primary_region = "arn"            # Stockholm. EU data at rest; `fra` (Frankfurt) is the other EU choice.
+kill_signal = "SIGTERM"           # Fly's default is SIGINT; the image and uvicorn expect SIGTERM
+kill_timeout = 60                 # seconds, max 300. The compose file's value: a clean stop is up to 25 s
+                                  # for open requests (uvicorn), then up to 20 s for live runs to be marked
+                                  # `interrupted` (DEPLOY.md "Upgrades").
+
+[deploy]
+  strategy = "rolling"            # bluegreen and canary cannot be used with attached volumes
+
+[env]
+  PHIUTO_MODE = "hosted"
+  PHIUTO_DATA_DIR = "/data"
+  # FORWARDED_ALLOW_IPS is deliberately NOT set, so uvicorn keeps its default and believes
+  # X-Forwarded-* from 127.0.0.1 only — that is, from nobody here. Do not "fix" that with "*":
+  # with "*" uvicorn takes the LEFTMOST X-Forwarded-For entry as the client
+  # (uvicorn 0.52.4, middleware/proxy_headers.py: `if self.always_trust: return
+  # _parse_host_port(x_forwarded_for_hosts[0])`), and Fly's request-headers page (read
+  # 2026-09-21) describes that header as a list and does not say that a value sent by the client
+  # is removed. If it is kept — normal proxy behaviour — any client could choose the address the
+  # app sees. Fly's answer is its own header, `Fly-Client-IP`, which the app would read only if the
+  # line below opted in (spec §5.2 — the app trusts no client-address header unless told to).
+  # SHIPPED COMMENTED OUT, and it stays that way until UNKNOWN ON FLY 6 has been run on a staging
+  # app. Enabled on an assumption that turns out to be wrong, it does not weaken the per-address
+  # limits, it removes them: the caller names its own bucket, so a forged header buys an unlimited
+  # number of them (5/60 s failed sign-ins and 5/hour sign-ups each become 5 PER FORGED VALUE).
+  # Unset, every caller shares one bucket per scope — a noisy client can lock the others out of
+  # sign-in, and that is the failure to prefer. DEPLOY.md step "Fly.io" enables it afterwards.
+  # PHIUTO_CLIENT_IP_HEADER = "Fly-Client-IP"
+  # PHIUTO_SEARXNG_URL is not set: the free search tier is not part of this deployment. It would
+  # have to be a second, private Fly app — not designed here.
+  # PHIUTO_CHROMIUM_SANDBOX is not set — see the top of this file.
+  # Concurrency is SET here, not left at hosting.py's default of 3, because the Machine below is
+  # sized for two browsers and a Fly Machine has no mem_limit: a third Chromium is not killed on
+  # its own, it takes the Machine down with it. Raise this and the memory together, never alone.
+  PHIUTO_MAX_RUNS = "2"
+  # PHIUTO_SECRET, PHIUTO_PUBLIC_URL, PHIUTO_TERMS_URL, PHIUTO_PRIVACY_URL, OPENAI_API_KEY and
+  # PHIUTO_CONTACT_URL are secrets/settings set with `fly secrets set`, never written here — the
+  # first five are refuse-to-boot checks, so a Machine missing any of them never turns healthy.
+  # deploy/hosted.env.example lists every variable.
+
+[mounts]
+  source = "phiuto_data"
+  destination = "/data"
+  initial_size = "10gb"
+  snapshot_retention = 30         # days; Fly's default is 5 (range 1-60)
+  scheduled_snapshots = true      # a provider-side snapshot of the volume. NOT a substitute for
+                                  # `admin backup`: it is not client-side encrypted, and restoring
+                                  # one resurrects people erased after it was taken (DEPLOY.md)
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"      # a run whose browser tab was closed has no traffic; it must not look idle
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"          # progress streams (SSE) are long-lived connections
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"             # exempt from the app's host allow-list; returns only {"ok": true}.
+                                  # An image built before /healthz exists (spec §6) fails this check.
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 2
+  memory = "4gb"                  # with the PHIUTO_MAX_RUNS=2 set in [env] — DEPLOY.md "Sizing".
+                                  # There is no mem_limit here: a runaway Chromium takes the whole
+                                  # Machine down, so the concurrency has to hold the line instead.
+
+# UNKNOWN ON FLY — test each on a staging app:
+#   1. Can uid 10001 write a freshly created volume at /data? The image runs as a non-root user
+#      and has no step that fixes ownership at start. If it cannot, that must be solved
+#      deliberately (an init step as root that then drops privileges), not by running as root.
+#   2. Does Chromium render at all (sandbox off) under Fly's init and its /tmp? The image expects
+#      /tmp and $HOME (/home/phiuto) to be writable.
+#   3. Does the remote builder honour --ignorefile Dockerfile.dockerignore? Check the context size
+#      in the build log: it should be well under 1 MB.
+#   4. How does Fly's proxy treat the run-progress event stream? One response lasts at most 15 s
+#      and ends without an end frame; the browser reconnects with Last-Event-ID and resumes. A
+#      keep-alive comment goes out about every 10 s while nothing happens (measured behind Caddy
+#      on 2026-09-22: 9.6 s). Check that Fly neither buffers a response nor drops the reconnects.
+#   5. Whether `PHIUTO_CHROMIUM_SANDBOX=1` works inside the microVM. If it does, turn it on.
+#   6. Client addresses. The per-IP rate limits of spec §5.2 (sign-in 5/min, sign-up 5/hour,
+#      300/min) need the real client address. The app reads a platform header only where
+#      PHIUTO_CLIENT_IP_HEADER names one, and [env] ships that line COMMENTED OUT, so until this
+#      test passes the limits are SHARED BY EVERYONE (one bucket) — the safer failure.
+#      Uncommenting it is SAFE ONLY IF Fly's proxy replaces any copy a client sends; Fly's
+#      request-headers page (read 2026-09-21) does not say so. Test it on staging with the line
+#      enabled: send six failed sign-ins within a minute, each with a DIFFERENT forged
+#      `Fly-Client-IP` header; the sixth must answer 429. If it does not, the forgery survived —
+#      comment the line out again at once, and read the sign-up limit the same way (5/hour becomes
+#      5 per forged value, i.e. unlimited account creation when PHIUTO_SIGNUP=open).
+#      What a forged header does NOT reach: the per-workspace scopes, and the 100/hour
+#      `login_any_ip.email` cap, which is keyed by the account alone. The 10/hour `login.email`
+#      bucket is NOT in that group — auth.login_email_key keys it by the account AND the caller's
+#      /64, so it moves with the forged address like the per-IP ones.
+#      X-Forwarded-Proto is ignored for the same reason, so the app sees every
+#      request as plain http. A code read on 2026-09-22 found nothing in server.py or auth.py that
+#      reads the request's scheme: the cookie's Secure flag comes from PHIUTO_PUBLIC_URL, and so do
+#      the only links Phiuto mints (the admin CLI's). Check on staging what address and scheme the
+#      app really sees.
+#   7. The Swedish register index. Without a scheduler the Swedish tier reports itself
+#      unavailable, or — built once by hand and left — goes stale and misses new advertising
+#      opt-outs. By hand it is `fly ssh console -C "python /app/deploy/register-sync.py --once"`
+#      every week (it writes ~100 MB to /data); whether that works on a Machine, and what should
+#      run it weekly, is not designed. If nobody will, set PHIUTO_REGISTERS=0 and say so.

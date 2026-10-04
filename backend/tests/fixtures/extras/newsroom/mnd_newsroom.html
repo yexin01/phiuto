@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<!-- Reduced from the markup a MyNewsdesk newsroom start page served live on 2026-09-29: feeds in <link
+     rel=alternate> (current news, events, and a CONTACTS feed that is people and must never be read), a
+     contact_people link in the header, a "Selected news" block without dates, and a list of cards with
+     <time class="panel__date" datetime="YYYY-MM-DD HH:MM:SS"> beside an <h2><a>. Newsroom and texts are synthetic. -->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Acme Nordic - Pressrum</title>
+<link title="Current News" href="https://www.mynewsdesk.com/rss/current_news/424242" rel="alternate" type="application/rss+xml">
+<link title="Events" href="https://www.mynewsdesk.com/rss/source/424242/event" rel="alternate" type="application/rss+xml">
+<link title="Contacts" href="https://www.mynewsdesk.com/rss/source/424242/contact_person" rel="alternate" type="application/rss+xml">
+</head>
+<body>
+<header>
+  <nav>
+    <ul class="navigation__items">
+      <li class="navigation__item"><a hreflang="sv" href="/se/acme-nordic/latest_news">Nyhetsarkiv</a></li>
+      <li class="navigation__item"><a hreflang="sv" href="/se/acme-nordic/contact_people">Kontakt</a></li>
+    </ul>
+  </nav>
+</header>
+<main id="content">
+  <h1 id="startpage_headline">Senaste nytt</h1>
+  <section class="panel" id="stickied-stories-desktop">
+    <h2>Utvalda nyheter</h2>
+    <article class="stickied-stories__featured">
+      <h3><a title="Anna Exempel ny vd för Acme Nordic" href="https://www.mynewsdesk.com/se/acme-nordic/pressreleases/anna-exempel-ny-vd-for-acme-nordic-3399870">Anna Exempel ny vd för Acme Nordic</a></h3>
+      <div class="panel__media"><img alt="Anna Exempel, ny vd" src="https://mnd-assets.mynewsdesk.com/image/upload/example1"></div>
+    </article>
+  </section>
+  <section aria-labelledby="startpage_headline">
+    <ul class="grid js-material-grid">
+      <li class="w-full">
+        <article class="h-full">
+          <div class="panel">
+            <div class="panel__content main-story">
+              <div class="panel__media"><img alt="Anna Exempel" src="https://mnd-assets.mynewsdesk.com/image/upload/example2"></div>
+              <div class="panel__body is-fade-out">
+                <!--  TODO: fix date-format in time attribute! -->
+                <time class="panel__date" datetime="2026-09-17 16:03:46">17 sep 2026 16:03</time>
+                <h2 class="panel__heading"><a title="Acme Nordic tecknar avtal med Region Exempelstad" class="panel__link" href="https://www.mynewsdesk.com/se/acme-nordic/pressreleases/acme-nordic-tecknar-avtal-med-region-exempelstad-3450857">Acme Nordic tecknar avtal med Region Exempelstad</a></h2>
+                <p>Anna Exempel, vd, kommenterar avtalet. Kontakt: person@example.com</p>
+              </div>
+            </div>
+          </div>
+        </article>
+      </li>
+      <li class="w-full">
+        <article class="h-full">
+          <div class="panel">
+            <div class="panel__content">
+              <div class="panel__body">
+                <time class="panel__date" datetime="2026-04-08 09:47:59">8 apr 2026 09:47</time>
+                <h2 class="panel__heading"><a class="panel__link" href="https://www.mynewsdesk.com/se/acme-nordic/news/acme-nordic-lanserar-matmodul-508017">Acme Nordic lanserar mätmodul för små verkstäder</a></h2>
+              </div>
+            </div>
+          </div>
+        </article>
+      </li>
+      <li class="w-full">
+        <article class="h-full">
+          <div class="panel">
+            <div class="panel__body">
+              <time class="panel__date" datetime="2026-09-07 09:00:00">7 sep 2026 09:00</time>
+              <h2 class="panel__heading"><a class="panel__link" href="https://www.mynewsdesk.com/se/ett-annat-bolag/pressreleases/ett-annat-bolag-lanserar-1">Ett annat bolag lanserar något nytt</a></h2>
+            </div>
+          </div>
+        </article>
+      </li>
+    </ul>
+  </section>
+</main>
+<footer><a href="https://www.mynewsdesk.com/">Mynewsdesk</a></footer>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <title>Priser – Fiktivia</title>
+  <link rel="alternate" hreflang="sv-SE" href="https://fiktivia.example/priser">
+  <link rel="alternate" hreflang="nb-NO" href="https://fiktivia.example/no/priser">
+  <script type="application/ld+json">
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      "name": "Fiktivia Bas",
+      "brand": {"@type": "Brand", "name": "Fiktivia"},
+      "offers": {"@type": "Offer", "price": "499", "priceCurrency": "SEK"}
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      "name": "Fiktivia Export",
+      "offers": {"@type": "AggregateOffer", "lowPrice": 49, "highPrice": 99, "priceCurrency": "EUR"},
+      "review": {"@type": "Review", "author": {"@type": "Person", "name": "Anna Exempel"}, "reviewBody": "Bra!"}
+    },
+    {"@context": "https://schema.org", "@type": "Offer", "price": "10", "priceCurrency": "XYZ"}
+  ]
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Enkla priser</h1>
+    <section>
+      <h2>Bas</h2>
+      <p><span class="amount">499</span> <span class="unit">kr</span>/mån</p>
+      <a class="cta" href="https://app.fiktivia.example/registrera?plan=bas">Kom igång</a>
+    </section>
+    <section>
+      <h2>Pro</h2>
+      <p>1 299 kr/mån</p>
+      <p>Exportpaket från €49 eller 49 EUR i månaden.</p>
+      <a class="cta" href="/kontakt">Kontakta sälj</a>
+    </section>
+  </main>
+</body>
+</html>

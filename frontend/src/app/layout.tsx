@@ -1,23 +1,38 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
+import { Literata, Schibsted_Grotesk } from "next/font/google";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
+import { Intro } from "@/components/Intro";
 import { RevealController } from "@/components/RevealController";
+import { INTRO_BOOT } from "@/lib/intro";
 import { FAVICON, siteUrl } from "@/lib/site";
 import { BG } from "@/lib/tokens";
 import "./globals.css";
 
-const archivo = Archivo({
+/**
+ * Two faces, two voices. Literata sets the claims: headlines, prose, the lead
+ * as a proof. Schibsted Grotesk — drawn for a Scandinavian newsroom — is the
+ * checker: margin notes, the interface, tables. Both are variable, so one file
+ * each covers every weight; Literata's optical-size axis sharpens the display
+ * cuts automatically.
+ */
+const literata = Literata({
   subsets: ["latin"],
-  weight: ["400", "600", "700", "800"],
   style: ["normal", "italic"],
+  axes: ["opsz"],
   display: "swap",
-  variable: "--font-archivo",
+  variable: "--font-literata",
+});
+
+const schibsted = Schibsted_Grotesk({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-schibsted",
 });
 
 const TITLE = "Phiuto — a scouting team for every seller";
 const DESCRIPTION =
-  "Every seller deserves a scout. Phiuto is goal-driven lead generation for sales teams: describe what you sell and who buys it, approve the plan, and a swarm of agents searches public sources for the companies and the people — qualified leads with the person, the reason to call and the evidence behind both, plus an honest account of the ones it could not complete.";
+  "Every seller deserves a scout. Phiuto is goal-driven lead generation for sales teams, and the scout is open in beta for anyone to try: give it your website, and a swarm of agents searches public sources for the companies that fit — qualified companies with the role to reach, the reason to call and the evidence behind both, plus an honest account of the ones it could not complete.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -47,8 +62,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={archivo.variable}>
+    // suppressHydrationWarning: the inline script below sets `data-intro` on <html>
+    // before React hydrates, on purpose.
+    <html lang="en" className={`${literata.variable} ${schibsted.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT }} />
+      </head>
       <body>
+        <div className="film-grain" aria-hidden="true" />
+        <Intro />
         <a href="#main" className="skip-link">
           Skip to content
         </a>

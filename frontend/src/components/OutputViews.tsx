@@ -1,300 +1,621 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
-import { ACCENT, ACCENT_DEEP, ACCENT_ON_INK, ACCENT_TINT, BG, INK, SURFACE, bg, ink } from "@/lib/tokens";
+import { Galley, Mark, Ref, Tick } from "@/components/Proof";
+import { BG, CUT, CUT_WASH, GRAPHITE, INK, INK_2, SURFACE_SOFT, ink } from "@/lib/tokens";
 
-/** Local alias kept so the many call sites below read unchanged. */
-const DEEP = ACCENT_DEEP;
-
-const MUTE = ink(0.55);
-
-const PIPELINE_COLS = "2fr 1.5fr 1.4fr 1.5fr 0.8fr 1fr";
-const SHEET_COLS = "1.5fr 1fr 1fr 1.2fr 1fr 1fr 0.7fr 0.7fr";
+/**
+ * What a run hands back, in the three shapes it is read in: the pipeline the
+ * seller works, the file and the record everything else consumes, and the
+ * gap report, the half of the answer nobody else ships.
+ *
+ * The tabs sit on the page; the panels sit on the layout board below them as
+ * sheets. Do not wrap this in another `.board`: the grids would not line up.
+ *
+ * All three panels stay mounted and the inactive ones are `hidden`, so each
+ * tab's `aria-controls` always resolves. The tablist roves: Left and Right
+ * move between tabs (and select them), Home and End jump to the ends, and
+ * only the selected tab is in the tab order. The ids `tab-*` and `panel-*`
+ * are fixed, so there is one instance per page.
+ *
+ * The checker's marks draw when their sheet first comes into view, through
+ * `data-proof="scroll"`: in the pipeline, a pencil tick on every checked cell
+ * and the highlighter on each lead's reason to call; in the gap report, the
+ * red margin notes.
+ */
 
 type View = "pipeline" | "export" | "gap";
 
 const TABS: { id: View; label: string }[] = [
-  { id: "pipeline", label: "Pipeline — the seller" },
-  { id: "export", label: "Export — sheet · JSON · CRM" },
-  { id: "gap", label: "Gap report — the honest half" },
+  { id: "pipeline", label: "Pipeline" },
+  { id: "export", label: "Export" },
+  { id: "gap", label: "Gap report" },
 ];
-
-const PIPELINE_HEADERS = ["Company", "Person", "Role — dated", "Signal", "Conf.", "Provenance"];
 
 type Lead = {
   co: string;
-  person: string;
-  /** Set when no person could be established — the cell reads as a gap, not a blank. */
-  personGap?: boolean;
-  role: string;
-  confirmed: string;
-  signal: React.ReactNode;
-  conf: string;
-  confGap?: boolean;
-  sources: string;
+  /** The role to reach, from the seller's playbook. Absent when the company could not be tested: the row is a gap and says so. */
+  role?: string;
+  signal: string;
+  /** The signal was checked against a public source. */
+  signalChecked?: true;
+  conf?: string;
+  sources: number;
 };
 
 /** Illustrative leads in the shape a finished run actually returns. */
 const LEADS: Lead[] = [
   {
     co: "Nordpump Industri AB",
-    person: "Karin Ahlberg",
     role: "Hållbarhetschef",
-    confirmed: "· confirmed Jun 2026",
-    signal: (
-      <>
-        <b style={{ color: ACCENT }}>✓</b> CSRD scope
-      </>
-    ),
+    signal: "Hiring ESG analyst",
+    signalChecked: true,
     conf: "96%",
-    sources: "4 sources",
+    sources: 4,
   },
   {
     co: "Svea Flow Systems AB",
-    person: "Marcus Lind",
     role: "CFO",
-    confirmed: "· confirmed Aug 2026",
-    signal: (
-      <>
-        <b style={{ color: ACCENT }}>✓</b> hiring ESG role
-      </>
-    ),
+    signal: "Hiring ESG role",
+    signalChecked: true,
     conf: "94%",
-    sources: "5 sources",
+    sources: 5,
   },
   {
     co: "Baltika Pumpteknik AB",
-    person: "Elin Sjöberg",
     role: "Head of Sustainability",
-    confirmed: "· confirmed May 2026",
-    signal: "news — first report",
+    signal: "News: first report",
     conf: "92%",
-    sources: "3 sources",
+    sources: 3,
   },
   {
     co: "Kalmar Processpump AB",
-    person: "Johan Wikström",
     role: "Ekonomichef",
-    confirmed: "· confirmed Jul 2026",
-    signal: <span style={{ color: DEEP }}>competitor footprint</span>,
+    signal: "Competitor footprint",
     conf: "91%",
-    sources: "4 sources",
+    sources: 4,
   },
   {
     co: "Götaverk Hydraulik AB",
-    person: "no person publicly identifiable",
-    personGap: true,
-    role: "—",
-    confirmed: "· company_only",
-    signal: "in gap report",
-    conf: "—",
-    confGap: true,
-    sources: "2 sources",
+    signal: "CSRD scope",
+    sources: 2,
   },
 ];
 
 const SHEET_HEADERS = [
   "company",
   "org_nr",
-  "person",
-  "role",
-  "role_confirmed",
+  "role_to_reach",
   "signal",
   "confidence",
   "source_count",
 ];
 
-/** The same leads as the flat file that lands in a sheet without mapping. */
+/** The same leads as the flat file that lands in a sheet without mapping. `null` is an honest blank. */
 const SHEET_ROWS: (string | null)[][] = [
-  [
-    "Nordpump Industri AB",
-    "556610-2314",
-    "Karin Ahlberg",
-    "Hållbarhetschef",
-    "2026-06-14",
-    "csrd_scope",
-    "0.96",
-    "4",
-  ],
-  [
-    "Svea Flow Systems AB",
-    "556201-8890",
-    "Marcus Lind",
-    "CFO",
-    "2026-08-02",
-    "hiring_esg",
-    "0.94",
-    "5",
-  ],
-  [
-    "Baltika Pumpteknik AB",
-    "556744-1207",
-    "Elin Sjöberg",
-    "Head of Sustainability",
-    "2026-05-21",
-    "first_report",
-    "0.92",
-    "3",
-  ],
+  ["Nordpump Industri AB", "556610-2314", "Hållbarhetschef", "hiring_esg", "0.96", "4"],
+  ["Svea Flow Systems AB", "556201-8890", "CFO", "hiring_esg", "0.94", "5"],
+  ["Baltika Pumpteknik AB", "556744-1207", "Head of Sustainability", "first_report", "0.92", "3"],
+  // The company that could not be tested ships too, carried in the export rather than dropped from it.
+  ["Götaverk Hydraulik AB", "556318-4402", null, "csrd_scope", null, "2"],
 ];
 
-/** The incomplete row, carried in the export rather than dropped from it. `null` is an honest blank. */
-const SHEET_GAP_ROW: (string | null)[] = [
-  "Götaverk Hydraulik AB",
-  "556318-4402",
-  null,
-  "company_only",
-  null,
-  "csrd_scope",
-  null,
-  "2",
-];
-
-const GAP_TILES: { label: string; value: string; accent?: boolean }[] = [
-  { label: "Goal", value: "50" },
-  { label: "Delivered", value: "41", accent: true },
-  { label: "Company only", value: "9" },
-  { label: "Spent", value: "€0" },
+const REPORT_LEDGER: [string, string][] = [
+  ["Qualifying leads", "41"],
+  ["Could not be tested, and why", "9"],
+  ["Claims without a source", "0"],
 ];
 
 type Gap = {
-  n: string;
   title: string;
-  body: React.ReactNode;
+  body: ReactNode;
+  /** What the run already tried, completing "Tried …". */
   tried?: string;
+  /** What would close the gap, completing "What would close it: …". */
   close?: string;
 };
 
 /** What the run could not complete, why, and what it would take to close it. */
 const GAPS: Gap[] = [
   {
-    n: "9",
-    title: "Company fits — no person publicly identifiable",
-    body: (
-      <>
-        Delivered as <code style={{ fontFamily: "ui-monospace,monospace", fontSize: 13 }}>company_only</code>,
-        counted separately, never padded with a plausible name.
-      </>
-    ),
-    tried: "Tried: team pages · management pages · press · filings · annual reports",
-    close: "your own network account, or paid data — ~€120, est. 6 of 9",
+    title: "9 could not be tested from public pages.",
+    body: "Delivered with the company and what was missing, counted separately, never guessed.",
+    tried: "company websites, press, filings and annual reports.",
+    close: "a longer search, or asking them yourself.",
   },
   {
-    n: "3",
-    title: "Role older than your freshness bar",
+    title: "3 signals are older than your freshness bar.",
     body: "Your bar is six months. These are delivered as unverified rather than presented as fact.",
-    close: "a €4 re-check each, or call and ask them yourself",
+    close: "a fresh check on each, or a call to ask them yourself.",
   },
   {
-    n: "1",
-    title: "Contradictory title across two sources",
+    title: "1 company has contradictory headcounts across two sources.",
     body: "Both are shown with their sources. Neither is guessed, and the lead is flagged before you open with it.",
-    tried: "Tried: company website (2025) · press release (2026)",
+    tried: "the company website (2025) and a press release (2026).",
   },
 ];
 
-const pipelineHeaderCell = (i: number): React.CSSProperties => ({
-  fontSize: 12,
-  fontWeight: 800,
-  letterSpacing: "0.1em",
-  textTransform: "uppercase",
-  color: MUTE,
-  ...(i >= 4 ? { textAlign: "right" as const } : null),
-});
 
-const sheetHeaderCell: React.CSSProperties = {
-  fontSize: 11.5,
-  fontWeight: 800,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: MUTE,
-  whiteSpace: "nowrap",
+/* ── styles ──────────────────────────────────────────────────────────────── */
+
+const HAIR = `1px solid ${ink(0.12)}`;
+const DIVIDE = `1px solid ${ink(0.28)}`;
+const EDGE = "clamp(16px, 2.2vw, 24px)";
+/**
+ * Prose inside a tabular context. The build emits `font-feature-settings: "tnum"` beside every
+ * `tabular-nums`, and that property inherits, so both are reset or colons and commas space out.
+ */
+const PROPORTIONAL: CSSProperties = { fontVariantNumeric: "normal", fontFeatureSettings: "normal" };
+/** The space between sheets and files on the board. */
+const GAP = "clamp(12px, 1.6vw, 18px)";
+const SR_ONLY: CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
   overflow: "hidden",
-  textOverflow: "ellipsis",
-};
-
-const sheetCell: React.CSSProperties = {
-  fontSize: 13,
-  color: ink(0.85),
+  clipPath: "inset(50%)",
   whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
 };
 
-const CAPS: React.CSSProperties = {
+/** A file, not a record: the barely-there panel with a hairline frame. */
+const FILE: CSSProperties = {
+  background: SURFACE_SOFT,
+  border: HAIR,
+  borderRadius: "var(--radius-sm)",
+  minWidth: 0,
+};
+const FILE_HEAD: CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "6px 16px",
+  padding: "11px 16px 10px",
+  borderBottom: HAIR,
+};
+
+const CSV_CELL: CSSProperties = {
+  padding: "8px 12px",
+  textAlign: "left",
+  whiteSpace: "nowrap",
+  borderBottom: HAIR,
+  borderRight: HAIR,
+};
+const CSV_TH: CSSProperties = {
+  ...CSV_CELL,
+  fontWeight: 500,
   fontSize: 12,
-  fontWeight: 800,
-  letterSpacing: "0.12em",
-  textTransform: "uppercase",
-  color: MUTE,
+  color: GRAPHITE,
+  background: SURFACE_SOFT,
+  borderBottom: DIVIDE,
 };
-
-const FORMAT_CHIP: React.CSSProperties = {
-  border: `1px solid ${ink(0.4)}`,
-  padding: "5px 10px",
+const CSV_TD: CSSProperties = { ...CSV_CELL, background: BG, color: INK };
+const CSV_ROW_N: CSSProperties = {
+  ...CSV_CELL,
+  width: 40,
+  textAlign: "right",
   fontSize: 11.5,
-  fontWeight: 800,
+  color: GRAPHITE,
+  background: SURFACE_SOFT,
 };
 
-const CRM_CHIP: React.CSSProperties = {
-  border: `1px solid ${ink(0.4)}`,
-  padding: "6px 12px",
-  fontSize: 12.5,
-  fontWeight: 800,
-};
-
-const comment = (text: string) => <span style={{ color: bg(0.45) }}>{text}</span>;
+/** A cell with an optional checker's tick in a fixed leading slot, so text columns stay aligned. */
+function Checked({ on, delay, children }: { on: boolean; delay: number; children: ReactNode }) {
+  return (
+    <span style={{ display: "inline-grid", gridTemplateColumns: "14px auto", columnGap: 7, alignItems: "center" }}>
+      <span style={{ display: "block", width: 14, height: 14 }}>
+        {on ? <Tick size={14} delay={delay} label="Checked" /> : null}
+      </span>
+      <span>{children}</span>
+    </span>
+  );
+}
 
 /**
- * What a run hands back, in the three shapes it is read in: the pipeline the
- * seller works, the file and record everything else consumes, and the gap
- * report — the half of the answer nobody else ships.
- *
- * All three panels stay mounted and the inactive ones are `hidden`, so each
- * tab's `aria-controls` always resolves. The tables are CSS grids rather than
- * `<table>`s, so they carry the table roles explicitly.
+ * A gap as one of the checker's red queries: what would close it, then what was already tried.
+ * Set with the global note classes, like Proof's notes, but with its own body so the "tried"
+ * line stays proportional (`.note-when` is tabular, for dates).
  */
-export function OutputViews() {
-  const [view, setView] = useState<View>("pipeline");
+function GapNoteBody({ gap, n }: { gap: Gap; n: number }) {
+  return (
+    <>
+      <span className="note-n">{n}</span>
+      <span>
+        <span className="note-verdict">{gap.close ? "What would close it:" : "Tried:"}</span>{" "}
+        <span className="note-src">{gap.close ?? gap.tried}</span>
+        {gap.close && gap.tried ? (
+          <span style={{ display: "block", marginTop: 2, color: GRAPHITE }}>Tried {gap.tried}</span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
+/* ── panels ──────────────────────────────────────────────────────────────── */
+
+function PipelineSheet() {
+  /** Cell padding: tighter between columns than the class default, the sheet's own edge at either end. */
+  const cell = (col: number, extra?: CSSProperties): CSSProperties => ({
+    paddingLeft: col === 0 ? EDGE : 12,
+    paddingRight: col === 4 ? EDGE : 12,
+    ...(col >= 3 ? { textAlign: "right" as const } : null),
+    ...extra,
+  });
+  const headers = ["Company", "Role to reach", "Signal", "Confidence", "Provenance"];
 
   return (
-    <div data-reveal="0" style={{ maxWidth: 1080 }}>
-      <div
-        role="tablist"
-        aria-label="What a run returns"
+    <div className="sheet" data-proof="scroll" style={{ borderRadius: "var(--radius-sm)" }}>
+      <div data-scroll-x tabIndex={0} role="region" aria-label="The pipeline, sample leads. Scrolls sideways.">
+        <table className="proof-table" aria-label="The pipeline, sample leads" style={{ minWidth: 880 }}>
+          <thead>
+            <tr>
+              {headers.map((h, col) => (
+                <th key={h} scope="col" style={cell(col, { paddingTop: 14 })}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {LEADS.map((l, i) => {
+              const gap = l.role === undefined;
+              const base: CSSProperties = i === LEADS.length - 1 ? { borderBottom: 0 } : {};
+              const d = 180 + i * 150;
+              return (
+                <tr key={l.co} className="table-row" data-gap={gap ? "" : undefined}>
+                  <td style={cell(0, { ...base, whiteSpace: "nowrap", fontWeight: 650, color: INK })}>{l.co}</td>
+                  <td style={cell(1, { ...base, whiteSpace: "nowrap" })}>
+                    {l.role ? (
+                      <span style={{ color: INK }}>{l.role}</span>
+                    ) : (
+                      <span style={{ color: CUT, fontWeight: 550 }}>Could not be tested</span>
+                    )}
+                  </td>
+                  <td style={cell(2, { ...base, ...PROPORTIONAL, whiteSpace: "nowrap", color: gap ? CUT : INK })}>
+                    <Checked on={l.signalChecked === true} delay={d + 90}>
+                      {/* The signal is the reason to call: the highlighter's, one per lead. */}
+                      {gap ? l.signal : <Mark kind="signal" delay={d + 40}>{l.signal}</Mark>}
+                    </Checked>
+                  </td>
+                  <td style={cell(3, { ...base, fontWeight: 650, color: INK })}>
+                    {l.conf ?? <span style={{ fontWeight: 400, color: GRAPHITE }}>None</span>}
+                  </td>
+                  <td style={cell(4, { ...base, whiteSpace: "nowrap", color: INK_2 })}>{l.sources} sources</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ExportFiles() {
+  return (
+    <>
+      {/* ── the flat file ─────────────────────────────────────────────── */}
+      <div style={FILE}>
+        <div style={FILE_HEAD}>
+          <span style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 12px", minWidth: 0 }}>
+            <span
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 13,
+                color: INK,
+                overflowWrap: "anywhere",
+                minWidth: 0,
+              }}
+            >
+              phiuto_csrd_sweden_2026-09.csv
+            </span>
+            <span style={{ fontSize: "var(--text-note)", color: GRAPHITE, fontVariantNumeric: "tabular-nums" }}>
+              50 rows
+            </span>
+          </span>
+          <span style={{ fontSize: "var(--text-note)", color: GRAPHITE }}>CSV, Google Sheets, Excel</span>
+        </div>
+
+        <div data-scroll-x tabIndex={0} role="region" aria-label="The export sheet, sample rows. Scrolls sideways.">
+          <table
+            aria-label="The export sheet, sample rows"
+            style={{
+              width: "100%",
+              minWidth: 900,
+              borderCollapse: "collapse",
+              fontFamily: "var(--font-mono)",
+              fontSize: 12.5,
+              lineHeight: 1.5,
+            }}
+          >
+            <thead>
+              <tr>
+                <th scope="col" style={{ ...CSV_TH, ...CSV_ROW_N, borderBottom: DIVIDE }}>
+                  <span style={SR_ONLY}>Row</span>
+                </th>
+                {SHEET_HEADERS.map((h, i) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    style={{ ...CSV_TH, ...(i === SHEET_HEADERS.length - 1 ? { borderRight: 0 } : null) }}
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {SHEET_ROWS.map((row, r) => (
+                <tr key={row[0]}>
+                  <td style={CSV_ROW_N}>{r + 1}</td>
+                  {row.map((cell, i) => {
+                    const edge = i === row.length - 1 ? { borderRight: 0 } : null;
+                    if (cell === null) {
+                      return (
+                        <td key={SHEET_HEADERS[i]} style={{ ...CSV_TD, ...edge, background: CUT_WASH }}>
+                          <span style={SR_ONLY}>empty</span>
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={SHEET_HEADERS[i]} style={{ ...CSV_TD, ...edge }}>
+                        {cell}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <p
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            margin: 0,
+            padding: "10px 16px 11px",
+            fontSize: "var(--text-note)",
+            color: GRAPHITE,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{ flex: "none", width: 12, height: 12, background: CUT_WASH, border: HAIR }}
+          />
+          Empty cells are empty on purpose. A blank beats a guess.
+        </p>
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: GAP, minWidth: 0 }}>
+        {/* ── the record, as JSON ───────────────────────────────────────── */}
+        <div style={{ ...FILE, flex: "7 1 420px" }}>
+          <div style={FILE_HEAD}>
+            <span style={{ fontSize: "var(--text-note)", fontWeight: 650, color: INK_2 }}>JSON</span>
+          </div>
+          <pre
+            data-scroll-x
+            tabIndex={0}
+            aria-label="The same lead as JSON. Scrolls sideways."
+            style={{
+              margin: 0,
+              padding: "16px 18px 18px",
+              fontFamily: "var(--font-mono)",
+              fontSize: 12.5,
+              lineHeight: 1.7,
+              color: INK,
+            }}
+          >
+{`{
+  "goal_id": "g_2481",
+  "status": "delivered",            `}<span style={{ color: GRAPHITE }}>{"// stops on criteria, not on steps"}</span>{`
+  "qualifying": 41, "undecidable": 9, "spend_eur": 0,
+  "lead": {
+    "company":       { "name": "Nordpump Industri AB", "org_nr": "556610-2314" },
+    "role_to_reach": { "title": "Hållbarhetschef", "from": "playbook" },
+    "signals":       [ { "type": "hiring_relevant_role", "strength": "strong" },
+                       { "type": "regulatory_obligation", "strength": "strong" } ]
+  },
+  "gaps": [ { "reason": "undecidable", "count": 9 } ]
+}`}
+          </pre>
+        </div>
+
+        {/* ── the report: a sheet, because it is a record someone opens ── */}
+        <div
+          className="sheet"
+          style={{
+            flex: "5 1 300px",
+            minWidth: 0,
+            borderRadius: "var(--radius-sm)",
+            padding: "18px clamp(18px, 2.4vw, 26px) 20px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: "2px 12px",
+            }}
+          >
+            <span style={{ fontSize: 15, fontWeight: 650, color: INK }}>HTML report</span>
+            <span style={{ fontSize: "var(--text-note)", color: GRAPHITE }}>Print or forward</span>
+          </div>
+          <p
+            style={{
+              margin: "12px 0 0",
+              fontFamily: "var(--font-serif)",
+              fontSize: 16,
+              lineHeight: 1.55,
+              color: INK_2,
+            }}
+          >
+            The same run as one page. Evidence links and the confidence number sit beside every lead,
+            and the gaps keep their reasons, so the next person to open it sees why each lead is
+            there.
+          </p>
+          <ul style={{ listStyle: "none", margin: "16px 0 0", padding: 0, borderTop: DIVIDE }}>
+            {REPORT_LEDGER.map(([label, n], i) => (
+              <li
+                key={label}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: 12,
+                  padding: "8px 0",
+                  borderBottom: i < REPORT_LEDGER.length - 1 ? HAIR : undefined,
+                  fontSize: 14,
+                }}
+              >
+                <span style={{ color: INK_2 }}>{label}</span>
+                <span style={{ fontWeight: 650, color: INK, fontVariantNumeric: "tabular-nums" }}>{n}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function GapSheet() {
+  return (
+    <div
+      className="sheet"
+      style={{
+        borderRadius: "var(--radius-sm)",
+        padding: "clamp(22px, 3vw, 36px) clamp(18px, 3vw, 40px) clamp(24px, 3vw, 36px)",
+      }}
+    >
+      <p
         style={{
-          display: "flex",
-          flexWrap: "wrap",
-          border: `1px solid ${ink(0.4)}`,
-          borderBottom: 0,
-          width: "max-content",
-          maxWidth: "100%",
+          margin: "0 0 clamp(18px, 2vw, 26px)",
+          fontFamily: "var(--font-serif)",
+          fontSize: "clamp(20px, 1.7vw, 23px)",
+          fontWeight: 500,
+          lineHeight: 1.35,
+          letterSpacing: "-0.008em",
+          color: INK,
+          textWrap: "balance",
         }}
       >
+        The goal was 50. The run delivered 41 at €0, and 9 more that could not be tested.
+      </p>
+
+      <Galley play="scroll">
+        {GAPS.map((g, i) => (
+          <p
+            key={g.title}
+            style={{
+              margin: 0,
+              padding: "16px 0 18px",
+              borderTop: i === 0 ? DIVIDE : HAIR,
+              fontFamily: "var(--font-serif)",
+              fontSize: 16.5,
+              lineHeight: 1.55,
+              color: INK_2,
+            }}
+          >
+            {/* In the margin at 1024px and up; the list after the gaps carries it below that. */}
+            <span
+              className="sidenote note mk-note"
+              data-kind="cut"
+              aria-hidden="true"
+              style={{ ["--mk-delay" as string]: `${220 + i * 260}ms` } as CSSProperties}
+            >
+              <GapNoteBody gap={g} n={i + 1} />
+            </span>
+            <span
+              style={{
+                display: "block",
+                margin: "0 0 4px",
+                fontSize: 18.5,
+                fontWeight: 540,
+                lineHeight: 1.35,
+                letterSpacing: "-0.006em",
+                color: INK,
+              }}
+            >
+              {g.title}
+              <Ref n={i + 1} kind="cut" />
+            </span>
+            {g.body}
+          </p>
+        ))}
+        <ol className="proof-endnotes" aria-label="What would close each gap">
+          {GAPS.map((g, i) => (
+            <li key={g.title} className="note" data-kind="cut">
+              <GapNoteBody gap={g} n={i + 1} />
+            </li>
+          ))}
+        </ol>
+      </Galley>
+
+      <div style={{ margin: "clamp(22px, 2.4vw, 32px) 0 0", paddingTop: "clamp(18px, 2vw, 24px)", borderTop: DIVIDE }}>
+        <p
+          style={{
+            margin: 0,
+            maxWidth: "34ch",
+            fontFamily: "var(--font-serif)",
+            fontSize: "clamp(21px, 2vw, 26px)",
+            fontWeight: 500,
+            lineHeight: 1.3,
+            letterSpacing: "-0.012em",
+            color: INK,
+            textWrap: "balance",
+          }}
+        >
+          Failing honestly beats succeeding vaguely. A padded list costs you the call.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ── the figure ──────────────────────────────────────────────────────────── */
+
+export function OutputViews() {
+  const [view, setView] = useState<View>("pipeline");
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const last = TABS.length - 1;
+    let next: number;
+    if (e.key === "ArrowRight") next = i === last ? 0 : i + 1;
+    else if (e.key === "ArrowLeft") next = i === 0 ? last : i - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    else return;
+    e.preventDefault();
+    setView(TABS[next].id);
+    tabRefs.current[next]?.focus();
+  };
+
+  return (
+    <figure style={{ margin: 0 }}>
+      <div role="tablist" aria-label="What a run returns" className="tabs">
         {TABS.map((tab, i) => {
           const on = view === tab.id;
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
               type="button"
               role="tab"
               id={`tab-${tab.id}`}
+              className="tab"
               aria-selected={on}
               aria-controls={`panel-${tab.id}`}
+              tabIndex={on ? 0 : -1}
               onClick={() => setView(tab.id)}
-              style={{
-                cursor: "pointer",
-                border: "none",
-                borderLeft: i > 0 ? `1px solid ${ink(0.4)}` : undefined,
-                fontFamily: "var(--font-heading)",
-                fontSize: 14,
-                fontWeight: 800,
-                padding: "11px 20px",
-                background: on ? INK : "transparent",
-                color: on ? BG : INK,
-                transition: "background 0.2s, color 0.2s",
-              }}
+              onKeyDown={(e) => onTabKey(e, i)}
             >
               {tab.label}
             </button>
@@ -302,396 +623,39 @@ export function OutputViews() {
         })}
       </div>
 
-      {/* ── the pipeline the seller works ─────────────────────────────── */}
-      <div
-        role="tabpanel"
-        id="panel-pipeline"
-        aria-labelledby="tab-pipeline"
-        hidden={view !== "pipeline"}
-        data-scroll-x
-        tabIndex={0}
-        style={{ border: `2px solid ${INK}`, background: BG }}
-      >
-        <div role="table" aria-label="The pipeline — sample leads" style={{ minWidth: 900 }}>
-          <div
-            role="row"
-            style={{
-              display: "grid",
-              gridTemplateColumns: PIPELINE_COLS,
-              gap: 16,
-              padding: "12px 20px",
-              borderBottom: `2px solid ${ink(0.4)}`,
-            }}
-          >
-            {PIPELINE_HEADERS.map((h, i) => (
-              <span key={h} role="columnheader" style={pipelineHeaderCell(i)}>
-                {h}
-              </span>
-            ))}
-          </div>
-          {LEADS.map((r, i) => (
-            <div
-              key={r.co}
-              role="row"
-              className="table-row"
-              style={{
-                display: "grid",
-                gridTemplateColumns: PIPELINE_COLS,
-                gap: 16,
-                padding: "13px 20px",
-                borderBottom:
-                  i < LEADS.length - 1 ? `1px solid ${ink(0.25)}` : undefined,
-              }}
-            >
-              <span role="cell" style={{ fontSize: 15, fontWeight: 700 }}>
-                {r.co}
-              </span>
-              <span role="cell" style={{ fontSize: 14.5 }}>
-                {r.personGap ? <span style={{ color: DEEP }}>{r.person}</span> : r.person}
-              </span>
-              <span role="cell" style={{ fontSize: 14, color: ink(0.75) }}>
-                {r.role} <span style={{ color: ink(0.5) }}>{r.confirmed}</span>
-              </span>
-              <span role="cell" style={{ fontSize: 14 }}>
-                {r.signal}
-              </span>
-              <span
-                role="cell"
-                style={{
-                  fontSize: 14,
-                  fontWeight: 700,
-                  textAlign: "right",
-                  ...(r.confGap ? { color: DEEP } : null),
-                }}
-              >
-                {r.conf}
-              </span>
-              <span
-                role="cell"
-                style={{ fontSize: 13, color: MUTE, textAlign: "right" }}
-              >
-                {r.sources}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── the file, the record and the CRM push ─────────────────────── */}
-      <div
-        role="tabpanel"
-        id="panel-export"
-        aria-labelledby="tab-export"
-        hidden={view !== "export"}
-        style={{ display: view === "export" ? "flex" : undefined, flexDirection: "column", gap: 8 }}
-      >
-        <div style={{ border: `2px solid ${INK}`, background: BG }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-              padding: "11px 16px",
-              borderBottom: `1px solid ${ink(0.4)}`,
-            }}
-          >
-            <span style={CAPS}>phiuto_csrd_sweden_2026-09.csv — 50 rows</span>
-            <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-              {["CSV", "Google Sheets", "Excel"].map((f) => (
-                <span key={f} style={FORMAT_CHIP}>
-                  {f}
-                </span>
-              ))}
-            </span>
-          </div>
-
-          <div data-scroll-x tabIndex={0}>
-            <div role="table" aria-label="The export sheet — sample rows" style={{ minWidth: 840 }}>
-              <div
-                role="row"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: SHEET_COLS,
-                  gap: 12,
-                  padding: "10px 16px",
-                  borderBottom: `1px solid ${ink(0.4)}`,
-                  background: SURFACE,
-                }}
-              >
-                {SHEET_HEADERS.map((h) => (
-                  <span key={h} role="columnheader" style={sheetHeaderCell}>
-                    {h}
-                  </span>
-                ))}
-              </div>
-              {SHEET_ROWS.map((row) => (
-                <div
-                  key={row[0]}
-                  role="row"
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: SHEET_COLS,
-                    gap: 12,
-                    padding: "10px 16px",
-                    borderBottom: `1px solid ${ink(0.25)}`,
-                  }}
-                >
-                  {row.map((cell, i) => (
-                    <span key={SHEET_HEADERS[i]} role="cell" style={sheetCell}>
-                      {cell}
-                    </span>
-                  ))}
-                </div>
-              ))}
-              {/* the incomplete row ships too, with its blanks left blank */}
-              <div
-                role="row"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: SHEET_COLS,
-                  gap: 12,
-                  padding: "10px 16px",
-                }}
-              >
-                {SHEET_GAP_ROW.map((cell, i) => (
-                  <span
-                    key={SHEET_HEADERS[i]}
-                    role="cell"
-                    style={{ ...sheetCell, ...(i >= 2 ? { color: DEEP } : null) }}
-                  >
-                    {cell ?? <span style={{ color: ink(0.3) }}>—</span>}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: "11px 16px",
-              borderTop: `1px solid ${ink(0.4)}`,
-              fontSize: 12.5,
-              color: MUTE,
-            }}
-          >
-            Empty cells are empty on purpose. A blank beats a guess.
-          </div>
+      <div className="board" style={{ padding: "clamp(12px, 2vw, 28px)" }}>
+        <div role="tabpanel" id="panel-pipeline" aria-labelledby="tab-pipeline" hidden={view !== "pipeline"} className="view-panel">
+          <PipelineSheet />
         </div>
 
         <div
-          data-cols
-          style={{
-            display: "grid",
-            gridTemplateColumns: "7fr 5fr",
-            gap: 8,
-            alignItems: "start",
-          }}
+          role="tabpanel"
+          id="panel-export"
+          aria-labelledby="tab-export"
+          hidden={view !== "export"}
+          className="view-panel"
+          style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: GAP }}
         >
-          <pre
-            data-scroll-x
-            tabIndex={0}
-            style={{
-              margin: 0,
-              border: `2px solid ${INK}`,
-              background: INK,
-              color: BG,
-              padding: "24px 26px",
-              fontFamily: "var(--font-mono)",
-              fontSize: 13,
-              lineHeight: 1.65,
-            }}
-          >
-{`{
-  "goal_id": "g_2481",
-  "status": "delivered",            `}{comment("// stops on criteria, not on steps")}{`
-  "qualifying": 41, "company_only": 9, "spend_eur": 0,
-  "lead": {
-    "company":  { "name": "Nordpump Industri AB", "org_nr": "556610-2314" },
-    "person":   { "name": "Karin Ahlberg",
-                  "role": { "title": "Hållbarhetschef", "confidence": 0.96,
-                            "confirmed": "2026-06-14",
-                            "evidence": ["nordpump.se/om-oss", "profile/confirm"] } },
-    "signals":  [ { "type": "regulatory_obligation", "strength": "strong" } ],
-    "opener":   "draft — you rewrite it. Nothing is ever sent by Phiuto."
-  },
-  "gaps": [ { "reason": "person_not_publicly_identifiable", "count": 9 } ]
-}`}
-          </pre>
+          <ExportFiles />
+        </div>
 
-          <div
-            style={{
-              border: `1px solid ${ink(0.4)}`,
-              padding: "20px 22px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <span style={CAPS}>CRM push — HubSpot · Pipedrive</span>
-            <span style={{ fontSize: 15, lineHeight: 1.55, color: ink(0.82) }}>
-              41 contacts and 41 companies created, deduplicated against what you already have.
-              Evidence links and the confidence number land on the record, so the next person to
-              open it sees why it&#39;s there.
-            </span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <span
-                style={{
-                  ...CRM_CHIP,
-                  border: `1px solid ${ACCENT}`,
-                  background: ACCENT_TINT,
-                  color: DEEP,
-                }}
-              >
-                32 created
-              </span>
-              <span style={CRM_CHIP}>9 matched to existing</span>
-              <span style={CRM_CHIP}>0 duplicates written</span>
-            </div>
-          </div>
+        <div role="tabpanel" id="panel-gap" aria-labelledby="tab-gap" hidden={view !== "gap"} tabIndex={0} className="view-panel">
+          <GapSheet />
         </div>
       </div>
 
-      {/* ── the gap report ────────────────────────────────────────────── */}
-      <div
-        role="tabpanel"
-        id="panel-gap"
-        aria-labelledby="tab-gap"
-        hidden={view !== "gap"}
-        style={{ border: `2px solid ${INK}`, background: BG }}
+      <figcaption
+        style={{
+          margin: "14px 0 0",
+          maxWidth: "72ch",
+          fontSize: "var(--text-note)",
+          lineHeight: 1.5,
+          color: GRAPHITE,
+        }}
       >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
-            borderBottom: `1px solid ${ink(0.4)}`,
-          }}
-        >
-          {GAP_TILES.map((t, i) => (
-            <div
-              key={t.label}
-              style={{
-                padding: "16px 20px",
-                borderRight:
-                  i < GAP_TILES.length - 1 ? `1px solid ${ink(0.25)}` : undefined,
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  color: t.accent ? ACCENT : MUTE,
-                }}
-              >
-                {t.label}
-              </div>
-              <div
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  letterSpacing: "-0.02em",
-                  marginTop: 4,
-                  ...(t.accent ? { color: ACCENT } : null),
-                }}
-              >
-                {t.value}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 20 }}>
-          {GAPS.map((g) => (
-            <div
-              key={g.title}
-              style={{
-                border: `1px solid ${ink(0.4)}`,
-                padding: "20px 22px",
-                display: "grid",
-                gridTemplateColumns: "auto 1fr",
-                gap: 18,
-                alignItems: "start",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: "clamp(30px,3.4vw,44px)",
-                  fontWeight: 800,
-                  letterSpacing: "-0.02em",
-                  lineHeight: 1,
-                  color: ACCENT,
-                }}
-              >
-                {g.n}
-              </span>
-              <span style={{ minWidth: 0 }}>
-                <b style={{ fontSize: 16.5, fontWeight: 800, display: "block", margin: "0 0 6px" }}>
-                  {g.title}
-                </b>
-                <span
-                  style={{
-                    fontSize: 14.5,
-                    lineHeight: 1.55,
-                    color: ink(0.78),
-                    display: "block",
-                  }}
-                >
-                  {g.body}
-                </span>
-                {g.tried && (
-                  <span
-                    style={{
-                      fontSize: 13,
-                      lineHeight: 1.5,
-                      color: MUTE,
-                      display: "block",
-                      marginTop: 8,
-                    }}
-                  >
-                    {g.tried}
-                  </span>
-                )}
-                {g.close && (
-                  <span
-                    style={{
-                      fontSize: 13.5,
-                      lineHeight: 1.5,
-                      display: "block",
-                      marginTop: 8,
-                      borderTop: `1px solid ${ink(0.25)}`,
-                      paddingTop: 8,
-                    }}
-                  >
-                    <b style={{ fontWeight: 800 }}>What would close it:</b> {g.close}
-                  </span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div
-          style={{
-            padding: "18px 20px",
-            background: INK,
-            color: BG,
-            fontSize: 16,
-            fontWeight: 800,
-            lineHeight: 1.45,
-          }}
-        >
-          Failing honestly beats succeeding vaguely.{" "}
-          <span style={{ color: ACCENT_ON_INK }}>A padded list costs you the call.</span>
-        </div>
-      </div>
-
-      <p style={{ fontSize: 14, color: ink(0.5), margin: "14px 0 0" }}>
-        Illustrative leads, real structure. Every claim traces to a source and a retrieval time, and
-        every role is dated — a wrong job title loses the call.
-      </p>
-    </div>
+        Illustrative leads. Every claim traces to a source and a retrieval time — a stale fact
+        loses the call.
+      </figcaption>
+    </figure>
   );
 }

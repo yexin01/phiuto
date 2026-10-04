@@ -8,6 +8,28 @@
 — it is the whole reason this record exists. Revisit sooner if `uv` changes `uv.lock`'s format
 incompatibly, and again when Python 3.13 leaves security support (Oct 2029).
 
+> **Update 2026-09-18 — the review trigger fired.** `backend/pyproject.toml` and `backend/uv.lock`
+> landed with the first runtime dependencies — `openai`, `httpx`, `pydantic`, `fastapi`, `uvicorn`
+> and `scrapling[fetchers]`, plus `pytest` for dev — all approved by the user on that date through
+> the `dependencies` HARD STOP. **The lockfile holds 45 `[[package]]` entries: 44 third-party
+> packages and this virtual project itself.** The scraping layer is most of that tail — `patchright`,
+> `playwright`, `curl-cffi`, `browserforge`, `apify-fingerprint-datapoints`, `lxml`, `msgspec`,
+> `orjson`, `cssselect`, `protego`, `tld`, `w3lib`, `pyee`, `greenlet` and their own transitives —
+> so the five HTTP/LLM deps are the minority of what was accepted here. Checked at that moment, as
+> this record demands: all 44 are registry-sourced from pypi.org, ship a wheel and are sha256-pinned;
+> `uvlockscan.mjs` passes the pair clean; `[tool.uv] exclude-newer` keeps every version outside the
+> 14-day cooldown instead of acking past it; installs use `uv sync --no-build`. Decision 5 ("nothing
+> is created yet") is therefore spent. Still open, by the decision recorded below: PyPI signature
+> verification and a blocking Python advisory audit. One addition this record did not anticipate —
+> the project is a *virtual* uv project (no `[build-system]`), so `--no-build` holds for the project
+> itself too.
+>
+> **What the wheels-only posture does not cover.** `uv run scrapling install` downloads a Chromium
+> binary from outside PyPI: it is in no lockfile, so `uvlockscan.mjs` and the rest of
+> `tools/guard/` never see it, and decision 4 says nothing about it. That is accepted residual risk
+> recorded in [ADR-0009](0009-local-single-key-demo-backend.md) — read it there rather than
+> re-arguing it here.
+>
 > **Update 2026-09-10 (same day):** the guard gap described under *Consequences* is **closed**.
 > `tools/guard/uvlockscan.mjs` now audits `uv.lock` from inside `guard.sh`, so it runs on every
 > commit, every push and in CI without a workflow change. Decisions 3 and 4 above are no longer

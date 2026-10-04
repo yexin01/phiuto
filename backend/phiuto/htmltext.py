@@ -1,0 +1,456 @@
+"""HTML → what a person would see, plus the links and published contact routes.
+
+Hand-written on ``html.parser`` instead of pulling a parsing library: the job is
+bounded (visible text, anchors, a few ``<meta>`` values) and the text this
+produces is what the **grounding check** compares against — so it has to be text
+we fully understand, not a library's idea of it.
+
+Grounding (``identity/12`` R5): every value a model extracts must be a verbatim
+substring of the page's visible text, after whitespace/quote normalisation. It is
+the deterministic defence against both hallucination and prompt injection — a
+page can *say* anything, but it cannot make us record something it did not say.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from urllib.parse import urldefrag, urljoin, urlparse
+
+# Below this much visible text a page is an SPA shell or a parked domain, not a site.
+# Deliberately low: a real one-page company site can be under 200 characters.
+MIN_READABLE_CHARS = 120
+# What a quote needs to be EVIDENCE for a claim (Q1 item 1): at least this many characters and this many words. A
+# shorter one is grounded by accident, not by evidence — "Hallsta" is on every page about Hallsta and says nothing
+# about whether Hallsta fits a criterion. A name or a title is not a quote and keeps its own, shorter test ("VD" is a
+# Swedish title: ``people._title_on_page``). The playbook (``strategy``) reads the same rule from here.
+MIN_QUOTE = 12
+MIN_QUOTE_WORDS = 2
+# Every format character (Unicode category Cf): the soft hyphen a CMS puts inside "Hållbarhetschef", zero-width
+# spaces and joiners, the word joiner, the byte-order mark, the bidi controls. Invisible on the page and in a quote, so
+# never a difference between them (Q1 item 16). Written out as code-point ranges (Unicode 15.1, Python 3.13): reading
+# all 1.1 million code points for them cost every process about 50 ms at import (review M-11). A test holds the list
+# to the running Python's own tables, so a Unicode upgrade that adds one fails there, not silently here.
+_CF_RANGES = (
+    (0x00AD, 0x00AD), (0x0600, 0x0605), (0x061C, 0x061C), (0x06DD, 0x06DD), (0x070F, 0x070F), (0x0890, 0x0891),
+    (0x08E2, 0x08E2), (0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x206F),
+    (0xFEFF, 0xFEFF), (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD), (0x13430, 0x1343F),
+    (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+)
+_INVISIBLE = re.compile("[" + "".join(f"{re.escape(chr(low))}-{re.escape(chr(high))}"
+                                      for low, high in _CF_RANGES) + "]")
+# The published date a page states for machines (review M-7): the <meta> names and properties a news page uses (and
+# the microdata ``itemprop="datePublished"``). A page lists a bounded number of them (a news index: one per article).
+_DATE_META = frozenset({"article:published_time", "og:published_time", "pubdate", "publishdate", "publish_date",
+                        "date", "dc.date", "dc.date.issued", "dcterms.created", "dcterms.issued"})
+_MAX_DATES = 50
+
+_SKIP = {"script", "style", "noscript", "template", "svg", "iframe", "object", "canvas"}
+_CHROME = {"nav", "header", "footer", "aside", "form"}
+_BLOCK = {
+    "p", "div", "section", "article", "main", "br", "li", "ul", "ol", "tr", "td", "th",
+    "table", "h1", "h2", "h3", "h4", "h5", "h6", "header", "footer", "nav", "aside",
+    "blockquote", "figure", "figcaption", "address", "dd", "dt", "dl", "hr", "form",
+}
+# inline elements that are word boundaries in practice (menus, name/title spans, table-less grids).
+# Not strong/em/b/i: those are used mid-word (drop caps), where a space would break grounding.
+_INLINE_BREAK = {"a", "span", "button", "label", "time", "small"}
+_VOID = {"br", "hr", "img", "input", "meta", "link", "source", "area", "base", "col", "wbr"}
+
+
+@dataclass
+class Link:
+    url: str
+    text: str
+
+
+@dataclass
+class Page:
+    url: str
+    title: str = ""
+    description: str = ""
+    lang: str = ""
+    text: str = ""          # everything visible — what grounding checks against
+    main_text: str = ""     # visible text minus nav/header/footer — what models read
+    links: list[Link] = field(default_factory=list)
+    emails: list[str] = field(default_factory=list)
+    phones: list[str] = field(default_factory=list)
+    script_srcs: list[str] = field(default_factory=list)
+    generator: str = ""
+    # dates the page states for machines, as written: <time datetime> values and the published time in its head
+    dates: list[str] = field(default_factory=list)
+
+    @property
+    def looks_rendered_client_side(self) -> bool:
+        return len(self.text) < 400 and len(self.script_srcs) >= 3
+
+
+class _Extractor(HTMLParser):
+    def __init__(self, base_url: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.base = base_url
+        self.page = Page(url=base_url)
+        self._skip = 0
+        self._chrome = 0
+        self._in_title = False
+        self._all: list[str] = []
+        self._main: list[str] = []
+        self._a_href: str | None = None
+        self._a_text: list[str] = []
+
+    # -- helpers
+    def _date(self, value: str) -> None:
+        value = value.strip()[:40]
+        if value and len(self.page.dates) < _MAX_DATES:
+            self.page.dates.append(value)
+
+    def _emit(self, s: str) -> None:
+        self._all.append(s)
+        if not self._chrome:
+            self._main.append(s)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: (v or "") for k, v in attrs}
+        if tag == "html" and a.get("lang"):
+            self.page.lang = a["lang"].split("-")[0].lower()
+        if tag == "meta":
+            name = (a.get("name") or a.get("property") or "").lower()
+            if name in {"description", "og:description"} and not self.page.description:
+                self.page.description = a.get("content", "").strip()
+            if name == "generator":
+                self.page.generator = a.get("content", "").strip()
+            if name in _DATE_META or a.get("itemprop", "").lower() == "datepublished":
+                self._date(a.get("content", ""))
+            return
+        if tag == "time" and not self._skip:     # in a <template>, <noscript> or <svg>: no visitor reads it (review m-5)
+            self._date(a.get("datetime", ""))
+        if tag == "script" and a.get("src"):
+            src = _joined(self.base, a["src"])
+            if src:
+                self.page.script_srcs.append(src)
+        if tag == "base" and a.get("href"):
+            self.base = _joined(self.base, a["href"]) or self.base
+        if tag in _SKIP:
+            self._skip += 1
+            return
+        if tag in _VOID:
+            if tag == "br":
+                self._emit("\n")
+            return
+        if tag == "title":
+            self._in_title = True
+        if tag in _CHROME:
+            self._chrome += 1
+        if tag in _BLOCK:
+            self._emit("\n")
+        elif tag in _INLINE_BREAK:
+            self._emit(" ")
+        if tag == "a":
+            href = a.get("href", "").strip()
+            self._a_href, self._a_text = href, []
+            low = href.lower()
+            if low.startswith("mailto:"):
+                addr = href[7:].split("?")[0].strip()
+                if "@" in addr:
+                    self.page.emails.append(addr)
+            elif low.startswith("tel:"):
+                self.page.phones.append(href[4:].strip())
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP:
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag == "title":
+            self._in_title = False
+        if tag in _CHROME:
+            self._chrome = max(0, self._chrome - 1)
+        if tag in _BLOCK:
+            self._emit("\n")
+        elif tag in _INLINE_BREAK:
+            self._emit(" ")
+        if tag == "a" and self._a_href is not None:
+            href = self._a_href
+            if href and not href.lower().startswith(("mailto:", "tel:", "javascript:", "#")):
+                absolute = _joined(self.base, href)
+                if absolute and _scheme(absolute) in {"http", "https"}:
+                    text = _squash(" ".join(self._a_text))
+                    self.page.links.append(Link(url=absolute, text=text))
+            self._a_href = None
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        if self._in_title:
+            self.page.title += data
+            return
+        self._emit(data)
+        if self._a_href is not None:
+            self._a_text.append(data)
+
+
+def _joined(base: str, href: str) -> str:
+    """``href`` made absolute against ``base``, without its fragment — or "" when either cannot be parsed. One
+    malformed address ("http://[bad", an IPv6 bracket never closed) raises ``ValueError`` in ``urljoin``; raised inside
+    the parser it ended the whole page, every link and every word after it (Q1 item 4). It costs its own link only."""
+    try:
+        return urldefrag(urljoin(base, href)).url
+    except ValueError:
+        return ""
+
+
+def _scheme(url: str) -> str:
+    try:
+        return urlparse(url).scheme
+    except ValueError:
+        return ""
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _blocks(parts: list[str]) -> str:
+    raw = "".join(parts)
+    lines = [_squash(line) for line in raw.split("\n")]
+    out: list[str] = []
+    for line in lines:
+        if line and (not out or out[-1] != line):
+            out.append(line)
+    return "\n".join(out)
+
+
+def extract(html: str, url: str) -> Page:
+    parser = _Extractor(url)
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # a malformed page still yields whatever was parsed so far
+        pass
+    page = parser.page
+    page.title = _squash(page.title)
+    page.text = _blocks(parser._all)
+    main = _blocks(parser._main)
+    page.main_text = main if len(main) >= 200 else page.text
+    seen: set[str] = set()
+    unique: list[Link] = []
+    for link in page.links:
+        if link.url not in seen:
+            seen.add(link.url)
+            unique.append(link)
+    page.links = unique
+    page.emails = sorted({e.lower() for e in page.emails})
+    return page
+
+
+# ── grounding ────────────────────────────────────────────────────────────────
+
+_QUOTES = str.maketrans({
+    "‘": "'", "’": "'", "‚": "'", "“": '"', "”": '"', "„": '"', "«": '"', "»": '"',
+    "–": "-", "—": "-", "‑": "-", " ": " ", "​": "",
+})
+
+
+def normalise(s: str) -> str:
+    s = unicodedata.normalize("NFKC", _INVISIBLE.sub("", s)).translate(_QUOTES)
+    return re.sub(r"\s+", " ", s).strip().casefold()
+
+
+def is_grounded(quote: str, visible_text: str, *, min_len: int = 3) -> bool:
+    """True only when ``quote`` appears verbatim in the text we fetched ourselves. For a VALUE — a name, a town, a
+    country; a claim's evidence is held to :func:`grounds_claim`."""
+    q = normalise(quote).strip(" .,:;\"'")
+    if len(q) < min_len:
+        return False
+    return q in normalise(visible_text)
+
+
+_PLAIN_LETTERS = str.maketrans("åäöéèüøæ", "aaoeeuoa")
+
+
+def fold_letters(text: str) -> str:
+    """Case-folded, with the Nordic and accented letters a name is written with or without ("Åström", "Astrom") as
+    their plain letter. The one fold that discovery's and research's name matching share (Q1 REVISION 3); the
+    store's own fold is not this one — it keys erasure digests and never changes."""
+    return text.casefold().translate(_PLAIN_LETTERS)
+
+
+def grounds_claim(quote: str, visible_text: str) -> bool:
+    """Is ``quote`` EVIDENCE for a claim — a verdict, a signal, a description: verbatim on the page, and long enough
+    (:data:`MIN_QUOTE` characters, :data:`MIN_QUOTE_WORDS` words) to have been chosen for what it says rather than
+    found by accident?"""
+    q = normalise(quote).strip(" .,:;\"'")
+    return len(q) >= MIN_QUOTE and len(q.split()) >= MIN_QUOTE_WORDS and q in normalise(visible_text)
+
+
+def find_best_sentence(claim: str, text: str) -> str:
+    """Find a sentence in visible text that lexically overlaps with claim,
+    returning it only if it satisfies grounds_claim."""
+    claim_words = {w.casefold() for w in re.findall(r"\w+", claim) if len(w) > 3}
+    if not claim_words:
+        return ""
+    best_sentence = ""
+    best_score = 0
+    for raw in re.split(r"(?<=[.!?\n])\s+", text):
+        clean = raw.strip()
+        if grounds_claim(clean, text):
+            words = {w.casefold() for w in re.findall(r"\w+", clean) if len(w) > 3}
+            overlap = len(claim_words & words)
+            if overlap > best_score:
+                best_score = overlap
+                best_sentence = clean
+    return best_sentence if best_score >= 2 else ""
+
+
+
+# ── small deterministic extractors ───────────────────────────────────────────
+
+_ORGNR = re.compile(r"(?<!\d)(\d{6})[-–\s]?(\d{4})(?!\d)")
+_ORG_HINT = re.compile(r"org\.?\s*(?:nr|nummer|\.?\s*no)|organisationsnummer|orgnr|reg\.?\s*no", re.I)
+# Linear on purpose. Without the look-behind and the possessive ``++`` the engine retries the
+# local part from every start position: a fetched page with a 300,000-character run and no "@" cost
+# minutes of CPU on the one event loop every client shares (measured 3.8 s at 40,000 characters,
+# 1 ms with this form). The text comes from pages somebody else wrote.
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]++@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def valid_orgnr(value: str) -> bool:
+    """A Swedish organisationsnummer, *checked*: ten digits, the third at least 2 (a 0 or 1 there is a
+    birth month — a personnummer, a person), and the last a Luhn check digit (Skatteverket SKV 709).
+    A number that fails is a typo, a phone number or a person; it must not decide a criterion or key
+    another source's lookup."""
+    digits = re.sub(r"[\s\-–]", "", value or "")
+    # ASCII digits only (Q1 item 9): ``isdigit`` says yes to "²", which ``int`` then refuses, and to fullwidth digits
+    if not re.fullmatch(r"[0-9]{10}", digits) or digits[2] < "2":
+        return False
+    total = 0
+    for i, c in enumerate(digits):
+        n = int(c) * (2 if i % 2 == 0 else 1)
+        total += n - 9 if n > 9 else n
+    return total % 10 == 0
+
+
+# Words that are in a registered name but say nothing about WHICH company it is, dropped wherever they stand: the
+# Swedish legal forms, every form of two letters (Finland's "Oy" and Estonia's "AS" are written first: "Oy Acme Ab"),
+# and words a great many Swedish pages carry ("Svenska" is a language-switcher link on half of them).
+_DROPPED = frozenset({
+    "ab", "aktiebolag", "aktiebolaget", "publ", "hb", "kb", "ek", "för", "och", "the", "and", "of",
+    "handelsbolag", "kommanditbolag",
+    "oy",
+    "svenska", "svensk", "sverige", "sweden", "swedish", "nordic", "nordiska", "norden",
+    "scandinavia", "scandinavian", "group", "gruppen", "koncernen", "holding", "international",
+})
+# ...and the words a register writes AFTER the brand (Q1 review N-1): another country's legal form ("EQUINOR ASA",
+# "Nokia Oyj", "Wärtsilä Oyj Abp", "Maersk ApS", "Acme GmbH"), a subsidiary's country or region ("Siemens Norge AS",
+# "Acme Europe AB"), an association's form ("Lantmännen ekonomisk förening"). The Norwegian and Finnish registers set
+# ``Company.name`` to such a name verbatim, and a page about the company prints the brand alone. Leading a name the same
+# word IS the brand, so it is kept there: "SAS AB", "Sia Glass AB", "Europa Möbler AB" (dropping it left nothing, or a
+# trade every page carries).
+_AFTER_THE_BRAND = frozenset({
+    "asa", "oyj", "abp", "aps", "ivs", "gmbh", "ohg", "ltd", "limited", "plc", "llc", "llp", "inc", "incorporated",
+    "corp", "corporation", "sas", "sarl", "srl", "spa", "sro", "uab", "sia", "ehf", "ekonomisk", "förening",
+    "norge", "norway", "danmark", "denmark", "finland", "suomi", "europe", "europa", "nordics",
+    # two-letter forms that, LEADING a Swedish name, are the owner's initials ("AG Bygg AB", "SA Transport AB",
+    # "LP Konsult AB"); written last they are another country's legal form ("Acme SA", "Siemens SE", "Acme AG").
+    # Only Finland's "oy" commonly leads a Nordic registered name ("Oy Acme Ab"), so only it sits in ``_DROPPED``; "as"
+    # and "ou" lead in Norway and Estonia but are Swedish owner initials too (measured on the register: 21 + 52 names),
+    # so they follow the brand like the rest (Q1 N-2, review 3).
+    "as", "ou", "ag", "kg", "bv", "nv", "sa", "sl", "se", "hf", "lp", "ug",
+})
+# Every form ``namesafe.LEGAL_FORMS`` knows is one of these: a test holds the two lists together, as namesafe imports
+# this module and cannot be imported by it.
+_NOT_DISTINCTIVE = _DROPPED | _AFTER_THE_BRAND
+
+
+def _name_words(name: str) -> list[str]:
+    """The words of a company name, normalised, that may say which company it is: :data:`_DROPPED` gone wherever it
+    stands, :data:`_AFTER_THE_BRAND` everywhere but first."""
+    words = [w for w in re.findall(r"[^\W_]+", normalise(name)) if w not in _DROPPED]
+    return [w for i, w in enumerate(words) if not (i and w in _AFTER_THE_BRAND)]
+
+
+def distinctive_words(name: str) -> list[str]:
+    """The words of a company name that identify it, normalised: legal forms and filler dropped."""
+    return [w for w in _name_words(name) if len(w) >= 3 and not w.isdigit()]
+
+
+def company_anchor(name: str) -> str:
+    """The one word a page must carry to be about this company. It used to be the name's first
+    token, which for "AB Volvo"-style names is "AB" — two letters, which ``is_grounded`` never
+    grounds, so every page was dropped — and for "Svenska …" a word nearly every Swedish page has."""
+    words = distinctive_words(name)
+    return words[0] if words else ""
+
+
+def _starts_word(word: str) -> str:
+    return rf"(?<![^\W\d_]){re.escape(word)}"
+
+
+# Words a company name shares with thousands of others: trades and kinds of business, in Swedish and English. On a
+# page they name an activity, not a company — "Bygg AB" is not named by a page about "Bygg Sverige AB", nor "Teknik
+# Service AB" by "our technology and service" (Q1 item 6). Only :func:`names_company` reads this list:
+# ``distinctive_words`` keeps them, so an anchor or a profile check that needs every word of a name still has them.
+_GENERIC = frozenset({
+    "bygg", "byggnad", "byggnads", "teknik", "tekniska", "tech", "technology", "technologies", "service", "services",
+    "konsult", "konsulter", "consult", "consulting", "consultants", "partner", "partners", "verkstad", "verkstäder",
+    "mekanik", "mekaniska", "industri", "industrier", "industries", "industrial", "entreprenad", "fastighet",
+    "fastigheter", "transport", "logistik", "logistics", "system", "systems", "solutions", "lösningar", "handel",
+    "trading", "data", "digital", "software", "mjukvara", "media", "design", "energi", "energy", "miljö", "invest",
+    "finans", "finance", "management", "maskin", "maskiner", "elektro", "vvs", "måleri", "bemanning", "redovisning",
+    "revision", "byrå", "company", "företag", "företaget",
+})
+# Below this length the word a page must carry is matched as a whole word (a genitive allowed), not as the start of
+# one: "Hallsta" begins "Hallstakoncernen" and means it, "Acme" begins "Acmegruppen", another firm's name.
+_LONE_WORD = 7
+
+
+def names_company(name: str, domain: str, text: str) -> bool:
+    """Is this page about THIS company?
+
+    The words that say so are the name's first two TELLING words — words of three letters or more that are not a legal
+    form, a subsidiary's country (:func:`_name_words`: "EQUINOR ASA" and "Siemens Norge AS" have one, review N-1),
+    filler, or a trade every other name shares (:data:`_GENERIC`): a page about "Bygg Sverige AB" does not name
+    "Bygg AB", nor "our technology and service" "Teknik Service AB" (Q1 item 6), nor one about "Atlas Copco" "Atlas
+    Pumpar AB" (review I-2). Each must begin a word on the page — so a genitive or a compound ("Hallstas",
+    "Hallstakoncernen") still counts and a word merely containing it ("Västhallstad") does not — and when it is short
+    (below :data:`_LONE_WORD`) it must BE a word there, a genitive allowed ("SCA", "SCAs"; never "Scania" or
+    "Acmegruppen"). A name with ONE telling word is named by it alone, short or not ("SCA", "Acme Nordic"): the brief's
+    seven-letter floor for a lone word refused the short brands a newsroom credits (a departure the controller rules
+    on). When the first word is too short to identify anyone ("IT-Konsult", "HR Partner", "4C Strategies"), EVERY word
+    of the name must be on the page, the short ones as whole words. A name with no telling word at all is named by its
+    domain alone: the page must print the company's registrable domain as a host, not inside a longer one
+    ("mjukvara.se" is not in "bästamjukvara.se")."""
+    hay = normalise(text)
+    words = _name_words(name)
+    telling = [w for w in words if len(w) >= 3 and w not in _GENERIC and not w.isdigit()]
+    if words and len(words[0]) < 3:
+        if all(re.search(_starts_word(w) + (r"(?![^\W\d_])" if len(w) < 3 else ""), hay) for w in words):
+            return True
+    elif telling and all(re.search(_starts_word(w) + (r"(?:s|'s|:s)?(?![^\W\d_])" if len(w) < _LONE_WORD else ""), hay)
+                         for w in telling[:2]):
+        return True
+    return bool(domain) and re.search(rf"(?<![\w.-]){re.escape(domain.casefold())}(?![\w-])", hay) is not None
+
+
+def find_orgnr(text: str) -> str:
+    """A Swedish organisationsnummer, only when the page labels it as one — an
+    unlabelled ten-digit number is as likely a phone number."""
+    for m in _ORG_HINT.finditer(text):
+        window = text[m.end(): m.end() + 40]
+        hit = _ORGNR.search(window)
+        if hit and valid_orgnr(hit.group(1) + hit.group(2)):     # a typo, a phone number or a person: next label
+            return f"{hit.group(1)}-{hit.group(2)}"
+    return ""
+
+
+def find_emails(text: str) -> list[str]:
+    return sorted({m.group(0).lower().rstrip(".") for m in _EMAIL.finditer(text)})
+
+
+def clip(text: str, limit: int) -> str:
+    """Trim to a hard character cap on a line boundary (token caps, ``13`` §5)."""
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n", 0, limit)
+    return text[: cut if cut > limit * 0.6 else limit] + "\n[…trimmed]"

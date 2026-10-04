@@ -1,0 +1,122 @@
+{
+  "seller_name": "Nordlys",
+  "seller_country": "Sweden",
+  "language": "en",
+  "offer": {
+    "value": "CSRD reporting software for mid-sized manufacturers",
+    "status": "stated",
+    "quote": "Nordlys is CSRD reporting software for mid-sized manufacturers in Sweden.",
+    "source_url": "https://nordlys.example/"
+  },
+  "category": {
+    "value": "Sustainability reporting software",
+    "status": "inferred",
+    "quote": "",
+    "source_url": ""
+  },
+  "audience": "b2b",
+  "value_props": [
+    {
+      "claim": "Audit-ready ESRS reports in weeks, not quarters",
+      "proof": "Bergslagen Stål AB cut its reporting time by 60 percent",
+      "status": "stated",
+      "quote": "Audit-ready ESRS reports in weeks, not quarters.",
+      "source_url": "https://nordlys.example/product"
+    },
+    {
+      "claim": "Replaces the consultant",
+      "proof": "",
+      "status": "stated",
+      "quote": "THIS QUOTE IS NOT ON THE SITE AND MUST BE DEMOTED",
+      "source_url": "https://nordlys.example/"
+    }
+  ],
+  "qualifying_attributes": [
+    {
+      "value": "Runs its own production sites",
+      "status": "stated",
+      "quote": "Built for companies that run their own production sites.",
+      "source_url": "https://nordlys.example/product"
+    }
+  ],
+  "disqualifiers": [
+    {
+      "value": "Consultancies and agencies",
+      "status": "stated",
+      "quote": "We do not work with consultancies or agencies",
+      "source_url": "https://nordlys.example/about"
+    }
+  ],
+  "icp_sectors": [
+    "Manufacturing",
+    "Industrial engineering"
+  ],
+  "icp_size_min": 50,
+  "icp_size_max": 500,
+  "icp_geographies": [
+    "Sweden"
+  ],
+  "icp_company_types": [
+    "Manufacturers"
+  ],
+  "icp_status": "stated",
+  "buying_group": [
+    {
+      "function": "Sustainability",
+      "relation": "decision_maker",
+      "status": "inferred",
+      "titles": [
+        "Hållbarhetschef",
+        "Hållbarhetsansvarig",
+        "Head of Sustainability",
+        "Sustainability Manager",
+        "Chief Sustainability Officer",
+        "ESG Manager"
+      ]
+    },
+    {
+      "function": "Finance",
+      "relation": "influencer",
+      "status": "inferred",
+      "titles": [
+        "CFO",
+        "Ekonomichef",
+        "Finance Director"
+      ]
+    }
+  ],
+  "competitors": [
+    {
+      "name": "Reportly",
+      "angle": "Reportly is a spreadsheet layer; Nordlys connects directly to plant data",
+      "status": "stated"
+    }
+  ],
+  "timing_signals": [
+    {
+      "value": "Hiring for a sustainability or ESG role",
+      "status": "inferred",
+      "quote": "",
+      "source_url": ""
+    },
+    {
+      "value": "Opening or expanding a production site",
+      "status": "inferred",
+      "quote": "",
+      "source_url": ""
+    }
+  ],
+  "price_band": {
+    "value": "From 4 900 SEK per month",
+    "status": "stated",
+    "quote": "From 4 900 SEK per month, per reporting entity.",
+    "source_url": "https://nordlys.example/pricing"
+  },
+  "named_customers": [
+    "Bergslagen Stål AB",
+    "Västkust Pump AB",
+    "Invented Customer Not On Site AB"
+  ],
+  "tone": "Plain and specific; never promises a number it cannot show.",
+  "gaps_flagged": []
+}

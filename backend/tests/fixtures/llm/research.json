@@ -1,0 +1,51 @@
+{
+  "hallsta-verkstad.example": {
+    "signals": [
+      {
+        "type": "expansion",
+        "summary": "Investing 40 MSEK in a new production line in Köping",
+        "date": "@-20d",
+        "url": "https://branschnytt.example/hallsta-expansion",
+        "quote": "Hallsta Verkstad investerar 40 miljoner i en ny produktionslinje i Köping.",
+        "competitor": ""
+      },
+      {
+        "type": "hiring_relevant_role",
+        "summary": "Job post for a sustainability controller on a professional network",
+        "date": "@-9d",
+        "url": "https://www.linkedin.com/jobs/view/000000",
+        "quote": "We are hiring a sustainability controller",
+        "competitor": ""
+      }
+    ],
+    "person_mentions": [
+      {
+        "name": "Karin Lindqvist-Testperson",
+        "title": "hållbarhetschef",
+        "url": "https://branschnytt.example/hallsta-hallbarhet",
+        "quote": "Karin Lindqvist-Testperson, hållbarhetschef på Hallsta Verkstad",
+        "date": ""
+      }
+    ]
+  },
+  "dalarna-mekan.example": {
+    "signals": [],
+    "person_mentions": [
+      {
+        "name": "Gunnar Påhittsson",
+        "title": "vd",
+        "url": "https://branschnytt.example/dalarna-vd",
+        "quote": "Gunnar Påhittsson, vd för Dalarna Mekan",
+        "date": ""
+      }
+    ]
+  },
+  "ostgota-gjuteri.example": {
+    "signals": [],
+    "person_mentions": [],
+    "consulted": [
+      "https://branschnytt.example/ostgota-hallbarhet",
+      "https://www.linkedin.com/company/ostgota"
+    ]
+  }
+}

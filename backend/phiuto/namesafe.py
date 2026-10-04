@@ -1,0 +1,773 @@
+"""Name-shaped text, in a scout an anonymous visitor reads (progress Rulings 47 and 62: the founder's "no person
+names, profile links or personal quotes", 2026-09-28), and which candidate may be one person's own business
+(Ruling 61).
+
+Roles-only (Ruling 15) took away the structured ``Person`` fields. What page and model TEXT can still carry is
+this module's business: a criterion quote "Grundare Anna Svensson leder bolaget", a signal summary "Erik Berg
+appointed CFO", a press URL ``/erik-berg-utsedd-till-ny-cfo``. Pure functions over strings — no model, no network;
+one data file of our own is read at import — so the engine applies them at the source, before a visitor's result
+is stored, and the public serialiser can run the same net a second time.
+
+A text names someone (Ruling 62) when it holds
+  (a) a given name from Phiuto's own list (``data/given_names.json``) beside a capitalised word that could be a
+      surname — "Anna Svensson", "Ebba von Sydow", "ERIK BERG" — unless the caller vouches for both words;
+  (b) two or more capitalised words the caller does not vouch for, within two words of a person-role cue
+      (grundare, vd, CEO, CFO, founder, chef, direktör, ordförande, ansvarig, head, manager, partner, said …):
+      "CEO Satya Nadella", "Anna Svensson, VD"; or
+  (c) any word of a name the run already knows (``known``: the card grids of the pages it fetched — never a word
+      this filter left out, so one blanked headline cannot poison another company's quotes and URLs).
+A legal form and up to two words before it name a company ("Resembles Bergslagen Stål AB"), and the words either
+side of it are weighed on their own. What the caller vouches for (``allow_set``: the company, the seller, the
+competitors, the market and the role to reach), and what is never a name here — legal forms, months, weekdays,
+countries, role words, the business and study vocabulary below, and, for (b), places — never make a name.
+Title Case business text ("Company Announces New Expansion Plans", "Nordic Timber Group Opens Plant") passes.
+
+The documented residual in text: a name absent from the list with no role word beside it, one capitalised given
+name on its own ("Anna leder bolaget"), a surname before its given name with no role word beside it ("Svensson
+Anna leder bolaget"), a name in lower case, a person whose name IS the vouched company's name, and a URL path that
+carries a name the run never saw that is not a given-surname slug. In the Ruling 61 check: a candidate whose name
+and domain carry no given name is never checked ("Lindqvist Konsult" at karinlindqvist.se); and outside Sweden a
+sole trader's own VAT or register number — a Norwegian ENK's org.nr, a Danish CVR, a Finnish Y-tunnus, a German
+USt-IdNr — reads as a company's, because only a Swedish number is checked for a personnummer, so a person-named
+sole trader that prints one is listed under that name.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from . import contact
+from .htmltext import find_orgnr, valid_orgnr
+
+# Characters that hide a word boundary or reorder what a reader sees: bidirectional controls, joiners, the soft
+# hyphen — deleted. Zero-width SPACES stand where a space was meant, so they become one.
+_HIDDEN = re.compile("[­͏؜ᅟᅠ឴឵᠎‌‍‎‏"
+                     "‪-‮⁦-⁩ㅤﾠ]")
+_ZERO_WIDTH_SPACE = re.compile("[​⁠﻿]")
+# Latin look-alikes from Cyrillic and Greek: "Svensson" spelt with a Cyrillic "e" (U+0435) is the same name to a
+# reader. Written as escapes, so the table reads as what it maps.
+_CONFUSABLE = str.maketrans(
+    "аеорсухіјѕһ"
+    "АВЕКМНОРСТУХІЈЅ"
+    "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧονι",
+    "aeopcyxijsh" "ABEKMHOPCTYXIJS" "ABEZHIKMNOPTYXovi")
+_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "đ": "d", "ł": "l", "þ": "th", "ð": "d", "ı": "i"})
+_WORD = re.compile("[^\\W\\d_]+(?:['’\\-‐][^\\W\\d_]+)*")      # a hyphen or apostrophe joins one name
+_PART = re.compile("['’\\-‐]")
+_SPACE = re.compile("[ \t    ]+")      # what may stand between two words of ONE name
+_LINE_BREAKS = re.compile(r"\s+")      # what a page's markup turns <br>, <td>, <p> and a card into: a name split over them
+_URL_TOKEN = re.compile(r"[^0-9a-z]+")
+
+
+def clean(text: str) -> str:
+    """The text as a reader sees it: compatibility forms folded (mathematical bold letters are letters), hidden
+    characters out."""
+    return _HIDDEN.sub("", _ZERO_WIDTH_SPACE.sub(" ", unicodedata.normalize("NFKC", text)))
+
+
+# ── the readings of a text ───────────────────────────────────────────────────
+#
+# A name is written the way a reader will read it, not the way a regular expression can: "Anders-Karlsson", "AndersKarlsson",
+# "Anders_Karlsson", "A n d e r s  K a r l s s o n", "A.n.d.e.r.s K.a.r.l.s.s.o.n", a zero-width character where the space
+# belongs, "Anders&nbsp;Karlsson", the same name under a right-to-left override (final review 2026-09-30, ``C1``). One
+# reading of a text cannot serve them all — a hidden character is a space where it stands between two words and nothing where
+# it stands inside one — so a text is read in several ways (:func:`_readings`) and withheld when ANY of them holds a name:
+# a name a reader can see is a name whichever way the bytes were written.
+
+# Small capitals are capital letters to a reader: "ᴀnders ᴋᴀrlsson" reads "Anders Karlsson".
+_SMALL_CAPS = str.maketrans("\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f"
+                            "\u1d18\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21\u028f\u1d22", "ABCDEFGHIJKLMNOPRSTUVWYZ")
+# What a reader does not see: formatting characters (zero-width, bidirectional, tag, soft hyphen), combining marks that
+# no letter carries after normalisation, controls, and the fillers that draw nothing.
+_WHITESPACE_CONTROLS = frozenset("\t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85")
+_FILLERS = "\u115f\u1160\u3164\uffa0"
+
+
+def _unseen_class() -> str:
+    """The regular-expression class of every character a reader does not see, from the Unicode tables: the basic plane,
+    the musical formatting characters and the tags and variation selectors of plane 14."""
+    hidden = [cp for cp in (*range(0x10000), *range(0x1D100, 0x1D200), *range(0xE0000, 0xE0200))
+              if (unicodedata.category(chr(cp)) in ("Cf", "Mn", "Me", "Cc") and chr(cp) not in _WHITESPACE_CONTROLS)
+              or chr(cp) in _FILLERS]
+    spans: list[tuple[int, int]] = []
+    for cp in hidden:
+        if spans and spans[-1][1] == cp - 1:
+            spans[-1] = (spans[-1][0], cp)
+        else:
+            spans.append((cp, cp))
+    return "[" + "".join(f"\\U{a:08x}" if a == b else f"\\U{a:08x}-\\U{b:08x}" for a, b in spans) + "]"
+
+
+_UNSEEN = re.compile(_unseen_class())
+_RTL_OPENERS = frozenset("\u202b\u202e\u2067")          # RLE, RLO, RLI: what follows is drawn back to front
+_RTL_CLOSERS = frozenset("\u202c\u2069")                  # PDF, PDI
+
+
+def _drawn(text: str) -> str:
+    """``text`` as a right-to-left override draws it: the run after U+202E is shown back to front, so "‮nossralK srednA" reads
+    "Anders Karlsson"."""
+    out: list[str] = []
+    run: list[str] | None = None
+    for c in text:
+        if c in _RTL_OPENERS:
+            if run is not None:
+                out.extend(reversed(run))
+            run = []
+        elif c in _RTL_CLOSERS:
+            if run is not None:
+                out.extend(reversed(run))
+            run = None
+        elif run is not None:
+            run.append(c)
+        else:
+            out.append(c)
+    if run is not None:
+        out.extend(reversed(run))
+    return "".join(out)
+
+
+# Letters written out one by one: "A n d e r s", "A.n.d.e.r.s", "A-N-D-E-R-S" (the same separator all along, so two words
+# spaced out with a wider gap between them stay two).
+_SPELLED_RUN = re.compile("(?<![^\\W\\d_])[^\\W\\d_]([ .\\-_·•*/\u00a0])(?:[^\\W\\d_]\\1)+[^\\W\\d_](?![^\\W\\d_])")
+# A run of punctuation, digits or underscores between a letter and a CAPITALISED word (a capital and a lower-case letter), no
+# space in it: "Anders-Karlsson", "Anders_Karlsson", "Anders.Karlsson", "Anders2Karlsson". A lower-case word after a hyphen
+# ("Mark-up", "Co-founder") is no second name, nor is an acronym ("OpenAI", "MARK_SIZE", "RUNS_PER_DAY"): an all-capitals name
+# written with separators ("ANDERS-KARLSSON") is the documented residual, the price of not reading every constant as a person.
+_LOWER = "".join(c for c in map(chr, range(0x61, 0x250)) if unicodedata.category(c) == "Ll")
+_UPPER = "".join(c for c in map(chr, range(0x41, 0x250)) if unicodedata.category(c) == "Lu")
+_JOINED = re.compile(f"(?<=[^\\W\\d_])(?:(?!\\s)[\\W\\d_])+(?=[{_UPPER}][{_LOWER}])")
+_CAMEL = re.compile(f"(?<=[{_LOWER}])(?=[{_UPPER}][{_LOWER}])")
+
+
+def _spread(text: str) -> str:
+    """``text`` with the words a reader sees in it put back apart: spelled-out letters joined, a separator between two
+    capitalised words a space, a lower-to-upper case change inside a word a space. Only for reading a text for names: a
+    word that is one in the text ("HubSpot") is two here."""
+    text = _SPELLED_RUN.sub(lambda m: m.group(0)[::2], text)
+    text = _JOINED.sub(" ", text)
+    return _CAMEL.sub(" ", text)
+
+
+def _readings(text: str) -> list[tuple[str, bool]]:
+    """Every way a reader may read ``text`` for a name, the one the net always read (:func:`clean`) first, each with whether
+    it is SPREAD. A reading is the text with markup and percent-escapes decoded or not, drawn back to front or not, and its
+    unseen characters deleted or spaces; and each of those again with the words put back apart (:func:`_spread`)."""
+    base = unicodedata.normalize("NFKC", text)
+    seeds = [base]
+    decoded = contact.decoded(base)
+    if decoded != base:
+        seeds.append(decoded)
+    seeds += [_drawn(seed) for seed in seeds if not _RTL_OPENERS.isdisjoint(seed)]      # an override may itself be an escape
+    reads: dict[str, bool] = {_HIDDEN.sub("", _ZERO_WIDTH_SPACE.sub(" ", base)): False}      # what ``clean`` reads
+    for seed in seeds:
+        variants = (seed,) if _UNSEEN.search(seed) is None else (_UNSEEN.sub("", seed), _UNSEEN.sub(" ", seed))
+        for variant in variants:
+            reads.setdefault(variant if variant.isascii() else variant.translate(_SMALL_CAPS), False)
+    for read in list(reads):
+        reads.setdefault(_spread(read), True)
+    return list(reads.items())
+
+
+def _fold(word: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", word.translate(_CONFUSABLE))
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().translate(_LETTERS)
+
+
+_fold_short = lru_cache(maxsize=1 << 15)(_fold)
+_FOLD_CACHED_MAX = 48        # a name's word; the cache never holds a stranger's long token, whatever a text is made of
+
+
+def fold(word: str) -> str:
+    """One spelling per name: look-alikes, accents and case folded ("Åström", "ÅSTRÖM", "Astrom" → "astrom"). A short word
+    is cached: a scout folds the same few thousand words over and over, and a text is read in several ways
+    (:func:`_readings`); a long one (a URL path, a token of a hostile page) is folded and forgotten, so the cache is bounded
+    in bytes as well as in entries."""
+    return _fold_short(word) if len(word) <= _FOLD_CACHED_MAX else _fold(word)
+
+
+def _words(*groups: str) -> frozenset[str]:
+    """A word list as ``fold`` spells it: the lists are compared with folded words."""
+    return frozenset(fold(w) for group in groups for w in group.split())
+
+
+# Function words, capitalised only because a sentence or a heading starts with them: they END a run, so
+# "Kontakta Anna Svensson" still holds the run "Anna Svensson" and "The About page" holds none.
+_STOP = _words(
+    "the a an and or but nor so our we us you your it its this that these those their they them he she his her "
+    "in on at for from to of by with since after before during when while if is are was were be been has have "
+    "had do does did all any each every new more most read see about contact home welcome why what how who where "
+    "which not no yes here there also then than now just only very according",
+    "vi vår våra vårt det den dem en ett och eller men om på med för till från av som är var har hade hos sedan nu "
+    "här där alla nya vill kan ska läs mer se mot under över efter före utan inom genom kontakta välkommen enligt",
+    "og til fra er",
+    "die der das dem des und oder wir unser unsere unseren ein eine einen mit für bei im am zum zur ist sind war "
+    "auf aus nach vor über seit kontakt willkommen",
+    "me ja")
+# Lower-case particles inside one name: "Ebba von Sydow", "Carl af Ugglas", "Anna de la Cruz".
+_PARTICLES = _words("von van der den de af av da di du la le zu ten ter del dos das vom zum zur y bin ibn al")
+_LEGAL_FORMS = _words(
+    "ab aktiebolag aktiebolaget hb handelsbolag kb kommanditbolag ltd limited plc llc llp lp inc incorporated corp "
+    "corporation oy oyj as asa a/s aps i/s ivs gmbh ag kg ohg ug bv nv sa sas sarl sl srl spa sro se ou uab sia ehf hf")
+# Word pairs, folded and without dots, that make a form of their own: "Ek. för.", "Sp. z o.o.".
+_LEGAL_FORM_PHRASES = frozenset({"ek for", "sp z oo"})
+LEGAL_FORMS = _LEGAL_FORMS      # the one list of legal-form words, for the modules that key a company by name (Q1)
+_LISTED = "publ"                # Swedish "(publ)": a listed AB's marker, part of the registered name, not of the company
+
+
+def company_key(name: str) -> str:
+    """A company's name as two spellings of one registration compare: its words folded (case, accents, look-alikes),
+    the legal form and the "(publ)" marker left out — "Hallsta Verkstad AB (publ)", "Aktiebolaget Hallsta Verkstad"
+    and "HALLSTA VERKSTAD AB" are one key, "hallsta verkstad"; "" when nothing but a form is left. For telling a run's
+    companies apart (Q1 item 15); never the store's fold, which keys stored erasure digests (Q1 REVISION 3)."""
+    words = (fold(w) for w in re.findall(r"[^\W_]+(?:/[^\W_]+)*", name or ""))
+    return " ".join(w for w in words if w not in LEGAL_FORMS and w != _LISTED)
+
+
+def has_legal_form(name: str) -> bool:
+    """Is ``name`` written as a registered name — a legal form in it as a company prints one ("Hallsta Verkstad AB",
+    "Aktiebolaget Hallsta Verkstad", "Nordic Steel AS", "Acme B.V.", "(publ)") — rather than a brand ("Hallsta",
+    "Atlas")? Two registered names with one :func:`company_key` are one company; a brand shares its word with other
+    firms (Q1 review M-2). A lower-case "as" or "se" is a word, not a form (:func:`_form_width`)."""
+    raw = [m.group(0) for m in _FORM_TOKEN.finditer(clean(name or ""))]
+    folded = [fold(word) for word in raw]
+    widths = [_form_width(word, f) for word, f in zip(raw, folded)]
+    return any(f == _LISTED or width == 1 or (width < 0 and _phrase_width(folded, j) > 0)
+               for j, (f, width) in enumerate(zip(folded, widths)))
+
+
+# Months and weekdays — English, Swedish, Norwegian/Danish, German, Finnish. The short forms apart: "Jan" is a
+# month on a date line and the commonest given name there is, so only the full words keep a word off the name list.
+_CALENDAR = _words(
+    "january february march april may june july august september october november december "
+    "januari februari mars maj juni juli augusti oktober januar februar marz mai desember dezember "
+    "tammikuu helmikuu maaliskuu huhtikuu toukokuu kesakuu heinakuu elokuu syyskuu lokakuu marraskuu joulukuu "
+    "monday tuesday wednesday thursday friday saturday sunday mandag tisdag onsdag torsdag fredag lordag sondag "
+    "tirsdag montag dienstag mittwoch donnerstag freitag samstag sonntag maanantai tiistai keskiviikko torstai "
+    "perjantai lauantai sunnuntai")
+_MONTH_SHORT = _words("jan feb mar apr jun jul aug sep sept oct nov dec")
+# Countries and regions a scout's market is named by.
+_COUNTRIES = _words(
+    "sweden sverige norway norge denmark danmark finland suomi iceland island germany deutschland austria osterreich "
+    "switzerland schweiz netherlands nederland belgium france spain portugal italy ireland poland estonia latvia "
+    "lithuania europe europa european nordic nordics norden scandinavia skandinavien united kingdom states america "
+    "usa uk eu")
+# Role words: a title beside a name is still a name, a title on its own is not one.
+_ROLES = _words(
+    "ceo cfo coo cto cmo cio cso cpo chro vd vvd chief officer executive financial operating operations technology "
+    "technical marketing sales commercial sustainability hr head director manager president vice senior founder "
+    "cofounder co-founder partner owner chairman chairwoman chair board ordforande styrelseordforande grundare "
+    "grundaren delagare agare chef ansvarig direktor ledare verkstallande managing general geschaftsfuhrer "
+    "geschaftsfuhrerin leiter leiterin toimitusjohtaja johtaja")
+# Acronyms a B2B page puts side by side.
+_ACRONYMS = _words("esg csrd esrs gri csr iso it ai b2b saas crm erp api kpi sbti ghg sfdr seo sem ppc")
+_NEVER_A_NAME = _LEGAL_FORMS | _CALENDAR | _MONTH_SHORT | _COUNTRIES | _ROLES | _ACRONYMS
+# The business and study vocabulary a scout's pages, headlines, job ads and summaries are written in (Ruling 62's
+# "study vocabulary"): a given name beside one of these is a company or a product ("Martin Engineering", "Oscar
+# Properties"), and a run of them beside a role word is a job title ("Head of Customer Success"). So is the
+# ordinary word after a given name that is also an ordinary word, in a URL, on a button or in a price
+# (``per-user-per-month``, ``rut-avdrag``, ``grace-period``, "Edit Profile", "Pris Per Månad", "Per Capita"): "per"
+# and "rut" stay on the list, and ``per-ekstrom`` is still a name. Words that are also common surnames (Park,
+# Stone, Power, Case, Berg, Lund, Holm, Strand …) are deliberately NOT here.
+_VOCABULARY = _words(
+    "account accounts accounting acquisition acquires acquired ads advisory affairs agency agile air alliance "
+    "analytics announces announced annual app apps architecture area assets associate assistant association audit "
+    "automation automotive award awards bank banking benefits beta bio boost brand branding browser build builds "
+    "business buyer buyers campaign capita capital care career careers center centre certified chain change channel "
+    "chemicals circular city clean client clients climate cloud coach code commerce communications community company "
+    "companies compliance computing conference construction consult consultant consultants consulting content "
+    "contract control corporate council country customer customers cyber data deal deals delivery department deputy "
+    "design designer developer development devices digital direct distribution division earnings ecommerce "
+    "economics edition education electric electrical electronics emissions energy engine engineer engineering "
+    "enterprise environment environmental equipment equity event events excellence expands expansion experience "
+    "expert experts export facility factory finance fintech fleet food foods forum foundation fund funding future "
+    "gas global goods governance grid group growth guide hardware health healthcare hires hiring holding holdings "
+    "hub human hydrogen impact import industrial industries industry infrastructure innovation insights institute "
+    "insurance integration intelligence interim international investment investments investor investors joins "
+    "lab labs launch launches leader leaders leadership learning legal lending logistics machine machines "
+    "maintenance management manufacturing market markets materials media medical member members metal metals mobile "
+    "mobility month motors network networks news office offices online operations opens opportunity optimization "
+    "order orders packaging partners partnership partnerships payments people performance period pharma planning "
+    "plans plant plants plastics platform plus policy portfolio premium press pro process procurement product "
+    "production products professional professionals profile program programme project projects properties property "
+    "public purchasing quality raises recruitment recycling regional relations release renewable renewables report "
+    "reporting reports research resources retail revenue review risk robotics round safety science sciences search "
+    "seat seats sector security series service services shares shipping shop site smart social software solar "
+    "solution solutions sourcing space specialist sports staff standard startup steel storage strategy studio "
+    "studios success suite summit supply support sustainable system systems talent talks target targets tax team "
+    "teams tech technologies telecom tools total trade trading training transformation transport transportation "
+    "travel trends trust union unit update updates user users value ventures vision water web webinar week wind "
+    "wireless work works workshop world year zero",
+    "affarsutveckling avdrag bolag bolaget bygg byggnad byra ekonomi elektronik energi fastighet fastigheter finans "
+    "forbund forening foretag forsakring forsaljning forvaltning gjuteri glas gruppen handel hallbarhet "
+    "hallbarhetsrapport industri industrier inkop koncern koncernen konsult konsulter konsulting kund kunder "
+    "kvalitet lager livsmedel logistik lakemedel manad marknad marknadsforing maskin maskiner mekan mekanik mekaniska "
+    "miljo nyheter personal plast produktion rapport redovisning region regionen reklam revision service stal "
+    "svets system teknik tillverkning tjanster tra utveckling vecka verkstad verkstader",
+    "gesellschaft gruppe industrie technik vertrieb")
+# Places, for (b) only: "Försäljningschef för Västra Götaland" is a job, not a person. Not a bar to (a) — Lund,
+# Berg and Falun are surnames too, and "Anna Lund" is a name.
+_PLACES = _words(
+    "skane blekinge halland vastra ostra norra sodra gotaland varmland orebro vastmanland uppsala stockholm "
+    "sodermanland ostergotland jonkoping kronoberg kalmar gotland dalarna gavleborg vasternorrland jamtland "
+    "vasterbotten norrbotten smaland bohuslan dalsland vastergotland narke uppland halsingland medelpad "
+    "angermanland lappland harjedalen norrland svealand malardalen bergslagen oresund goteborg gothenburg malmo "
+    "vasteras linkoping helsingborg norrkoping umea gavle boras eskilstuna sodertalje karlstad vaxjo halmstad "
+    "sundsvall lulea ostersund kristianstad skovde kopenhamn koping oslo bergen trondheim stavanger kobenhavn "
+    "copenhagen aarhus odense aalborg helsinki helsingfors espoo tampere turku oulu reykjavik berlin hamburg "
+    "munchen munich frankfurt london manchester amsterdam rotterdam brussels bruxelles madrid barcelona milan "
+    "milano rome roma vienna wien zurich warsaw tallinn riga vilnius dublin west east north south northern "
+    "southern western eastern central greater county lan kommun")
+# Person-role cues (Ruling 62 (b)): a capitalised run this close to one is a person, not a heading.
+_CUES = _words(
+    "grundare grundaren medgrundare founder founders cofounder co-founder vd vvd ceo cfo coo cto cmo cio cso cpo "
+    "chro cro president chairman chairwoman chairperson chair ordforande styrelseordforande direktor director head "
+    "manager chef ansvarig partner owner agare delagare officer geschaftsfuhrer geschaftsfuhrerin toimitusjohtaja "
+    "johtaja sjef said says sade sager utsedd utses appointed tilltrader")
+# Nordic titles are compounds: hållbarhetschef, försäljningsdirektör, kvalitetsansvarig.
+_CUE_ENDINGS = ("chef", "direktor", "ansvarig", "ordforande", "grundare", "sjef", "johtaja")
+# English nouns that also end a product's or a programme's name: "Google Tag Manager", "Partner Program". Written
+# right after a run, joined by a space, they are part of that name and not a title beside a person.
+_WEAK_CUES = _words("manager director partner head officer owner chef chair")
+_NOT_A_SURNAME = _STOP | _NEVER_A_NAME | _VOCABULARY
+# The parts of a URL that are the web's own words, not a slug's: "/karin.html" names nobody after "karin".
+_URL_NOISE = _words("html htm php asp aspx jsp pdf www com org net se no dk fi de en sv amp utm index")
+
+GIVEN_NAMES_PATH = Path(__file__).parent / "data" / "given_names.json"
+
+
+def _load_given(path: Path) -> frozenset[str]:
+    """The given names, folded — less every word this module already reads as something else, so a list entry can
+    never turn a month, a country, a role or a business word into a name."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    names = {fold(name) for group in data["names"].values() for name in group}
+    return frozenset(names - _STOP - _VOCABULARY - _LEGAL_FORMS - _CALENDAR - _COUNTRIES - _ROLES - _ACRONYMS)
+
+
+_GIVEN = _load_given(GIVEN_NAMES_PATH)
+
+
+def _parts(folded: str) -> list[str]:
+    return [p for p in _PART.split(folded) if p]
+
+
+def _vouched(folded: str, allow: frozenset[str]) -> bool:
+    """Vouched for by the caller or never a name here: a known name's word written here is then not that name."""
+    return (folded in allow or folded in _NEVER_A_NAME
+            or all(p in allow or p in _NEVER_A_NAME for p in _parts(folded)))
+
+
+def _common(folded: str, allow: frozenset[str]) -> bool:
+    """A word a role word may stand beside without naming anyone: vouched, vocabulary or a place."""
+    def one(word: str) -> bool:
+        return word in allow or word in _NEVER_A_NAME or word in _VOCABULARY or word in _PLACES
+    return one(folded) or all(one(p) for p in _parts(folded))
+
+
+def _given(folded: str) -> bool:
+    """A given name on Phiuto's list ("Anna", "Anna-Lena")."""
+    parts = _parts(folded)
+    return folded in _GIVEN or (len(parts) > 1 and all(p in _GIVEN for p in parts))
+
+
+def _surname_like(folded: str) -> bool:
+    return folded not in _NOT_A_SURNAME and not all(p in _NOT_A_SURNAME for p in _parts(folded))
+
+
+def _in(folded: str, allow: frozenset[str]) -> bool:
+    return folded in allow or all(p in allow for p in _parts(folded))
+
+
+def _a_name(first: str, second: str, allow: frozenset[str]) -> bool:
+    """Rule (a) on two folded words: a given name, then a word that could be a surname — unless the caller vouches
+    for BOTH ("Martin Servera" of Martin & Servera). One vouched word is not enough either way: the place Victoria
+    does not make "Victoria Lind" a place, and the family firm Svensson Bygg does not make "Anna Svensson" a firm."""
+    return _given(first) and _surname_like(second) and not (_in(first, allow) and _in(second, allow))
+
+
+def _is_cue(folded: str) -> bool:
+    return folded in _CUES or folded.endswith(_CUE_ENDINGS) or (_parts(folded) or [""])[-1] in _CUES
+
+
+def _capitalised(word: str, folded: str) -> bool:
+    return len(word) >= 2 and word[0].isupper() and folded not in _STOP
+
+
+def _runs(text: str, toks: list[re.Match[str]], folded: list[str]) -> list[list[int]]:
+    """Every run of two or more capitalised words standing side by side — by index into ``toks`` — a particle
+    allowed between them. A role cue is never part of a run: it is what (b) measures the distance from."""
+    runs: list[list[int]] = []
+    run: list[int] = []
+    end, particle = 0, False
+    for i, m in enumerate(toks):
+        word = m.group(0)
+        joined = bool(run) and _SPACE.fullmatch(text[end:m.start()]) is not None
+        if _capitalised(word, folded[i]) and not _is_cue(folded[i]):
+            if not joined:
+                if len(run) >= 2:
+                    runs.append(run)
+                run = []
+            run.append(i)
+            end, particle = m.end(), False
+        elif joined and not particle and word in _PARTICLES:
+            end, particle = m.end(), True
+        else:
+            if len(run) >= 2:
+                runs.append(run)
+            run, particle = [], False
+    if len(run) >= 2:
+        runs.append(run)
+    return runs
+
+
+# How many capitalised words a company name may put before its legal form and still be read as that company's
+# name: "Bergslagen Stål AB". Two, not more — "Anna Svensson Hallsta Verkstad AB" must keep "Anna Svensson" apart.
+_COMPANY_WORDS = 2
+
+
+def _segments(run: list[int], folded: list[str]) -> list[list[int]]:
+    """A run judged in pieces around the company names in it: a legal form and up to two words before it name a
+    company ("Resembles Bergslagen Stål AB" is a company and one word), and each side is weighed on its own."""
+    pieces: list[list[int]] = []
+    current: list[int] = []
+    for i in run:
+        if folded[i] in _LEGAL_FORMS:
+            del current[-_COMPANY_WORDS:]
+            if current:
+                pieces.append(current)
+            current = []
+        else:
+            current.append(i)
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def _given_beside_a_surname(pieces: list[list[int]], folded: list[str], allow: frozenset[str]) -> bool:
+    """Rule (a): "Anna Svensson" — a given name, then a word that could be a surname."""
+    return any(_a_name(folded[a], folded[b], allow) for piece in pieces for a, b in zip(piece, piece[1:]))
+
+
+def _beside_a_role(text: str, toks: list[re.Match[str]], folded: list[str], pieces: list[list[int]],
+                   allow: frozenset[str]) -> bool:
+    """Rule (b): two or more words nobody vouches for, within two words of a person-role cue ("CEO Satya
+    Nadella", "Anna Svensson, VD"). A weak cue written straight after the run ends a product's name instead."""
+    cues = [i for i, f in enumerate(folded) if _is_cue(f)]
+    if not cues:
+        return False
+    for piece in pieces:
+        if sum(1 for i in piece if not _common(folded[i], allow)) < 2:
+            continue
+        first, last = piece[0], piece[-1]
+        for c in cues:
+            if 0 <= first - c - 1 <= 2:
+                return True
+            if 0 <= c - last - 1 <= 2:
+                compound = (c == last + 1 and folded[c] in _WEAK_CUES
+                            and _SPACE.fullmatch(text[toks[last].end():toks[c].start()]) is not None)
+                if not compound:
+                    return True
+    return False
+
+
+def allow_set(*names: str) -> frozenset[str]:
+    """What a caller vouches for — a company's own name, a place, a competitor — as the folded words ``has_name``
+    compares, each hyphenated word also by its parts."""
+    out: set[str] = set()
+    for name in names:
+        for m in _WORD.finditer(clean(name or "")):
+            # A name written as one word with a case change in it ("MarkLogic", "HubSpot") is read apart by ``_spread``
+            # ("Mark Logic"): its pieces are vouched too, or vouching for the firm would withhold the firm.
+            for piece in _CAMEL.sub(" ", m.group(0)).split():
+                folded = fold(piece)
+                out.add(folded)
+                out.update(_parts(folded))
+            out.add(fold(m.group(0)))
+    return frozenset(out)
+
+
+# How many words a firm's name may vouch for. A family firm is two words ("Martin Servera") or three ("Svensson & Lind
+# Bygg"); a "name" of twenty is a list a model wrote — one string of common given names and surnames would otherwise
+# switch the name net off for every lead (B2 review ``privacy-03``).
+FIRM_WORDS_MAX = 4
+
+
+def firm_set(*names: str) -> frozenset[str]:
+    """What a caller vouches for by NAME — the seller, a competitor: :func:`allow_set` over each name, and only over a name
+    of at most :data:`FIRM_WORDS_MAX` words. Anything longer vouches for nothing."""
+    return allow_set(*(name for name in names if len(_WORD.findall(clean(name or ""))) <= FIRM_WORDS_MAX))
+
+
+def vouchable(*texts: str) -> frozenset[str]:
+    """What a SENTENCE a model wrote may vouch for — the seller's offer, its category: its words, less every given
+    name on the list. "The Anna Svensson method: ESG reporting" vouches for "method" and "reporting", never for
+    Anna, so rule (a) still reads "Grundare Anna Svensson" as a name (P1 review 2, m-3). A NAME — a company's, the
+    seller's, a competitor's — goes through :func:`allow_set` whole: that is what the caller vouches for."""
+    return frozenset(word for word in allow_set(*texts) if not _given(word))
+
+
+def name_tokens(name: str) -> set[str]:
+    """The words of a person's name as a run's ``known`` names keeps them: folded, by part, without role words."""
+    return {p for m in _WORD.finditer(clean(name)) for p in _parts(fold(m.group(0)))
+            if len(p) >= 2 and p not in _NEVER_A_NAME and p not in _STOP}
+
+
+def names_known(text: str, known: set[str] | frozenset[str], allow: frozenset[str] = frozenset()) -> bool:
+    """Rule (c): a capitalised word of ``text`` is a word of a name the run has seen (and not one the caller
+    vouches for)."""
+    return bool(known) and any(_known_in(read, known, allow) for read, _ in _readings(text))
+
+
+def _known_in(read: str, known: set[str] | frozenset[str], allow: frozenset[str]) -> bool:
+    return any(len(w) >= 2 and w[0].isupper() and not _vouched(fold(w), allow)
+               and any(p in known for p in _parts(fold(w)))
+               for w in _WORD.findall(read))
+
+
+def has_name(text: str, allow: frozenset[str] = frozenset(), known: set[str] | frozenset[str] = frozenset()) -> bool:
+    """Does ``text`` name a person (see the module docstring)?"""
+    return bool(text) and any(_names_in(read, allow, known, spread) for read, spread in _readings(text))
+
+
+def _names_in(read: str, allow: frozenset[str], known: set[str] | frozenset[str], spread: bool = False) -> bool:
+    """Rules (a), (b) and (c) on ONE reading of a text. A SPREAD reading (:func:`_spread`) holds words the text does not:
+    it is read for a given name beside a surname and for a known name, never for a role cue beside two unknown words — a
+    constant or a header ("Last-Event-ID", "hasDeleteToken") beside "partner" or "owner" is no person."""
+    if known and _known_in(read, known, allow):
+        return True
+    # Rules (a) and (b) join two words of ONE name across spaces only (``_SPACE``), and ``htmltext`` writes a page's
+    # ``<br>``, ``<td>`` and ``<p>`` as line breaks: "Anna\nSvensson\nHallbarhetschef" is a name to a reader and two
+    # one-word runs to the rules. So they are read on the text as it stands AND on a copy with the breaks closed —
+    # never on the copy alone: ``_SPACE`` is shared with Ruling 61's company-or-person decision, which must keep reading
+    # multi-line register text as it does, and a copy can only merge runs, so what the first read caught, this one does.
+    flat = _LINE_BREAKS.sub(" ", read)
+    for line in (read, flat) if flat != read else (read,):
+        toks = list(_WORD.finditer(line))
+        folded = [fold(m.group(0)) for m in toks]
+        pieces = [piece for run in _runs(line, toks, folded) for piece in _segments(run, folded)]
+        if _given_beside_a_surname(pieces, folded, allow) or (not spread and _beside_a_role(line, toks, folded, pieces, allow)):
+            return True
+    return False
+
+
+def has_contact(text: str) -> bool:
+    """Does ``text`` hold an e-mail address, a handle, a profile link or a phone number (:mod:`phiuto.contact`)? Read as
+    :func:`clean` folds it: full-width digits and "＠" are what they look like, hidden characters are out."""
+    return bool(text) and contact.has_contact(text)
+
+
+def safe_text(text: str, allow: frozenset[str] = frozenset(), known: set[str] | frozenset[str] = frozenset()) -> str:
+    """``text``, or "" when it names someone or reaches someone: withheld whole, never cut around the name, the address
+    or the number. A contact detail is a person's as much as a name is (Ruling 62's "no personal quotes": a quote that
+    says "ring direkt 070-123 45 67" names nobody)."""
+    return "" if has_name(text, allow, known) or has_contact(text) else text
+
+
+def _slug_names(tokens: list[str], allow: frozenset[str]) -> bool:
+    """Rule (a) on a URL's words, which carry no capitals: a given name, then a word that could be a surname
+    (``erik-berg-utsedd-till-ny-cfo``)."""
+    return any(len(b) >= 2 and b.isalpha() and b not in _URL_NOISE and _a_name(a, b, allow)
+               for a, b in zip(tokens, tokens[1:]))
+
+
+def _unquoted(text: str) -> str:
+    """Percent-escapes decoded as far as they nest ("%2540" is "%40" is "@")."""
+    for _ in range(3):
+        step = unquote(text)
+        if step == text:
+            break
+        text = step
+    return text
+
+
+def safe_url(url: str, known: set[str] | frozenset[str] = frozenset(), allow: frozenset[str] = frozenset()) -> str:
+    """``url``, or only its scheme and host when its path, query or fragment carries a word of a known name or a
+    given-surname slug (``/erik-berg-utsedd-till-ny-cfo`` → ``https://branschnytt.example/``). ``allow`` vouches
+    for the company's own words, as in :func:`has_name`."""
+    if not url:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if contact.personal_profile(parts.hostname or "", parts.path):
+        # somebody's own page on a social platform (``linkedin.com/in/…``): only the host stays. A company's page there
+        # (``/company/…``) is left to the caller's rules, as before
+        return f"{parts.scheme}://{parts.netloc}/" if parts.scheme and parts.netloc else ""
+    where = _unquoted(f"{parts.path} {parts.query} {parts.fragment}")
+    tokens = [t for t in _URL_TOKEN.split(fold(_CAMEL.sub(" ", where))) if t]     # "/AndersKarlsson" reads as two words
+    if not any(t in known for t in tokens) and not _slug_names(tokens, allow) and not contact.in_address(clean(where)):
+        return url
+    return f"{parts.scheme}://{parts.netloc}/" if parts.scheme and parts.netloc else ""
+
+
+# ── Ruling 61: one person's own business ─────────────────────────────────────
+
+
+def looks_personal(name: str, domain: str = "") -> bool:
+    """Does a candidate's NAME or DOMAIN read as a person's (Ruling 61, the third test)? A given name beside a word
+    that could be a surname — "Karin Lindqvist Konsult", whatever the case, and even with a legal form after it:
+    the form in a name a search result gave is no evidence of one — or a domain of the form given-surname
+    (``karin-lindqvist.se``). A brand name ("Pipedrive", "Hallsta Verkstad") never does."""
+    text = clean(name or "")
+    toks = list(_WORD.finditer(text))
+    folded = [fold(m.group(0)) for m in toks]
+
+    def side_by_side(a: int, b: int) -> bool:
+        return all(_SPACE.fullmatch(text[toks[k].end():toks[k + 1].start()]) for k in range(a, b))
+
+    for i in range(len(toks) - 1):
+        j = i + 2 if toks[i + 1].group(0) in _PARTICLES and i + 2 < len(toks) else i + 1   # "Ebba von Sydow"
+        if _a_name(folded[i], folded[j], frozenset()) and side_by_side(i, j):
+            return True
+    label = (domain or "").casefold().removeprefix("www.").split(".")[0]
+    return _slug_names([t for t in _URL_TOKEN.split(fold(label)) if t], frozenset())
+
+
+# A legal form as a company prints it: "AB", "Oy", "GmbH", "A/S", "B.V.", "S.p.A.", "Ltd." — a short one in
+# capitals or dotted, so "as", "se" and "sa" in running text are not taken for one.
+_FORM_TOKEN = re.compile("[^\\W\\d_]+(?:[-'’./][^\\W\\d_]+)*\\.?")
+_FORM_KEYS = frozenset(f.replace("/", "") for f in _LEGAL_FORMS)
+_TITLE_FORMS = frozenset({"Oy", "Oyj", "ApS", "GmbH", "Ltd", "Inc", "Plc", "Corp", "Srl", "SpA", "Sarl", "Bv", "Nv"})
+# EU VAT numbers in their own formats, read with the gaps inside digit groups closed ("SE 556677-8899 01"). A
+# Swedish one is a Swedish number + "01", checked like one: a sole trader's is their personnummer + "01", and a
+# personnummer is a person.
+_DIGIT_GAP = re.compile(r"(?<=\d)[ .\-](?=\d)")
+_VAT = re.compile(r"\b(?:ATU\d{8}|BE ?[01]\d{9}|DE ?\d{9}|DK ?\d{8}|EE ?\d{9}|EL ?\d{9}|ES ?[A-Z0-9]\d{7}[A-Z0-9]|"
+                  r"FI ?\d{8}|FR ?[A-Z0-9]{2}\d{9}|GB ?\d{9}|IE ?\d{7}[A-Z]{1,2}|IT ?\d{11}|LT ?\d{9}(?:\d{3})?|"
+                  r"LU ?\d{8}|LV ?\d{11}|NL ?\d{9}B\d{2}|NO ?\d{9} ?MVA|PL ?\d{10}|PT ?\d{9}|SE ?(\d{10}) ?01)\b")
+# A company-register number with its label. Not the Swedish "org.nr" — find_orgnr checks that one, and a sole
+# trader's is their personnummer — and not a number a person has too (a Spanish NIF, a Polish NIP); the Norwegian
+# nine-digit org.nr is read apart.
+_REGISTER_NUMBER = re.compile(
+    r"(?:\bVAT\b(?:\s*(?:no|nr|number|reg(?:istration)?))?|\bmoms(?:reg(?:istrerings)?)?\.?\s*-?\s*(?:nr|nummer)|"
+    r"\bUSt-?Id(?:Nr)?|\bMVA\b|\bCVR\b|\bY-tunnus|\bFO-nummer|\bKvK\b|\bHR[AB]\b|\bHandelsregister\w*|"
+    r"\bcompany\s+(?:registration\s+)?(?:number|no)|\bregistered\s+(?:in\s+[A-Za-z ]{2,30}?\s+)?(?:company\s+)?"
+    r"(?:number|no)|\bSIRE[NT]\b|\bRCS\b|\bKRS\b|\bCIF\b)([^\d\n]{0,20})(\d[\d \-.]{3,16}\d)", re.I)
+_MARKER_SPAN = 40_000
+_NORWEGIAN_ORGNR = re.compile(r"\b(?:org\.?\s*nr|organisasjonsnummer)\b\.?[^\d\n]{0,12}(\d{3}\s?\d{3}\s?\d{3})(?!\d)",
+                              re.I)
+
+
+# The first words of the forms written in two or three words ("Ek. för.", "Sp. z o.o."): only these need the
+# words after them read.
+_PHRASE_FIRST = frozenset(phrase.split()[0] for phrase in _LEGAL_FORM_PHRASES)
+
+
+def _form_width(word: str, folded: str) -> int:
+    """Is ``word`` on its own a legal form as a company prints it (1), no form (0), or the first word of a form
+    written in more than one (-1: :func:`_phrase_width` reads the words after it)?"""
+    key = folded.replace(".", "").replace("/", "")
+    if key in _PHRASE_FIRST:
+        return -1
+    if key not in _FORM_KEYS or not word[0].isupper():
+        return 0
+    printed = len(key) >= 4 or word.isupper() or "." in word or "/" in word or word.rstrip(".") in _TITLE_FORMS
+    return 1 if printed else 0
+
+
+def _phrase_width(folded: list[str], j: int) -> int:
+    """How many words from ``j`` spell a form written in more than one ("Sp. z o.o." is three; 0: none)."""
+    phrase = " ".join(f.replace(".", "") for f in folded[j:j + 3])
+    if phrase in _LEGAL_FORM_PHRASES:
+        return 3
+    return 2 if " ".join(phrase.split()[:2]) in _LEGAL_FORM_PHRASES else 0
+
+
+def _name_words(name: str, domain: str) -> set[str]:
+    """The words a company's own pages would print its name with: the distinctive words of the candidate's name
+    and of its domain's label — not its legal form, not a business word."""
+    label = (domain or "").casefold().removeprefix("www.").split(".")[0]
+    words = {p for m in _WORD.finditer(clean(f"{name} {label.replace('-', ' ')}")) for p in _parts(fold(m.group(0)))}
+    return {w for w in words if len(w) >= 3 and w not in _FORM_KEYS and w not in _NOT_A_SURNAME}
+
+
+def _a_name_word(folded: str, words: set[str]) -> bool:
+    return any(p in words or (p.endswith("s") and p[:-1] in words) for p in _parts(folded.rstrip(".")))
+
+
+def _form_beside_the_name(text: str, words: set[str]) -> bool:
+    """"© 2026 Karin Lindqvist Konsult AB": a legal form printed right after the company's name — up to three words
+    of it, side by side — or right before it ("AB Volvo").
+
+    It runs on the event loop every scout shares, over text a stranger wrote: each distinct word is folded and
+    judged once, and a page that never prints a word of the name is not read for forms at all. A page of
+    "Oy Oy Oy …" cost 0.4 s of CPU word by word (P1 review 2, m-4); it now costs milliseconds."""
+    toks = list(_FORM_TOKEN.finditer(text))
+    raw = [t.group(0) for t in toks]
+    folds = {word: fold(word) for word in set(raw)}
+    folded = [folds[word] for word in raw]
+    name_word = {f: _a_name_word(f, words) for f in set(folded)}
+    named = [name_word[f] for f in folded]
+    if not any(named):
+        return False
+    widths = {word: _form_width(word, f) for word, f in folds.items()}
+
+    def side_by_side(k: int) -> bool:
+        return _SPACE.fullmatch(text[toks[k].end():toks[k + 1].start()]) is not None
+
+    def run_before(j: int) -> str:
+        """The up to three words printed side by side before ``j``."""
+        k = j
+        while k > 0 and j - (k - 1) <= 3 and side_by_side(k - 1):
+            k -= 1
+        return " ".join(raw[k:j])
+
+    for j, word in enumerate(raw):
+        width = widths[word]
+        if width < 0:
+            width = _phrase_width(folded, j)
+        if not width:
+            continue
+        if folded[j] == "se":
+            # "SE" is Sweden as much as Societas Europaea ("Karin Lindqvist SE", "Karin Lindqvist SE800101123401"): a form
+            # only after a name that is no person's, and never with a number fastened to it (a VAT number is read, and
+            # checked, as one: :func:`_vat_number`), and never before the name
+            if looks_personal(run_before(j)) or text[toks[j].end():toks[j].end() + 1].isdigit():
+                continue
+        k = j - 1
+        while k >= 0 and j - k <= 3 and side_by_side(k):
+            if named[k]:
+                return True
+            if not raw[k][0].isupper():
+                break
+            k -= 1
+        after = j + width
+        if folded[j] != "se" and after < len(raw) and side_by_side(after - 1) and named[after]:
+            return True
+    return False
+
+
+def _vat_number(text: str) -> bool:
+    return any(m.group(1) is None or valid_orgnr(m.group(1)) for m in _VAT.finditer(_DIGIT_GAP.sub("", text)))
+
+
+def _register_number(text: str) -> bool:
+    """A labelled register number of five digits or more — unless it is a Swedish one ("Momsreg.nr SE800101…01"),
+    which only :func:`_vat_number` may accept, because it checks it."""
+    return any(sum(c.isdigit() for c in m.group(2)) >= 5 and not m.group(1).rstrip(" :.-").upper().endswith("SE")
+               for m in _REGISTER_NUMBER.finditer(text))
+
+
+def legal_marker(text: str, name: str, domain: str = "") -> bool:
+    """Does this page of the company's OWN site state a registered company (Ruling 61, the second test)? A legal
+    form printed beside the company's name ("Karin Lindqvist Konsult AB" in the footer), a Swedish
+    organisationsnummer labelled as one and valid (``htmltext.find_orgnr``: a personnummer is refused), an EU VAT
+    number, or a company-register number with its label (VAT no, USt-IdNr, CVR, Y-tunnus, KvK, HRB, company
+    number, a Norwegian org.nr …). Read from the page's head and its footer only — where a company states who it
+    is, and an imprint is short — so a 2.5 MB page costs the event loop every scout shares milliseconds, not
+    seconds."""
+    text = text or ""
+    if len(text) > 2 * _MARKER_SPAN:
+        text = text[:_MARKER_SPAN] + "\n" + text[-_MARKER_SPAN:]
+    text = clean(text)
+    if not text:
+        return False
+    if find_orgnr(text) or _vat_number(text) or _register_number(text) or _NORWEGIAN_ORGNR.search(text):
+        return True
+    words = _name_words(name, domain)
+    return bool(words) and _form_beside_the_name(text, words)

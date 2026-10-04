@@ -1,0 +1,107 @@
+{
+ "_note": "What a lead and a result store of the extras (phiuto.extras: Lead.extra_facts, RunResult.market, RunResult.moderation), as the facade made them for test_extras.py's synthetic company (fiktivia.example) on 2026-10-01, lists trimmed. Company-level facts only; no person. The public tests plant names into copies of it.",
+ "extra_facts": {
+  "ats": {
+   "vendor": "greenhouse", "vendor_label": "Greenhouse", "board_url": "https://job-boards.greenhouse.io/fiktivia",
+   "postings_read": true, "n_open": 5, "n_open_at_least": false, "n_matching": 1, "n_matching_at_least": false,
+   "titles_withheld": 0,
+   "by_department": [{"department": "Data Science & Engineering", "n": 2, "newest": "2026-09-21"},
+                     {"department": "Product Engineering", "n": 1, "newest": "2026-09-03"}],
+   "locations": ["Stockholm, Sweden", "Göteborg", "Remote (Europe)"],
+   "matching": [{"title": "Senior Data Engineer", "department": "Data Science & Engineering", "date": "2026-09-21",
+                 "url": "https://job-boards.greenhouse.io/fiktivia/jobs/5001"}],
+   "newest": "2026-09-21", "fetched_at": "2026-10-01T06:52:25+00:00",
+   "basis": "Read from their public Greenhouse job board on 2026-10-01.", "only_linked": false
+  },
+  "sitefacts": {
+   "company_domain": "fiktivia.example", "pages_read": 3, "pages_ignored": 0,
+   "org": {"name": "Fiktivia Mjukvara", "legal_name": "Fiktivia Mjukvara AB", "url": "https://fiktivia.example/",
+           "same_as": [], "wikidata": null, "founding_date": "2014-03-01", "number_of_employees": null,
+           "country": "SE", "locality": "Göteborg", "vat_id": "", "lei_code": "", "duns": "", "iso6523": "",
+           "schema_types": ["Organization"], "source_url": "https://fiktivia.example/",
+           "fetched_at": "2026-09-29T08:00:00+00:00", "label": "site_says"},
+   "markets": [{"code": "NO", "bases": ["hreflang"],
+                "evidence": [{"url": "https://fiktivia.example/", "basis": "hreflang", "value": "nb-NO", "detail": "",
+                              "fetched_at": "2026-09-29T08:00:00+00:00"}]}],
+   "page_locales": [],
+   "languages": [{"code": "sv", "bases": ["hreflang", "html_lang"],
+                  "evidence": [{"url": "https://fiktivia.example/", "basis": "html_lang", "value": "sv", "detail": "",
+                                "fetched_at": "2026-09-29T08:00:00+00:00"}]}],
+   "currencies": [{"code": "SEK", "count": 2, "on_pricing_page": true, "bases": ["price_on_page"],
+                   "evidence": [{"url": "https://fiktivia.example/priser", "basis": "price_on_page", "value": "499 kr",
+                                 "detail": "kr read as SEK from the page language (sv)",
+                                 "fetched_at": "2026-09-29T08:00:00+00:00"}]}],
+   "motion": "mixed",
+   "motion_evidence": [{"kind": "self_serve", "phrase": "prova gratis", "lang": "sv", "url": "https://fiktivia.example/"},
+                       {"kind": "sales_led", "phrase": "boka demo", "lang": "sv", "url": "https://fiktivia.example/"}],
+   "has_public_pricing": true, "pricing_url": "https://fiktivia.example/priser", "pricing_page_read": true,
+   "pricing_evidence": [{"url": "https://fiktivia.example/priser", "basis": "pricing_page", "value": "499 kr",
+                         "detail": "", "fetched_at": "2026-09-29T08:00:00+00:00"}],
+   "basis": "Read from the company's own pages that Phiuto had already fetched. Identity fields are what the site says about itself (schema.org markup), not a register; the headcount is self-declared."
+  },
+  "dnsfacts": {
+   "domain": "fiktivia.example", "checked_at": "2026-10-01T06:52:25+00:00", "complete": true,
+   "email_provider": {"vendor": "Microsoft 365", "category": "email", "basis": "MX",
+                      "record_hint": "mail.protection.outlook.com", "mapping": "observed",
+                      "source_url": "https://dns.google/resolve?name=fiktivia.example&type=MX&edns_client_subnet=0.0.0.0/0"},
+   "vendors": [{"vendor": "Google Workspace", "category": "email", "basis": "SPF include",
+                "record_hint": "_spf.google.com", "mapping": "vendor-doc",
+                "source_url": "https://dns.google/resolve?name=fiktivia.example&type=TXT&edns_client_subnet=0.0.0.0/0"}],
+   "spf_truncated": false
+  },
+  "newsroom": {
+   "url": "https://fiktivia.example/nyheter/", "host": "own_site", "format": "rss", "items_read": 3,
+   "events_kept": 2, "latest": "2026-09-12", "checked_at": "2026-09-29T08:00:00+00:00",
+   "basis": "Read from the company's own newsroom feed"
+  },
+  "timeline": [
+   {"date": "2026-08-22", "page_class": "pricing:NO", "kind": "pricing", "market": "NO",
+    "label": "Norwegian pricing page", "url": "https://fiktivia.example/no/priser",
+    "page_url": "https://fiktivia.example/no/priser", "source": "sitemap",
+    "basis": "the site's own sitemap dates this page to 2026-08-22",
+    "detail": "a last-modified date from the site's own sitemap, not the day the page first appeared",
+    "is_new": false, "pages": 1, "age_days": 40, "observed_at": "2026-09-29T08:00:00+00:00"}
+  ],
+  "group": {
+   "source": "GLEIF", "licence": "CC0 1.0", "lei": "5493000SYNTHSISTRA52", "legal_name": "Fiktivia Mjukvara AB",
+   "lei_status": "ISSUED", "record_url": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHSISTRA52",
+   "group_key": "lei:5493000SYNTHPARENT89", "parent_known": true,
+   "parent": {"relation": "ultimate", "lei": "5493000SYNTHPARENT89", "name": "Fiktivia Holding S.A.", "country": "LU",
+              "lei_status": "ISSUED", "corroboration": "PARTIALLY_CORROBORATED",
+              "record_url": "https://api.gleif.org/api/v1/lei-records/5493000SYNTHPARENT89"},
+   "number_source": "register",
+   "basis": "GLEIF LEI records (CC0 1.0): the parent relationship as the company reported it to its LEI issuer, matched on its organisation number from the company register.",
+   "coverage": "LEI records cover mostly larger or finance-active companies; a company without one, or without a reported parent, may still belong to a group.",
+   "merged": 0
+  }
+ },
+ "market": {
+  "market_size": [
+   {"country": "SE", "nace": "62", "nace_label": "Computer programming, consultancy and related activities",
+    "size_band": "10-249 persons employed", "min_employees": 10, "max_employees": 249, "count": 1458,
+    "unit": "enterprises", "employees": 52110, "employee_flags": [], "year": 2024, "dataset": "sbs_sc_ovw",
+    "publisher": "Eurostat",
+    "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+    "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=SE&nace_r2=J62",
+    "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+    "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.", "updated": "2026-09-15",
+    "approximate": false,
+    "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+    "official": true, "bands": [{"code": "10-19", "lower": 10, "upper": 19, "count": 710, "employees": 9630}],
+    "flags": [], "enterprises": 1458, "establishments": null,
+    "text": "Sweden, NACE division 62 (Computer programming, consultancy and related activities), 10-249 persons employed: 1,458 enterprises (Eurostat, sbs_sc_ovw, 2024)."}
+  ],
+  "market_context": [
+   {"text": "In Sweden, 21.9% of enterprises with 10+ persons employed used business intelligence software in 2025 (Eurostat).",
+    "value": 21.95, "unit": "%", "dataset": "isoc_eb_iip", "year": 2025,
+    "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en",
+    "indicator": "bi_use", "country": "SE", "scope": "national; enterprises with 10+ persons employed",
+    "updated": "2026-02-27", "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+    "attribution": "Source: Eurostat, isoc_eb_iip.", "flags": []}
+  ],
+  "market_omitted": [], "market_context_for": ["SE"],
+  "market_scout": "In total, across every market and segment it searched, this scout examined 60 companies and qualified 14."
+ },
+ "moderation": {"model": "omni-moderation-latest", "complete": true, "checks": 2, "requests": 1, "checked": 40,
+                "flagged": 3, "unchecked": 0, "categories": ["harassment"], "reasons": {}}
+}

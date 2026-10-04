@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <title>Kahvila Kuvitelma – verkkokauppa</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "OnlineStore",
+    "name": "Kuvitelma",
+    "url": "https://kuvitelma.example/",
+    "address": {"@type": "PostalAddress", "addressLocality": "Tampere", "addressCountry": "Suomi"},
+    "vatID": "FI12345678",
+    "hasOfferCatalog": {
+      "@type": "OfferCatalog",
+      "itemListElement": [
+        {"@type": "Offer", "price": "29.90", "priceCurrency": "EUR", "itemOffered": {"@type": "Product", "name": "Kahvi 1 kg"}}
+      ]
+    }
+  }
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Tuoretta kahvia</h1>
+    <p>Kahvi 1 kg – 29,90 €</p>
+    <button class="add-to-cart">Osta nyt</button>
+  </main>
+</body>
+</html>

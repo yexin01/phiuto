@@ -1,0 +1,85 @@
+{
+ "meta": {
+  "goldenCopy": {
+   "publishDate": "2026-09-28T16:00:00Z"
+  },
+  "pagination": {
+   "currentPage": 1,
+   "perPage": 5,
+   "from": 1,
+   "to": 1,
+   "total": 1,
+   "lastPage": 1
+  }
+ },
+ "data": [
+  {
+   "type": "lei-records",
+   "id": "549300B46BT7OZSPE624",
+   "attributes": {
+    "lei": "549300B46BT7OZSPE624",
+    "entity": {
+     "legalName": {
+      "name": "ØRN SOFTWARE AS",
+      "language": "no"
+     },
+     "otherNames": [
+      {
+       "name": "DASH SOFTWARE AS",
+       "language": "no",
+       "type": "PREVIOUS_LEGAL_NAME"
+      },
+      {
+       "name": "VIEW SOFTWARE AS",
+       "language": "no",
+       "type": "PREVIOUS_LEGAL_NAME"
+      }
+     ],
+     "legalAddress": {
+      "language": "no",
+      "addressLines": [
+       "Bassengbakken 4"
+      ],
+      "mailRouting": null,
+      "city": "Trondheim",
+      "country": "NO"
+     },
+     "registeredAt": {
+      "id": "RA000472",
+      "other": null
+     },
+     "registeredAs": "979 443 471",
+     "jurisdiction": "NO",
+     "category": "GENERAL",
+     "subCategory": null,
+     "legalForm": {
+      "id": "YI42",
+      "other": null
+     },
+     "status": "ACTIVE"
+    },
+    "registration": {
+     "initialRegistrationDate": "2020-10-25T21:29:00Z",
+     "lastUpdateDate": "2024-03-28T19:06:00Z",
+     "status": "LAPSED",
+     "corroborationLevel": "FULLY_CORROBORATED"
+    }
+   },
+   "relationships": {
+    "direct-parent": {
+     "links": {
+      "reporting-exception": "https://api.gleif.org/api/v1/lei-records/549300B46BT7OZSPE624/direct-parent-reporting-exception"
+     }
+    },
+    "ultimate-parent": {
+     "links": {
+      "reporting-exception": "https://api.gleif.org/api/v1/lei-records/549300B46BT7OZSPE624/ultimate-parent-reporting-exception"
+     }
+    }
+   },
+   "links": {
+    "self": "https://api.gleif.org/api/v1/lei-records/549300B46BT7OZSPE624"
+   }
+  }
+ ]
+}

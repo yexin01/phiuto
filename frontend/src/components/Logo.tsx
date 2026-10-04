@@ -1,77 +1,18 @@
-import { ACCENT, INK } from "@/lib/tokens";
-
+import { INK } from "@/lib/tokens";
 import { PhiutoMark } from "./PhiutoMark";
 
-/**
- * The previous mark — a red counter square crossed by two ink strokes. Still
- * the one used on the accent poster band, where a solid red tile cannot sit.
- * Built from three positioned blocks (no SVG), exactly as the design
- * system defines it, so it scales with `size` and inherits nothing.
- */
-export function LogoMark({
-  size = 22,
-  ink = INK,
-  accent = ACCENT,
-}: {
-  size?: number;
-  ink?: string;
-  accent?: string;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        position: "relative",
-        display: "inline-block",
-        width: size,
-        height: size,
-        flex: "none",
-      }}
-    >
-      <span
-        style={{
-          position: "absolute",
-          left: "62%",
-          top: "34%",
-          width: "18%",
-          height: "18%",
-          background: accent,
-        }}
-      />
-      <span
-        style={{
-          position: "absolute",
-          left: "4%",
-          top: "6%",
-          width: "60%",
-          height: "8%",
-          background: ink,
-          transform: "rotate(28.6deg)",
-          transformOrigin: "left center",
-        }}
-      />
-      <span
-        style={{
-          position: "absolute",
-          left: "10%",
-          top: "92%",
-          width: "64%",
-          height: "10%",
-          background: ink,
-          transform: "rotate(-39.8deg)",
-          transformOrigin: "left center",
-        }}
-      />
-    </span>
-  );
-}
+/** The logo alone: the pixel glyph on its red tile. */
+export const LogoMark = PhiutoMark;
 
-/** Mark + wordmark, the lockup used in the nav, mobile menu and footer. */
+/**
+ * The lockup: the logo, then the name. The logo is fixed (see `PhiutoMark`);
+ * the name is set in Literata like every other claim on the page.
+ */
 export function Wordmark({
-  size = 42,
-  fontSize = 20,
-  color,
-  letterSpacing = "0.02em",
+  size = 34,
+  fontSize = 22,
+  color = INK,
+  letterSpacing = "-0.012em",
 }: {
   size?: number;
   fontSize?: number;
@@ -79,11 +20,21 @@ export function Wordmark({
   letterSpacing?: string;
 }) {
   return (
-    <>
-      <PhiutoMark size={size} />
-      <span style={{ fontSize, fontWeight: 800, letterSpacing, color }}>
-        PHIUTO
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 10, color }}>
+      {/* The faintest scatter ring is dropped below ~30px, as the mark's own note says. */}
+      <PhiutoMark size={size} far={size >= 30} />
+      <span
+        style={{
+          fontFamily: "var(--font-serif)",
+          fontSize,
+          fontWeight: 620,
+          letterSpacing,
+          lineHeight: 1,
+          transform: "translateY(1px)",
+        }}
+      >
+        Phiuto
       </span>
-    </>
+    </span>
   );
 }

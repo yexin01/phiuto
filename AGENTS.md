@@ -22,10 +22,17 @@ explicitly, or search with system `grep -r`, or miss it.
 ## 1. What this is
 
 A static marketing site in `frontend/` — Next.js App Router, TypeScript, fully prerendered. `/` is
-the pitch, `/product` is the detail. That is the entire product surface.
+the pitch, `/product` is the detail. **Those two are the entire public product surface.** One more
+route exists and is committed: `/internal/lead-engine-demo`, an internal preview of the lead
+engine. It is prerendered and **publicly reachable at its URL** — `robots.txt` allows it — and it
+is kept out of search results by a page-level `robots: {index:false, follow:false}`, out of the
+sitemap by being absent from `routes` in `frontend/src/lib/site.ts`, and out of the nav and the
+footer. Unlisted is not private: do not link it, do not cite it as a public page, and do not put
+anything on it that the site may not say.
 
-What it is **not** — and what you must not write code, docs or copy implying: no backend, no
-database, no auth, no API route, no i18n, no test suite, no form. The founder's LinkedIn
+What **the site** is not — and what you must not write site code, docs or copy implying: no backend, no
+database, no auth, no API route, no i18n, no test suite, no form. (`backend/` is a separate service
+with its own rules — section 7. Nothing in `frontend/` may call it.) The founder's LinkedIn
 (`LINKEDIN_URL` in `frontend/src/lib/site.ts`) is the only call to action; the site collects nothing
 from anyone, and publishes no first-party performance numbers — the header comment in
 `frontend/src/lib/content.ts` says why, and that rule still stands.
@@ -39,7 +46,9 @@ from anyone, and publishes no first-party performance numbers — the header com
    disagree, one of them is wrong; do not let both versions live.
 3. [`docs/SUPPLY-CHAIN.md`](docs/SUPPLY-CHAIN.md) — the guard's design, threat model and escape
    hatches. Read its "What it does NOT stop — residual risk" section before trusting any of it.
-4. `frontend/src/app/page.tsx` and `frontend/src/app/product/page.tsx` — the two pages themselves.
+4. `frontend/src/app/page.tsx` and `frontend/src/app/product/page.tsx` — the two public pages
+   themselves (`frontend/src/app/internal/lead-engine-demo/page.tsx` is the unlisted preview of
+   section 1; its header comment states how it stays unlisted).
 
 ## 3. Stop rules
 
@@ -151,7 +160,29 @@ prerender — verify the artifact, not the source. `tools/guard/verify-build-out
 
 ## 7. The backend
 
-`identity/12`–`14` are the backend plan and **it is not built**: no `backend/` service exists and
-nothing you write should assume one. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
+`identity/12`–`14` are the plan for the hosted backend; what exists in `backend/` is a deliberately
+reduced version of it — one process, SQLite, OpenAI — that runs in two modes. `PHIUTO_MODE=local`
+(the default) is the single-key demo on loopback of
+[`docs/adr/0009-local-single-key-demo-backend.md`](docs/adr/0009-local-single-key-demo-backend.md);
+`PHIUTO_MODE=hosted` serves external clients, each in its own workspace, on the client's own OpenAI
+key — [`docs/adr/0011-hosted-bring-your-own-key-product.md`](docs/adr/0011-hosted-bring-your-own-key-product.md)
+records every departure from `12`–`14` and why, and [`backend/DEPLOY.md`](backend/DEPLOY.md) is the
+operator's guide. Discovery sources are ADR-0010 and 0012. [`backend/README.md`](backend/README.md)
+is how to run it. **No external client may be served before the legitimate-interest assessment in
+`docs/legal/` has had professional review** (identity/08 E6). Its rules: `uv` only (`uv sync --no-build`, never pip); scraping is Scrapling with its evasion features **off by default** (`PHIUTO_STEALTH`) — do not flip that default, and note that `uv run scrapling install` pulls a Chromium binary from outside PyPI that no lockfile or guard covers; `backend/pyproject.toml` and `backend/uv.lock`
+are HARD STOP paths like their npm counterparts; `backend/var/` holds personal data once run live and is
+never committable; **unlike the site it has a test suite** — `cd backend && uv run pytest` must be green,
+and it needs neither a key nor the network, but **three of its tests do need that Chromium binary**:
+`test_an_empty_javascript_shell_is_rendered_in_real_chromium`,
+`test_a_rendered_page_cannot_make_the_browser_reach_a_private_address` and
+`test_a_service_worker_cannot_be_used_to_reach_a_private_address`, all in
+`backend/tests/test_scraping_live.py`. On a clone that has run `uv sync` but not
+`uv run scrapling install` those three **fail rather than error or skip**: the gateway catches the
+launch failure (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the
+honest-HTTP tier, so what breaks is the assertion about the rendered page, not the import. Nothing
+carries a skip guard, so the failure is loud. The other 11 tests in that file pass without Chromium,
+and so do all 6 in `backend/tests/test_crawl_live.py` — it imports only the local-HTTP-server helper
+from `test_scraping_live.py`, never the browser. (Measured 2026-09-23 with the Playwright browser
+path pointed at an empty directory.) The site must not assume or call it. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
 never cite it**; `identity/12`–`14` supersede it. Where a convention here will obviously need to
 extend to that service one day, say so in a line rather than designing for it now.

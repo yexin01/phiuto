@@ -1,0 +1,27 @@
+{
+  "is_operating_company": true,
+  "name": "Västerås Rådgivning AB",
+  "description": "Ger råd till industriföretag",
+  "description_quote": "Västerås Rådgivning AB ger råd till industriföretag i Västerås, Sverige.",
+  "sector": "Consulting",
+  "country": "Sweden",
+  "city": "Västerås",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "i Västerås, Sverige",
+      "source_url": "https://vasteras-radgivning.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "fail",
+      "reason": "A consultancy that Anna Svensson runs",
+      "quote": "Anna Svensson leder rådgivningen sedan 2015.",
+      "source_url": "https://vasteras-radgivning.example/"
+    }
+  ]
+}

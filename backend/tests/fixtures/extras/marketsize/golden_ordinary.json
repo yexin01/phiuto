@@ -1,0 +1,1568 @@
+{
+ "ai_cloud_finance_five": {
+  "facts": {
+   "market_context": [
+    {
+     "attribution": "Source: Eurostat, isoc_eb_ai.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=SE&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_ai",
+     "flags": [],
+     "indicator": "ai_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en",
+     "text": "In Sweden, 35.0% of enterprises with 10+ persons employed used at least one AI technology in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-06-15",
+     "value": 35.04,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_cicce_use.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_cicce_use?geo=SE&unit=PC_ENT&indic_is=E_CC&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_cicce_use",
+     "flags": [],
+     "indicator": "cloud_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_cicce_use/default/table?lang=en",
+     "text": "In Sweden, 72.0% of enterprises with 10+ persons employed bought cloud computing services in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 72.0,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, bd_size.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/bd_size?geo=SE&nace_r2=J62&sinceTimePeriod=<y>",
+     "dataset": "bd_size",
+     "flags": [],
+     "indicator": "birth_rate",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national, NACE Rev. 2 division 62; all enterprise sizes",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/bd_size/default/table?lang=en",
+     "text": "In Sweden, newly born enterprises were 9.8% of all active enterprises in NACE division 62 (Computer programming, consultancy and related activities) in 2024 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-09-11",
+     "value": 9.81,
+     "year": 2024
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_eb_ai.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=NO&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_ai",
+     "flags": [],
+     "indicator": "ai_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en",
+     "text": "In Norway, 35.0% of enterprises with 10+ persons employed used at least one AI technology in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-06-15",
+     "value": 35.04,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_cicce_use.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_cicce_use?geo=NO&unit=PC_ENT&indic_is=E_CC&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_cicce_use",
+     "flags": [],
+     "indicator": "cloud_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_cicce_use/default/table?lang=en",
+     "text": "In Norway, 72.0% of enterprises with 10+ persons employed bought cloud computing services in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 72.0,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, bd_size.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/bd_size?geo=NO&nace_r2=J62&sinceTimePeriod=<y>",
+     "dataset": "bd_size",
+     "flags": [],
+     "indicator": "birth_rate",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national, NACE Rev. 2 division 62; all enterprise sizes",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/bd_size/default/table?lang=en",
+     "text": "In Norway, newly born enterprises were 9.8% of all active enterprises in NACE division 62 (Computer programming, consultancy and related activities) in 2024 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-09-11",
+     "value": 9.81,
+     "year": 2024
+    }
+   ],
+   "market_context_for": [
+    "SE",
+    "NO"
+   ],
+   "market_omitted": [],
+   "market_size": [
+    {
+     "approximate": false,
+     "attribution": "Source: Statistics Sweden (SCB), table TAB5166; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "SGR3",
+       "count": 913,
+       "employees": null,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "SGR4",
+       "count": 702,
+       "employees": null,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "SGR5",
+       "count": 207,
+       "employees": null,
+       "lower": 50,
+       "upper": 99
+      },
+      {
+       "code": "SGR6",
+       "count": 128,
+       "employees": null,
+       "lower": 100,
+       "upper": 199
+      },
+      {
+       "code": "SGR7",
+       "count": 60,
+       "employees": null,
+       "lower": 200,
+       "upper": 499
+      },
+      {
+       "code": "SGR8",
+       "count": 24,
+       "employees": null,
+       "lower": 500,
+       "upper": null
+      }
+     ],
+     "count": 2034,
+     "country": "SE",
+     "data_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=top(3)&valueCodes[ContentsCode]=*&outputFormat=json-stat2",
+     "dataset": "TAB5166",
+     "employee_flags": [],
+     "employees": null,
+     "enterprises": 2034,
+     "establishments": null,
+     "flags": [],
+     "licence": "CC0 1.0 (Statistics Sweden open data)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": false,
+     "population": "Units registered for VAT, for preliminary tax or as an employer, counted in November; the 0-employee class includes sole traders. SCB's business-register counts, not designated official statistics.",
+     "publisher": "Statistics Sweden (SCB)",
+     "size_band": "10+ employees",
+     "source_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=2025&valueCodes[ContentsCode]=*&outputFormat=html",
+     "text": "Sweden, NACE division 62 (Computer programming, consultancy and related activities), 10+ employees: 2,034 enterprises (Statistics Sweden (SCB), TAB5166, 2025).",
+     "unit": "enterprises",
+     "updated": "2025-12-02",
+     "year": 2025
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Statistics Norway (SSB), table 07091; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "03",
+       "count": 588,
+       "employees": null,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "04",
+       "count": 427,
+       "employees": null,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "05",
+       "count": 130,
+       "employees": null,
+       "lower": 50,
+       "upper": 99
+      },
+      {
+       "code": "15",
+       "count": 71,
+       "employees": null,
+       "lower": 100,
+       "upper": 249
+      },
+      {
+       "code": "16",
+       "count": 31,
+       "employees": null,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1247,
+     "country": "NO",
+     "data_url": "https://data.ssb.no/api/pxwebapi/v2/tables/07091/data?lang=en&valueCodes[Region]=0&valueCodes[NACE2007]=62&valueCodes[AntAnsatte]=*&valueCodes[ContentsCode]=*&valueCodes[Tid]=top(3)&outputFormat=json-stat2",
+     "dataset": "07091",
+     "employee_flags": [],
+     "employees": null,
+     "enterprises": null,
+     "establishments": 1247,
+     "flags": [],
+     "licence": "CC BY 4.0 (Statistics Norway)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Establishments (local units), not enterprises, counted on 1 January; one company can have several.",
+     "publisher": "Statistics Norway (SSB)",
+     "size_band": "10+ employees",
+     "source_url": "https://www.ssb.no/en/statbank/table/07091",
+     "text": "Norway, NACE division 62 (Computer programming, consultancy and related activities), 10+ employees: 1,247 establishments (Statistics Norway (SSB), 07091, 2026).",
+     "unit": "establishments",
+     "updated": "2026-01-12",
+     "year": 2026
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "50-249",
+       "count": 272,
+       "employees": 27766,
+       "lower": 50,
+       "upper": 249
+      },
+      {
+       "code": "GE250",
+       "count": 84,
+       "employees": 77418,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1542,
+     "country": "DE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DE&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 129528,
+     "enterprises": 1542,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10+ persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "Germany, NACE division 62 (Computer programming, consultancy and related activities), 10+ persons employed: 1,542 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "50-249",
+       "count": 272,
+       "employees": 27766,
+       "lower": 50,
+       "upper": 249
+      },
+      {
+       "code": "GE250",
+       "count": 84,
+       "employees": 77418,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1542,
+     "country": "FR",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=FR&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 129528,
+     "enterprises": 1542,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10+ persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "France, NACE division 62 (Computer programming, consultancy and related activities), 10+ persons employed: 1,542 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "50-249",
+       "count": 272,
+       "employees": 27766,
+       "lower": 50,
+       "upper": 249
+      },
+      {
+       "code": "GE250",
+       "count": 84,
+       "employees": 77418,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1542,
+     "country": "IT",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=IT&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 129528,
+     "enterprises": 1542,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10+ persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "Italy, NACE division 62 (Computer programming, consultancy and related activities), 10+ persons employed: 1,542 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    }
+   ]
+  },
+  "requests": 11,
+  "rows": [
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "bd_size",
+     "indicator": "birth_rate",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "bd_size geo=NO nace_r2=J62",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat bd_size",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/bd_size/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "bd_size",
+     "indicator": "birth_rate",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "bd_size geo=SE nace_r2=J62",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat bd_size",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/bd_size/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_cicce_use",
+     "indicator": "cloud_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_cicce_use geo=NO E_CC GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_cicce_use",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_cicce_use/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_cicce_use",
+     "indicator": "cloud_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_cicce_use geo=SE E_CC GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_cicce_use",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_cicce_use/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_ai",
+     "indicator": "ai_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=NO E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_ai",
+     "indicator": "ai_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=SE E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DE nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=FR nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=IT nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 3,
+     "dataset": "isoc_eb_ai"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=NO E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=NO&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 3,
+     "dataset": "isoc_eb_ai"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=SE E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=SE&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "bd_size"
+    },
+    "outcome": "ok",
+    "query": "bd_size geo=NO nace_r2=J62",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat bd_size",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/bd_size?geo=NO&nace_r2=J62&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "bd_size"
+    },
+    "outcome": "ok",
+    "query": "bd_size geo=SE nace_r2=J62",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat bd_size",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/bd_size?geo=SE&nace_r2=J62&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "isoc_cicce_use"
+    },
+    "outcome": "ok",
+    "query": "isoc_cicce_use geo=NO E_CC GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_cicce_use",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_cicce_use?geo=NO&unit=PC_ENT&indic_is=E_CC&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "isoc_cicce_use"
+    },
+    "outcome": "ok",
+    "query": "isoc_cicce_use geo=SE E_CC GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_cicce_use",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_cicce_use?geo=SE&unit=PC_ENT&indic_is=E_CC&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DE nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DE&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=FR nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=FR&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=IT nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=IT&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "scb",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "TAB5166",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "TAB5166 SNI2007=62 all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Sweden (SCB) TAB5166",
+    "url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=2025&valueCodes[ContentsCode]=*&outputFormat=html"
+   },
+   {
+    "engine": "scb",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 27,
+     "dataset": "TAB5166"
+    },
+    "outcome": "ok",
+    "query": "TAB5166 SNI2007=62 all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Sweden (SCB) TAB5166",
+    "url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=top(3)&valueCodes[ContentsCode]=*&outputFormat=json-stat2"
+   },
+   {
+    "engine": "ssb",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "07091",
+     "year": 2026
+    },
+    "outcome": "ok",
+    "query": "07091 NACE2007=62 whole country, all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Norway (SSB) 07091",
+    "url": "https://www.ssb.no/en/statbank/table/07091"
+   },
+   {
+    "engine": "ssb",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 27,
+     "dataset": "07091"
+    },
+    "outcome": "ok",
+    "query": "07091 NACE2007=62 whole country, all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Norway (SSB) 07091",
+    "url": "https://data.ssb.no/api/pxwebapi/v2/tables/07091/data?lang=en&valueCodes[Region]=0&valueCodes[NACE2007]=62&valueCodes[AntAnsatte]=*&valueCodes[ContentsCode]=*&valueCodes[Tid]=top(3)&outputFormat=json-stat2"
+   }
+  ]
+ },
+ "band_10_49_dk_fi": {
+  "facts": {
+   "market_context": [
+    {
+     "attribution": "Source: Eurostat, isoc_eb_ai.",
+     "country": "DK",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=DK&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_ai",
+     "flags": [],
+     "indicator": "ai_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en",
+     "text": "In Denmark, 35.0% of enterprises with 10+ persons employed used at least one AI technology in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-06-15",
+     "value": 35.04,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_eb_ai.",
+     "country": "FI",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=FI&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_ai",
+     "flags": [],
+     "indicator": "ai_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en",
+     "text": "In Finland, 35.0% of enterprises with 10+ persons employed used at least one AI technology in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-06-15",
+     "value": 35.04,
+     "year": 2025
+    }
+   ],
+   "market_context_for": [
+    "DK",
+    "FI"
+   ],
+   "market_omitted": [
+    "GB"
+   ],
+   "market_size": [
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      }
+     ],
+     "count": 1186,
+     "country": "DK",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DK&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 24344,
+     "enterprises": 1186,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": 49,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10-49 persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "Denmark, NACE division 62 (Computer programming, consultancy and related activities), 10-49 persons employed: 1,186 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      }
+     ],
+     "count": 1186,
+     "country": "FI",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=FI&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 24344,
+     "enterprises": 1186,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": 49,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10-49 persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "Finland, NACE division 62 (Computer programming, consultancy and related activities), 10-49 persons employed: 1,186 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    }
+   ]
+  },
+  "requests": 4,
+  "rows": [
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_ai",
+     "indicator": "ai_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=DK E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_ai",
+     "indicator": "ai_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=FI E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_ai/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DK nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=FI nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 3,
+     "dataset": "isoc_eb_ai"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=DK E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=DK&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 3,
+     "dataset": "isoc_eb_ai"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_ai geo=FI E_AI_TANY GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_ai",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_ai?geo=FI&unit=PC_ENT&indic_is=E_AI_TANY&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DK nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DK&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=FI nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=FI&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   }
+  ]
+ },
+ "crm_hr_se_no_de": {
+  "facts": {
+   "market_context": [
+    {
+     "attribution": "Source: Eurostat, isoc_eb_iip.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=SE&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_iip",
+     "flags": [],
+     "indicator": "crm_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en",
+     "text": "In Sweden, 33.9% of enterprises with 10+ persons employed used CRM software in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 33.89,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_eb_iip.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=SE&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_iip",
+     "flags": [
+      "b"
+     ],
+     "indicator": "business_software_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en",
+     "text": "In Sweden, 45.1% of enterprises with 10+ persons employed used ERP, CRM or business intelligence software in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 45.11,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, jvs_a_rate_r2.",
+     "country": "SE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/jvs_a_rate_r2?geo=SE&nace_r2=J&sinceTimePeriod=<y>",
+     "dataset": "jvs_a_rate_r2",
+     "flags": [],
+     "indicator": "vacancy_rate",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national, NACE Rev. 2 section J; all enterprise sizes",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/jvs_a_rate_r2/default/table?lang=en",
+     "text": "In Sweden, the job vacancy rate in NACE section J (Information and communication) was 3.7% in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-03-20",
+     "value": 3.7,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_eb_iip.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=NO&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_iip",
+     "flags": [],
+     "indicator": "crm_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en",
+     "text": "In Norway, 33.9% of enterprises with 10+ persons employed used CRM software in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 33.89,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, isoc_eb_iip.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=NO&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>",
+     "dataset": "isoc_eb_iip",
+     "flags": [
+      "b"
+     ],
+     "indicator": "business_software_use",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national; enterprises with 10+ persons employed in NACE Rev. 2 sections C to N except K, and group 95.1: not agriculture, mining, finance, public administration, education, health, arts or other services",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en",
+     "text": "In Norway, 45.1% of enterprises with 10+ persons employed used ERP, CRM or business intelligence software in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-02-27",
+     "value": 45.11,
+     "year": 2025
+    },
+    {
+     "attribution": "Source: Eurostat, jvs_a_rate_r2.",
+     "country": "NO",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/jvs_a_rate_r2?geo=NO&nace_r2=J&sinceTimePeriod=<y>",
+     "dataset": "jvs_a_rate_r2",
+     "flags": [],
+     "indicator": "vacancy_rate",
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "scope": "national, NACE Rev. 2 section J; all enterprise sizes",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/jvs_a_rate_r2/default/table?lang=en",
+     "text": "In Norway, the job vacancy rate in NACE section J (Information and communication) was 3.7% in 2025 (Eurostat).",
+     "unit": "%",
+     "updated": "2026-03-20",
+     "value": 3.7,
+     "year": 2025
+    }
+   ],
+   "market_context_for": [
+    "SE",
+    "NO"
+   ],
+   "market_omitted": [],
+   "market_size": [
+    {
+     "approximate": false,
+     "attribution": "Source: Statistics Sweden (SCB), table TAB5166; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "SGR3",
+       "count": 913,
+       "employees": null,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "SGR4",
+       "count": 702,
+       "employees": null,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "SGR5",
+       "count": 207,
+       "employees": null,
+       "lower": 50,
+       "upper": 99
+      },
+      {
+       "code": "SGR6",
+       "count": 128,
+       "employees": null,
+       "lower": 100,
+       "upper": 199
+      },
+      {
+       "code": "SGR7",
+       "count": 60,
+       "employees": null,
+       "lower": 200,
+       "upper": 499
+      },
+      {
+       "code": "SGR8",
+       "count": 24,
+       "employees": null,
+       "lower": 500,
+       "upper": null
+      }
+     ],
+     "count": 2034,
+     "country": "SE",
+     "data_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=top(3)&valueCodes[ContentsCode]=*&outputFormat=json-stat2",
+     "dataset": "TAB5166",
+     "employee_flags": [],
+     "employees": null,
+     "enterprises": 2034,
+     "establishments": null,
+     "flags": [],
+     "licence": "CC0 1.0 (Statistics Sweden open data)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": false,
+     "population": "Units registered for VAT, for preliminary tax or as an employer, counted in November; the 0-employee class includes sole traders. SCB's business-register counts, not designated official statistics.",
+     "publisher": "Statistics Sweden (SCB)",
+     "size_band": "10+ employees",
+     "source_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=2025&valueCodes[ContentsCode]=*&outputFormat=html",
+     "text": "Sweden, NACE division 62 (Computer programming, consultancy and related activities), 10+ employees: 2,034 enterprises (Statistics Sweden (SCB), TAB5166, 2025).",
+     "unit": "enterprises",
+     "updated": "2025-12-02",
+     "year": 2025
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Statistics Norway (SSB), table 07091; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "03",
+       "count": 588,
+       "employees": null,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "04",
+       "count": 427,
+       "employees": null,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "05",
+       "count": 130,
+       "employees": null,
+       "lower": 50,
+       "upper": 99
+      },
+      {
+       "code": "15",
+       "count": 71,
+       "employees": null,
+       "lower": 100,
+       "upper": 249
+      },
+      {
+       "code": "16",
+       "count": 31,
+       "employees": null,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1247,
+     "country": "NO",
+     "data_url": "https://data.ssb.no/api/pxwebapi/v2/tables/07091/data?lang=en&valueCodes[Region]=0&valueCodes[NACE2007]=62&valueCodes[AntAnsatte]=*&valueCodes[ContentsCode]=*&valueCodes[Tid]=top(3)&outputFormat=json-stat2",
+     "dataset": "07091",
+     "employee_flags": [],
+     "employees": null,
+     "enterprises": null,
+     "establishments": 1247,
+     "flags": [],
+     "licence": "CC BY 4.0 (Statistics Norway)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Establishments (local units), not enterprises, counted on 1 January; one company can have several.",
+     "publisher": "Statistics Norway (SSB)",
+     "size_band": "10+ employees",
+     "source_url": "https://www.ssb.no/en/statbank/table/07091",
+     "text": "Norway, NACE division 62 (Computer programming, consultancy and related activities), 10+ employees: 1,247 establishments (Statistics Norway (SSB), 07091, 2026).",
+     "unit": "establishments",
+     "updated": "2026-01-12",
+     "year": 2026
+    },
+    {
+     "approximate": false,
+     "attribution": "Source: Eurostat, sbs_sc_ovw; size classes added up by Phiuto.",
+     "bands": [
+      {
+       "code": "10-19",
+       "count": 710,
+       "employees": 9630,
+       "lower": 10,
+       "upper": 19
+      },
+      {
+       "code": "20-49",
+       "count": 476,
+       "employees": 14714,
+       "lower": 20,
+       "upper": 49
+      },
+      {
+       "code": "50-249",
+       "count": 272,
+       "employees": 27766,
+       "lower": 50,
+       "upper": 249
+      },
+      {
+       "code": "GE250",
+       "count": 84,
+       "employees": 77418,
+       "lower": 250,
+       "upper": null
+      }
+     ],
+     "count": 1542,
+     "country": "DE",
+     "data_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DE&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>",
+     "dataset": "sbs_sc_ovw",
+     "employee_flags": [],
+     "employees": 129528,
+     "enterprises": 1542,
+     "establishments": null,
+     "flags": [],
+     "licence": "Eurostat: reuse permitted with the source acknowledged (Commission Decision 2011/833/EU)",
+     "max_employees": null,
+     "min_employees": 10,
+     "nace": "62",
+     "nace_label": "Computer programming, consultancy and related activities",
+     "official": true,
+     "population": "Enterprises in Eurostat's structural business statistics, sized by persons employed (employees and working owners).",
+     "publisher": "Eurostat",
+     "size_band": "10+ persons employed",
+     "source_url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en",
+     "text": "Germany, NACE division 62 (Computer programming, consultancy and related activities), 10+ persons employed: 1,542 enterprises (Eurostat, sbs_sc_ovw, 2024).",
+     "unit": "enterprises",
+     "updated": "2026-09-15",
+     "year": 2024
+    }
+   ]
+  },
+  "requests": 7,
+  "rows": [
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_iip",
+     "indicator": "business_software_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=NO GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_iip",
+     "indicator": "business_software_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=SE GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_iip",
+     "indicator": "crm_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=NO GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "isoc_eb_iip",
+     "indicator": "crm_use",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=SE GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/isoc_eb_iip/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "jvs_a_rate_r2",
+     "indicator": "vacancy_rate",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "jvs_a_rate_r2 geo=NO nace_r2=J",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat jvs_a_rate_r2",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/jvs_a_rate_r2/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "jvs_a_rate_r2",
+     "indicator": "vacancy_rate",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "jvs_a_rate_r2 geo=SE nace_r2=J",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat jvs_a_rate_r2",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/jvs_a_rate_r2/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "sbs_sc_ovw",
+     "year": 2024
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DE nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/databrowser/view/sbs_sc_ovw/default/table?lang=en"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "isoc_eb_iip"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=NO GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=NO&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "isoc_eb_iip"
+    },
+    "outcome": "ok",
+    "query": "isoc_eb_iip geo=SE GE10",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat isoc_eb_iip",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/isoc_eb_iip?geo=SE&unit=PC_ENT&size_emp=GE10&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "jvs_a_rate_r2"
+    },
+    "outcome": "ok",
+    "query": "jvs_a_rate_r2 geo=NO nace_r2=J",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat jvs_a_rate_r2",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/jvs_a_rate_r2?geo=NO&nace_r2=J&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 4,
+     "dataset": "jvs_a_rate_r2"
+    },
+    "outcome": "ok",
+    "query": "jvs_a_rate_r2 geo=SE nace_r2=J",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat jvs_a_rate_r2",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/jvs_a_rate_r2?geo=SE&nace_r2=J&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "eurostat",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 56,
+     "dataset": "sbs_sc_ovw"
+    },
+    "outcome": "ok",
+    "query": "sbs_sc_ovw geo=DE nace_r2=J62 ENT_NR EMP_NR",
+    "snippet": "",
+    "tier": "free",
+    "title": "Eurostat sbs_sc_ovw",
+    "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/sbs_sc_ovw?geo=DE&nace_r2=J62&indic_sbs=ENT_NR&indic_sbs=EMP_NR&sinceTimePeriod=<y>"
+   },
+   {
+    "engine": "scb",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "TAB5166",
+     "year": 2025
+    },
+    "outcome": "ok",
+    "query": "TAB5166 SNI2007=62 all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Sweden (SCB) TAB5166",
+    "url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=2025&valueCodes[ContentsCode]=*&outputFormat=html"
+   },
+   {
+    "engine": "scb",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 27,
+     "dataset": "TAB5166"
+    },
+    "outcome": "ok",
+    "query": "TAB5166 SNI2007=62 all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Sweden (SCB) TAB5166",
+    "url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB5166/data?lang=en&valueCodes[SNI2007]=62&valueCodes[Storleksklass]=*&valueCodes[Tid]=top(3)&valueCodes[ContentsCode]=*&outputFormat=json-stat2"
+   },
+   {
+    "engine": "ssb",
+    "kind": "hit",
+    "lane": "registers",
+    "meta": {
+     "dataset": "07091",
+     "year": 2026
+    },
+    "outcome": "ok",
+    "query": "07091 NACE2007=62 whole country, all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Norway (SSB) 07091",
+    "url": "https://www.ssb.no/en/statbank/table/07091"
+   },
+   {
+    "engine": "ssb",
+    "kind": "query",
+    "lane": "registers",
+    "meta": {
+     "cells": 27,
+     "dataset": "07091"
+    },
+    "outcome": "ok",
+    "query": "07091 NACE2007=62 whole country, all size classes, latest 3 years",
+    "snippet": "",
+    "tier": "free",
+    "title": "Statistics Norway (SSB) 07091",
+    "url": "https://data.ssb.no/api/pxwebapi/v2/tables/07091/data?lang=en&valueCodes[Region]=0&valueCodes[NACE2007]=62&valueCodes[AntAnsatte]=*&valueCodes[ContentsCode]=*&valueCodes[Tid]=top(3)&outputFormat=json-stat2"
+   }
+  ]
+ }
+}

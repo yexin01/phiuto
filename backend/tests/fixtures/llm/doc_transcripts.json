@@ -1,0 +1,36 @@
+{
+  "nordlys-one-pager.pdf": {
+    "pages": [
+      {
+        "number": 1,
+        "text": "Nordlys one-pager (synthetic test data)\n\nNordlys is CSRD reporting software for mid-sized manufacturers.\nWe sell to manufacturers in Sweden and Norway that run their own production sites.\nThe buyer is usually the head of sustainability, with the CFO as the second reader.\nCustomers: Bergslagen Stål AB and Västkust Pump AB.\nWe do not sell to consultancies."
+      }
+    ],
+    "complete": true,
+    "note": ""
+  },
+  "nordlys-battle-card.pdf": {
+    "pages": [
+      {
+        "number": 1,
+        "text": "Nordlys battle card (synthetic test data)\n\nReportly: a spreadsheet layer on top of the customer's own files."
+      },
+      {
+        "number": 2,
+        "text": "Our angle: Nordlys connects directly to plant data, so the report does not depend on who maintains the spreadsheet.\nDo not claim anything about Reportly's customers or their audits."
+      }
+    ],
+    "complete": true,
+    "note": ""
+  },
+  "*": {
+    "pages": [
+      {
+        "number": 1,
+        "text": "Synthetic transcript (offline fixture). This file was not read by a model: offline mode answers every PDF that has no fixture of its own with this text."
+      }
+    ],
+    "complete": true,
+    "note": ""
+  }
+}

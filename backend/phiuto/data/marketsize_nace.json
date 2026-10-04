@@ -1,0 +1,570 @@
+{
+ "about": "NACE Rev. 2 divisions for backend/phiuto/marketsize.py. 'label' is the English division title. For the 80 divisions marked eurostat_sbs=true it is Eurostat's own label in sbs_sc_ovw, checked against the live answer of 2026-09-29 (fixture tests/fixtures/extras/marketsize/eurostat_sbs_sc_ovw_de_labels.json; Source: Eurostat, reuse with acknowledgement), and eurostat_sbs=true also means Eurostat publishes the division in its size-class SBS; the other nine labels and the section titles A, O, S, T and U are Phiuto's transcription of the NACE Rev. 2 titles. 'rev21' is Phiuto's OWN reading of how each division changed between NACE Rev. 2 (what the statistics use) and NACE Rev. 2.1 (what the registers use since 2025): 'same' = scope essentially unchanged (a count is shown), 'approx' = some classes moved in or out (a count is shown and marked approximate), 'split' = a material part moved across divisions, or the division no longer exists in Rev. 2.1 (no count is shown). It was NOT checked against Eurostat's official NACE Rev. 2 - Rev. 2.1 correspondence table, which was not downloaded; correct this table from that correspondence before relying on 'same'.",
+ "version": "2026-09-29",
+ "sections": {
+  "A": "Agriculture, forestry and fishing",
+  "B": "Mining and quarrying",
+  "C": "Manufacturing",
+  "D": "Electricity, gas, steam and air conditioning supply",
+  "E": "Water supply; sewerage, waste management and remediation activities",
+  "F": "Construction",
+  "G": "Wholesale and retail trade; repair of motor vehicles and motorcycles",
+  "H": "Transportation and storage",
+  "I": "Accommodation and food service activities",
+  "J": "Information and communication",
+  "K": "Financial and insurance activities",
+  "L": "Real estate activities",
+  "M": "Professional, scientific and technical activities",
+  "N": "Administrative and support service activities",
+  "O": "Public administration and defence; compulsory social security",
+  "P": "Education",
+  "Q": "Human health and social work activities",
+  "R": "Arts, entertainment and recreation",
+  "S": "Other service activities",
+  "T": "Activities of households as employers; undifferentiated goods- and services-producing activities of households for own use",
+  "U": "Activities of extraterritorial organisations and bodies"
+ },
+ "divisions": {
+  "01": {
+   "section": "A",
+   "label": "Crop and animal production, hunting and related service activities",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "02": {
+   "section": "A",
+   "label": "Forestry and logging",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "03": {
+   "section": "A",
+   "label": "Fishing and aquaculture",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "05": {
+   "section": "B",
+   "label": "Mining of coal and lignite",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "06": {
+   "section": "B",
+   "label": "Extraction of crude petroleum and natural gas",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "07": {
+   "section": "B",
+   "label": "Mining of metal ores",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "08": {
+   "section": "B",
+   "label": "Other mining and quarrying",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "09": {
+   "section": "B",
+   "label": "Mining support service activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "10": {
+   "section": "C",
+   "label": "Manufacture of food products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "11": {
+   "section": "C",
+   "label": "Manufacture of beverages",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "12": {
+   "section": "C",
+   "label": "Manufacture of tobacco products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "13": {
+   "section": "C",
+   "label": "Manufacture of textiles",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "14": {
+   "section": "C",
+   "label": "Manufacture of wearing apparel",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "15": {
+   "section": "C",
+   "label": "Manufacture of leather and related products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "16": {
+   "section": "C",
+   "label": "Manufacture of wood and of products of wood and cork, except furniture; manufacture of articles of straw and plaiting materials",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "17": {
+   "section": "C",
+   "label": "Manufacture of paper and paper products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "18": {
+   "section": "C",
+   "label": "Printing and reproduction of recorded media",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "19": {
+   "section": "C",
+   "label": "Manufacture of coke and refined petroleum products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "20": {
+   "section": "C",
+   "label": "Manufacture of chemicals and chemical products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "21": {
+   "section": "C",
+   "label": "Manufacture of basic pharmaceutical products and pharmaceutical preparations",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "22": {
+   "section": "C",
+   "label": "Manufacture of rubber and plastic products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "23": {
+   "section": "C",
+   "label": "Manufacture of other non-metallic mineral products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "24": {
+   "section": "C",
+   "label": "Manufacture of basic metals",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "25": {
+   "section": "C",
+   "label": "Manufacture of fabricated metal products, except machinery and equipment",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "26": {
+   "section": "C",
+   "label": "Manufacture of computer, electronic and optical products",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "27": {
+   "section": "C",
+   "label": "Manufacture of electrical equipment",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "28": {
+   "section": "C",
+   "label": "Manufacture of machinery and equipment n.e.c.",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "29": {
+   "section": "C",
+   "label": "Manufacture of motor vehicles, trailers and semi-trailers",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "30": {
+   "section": "C",
+   "label": "Manufacture of other transport equipment",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "31": {
+   "section": "C",
+   "label": "Manufacture of furniture",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "32": {
+   "section": "C",
+   "label": "Other manufacturing",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "33": {
+   "section": "C",
+   "label": "Repair and installation of machinery and equipment",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "35": {
+   "section": "D",
+   "label": "Electricity, gas, steam and air conditioning supply",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "36": {
+   "section": "E",
+   "label": "Water collection, treatment and supply",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "37": {
+   "section": "E",
+   "label": "Sewerage",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "38": {
+   "section": "E",
+   "label": "Waste collection, treatment and disposal activities; materials recovery",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "39": {
+   "section": "E",
+   "label": "Remediation activities and other waste management services",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "41": {
+   "section": "F",
+   "label": "Construction of buildings",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 moves the development of building projects (NACE Rev. 2 group 41.1) towards real estate."
+  },
+  "42": {
+   "section": "F",
+   "label": "Civil engineering",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "43": {
+   "section": "F",
+   "label": "Specialised construction activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "45": {
+   "section": "G",
+   "label": "Wholesale and retail trade and repair of motor vehicles and motorcycles",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 has no division 45: motor-vehicle wholesale and retail move into divisions 46 and 47, and motor-vehicle repair moves to division 95."
+  },
+  "46": {
+   "section": "G",
+   "label": "Wholesale trade, except of motor vehicles and motorcycles",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 moves motor-vehicle wholesale into this division (from 45) and restructures intermediation."
+  },
+  "47": {
+   "section": "G",
+   "label": "Retail trade, except of motor vehicles and motorcycles",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 moves motor-vehicle retail into this division (from 45) and adds intermediation for retail sale."
+  },
+  "49": {
+   "section": "H",
+   "label": "Land transport and transport via pipelines",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "50": {
+   "section": "H",
+   "label": "Water transport",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "51": {
+   "section": "H",
+   "label": "Air transport",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "52": {
+   "section": "H",
+   "label": "Warehousing and support activities for transportation",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "53": {
+   "section": "H",
+   "label": "Postal and courier activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "55": {
+   "section": "I",
+   "label": "Accommodation",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 adds intermediation service activities for accommodation."
+  },
+  "56": {
+   "section": "I",
+   "label": "Food and beverage service activities",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 restructures the division and adds intermediation service activities for food and beverage services."
+  },
+  "58": {
+   "section": "J",
+   "label": "Publishing activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "59": {
+   "section": "J",
+   "label": "Motion picture, video and television programme production, sound recording and music publishing activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "60": {
+   "section": "J",
+   "label": "Programming and broadcasting activities",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 adds news agencies and other content distribution (formerly in division 63) to this division."
+  },
+  "61": {
+   "section": "J",
+   "label": "Telecommunications",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "62": {
+   "section": "J",
+   "label": "Computer programming, consultancy and related activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "63": {
+   "section": "J",
+   "label": "Information service activities",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 moves news agencies and content portals out of this division (to division 60) and redefines it around computing infrastructure, data processing and hosting."
+  },
+  "64": {
+   "section": "K",
+   "label": "Financial service activities, except insurance and pension funding",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "65": {
+   "section": "K",
+   "label": "Insurance, reinsurance and pension funding, except compulsory social security",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "66": {
+   "section": "K",
+   "label": "Activities auxiliary to financial services and insurance activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "68": {
+   "section": "L",
+   "label": "Real estate activities",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 receives the development of building projects from division 41 and adds intermediation classes."
+  },
+  "69": {
+   "section": "M",
+   "label": "Legal and accounting activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "70": {
+   "section": "M",
+   "label": "Activities of head offices; management consultancy activities",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 moves public relations and communication (NACE Rev. 2 class 70.21) out of this division, to division 73."
+  },
+  "71": {
+   "section": "M",
+   "label": "Architectural and engineering activities; technical testing and analysis",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "72": {
+   "section": "M",
+   "label": "Scientific research and development",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "73": {
+   "section": "M",
+   "label": "Advertising and market research",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 adds public relations and communication (NACE Rev. 2 class 70.21) to this division."
+  },
+  "74": {
+   "section": "M",
+   "label": "Other professional, scientific and technical activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "75": {
+   "section": "M",
+   "label": "Veterinary activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "77": {
+   "section": "N",
+   "label": "Rental and leasing activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "78": {
+   "section": "N",
+   "label": "Employment activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "79": {
+   "section": "N",
+   "label": "Travel agency, tour operator and other reservation service and related activities",
+   "eurostat_sbs": true,
+   "rev21": "approx",
+   "rev21_note": "NACE Rev. 2.1 moves some reservation and intermediation services between this division and the new intermediation classes."
+  },
+  "80": {
+   "section": "N",
+   "label": "Security and investigation activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "81": {
+   "section": "N",
+   "label": "Services to buildings and landscape activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "82": {
+   "section": "N",
+   "label": "Office administrative, office support and other business support activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "84": {
+   "section": "O",
+   "label": "Public administration and defence; compulsory social security",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "85": {
+   "section": "P",
+   "label": "Education",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "86": {
+   "section": "Q",
+   "label": "Human health activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "87": {
+   "section": "Q",
+   "label": "Residential care activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "88": {
+   "section": "Q",
+   "label": "Social work activities without accommodation",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "90": {
+   "section": "R",
+   "label": "Creative, arts and entertainment activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "91": {
+   "section": "R",
+   "label": "Libraries, archives, museums and other cultural activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "92": {
+   "section": "R",
+   "label": "Gambling and betting activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "93": {
+   "section": "R",
+   "label": "Sports activities and amusement and recreation activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "94": {
+   "section": "S",
+   "label": "Activities of membership organisations",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "95": {
+   "section": "S",
+   "label": "Repair of computers and personal and household goods",
+   "eurostat_sbs": true,
+   "rev21": "split",
+   "rev21_note": "NACE Rev. 2.1 adds the repair of motor vehicles and motorcycles (NACE Rev. 2 class 45.20) to this division."
+  },
+  "96": {
+   "section": "S",
+   "label": "Other personal service activities",
+   "eurostat_sbs": true,
+   "rev21": "same"
+  },
+  "97": {
+   "section": "T",
+   "label": "Activities of households as employers of domestic personnel",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "98": {
+   "section": "T",
+   "label": "Undifferentiated goods- and services-producing activities of private households for own use",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  },
+  "99": {
+   "section": "U",
+   "label": "Activities of extraterritorial organisations and bodies",
+   "eurostat_sbs": false,
+   "rev21": "same"
+  }
+ }
+}

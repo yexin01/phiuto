@@ -1,0 +1,326 @@
+"""The owner's runs and playbook (spec §8): ``/api/runs*`` — list, start, read, the event stream, approve, cancel, mark an
+outcome, export, sources — and ``/api/strategy*``. Moved verbatim from ``server.py`` (WP23). The recruiting policy a start
+is held to is ``policy.py``; the stream's framing is ``api/streams.py``, shared with the public stream."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from typing import Any
+
+from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
+
+from .. import auth, documents, keycheck, tenancy
+from ..auth import Principal
+from ..models import ProductModel, RunOptions
+from ..policy import recruiting_refusal
+from ..store import OUTCOME_MARKS, Store
+from ..tenancy import RunRefused
+from . import streams, views
+from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstorable, website_or_400
+from .deps import ENGINE_ID, audit, document_or_404, enforce, require_principal, run_or_404, store_of
+from .errors import Problem, from_refusal
+from .exports import run_export
+from .registry import Routes
+from .responses import JSONResponse, text_bytes
+from .streams import MAX_SEQ
+from .streams import STREAM_MAX_S
+from .streams import TICK_S as _STREAM_TICK_S
+
+routes = Routes()         # registered directly on every app built (api/registry.py)
+
+
+def install(app: FastAPI) -> None:
+    routes.install(app)
+
+
+_MAX_MERGED = 500                       # target_list / exclusions after the uploaded lists are merged in
+# The event stream (api/streams.py). One response lives at most STREAM_MAX_S, then ends WITHOUT an "end" frame;
+# the browser's EventSource reconnects after the "retry" it was given and resumes from Last-Event-ID. So a
+# shutdown never waits on a stream for longer than that, and a reconnect re-checks the session. STREAM_MAX_S and
+# _STREAM_TICK_S are imported above under these names; run_events reads all three when a stream starts.
+_SESSION_RECHECK_TICKS = 10              # hosted: the session is read again about every five seconds
+# For an API client, which has to re-read the run itself. The browser writes its own sentence for this
+# code, because by the time the seller reads it the UI has already reloaded the pause (ui/run.js).
+_REVIEW_STALE = ("The playbook changed while you were reviewing it — an erasure or a deleted document rewrote what "
+                 "Phiuto stored. Nothing was saved and the run is still waiting. Read the run again, then make your "
+                 "corrections from what it holds now.")
+
+
+# ── the playbook (spec §8) ───────────────────────────────────────────────────
+
+
+@routes.get("/api/strategy")
+def latest_strategy(request: Request, principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    found = store_of(request, principal).latest_strategy()
+    if not found:
+        raise Problem(404, "This workspace has no playbook yet. A run writes one.", code="not_found")
+    return found
+
+
+@routes.get("/api/strategy/export.md")
+def export_strategy(request: Request, principal: Principal = Depends(require_principal)) -> Response:
+    """Markdown needs the seller's Product Model beside the playbook, so this exports the latest run
+    that has both."""
+    from ..strategy import GtmStrategy, to_markdown
+
+    store = store_of(request, principal)
+    for listed in store.list_runs(limit=30):
+        run = store.get_run(listed["id"])
+        if run and run.get("model") and run.get("strategy"):
+            try:
+                text = to_markdown(GtmStrategy.model_validate(run["strategy"]), ProductModel.model_validate(run["model"]))
+            except ValidationError:
+                continue        # a row from an older shape: look further back rather than fail the export
+            return Response(text_bytes(text), media_type="text/markdown; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="phiuto-playbook.md"'})
+    raise Problem(404, "This workspace has no playbook yet. A run writes one.", code="not_found")
+
+
+# ── runs ─────────────────────────────────────────────────────────────────────
+
+
+def _merged(own: list[str], uploaded: list[str]) -> list[str]:
+    seen: dict[str, str] = {}
+    for entry in [*own, *uploaded]:
+        entry = entry.strip()
+        if entry:
+            seen.setdefault(entry.casefold(), entry)
+    return list(seen.values())[:_MAX_MERGED]
+
+
+def _run_documents(store: Store, asked: list[str] | None) -> list[dict[str, Any]]:
+    """The documents a run reads: the ones asked for — each verified to be in THIS workspace — or
+    every document that is ready or waiting for its transcription."""
+    if asked is None:
+        return [d for d in store.list_documents() if d["status"] in {"ready", "needs_transcription"}]
+    return [document_or_404(store, doc_id) for doc_id in dict.fromkeys(asked)]
+
+
+@routes.get("/api/runs")
+def list_runs(request: Request, principal: Principal = Depends(require_principal)) -> list[dict[str, Any]]:
+    return store_of(request, principal).list_runs()
+
+
+@routes.post("/api/runs")
+async def start_run(request: Request, body: StartBody,
+                    principal: Principal = Depends(require_principal)) -> Response:
+    state = request.app.state
+    enforce(request, "run_start.workspace", principal.workspace_id)
+    refused = refuse_unstorable(body.model_dump(), "body")
+    if refused:
+        return refused
+    website = website_or_400(body.website)
+    refusal = recruiting_refusal(body.options.brief)
+    if refusal:
+        raise Problem(400, refusal, code="acceptable_use")
+    store = store_of(request, principal)
+    docs = _run_documents(store, body.document_ids)
+    options = body.options
+    # the stored text of a list IS its company list (documents.storable_text): read back, never re-parsed
+    def companies(doc: dict[str, Any]) -> list[str]:
+        return documents.stored_companies((store.get_document(doc["id"], with_text=True) or {}).get("text") or "")
+
+    lists = {kind: [company for doc in docs if doc["kind"] == kind for company in companies(doc)]
+             for kind in ("targets", "exclusions")}
+    if lists["targets"] or lists["exclusions"]:
+        options = options.model_copy(update={"target_list": _merged(options.target_list, lists["targets"]),
+                                             "exclusions": _merged(options.exclusions, lists["exclusions"])})
+    extras = {"document_ids": [d["id"] for d in docs], "strategy": body.strategy, "refresh": body.refresh,
+              "user_id": principal.user_id, "workspace_id": principal.workspace_id}
+    try:
+        # the order this route charges and refuses in is its own and stays so (a signed-in client's start); the
+        # public start validates, charges the address and refunds a refusal (api/public.py)
+        run_id = state.runs.start(principal, website, options, extras=extras)
+    except RunRefused as exc:
+        raise from_refusal(exc) from None
+    except ValueError as exc:
+        raise Problem(400, str(exc), code="bad_run") from None
+    audit(request, principal.workspace_id, principal.user_id, "run.started",
+           {"run_id": run_id, "documents": len(docs), "strategy": body.strategy})
+    return JSONResponse({"run_id": run_id})
+
+
+def _review_token(run: dict[str, Any]) -> str:
+    """What a review editor is built from: the run's STORED Product Model and playbook, hashed. An
+    approval that carries an edit must carry the token of the copy it was made from. An erasure or a
+    deleted document rewrites that copy while the run is parked, and a browser still holding the old
+    one would otherwise post the removed person (or document) back — as the seller's own edit, into a
+    new approved playbook version that every later run reuses. Nothing short of the copy it was made
+    from can tell a restored quote from a correction: the erasure index holds hashes, not names."""
+    blob = json.dumps([run.get("model"), run.get("strategy")], sort_keys=True, ensure_ascii=True,
+                      separators=(",", ":"))
+    return hashlib.sha256(blob.encode("ascii")).hexdigest()[:32]
+
+
+@routes.get("/api/runs/{run_id}")
+def get_run(request: Request, run_id: str, principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    store = store_of(request, principal)
+    run = run_or_404(store, run_id)
+    run["review_token"] = _review_token(run)
+    wanted = [i for i in (run.get("extras") or {}).get("document_ids", []) if isinstance(i, str) and ENGINE_ID.fullmatch(i)]
+    run["documents"] = [doc for doc in (store.get_document(i) for i in wanted) if doc]
+    help_ = keycheck.explain_error_text(run.get("error"))
+    run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
+    return run
+
+
+def _tick(store: Store, run_id: str, seq: int) -> tuple[bool, list[dict[str, Any]]]:
+    # liveness BEFORE the batch: a run that ends between the two reads is caught next tick, with its
+    # last events, instead of being closed without them. One indexed id query — the full row (a
+    # result can be megabytes) is read once, at the end.
+    return run_id in store.active_run_ids(), store.events_after(run_id, seq)
+
+
+def _still_signed_in(state: Any, token: str, principal: Principal) -> bool:
+    found = state.control.get_session(token)
+    return found is not None and found[1].id == principal.user_id and found[2].id == principal.workspace_id
+
+
+@routes.get("/api/runs/{run_id}/events")
+async def run_events(request: Request, run_id: str, after: int = Query(default=0, ge=0, le=MAX_SEQ),
+                     principal: Principal = Depends(require_principal)) -> StreamingResponse:
+    """The run's ledger as server-sent events. Ends on every terminal status, ``interrupted``
+    included, so a stream never outlives its run. A reconnecting browser sends ``Last-Event-ID``.
+
+    One response lasts at most ``STREAM_MAX_S`` and then closes without an ``end`` frame; the
+    browser reconnects (``retry``) from the last id it saw, with no event twice. So a shutdown waits
+    on no stream for longer than that, and every reconnect checks the session again. Hosted, the
+    session is also re-read about every five seconds: a stream whose session ended (a password
+    change, a reset, a sign-out, ``admin disable``) says ``signed_out`` and stops. The store is read
+    off the event loop — an erasure in the same workspace can hold its connection for a while. The framing is
+    ``api.streams``', shared with the public stream."""
+    state = request.app.state
+    store = store_of(request, principal)
+    run_or_404(store, run_id)
+    token = auth.session_token(request, state.hosting) if state.hosting.hosted and state.control is not None else ""
+
+    async def tick(seq: int) -> tuple[bool, list[dict[str, Any]]]:
+        return await asyncio.to_thread(_tick, store, run_id, seq)
+
+    async def final_status() -> str:
+        return ((await asyncio.to_thread(store.get_run, run_id)) or {}).get("status", "")
+
+    async def still_signed_in() -> bool:
+        return await asyncio.to_thread(_still_signed_in, state, token, principal)
+
+    # this module's clock, read now: a test that sets STREAM_MAX_S or the tick here reaches this stream
+    timing = streams.StreamTiming(STREAM_MAX_S, _STREAM_TICK_S, _SESSION_RECHECK_TICKS)
+    frames = streams.event_stream(start=streams.resume_from(request, after), tick=tick, final_status=final_status,
+                                  is_disconnected=request.is_disconnected, timing=timing,
+                                  still_allowed=still_signed_in if token else None)
+    return streams.sse_response(frames)
+
+
+@routes.post("/api/runs/{run_id}/approve")
+async def approve_run(request: Request, run_id: str, body: ApproveBody,
+                      principal: Principal = Depends(require_principal)) -> Response:
+    """Releases a run parked at a review pause. Everything the client edited is validated BEFORE
+    the run is released; a body that does not validate answers 422 and the run stays parked. The
+    answer must be for the pause the run is waiting at: approving ``model`` when it waits at ``plan``
+    (a stale second tab) saves nothing and releases nothing — ``{"ok": false}``. An edit made from a
+    copy that is no longer the stored one (``review_token``) answers 409 ``review_stale``, saves
+    nothing and leaves the run parked."""
+    state = request.app.state
+    store = store_of(request, principal)
+    run = run_or_404(store, run_id)
+    refused = refuse_unstorable(body.model_dump(), "body")
+    if refused:
+        return refused
+    edits: dict[str, Any] = {}
+    if body.model:
+        try:
+            edits["model"] = ProductModel.model_validate(body.model).model_dump()
+        except ValidationError as exc:
+            return invalid(list(exc.errors()), "body.model.")
+    if body.options:
+        try:
+            parsed = RunOptions.model_validate(body.options)
+        except ValidationError as exc:
+            return invalid(list(exc.errors()), "body.options.")
+        clamped = tenancy.clamp_options(parsed, state.hosting, state.settings)
+        edits["options"] = {name: getattr(clamped, name) for name in parsed.model_fields_set}
+    playbook: dict[str, Any] | None = None
+    if body.strategy:
+        from ..strategy import validate_edited
+
+        stored = run.get("strategy") or {}
+        try:
+            # ``stored``: an item the seller changed becomes stated/seller_edit; one left alone keeps the
+            # provenance the draft gave it, and the draft's own meta fields (content key, sources, cost)
+            # win over whatever the browser posted back
+            playbook = validate_edited(body.strategy, sources_read=stored.get("sources_read"),
+                                       stored=stored or None).model_dump()
+        except ValidationError as exc:
+            return invalid(list(exc.errors()), "body.strategy.")
+    if run["status"] != "awaiting_user" or state.runs.parked_stage(principal.workspace_id, run_id) != body.stage:
+        return JSONResponse({"ok": False})       # not parked at THIS pause: nothing is saved, nothing released
+    if body.model or body.strategy:
+        # the edit must have been made from what is stored NOW (_review_token). No await separates the
+        # read of `run` above from the writes below, and an erasure of this workspace that is running in
+        # its thread refuses the approval outright — so no rewrite can land between the check and the save.
+        if state.workspaces.erasing(principal.workspace_id) or body.review_token != _review_token(run):
+            raise Problem(409, _REVIEW_STALE, code="review_stale")
+    try:
+        # every refusal comes BEFORE anything is saved: the client is told "nothing was saved"
+        edits = state.runs.bounded_edits(edits)
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="validation") from None
+    if playbook is not None:
+        # an approved edit is a NEW immutable version — the STORED key first: the posted one came
+        # back from the browser and is the client's to change
+        version = store.save_strategy(str(stored.get("content_key") or playbook.get("content_key") or ""), playbook,
+                                      status="approved")
+        # the run's own copy is what the search reads; it carries the version it now is, so the run's
+        # Playbook tab, the export and GET /api/strategy agree
+        playbook["version"] = version
+        store.set_run_strategy(run_id, playbook)
+        edits["strategy"] = playbook
+        audit(request, principal.workspace_id, principal.user_id, "strategy.approved",
+               {"run_id": run_id, "version": version})
+    try:
+        ok = state.runs.approve(principal.workspace_id, run_id, body.stage, edits)
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="validation") from None
+    return JSONResponse({"ok": ok})
+
+
+@routes.post("/api/runs/{run_id}/cancel")
+async def cancel_run(request: Request, run_id: str, principal: Principal = Depends(require_principal)) -> dict[str, bool]:
+    run_or_404(store_of(request, principal), run_id)
+    return {"ok": request.app.state.runs.cancel(principal.workspace_id, run_id)}
+
+
+@routes.post("/api/runs/{run_id}/leads/{lead_id}/outcome")
+def set_outcome(request: Request, run_id: str, lead_id: str, body: OutcomeBody,
+                principal: Principal = Depends(require_principal)) -> dict[str, bool]:
+    store = store_of(request, principal)
+    run_or_404(store, run_id)
+    if body.mark not in OUTCOME_MARKS:
+        raise Problem(400, f"mark must be one of {', '.join(sorted(OUTCOME_MARKS))}.", code="bad_mark")
+    if not 0 < len(lead_id) <= 64 or not lead_id.isascii() or not lead_id.isprintable():
+        raise Problem(404, "There is no such lead in this run.", code="not_found")
+    store.set_outcome(run_id, lead_id, body.mark)
+    return {"ok": True}
+
+
+@routes.get("/api/runs/{run_id}/export/{fmt}")
+def export_run(request: Request, run_id: str, fmt: str, principal: Principal = Depends(require_principal)) -> Response:
+    """The owner's export: the stored row as it is (``api.exports.run_export``, the public export's builder too)."""
+    return run_export(run_or_404(store_of(request, principal), run_id), fmt, stem=f"phiuto-leads-{run_id}", public=False)
+
+
+@routes.get("/api/runs/{run_id}/sources")
+def run_sources(request: Request, run_id: str, lane: str = Query(default="", max_length=40),
+                after: int = Query(default=0, ge=0, le=MAX_SEQ), limit: int = Query(default=views.PAGE_DEFAULT),
+                principal: Principal = Depends(require_principal)) -> dict[str, Any]:
+    """The owner's provenance record, a page at a time, as it is stored — the public route's shape
+    (``api.views.sources_page``), so the operator's console can read it with the same code."""
+    lane = views.lane_or_400(lane)
+    store = store_of(request, principal)
+    run_or_404(store, run_id)
+    return views.sources_page(store.sources_after(run_id, after, lane=lane, limit=views.page_limit(limit)), after,
+                              store.source_counts(run_id))

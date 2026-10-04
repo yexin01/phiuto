@@ -1,46 +1,89 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   Phiuto — Modernist design system.
-   Ported from demo-example/phiuto-pitch-deck/project/modernist.css and the
-   per-page <helmet> styles of the Claude Design prototypes.
+   Phiuto — The Checked Proof.
 
-   The rules: Archivo only · #f3f2f2 ground · #201e1d ink · #ec3013 accent
-   used as a poster field · 2px rules · 0 radius · flush left · no decoration.
+   Every surface is a fact-checked galley. Claims are SET in type (Literata);
+   the checker's voice — notes, interface, tables — is Schibsted Grotesk.
+   Marks are drawn, words are typeset.
+
+   Palette law — one colour, one meaning, on every surface:
+     ink        set type, everything that is simply said
+     pencil     checked against a public source            (--color-pencil)
+     graphite   inferred, not stated                        (--color-graphite)
+     cut        could not be verified / a gap / an error    (--color-cut)
+     highlight  the one reason to call now — a fill, never text
+     nonphoto   the layout board's grid — decoration only, never meaning
+   Blue is never decoration and never a plain call to action: primary
+   buttons are ink.
+
+   `tools/checks/check-token-parity.mjs` reads the FIRST :root block below,
+   up to its first closing brace, and compares it with lib/tokens.ts. Keep
+   every --color-* in it a hex literal and keep nothing nested inside it.
    ───────────────────────────────────────────────────────────────────────── */
 
 :root {
-  --color-bg: #f3f2f2;
-  --color-surface: #eae9e9;
-  --color-surface-soft: #f7f6f6;
-  --color-text: #201e1d;
-  --color-accent: #ec3013;
-  --color-divider: rgba(32, 30, 29, 0.4);
-  --color-hairline: rgba(32, 30, 29, 0.25);
+  /* Paper, board, ink */
+  --color-bg: #fbfbf9;
+  --color-surface: #f2f7f5;
+  --color-surface-soft: #f7faf9;
+  --color-text: #112824;
+  --color-ink-2: #2d4842;
+  --color-graphite: #54716b;
+  --color-divider: rgba(17, 40, 36, 0.22);
+  --color-hairline: rgba(17, 40, 36, 0.1);
 
-  /* Tonal ramps — one shared lightness scale across roles. */
-  --color-neutral-100: #f8f4f4;
-  --color-neutral-200: #eae7e7;
-  --color-neutral-300: #d7d3d3;
-  --color-neutral-400: #bab6b6;
-  --color-neutral-500: #9b9797;
-  --color-neutral-600: #7d7979;
-  --color-neutral-700: #605d5d;
-  --color-neutral-800: #444141;
-  --color-neutral-900: #2d2b2b;
+  /* The checker's marks */
+  --color-accent: #3a8878;
+  --color-pencil: #1a5048;
+  --color-pencil-deep: #10342e;
+  --color-pencil-wash: #e8f5f2;
+  --color-pencil-wash-strong: #d0ece6;
+  --color-pencil-on-ink: #a0d8cc;
+  --color-ok: #3a8878;
+  --color-cut: #c83b2d;
+  --color-cut-wash: #fdf0ee;
+  --color-cut-wash-strong: #fadad6;
+  --color-highlight: #60c0ab;
+  --color-nonphoto: #a0d8cc;
+  /* Brand primary: Deep Seaglass */
+  --color-brand: #1a5048;
 
-  --color-accent-100: #fff2ef;
-  --color-accent-200: #ffe0d9;
-  --color-accent-300: #ffc4b8;
-  --color-accent-400: #ff9783;
-  --color-accent-500: #ff563c;
-  --color-accent-600: #dd2b0f;
-  --color-accent-700: #ae1800;
-  --color-accent-800: #7c1405;
-  --color-accent-900: #4d170e;
+  /* Palette extensions */
+  --color-deep-seaglass: #1a5048;
+  --color-seaglass: #3a8878;
+  --color-aqua: #60c0ab;
+  --color-pale-mint: #a0d8cc;
+  --color-seafoam: #d8f0ec;
+  --color-cream: #fbfbf9;
+  --color-chrome-warm: #e8dfc8;
+  --color-chrome-highlight: #fff9ee;
 
-  --font-heading: var(--font-archivo), "Archivo", system-ui, sans-serif;
-  --font-body: var(--font-archivo), "Archivo", system-ui, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-heading-weight: 800;
+  /* Interaction states. Ink and paper each step one tone on hover and on press. */
+  --color-ink-hover: #1e3d36;
+  --color-ink-press: #0a1b18;
+  --color-paper-hover: #f0f4f2;
+  --color-paper-press: #e5ece9;
+  --wash-ink-1: rgba(17, 40, 36, 0.04);
+  --wash-ink-2: rgba(17, 40, 36, 0.08);
+  --line-hover: rgba(17, 40, 36, 0.45);
+  --scrollbar-thumb: rgba(17, 40, 36, 0.28);
+
+  /* Type. Literata sets the claims; Schibsted Grotesk is the checker. */
+  --font-serif: var(--font-literata), "Literata", Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-schibsted), "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: var(--font-serif);
+  --font-body: var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Role scale. Display roles are fluid; product roles are fixed. */
+  --text-display: clamp(44px, 6.1vw, 88px);
+  --text-h1: clamp(38px, 4.6vw, 62px);
+  --text-h2: clamp(31px, 3.5vw, 48px);
+  --text-h3: clamp(21px, 1.8vw, 26px);
+  --text-lede: clamp(19px, 1.5vw, 22px);
+  --text-body: 17px;
+  --text-ui: 15px;
+  --text-note: 13.5px;
+  --text-micro: 12.5px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -48,19 +91,27 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
 
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
 
-  --shadow-sm: 0 1px 2px rgba(45, 43, 43, 0.14);
-  --shadow-md: 0 3px 10px rgba(45, 43, 43, 0.16);
-  --shadow-lg: 0 12px 32px rgba(45, 43, 43, 0.22);
+  /* Paper lifted off the board: a tight contact shadow plus a soft fall. */
+  --shadow-sm: 0 1px 3px rgba(17, 40, 36, 0.05), 0 1px 2px rgba(17, 40, 36, 0.03);
+  --shadow-md: 0 4px 16px -2px rgba(17, 40, 36, 0.08), 0 2px 6px -1px rgba(17, 40, 36, 0.04);
+  --shadow-lg: 0 16px 36px -4px rgba(17, 40, 36, 0.12), 0 6px 14px -2px rgba(17, 40, 36, 0.06);
 
-  /* Page rhythm */
-  --page-max: 1280px;
-  --page-pad: clamp(20px, 4.5vw, 32px);
-  --section-pad: clamp(64px, 9vw, 110px);
+  --page-max: 1320px;
+  --page-pad: clamp(20px, 4.5vw, 40px);
+  --section-pad: clamp(88px, 10.5vw, 152px);
+  --nav-h: 64px;
+
+  /* Motion. Arrivals decelerate; a pencil stroke eases in and out. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-pencil: cubic-bezier(0.55, 0.05, 0.25, 1);
+  --dur-mark: 640ms;
 }
 
 *,
@@ -70,20 +121,32 @@
 }
 
 html {
+  color-scheme: only light;
   scroll-behavior: smooth;
+  /* The sticky slug line must not cover what focus scrolls into view (WCAG 2.4.11). */
+  scroll-padding-top: calc(var(--nav-h) + 8px);
+  /* Keep the scrollbar's width reserved while the intro locks scrolling, so the
+     layout does not jump when it lets go. */
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-body);
-  font-size: 15px;
+  font-family: var(--font-sans);
+  font-size: 16px;
   line-height: 1.55;
   font-weight: 400;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
+  caret-color: var(--color-pencil);
 }
 
 h1,
@@ -92,54 +155,70 @@ h3,
 h4,
 h5,
 h6 {
-  font-family: var(--font-heading);
-  font-weight: var(--font-heading-weight);
-  line-height: 1.12;
-  letter-spacing: -0.015em;
-  margin: 0 0 var(--space-2);
+  font-family: var(--font-serif);
+  font-weight: 560;
+  font-optical-sizing: auto;
+  line-height: 1.08;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  margin: 0 0 var(--space-3);
 }
 
 p {
   margin: 0 0 var(--space-3);
+  text-wrap: pretty;
 }
 
-img {
+img,
+svg {
   display: block;
   max-width: 100%;
 }
 
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* Tabular figures only where a column of numbers has to line up, and only on
+   an element that holds nothing but the number. Schibsted Grotesk gives a
+   comma, period and colon the width of a digit (9.5px, against 4px) under
+   `tnum`, so setting it on a table or a line of prose spreads its punctuation:
+   "Email , then LinkedIn". Never set it on a container of running text. */
+[data-num],
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The checker's highlighter is the selection. */
 ::selection {
-  background: var(--color-accent);
-  color: var(--color-bg);
+  background: var(--color-highlight);
+  color: var(--color-text);
+}
+
+[hidden] {
+  display: none !important;
 }
 
 :focus {
   outline: none;
 }
 
-/* modernist.css declares this universally; the enumerated list below is the
-   home page's own 3px upgrade. Without the universal rule, anything outside
-   that list — <summary>, most notably — takes focus with no ring at all. */
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
+:focus-visible,
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-  outline: 3px solid var(--color-accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-pencil);
+  outline-offset: 3px;
 }
 
-/* Anchor landings clear the sticky masthead. The prototypes declare 84px and
-   then override it to 72px further down the same sheet; 72px is what wins,
-   and what the anchored sections were laid out against. */
+/* Anchor landings clear the sticky slug line. */
 section[id] {
-  scroll-margin-top: 72px;
+  scroll-margin-top: calc(var(--nav-h) + 8px);
 }
 
 /* ── keyframes ─────────────────────────────────────────────────────────── */
@@ -155,19 +234,10 @@ section[id] {
   }
 }
 
-@keyframes phiuto-marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
 @keyframes phiuto-rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -175,196 +245,1000 @@ section[id] {
   }
 }
 
-/* Used by the internal Lead Engine demo (`app/internal/lead-engine/`) only:
-   the live-run status dot and the intro screen's decorative ground blobs. */
-@keyframes phiuto-pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
+
+/* A pencil stroke drawn left to right. */
+@keyframes mk-draw {
+  from {
+    background-size: 0% var(--mk-h, 0.34em);
   }
-  50% {
-    opacity: 0.35;
+  to {
+    background-size: 100% var(--mk-h, 0.34em);
   }
 }
 
-@keyframes phiuto-breathe {
-  0%,
-  100% {
-    opacity: 0.6;
-    transform: scale(1);
+/* A cut claim fading back to graphite. */
+@keyframes mk-dim {
+  from {
+    color: var(--color-text);
   }
-  50% {
-    opacity: 1;
-    transform: scale(1.05);
+  to {
+    color: var(--color-graphite);
   }
 }
 
-/* ── interaction states ────────────────────────────────────────────────────
-   The prototypes express these with `style-hover` / `style-active`
-   attributes, which the Claude Design runtime compiles into pseudo-class
-   rules. Here they are the real thing.
+/* A note written into the margin, left to right. */
+@keyframes mk-write {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.2;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+/* A tick or loop drawn along its own path. */
+@keyframes mk-stroke {
+  from {
+    stroke-dashoffset: var(--mk-len, 40);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A rubber stamp landing on the sheet. */
+@keyframes mk-stamp {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--stamp-rot, -5deg)) scale(1.35);
+  }
+  60% {
+    opacity: 0.95;
+    transform: rotate(var(--stamp-rot, -5deg)) scale(0.97);
+  }
+  100% {
+    opacity: 0.92;
+    transform: rotate(var(--stamp-rot, -5deg)) scale(1);
+  }
+}
+
+/* ── the checker's marks ───────────────────────────────────────────────────
+   Inline marks are backgrounds on the marked span, cloned per line fragment,
+   so a claim that wraps is marked on every line it occupies. Every mark is
+   VISIBLE by default: without JavaScript, and under reduced motion, the
+   proof reads fully checked.
+
+   Sequencing: a container carries data-proof.
+     (absent)  marks drawn, static
+     "play"    marks draw in order, each after its own --mk-delay
+     "wait"    marks hidden; RevealController flips it to "play" in view
+
+   The stroke shapes are SVG data URIs, which cannot read var(): their hex
+   values are a third copy of --color-pencil / --color-cut / --color-highlight
+   and are listed in lib/tokens.ts. Change them together.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.mk-check,
+.mk-cut,
+.mk-signal {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background-repeat: no-repeat;
+}
+
+/* Checked against a source: a Deep Seaglass pencil underline. */
+.mk-check {
+  --mk-h: 0.34em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%231a5048'/%3E%3C/svg%3E");
+  background-position: 0 100%;
+  background-size: 100% var(--mk-h);
+  padding-bottom: 0.06em;
+}
+
+/* Could not verify: a coral pencil strike, and the claim steps back. */
+.mk-cut {
+  --mk-h: 0.3em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23c83b2d'/%3E%3C/svg%3E");
+  background-position: 0 58%;
+  background-size: 100% var(--mk-h);
+  color: var(--color-graphite);
+}
+
+/* The one reason to call: an aqua green highlighter pass behind the words. */
+.mk-signal {
+  --mk-h: 0.72em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 4.5C50 2.6 120 2 198 3.4L197 17C130 18.4 60 18.6 3 17.2C1.6 13 1.4 8.6 2 4.5Z' fill='%2360c0ab'/%3E%3C/svg%3E");
+  background-position: 0 72%;
+  background-size: 100% var(--mk-h);
+}
+
+/* Inferred, not stated: a dotted graphite underline. Tentative on purpose. */
+.mk-infer {
+  text-decoration: underline dotted var(--color-graphite);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+/* Footnote reference into the margin. */
+.mk-ref {
+  font-family: var(--font-sans);
+  font-size: 0.56em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 0;
+  vertical-align: 0.72em;
+  margin-left: 0.12em;
+  color: var(--color-pencil);
+  letter-spacing: 0;
+}
+.mk-ref[data-kind="cut"] {
+  color: var(--color-cut);
+}
+.mk-ref[data-kind="infer"] {
+  color: var(--color-graphite);
+}
+.mk-ref[data-kind="signal"] {
+  color: var(--color-text);
+}
+
+/* A margin note: the checker's voice. */
+.note {
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-ink-2);
+}
+.note-n {
+  display: inline-block;
+  min-width: 1.4em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-pencil);
+}
+.note[data-kind="cut"] .note-n,
+.note[data-kind="cut"] .note-verdict {
+  color: var(--color-cut);
+}
+.note[data-kind="infer"] .note-n,
+.note[data-kind="infer"] .note-verdict {
+  color: var(--color-graphite);
+}
+.note-verdict {
+  font-weight: 650;
+  color: var(--color-pencil);
+}
+/* The reason to call is the highlighter's, not the pencil's. */
+.note[data-kind="signal"] .note-n {
+  color: var(--color-text);
+}
+.note[data-kind="signal"] .note-verdict {
+  color: var(--color-text);
+  background: var(--color-highlight);
+  padding: 1px 4px;
+  margin-left: -4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.note-src {
+  color: var(--color-text);
+  font-weight: 550;
+}
+.note-when {
+  color: var(--color-graphite);
+}
+
+/* A drawn tick or loop (inline SVG with class mk-stroke). */
+.mk-stroke {
+  fill: none;
+  stroke: var(--color-pencil);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: var(--mk-len, 40);
+  stroke-dashoffset: 0;
+}
+.mk-stroke[data-kind="cut"] {
+  stroke: var(--color-cut);
+}
+/* A tick that confirms something other than a public-source check: a rule
+   enforced in code, a step reported, an outcome the seller marked. Blue is
+   reserved for "checked against a public source", so these are ink. */
+.mk-stroke[data-kind="ink"] {
+  stroke: var(--color-text);
+}
+
+/* The checker's rubber stamp. An artifact, so it is set in stamp capitals. */
+.stamp {
+  --stamp-rot: -5deg;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 12px 6px;
+  border: 2px solid currentColor;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 2px var(--color-bg), inset 0 0 0 3px currentColor;
+  color: var(--color-pencil);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  transform: rotate(var(--stamp-rot));
+  opacity: 0.92;
+  mix-blend-mode: multiply;
+  user-select: none;
+}
+.stamp small {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.stamp[data-kind="cut"] {
+  color: var(--color-cut);
+}
+
+/* Sequencing. */
+[data-proof="wait"] :is(.mk-check, .mk-cut, .mk-signal) {
+  background-size: 0% var(--mk-h);
+}
+[data-proof="wait"] :is(.mk-note, .stamp, .mk-stroke) {
+  opacity: 0;
+}
+[data-proof="wait"] .mk-cut {
+  color: inherit;
+}
+[data-proof="play"] :is(.mk-check, .mk-signal) {
+  animation: mk-draw var(--mk-dur, var(--dur-mark)) var(--ease-pencil) var(--mk-delay, 0ms) both;
+}
+/* The struck claim steps back only once the line has crossed it. */
+[data-proof="play"] .mk-cut {
+  animation:
+    mk-draw var(--mk-dur, var(--dur-mark)) var(--ease-pencil) var(--mk-delay, 0ms) both,
+    mk-dim 420ms ease calc(var(--mk-delay, 0ms) + 360ms) both;
+}
+[data-proof="play"] .mk-note {
+  animation: mk-write 520ms var(--ease-out) var(--mk-delay, 0ms) both;
+}
+[data-proof="play"] .mk-stroke {
+  animation: mk-stroke 420ms var(--ease-pencil) var(--mk-delay, 0ms) both;
+}
+[data-proof="play"] .stamp {
+  animation: mk-stamp 380ms var(--ease-out) var(--mk-delay, 0ms) both;
+}
+
+/* The dotted "inferred" underline arrives, rather than being drawn. */
+@keyframes mk-infer-in {
+  from {
+    text-decoration-color: transparent;
+  }
+  to {
+    text-decoration-color: var(--color-graphite);
+  }
+}
+[data-proof="wait"] .mk-infer {
+  text-decoration-color: transparent;
+}
+[data-proof="play"] .mk-infer {
+  animation: mk-infer-in 420ms ease var(--mk-delay, 0ms) both;
+}
+
+/* ── the galley ────────────────────────────────────────────────────────────
+   Set text on the left, the checker's margin on the right, a hairline
+   between. Side notes float into the margin beside the line they are placed
+   on (the Tufte sidenote technique: a right float with a negative margin
+   equal to the margin column, so it takes no room in the text and stacks
+   with clear:right instead of overlapping). Below 1024px the margin folds
+   away and the same notes appear as endnotes under the text.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* The wrapper is the query container, so the margin width (in cqw) resolves
+   against the galley's width at every depth: in the galley's own padding and
+   inside a paragraph's floated note alike. A % would resolve against whatever
+   box the note happens to sit in. */
+.galley-wrap {
+  container-type: inline-size;
+}
+.galley {
+  --galley-margin: clamp(250px, 31cqw, 400px);
+  --galley-gutter: clamp(28px, 3.4cqw, 56px);
+  position: relative;
+  display: flow-root;
+  padding-right: var(--galley-margin);
+}
+.galley::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--galley-margin) - var(--galley-gutter) / 2);
+  width: 1px;
+  background: var(--color-hairline);
+  pointer-events: none;
+}
+
+.sidenote {
+  float: right;
+  clear: right;
+  display: grid;
+  grid-template-columns: 1.7em minmax(0, 1fr);
+  width: calc(var(--galley-margin) - var(--galley-gutter));
+  margin: 0.3em calc(-1 * var(--galley-margin)) 14px 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-align: left;
+  text-indent: 0;
+  white-space: normal;
+}
+
+/* A margin float that is not a note: a stamp, a figure. */
+.sidenote--plain {
+  display: block;
+  margin-top: 6px;
+  padding-left: 1.7em;
+}
+
+.proof-endnotes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.proof-endnotes > li {
+  display: grid;
+  grid-template-columns: 1.7em minmax(0, 1fr);
+}
+
+@media (min-width: 1024px) {
+  /* Read by assistive tech in order; seen in the margin instead. */
+  .proof-endnotes {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1023px) {
+  .galley {
+    padding-right: 0;
+  }
+  .sidenote--plain {
+    display: none;
+  }
+  .galley::after,
+  .sidenote {
+    display: none;
+  }
+  .proof-endnotes {
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-hairline);
+  }
+}
+
+/* ── surfaces ──────────────────────────────────────────────────────────────
+   The layout board: the pale non-photo-blue grid a paste-up artist worked
+   on. Product figures sit on it as sheets of paper.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.board {
+  background-color: var(--color-surface);
+  background-image:
+    linear-gradient(rgba(96, 192, 171, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 192, 171, 0.16) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+  border: 1px solid rgba(26, 80, 72, 0.1);
+  border-radius: 16px;
+}
+
+.sheet {
+  background: var(--color-bg);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── interaction states ───────────────────────────────────────────────────
+   Hover and press cannot be written inline, so they live here.
    ───────────────────────────────────────────────────────────────────────── */
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
   cursor: pointer;
   text-decoration: none;
-  font-family: var(--font-heading);
-  font-weight: var(--font-heading-weight);
-  border: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 100ms ease;
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
 }
 
-.btn-accent {
-  background: var(--color-accent);
-  color: var(--color-bg);
-}
-.btn-accent:active {
-  background: var(--color-accent-700);
-}
-
-/* The masthead CTA declares both a hover and a press state; the same button
-   inside the mobile menu declares only the press state. Matching that is the
-   difference between a button the finger tapped and one the cursor is over. */
+/* Primary: ink. .btn-accent and .btn-accent-press are kept as aliases so
+   older call sites resolve to the primary action, not to a colour. */
+.btn-ink,
+.btn-accent,
 .btn-accent-press {
-  background: var(--color-accent);
+  background: var(--color-text);
   color: var(--color-bg);
 }
+.btn-ink:active,
+.btn-accent:active,
 .btn-accent-press:active {
-  background: var(--color-accent-700);
+  background: var(--color-ink-press);
+}
+
+/* The primary action on an ink field: paper on ink. */
+.btn-paper {
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.btn-paper:active {
+  background: var(--color-paper-press);
 }
 
 .btn-outline {
-  border: 1px solid var(--color-divider);
+  border-color: var(--color-divider);
   color: var(--color-text);
   background: transparent;
 }
 .btn-outline:active {
-  background: rgba(32, 30, 29, 0.14);
+  background: var(--wash-ink-2);
 }
 
-.btn-ink {
-  background: var(--color-text);
-  color: var(--color-bg);
-}
-.btn-ink:active {
-  background: var(--color-neutral-900);
+/* A text action: an underline that thickens under the pointer. */
+.btn-quiet {
+  min-height: 44px;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-divider);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
 }
 
-/* .link-accent-hover owns BOTH states. It used to be a bare hook with the base
-   colour set inline on every link — but an inline style outranks a class rule,
-   so the :hover below could never win and ten links site-wide had a dead hover
-   state. The base colour lives here now; [aria-current] carries the current
-   page. Do not move either back inline. The
-   prototypes declare a transition on every element that should ease (the
-   how-it-works rows and the result-table rows below) and on none of these, so a
-   link flips colour on the frame the pointer arrives. */
-
+/* Nav and footer links. [aria-current] is the page you are on: underlined. */
 .link-accent-hover {
   color: var(--color-text);
+  text-decoration: none;
+  text-underline-offset: 0.35em;
+  text-decoration-thickness: 1px;
 }
-
-/* accent-700, not accent: these links render at 15px, and #ec3013 on the page
-   ground is 3.76:1 — AA for large text, a fail for body text. #ae1800 is 6.41:1
-   and reads as the same red at this size. The poster accent stays the poster
-   accent everywhere it is a field or display type. */
 .link-accent-hover[aria-current="page"] {
-  color: var(--color-accent-700);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .row-hover {
-  transition: background 0.25s ease;
+  transition: background-color 180ms ease;
+}
+/* A button row rests transparent from the class, not an inline style, which
+   would beat the hover wash below. */
+button.row-hover {
+  background: transparent;
 }
 
 .table-row {
-  transition: background 0.2s ease;
+  transition: background-color 150ms ease;
+}
+/* A gap row (no person found) is washed red. It is a class rule, not an inline
+   background, so the hover state can still win against it. */
+.table-row[data-gap] {
+  background: var(--color-cut-wash);
 }
 
-/* Base background lives here, not inline, so :hover and :active can win. */
 .next-page {
   background: var(--color-bg);
+  transition: background-color 180ms ease;
 }
-
 .next-page:active {
-  background: var(--color-neutral-300);
+  background: var(--color-surface);
 }
 
-.marquee-track {
-  /* display lives here so the reduced-motion display:none below can win. */
+/* Tabs: the selected tab is underlined in ink, the way a checker marks the
+   sheet in hand. role="tab" + aria-selected carries the state. */
+.tabs {
   display: flex;
-  animation: phiuto-marquee 36s linear infinite;
+  gap: 4px 24px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--color-hairline);
 }
-/* Ungated on purpose: pausing the band is how a reader on a touchscreen gets
-   to the end of the list. The tinting rules below stay behind (hover: hover)
-   because a stuck tint reads as a selection; a paused ticker does not. */
-.marquee-track:hover {
-  animation-play-state: paused;
+.tab {
+  position: relative;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 12px 0 13px;
+  margin-bottom: -1px;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 550;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 260ms var(--ease-out);
+}
+.tab[aria-selected="true"],
+.tab[aria-pressed="true"] {
+  color: var(--color-text);
+}
+.tab[aria-selected="true"]::after,
+.tab[aria-pressed="true"]::after {
+  transform: scaleX(1);
 }
 
-/* The prototype ships a second, static markup for the band when it is not
-   animating: one copy, wrapping, inset 32px. Freezing the scrolling markup
-   instead would clip six of the nine sources off the right edge of a phone. */
-.marquee-static {
-  display: none;
-  padding: 14px 32px;
+/* A toggle chip. aria-pressed="true" is the on state. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.chip[aria-pressed="true"] {
+  background: var(--color-text);
+  border-color: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* Form controls. */
+.label {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--color-ink-2);
+  margin-bottom: 6px;
+}
+.hint {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--color-graphite);
+}
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--color-text);
+  background: var(--color-bg);
+  /* 3.3:1 on paper: a field's boundary is its only cue, so it meets WCAG 1.4.11 */
+  border: 1px solid var(--line-hover);
+  border-radius: var(--radius-md);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.input::placeholder {
+  color: var(--color-graphite);
+}
+/* A real outline, not only a halo: a pale ring is 1.3:1 on paper, and forced
+   colours drop box-shadow altogether. */
+.input:focus-visible {
+  outline: 2px solid var(--color-pencil);
+  outline-offset: 2px;
+  border-color: var(--color-text);
+  box-shadow: 0 0 0 3px var(--color-pencil-wash-strong);
+}
+input[type="range"] {
+  accent-color: var(--color-text);
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-text);
+}
+
+/* A table set as a proof: sans headers in graphite, hairline rules,
+   tabular figures. */
+.proof-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+}
+.proof-table th {
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--color-graphite);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-divider);
+  white-space: nowrap;
+}
+.proof-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--color-hairline);
+  vertical-align: top;
 }
 
 
-/* Hover belongs to devices that can hover. On a touchscreen a :hover rule
-   sticks to the last-tapped element until something else is tapped, which
-   reads as a stuck selection. :active stays outside — it is the meaningful
-   press state on touch. */
 @media (hover: hover) and (pointer: fine) {
-  .btn-accent:hover {
-    background: var(--color-accent-600);
+  .btn-ink:hover,
+  .btn-accent:hover,
+  .btn-accent-press:hover {
+    background: var(--color-ink-hover);
+  }
+  .btn-paper:hover {
+    background: var(--color-paper-hover);
   }
   .btn-outline:hover {
-    background: rgba(32, 30, 29, 0.07);
+    background: var(--wash-ink-1);
+    border-color: var(--color-text);
   }
-  .btn-ink:hover {
-    background: var(--color-neutral-800);
+  .btn-quiet:hover {
+    text-decoration-color: var(--color-text);
+    text-decoration-thickness: 2px;
+  }
+  .tab:hover {
+    color: var(--color-text);
+  }
+  .chip:hover:not([aria-pressed="true"]) {
+    border-color: var(--color-text);
+  }
+  .input:hover:not(:focus-visible) {
+    border-color: var(--color-text);
   }
   .link-accent-hover:hover {
-    color: var(--color-accent-700);
+    text-decoration-line: underline;
   }
   .row-hover:hover {
-    background: rgba(32, 30, 29, 0.05);
+    background: var(--color-surface-soft);
   }
   .table-row:hover {
-    background: rgba(32, 30, 29, 0.04);
+    background: var(--color-surface-soft);
+  }
+  .table-row[data-gap]:hover {
+    background: var(--color-cut-wash-strong);
   }
   .next-page:hover {
-    background: var(--color-surface);
+    background: var(--color-surface-soft);
   }
 }
 
-/* Comfortable targets where the pointer is a finger. The design's own
-   padding already clears this on most controls; this guarantees the rest. */
-@media (pointer: coarse) {
-  .btn {
-    min-height: 44px;
+/* ── the intro ─────────────────────────────────────────────────────────────
+   components/Intro.tsx. `data-intro` on <html> is set before first paint by the
+   script in lib/intro.ts: "play" while it runs, "exit" while it clears. With the
+   attribute absent (returning visitor, reduced motion, deep link, no JS) the
+   overlay is display:none and the site is simply there.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.intro {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  place-items: center;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+html[data-intro="play"] .intro,
+html[data-intro="exit"] .intro {
+  display: grid;
+}
+html[data-intro="play"] {
+  overflow: hidden;
+}
+html[data-intro="exit"] .intro {
+  pointer-events: none;
+}
+/* The page waits behind the overlay: the hero's check, every mark and note, starts
+   when the intro lets go, not three seconds earlier where nobody can see it. */
+html[data-intro="play"] :is(header, main, footer) * {
+  animation-play-state: paused !important;
+}
+
+.intro-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 160ms ease;
+}
+.intro.is-resolved .intro-canvas {
+  opacity: 0;
+}
+.intro-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(14px, 3.2vh, 34px);
+}
+/* The real logo (PhiutoMark), identical cell for cell to what the canvas just built.
+   It takes over so the mark is crisp at any size and can fly to the nav. */
+.intro-logo {
+  position: relative;
+  width: var(--s, 300px);
+  height: var(--s, 300px);
+  opacity: 0;
+  transition: opacity 160ms ease;
+  will-change: transform;
+}
+.intro-logo svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.intro.is-resolved .intro-logo {
+  opacity: 1;
+}
+.intro-name {
+  margin: 0;
+  overflow: hidden;
+  padding: 0.04em 0.06em 0.16em;
+  font-family: var(--font-serif);
+  font-size: clamp(46px, 8.2vw, 104px);
+  font-weight: 560;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--color-text);
+}
+.intro-letter {
+  display: inline-block;
+  transform: translateY(112%);
+}
+.intro.is-name .intro-letter {
+  animation: intro-letter 620ms var(--ease-out) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes intro-letter {
+  from {
+    transform: translateY(112%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.intro-skip {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-graphite);
+  font-size: var(--text-note);
+}
+.intro-skip:active {
+  transform: translateX(-50%) translateY(1px);
+}
+
+/* ── the hand-off ──────────────────────────────────────────────────────────
+   The intro's name rises from a clipped line; the page answers in kind. The
+   headline's words rise from the same kind of mask, and the nav items settle
+   in behind the mark as it lands. Both are held by the intro's pause rule
+   above and run when it lets go, so they play once, in view. Only on a load
+   where the intro played (`data-handoff`, set by lib/intro.ts): every other
+   load shows the page at rest. `backwards` fill: the resting style is the
+   element's own, so :hover and :active still win.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.rise-w {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  /* room for descenders and the tight tracking's overhang, taken back in margin */
+  padding: 0.02em 0.05em 0.16em;
+  margin: -0.02em -0.05em -0.16em;
+}
+.rise-w > span {
+  display: inline-block;
+}
+html[data-handoff] .rise-w > span {
+  animation: rise-word 780ms var(--ease-out) calc(var(--i, 0) * 60ms) backwards;
+}
+@keyframes rise-word {
+  from {
+    transform: translateY(108%);
+  }
+}
+/* The process's station labels follow the stream: the one it is at reads in ink
+   with a rule drawn along the strip above it; the others rest at ink-2. No
+   blue: nothing here is checked against a source, so it is not the pencil's. */
+.flow-label {
+  color: var(--color-ink-2);
+  transition: color 180ms ease;
+}
+.flow-label::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  width: 100%;
+  height: 2px;
+  background: var(--color-text);
+  transform: translateX(-50%) scaleX(0);
+  transition: transform 220ms var(--ease-out);
+}
+.flow-label-n {
+  color: var(--color-graphite);
+}
+.flow-label[data-on] {
+  color: var(--color-text);
+}
+.flow-label[data-on]::before {
+  transform: translateX(-50%) scaleX(1);
+}
+html[data-handoff] .nav-in {
+  animation: nav-in 620ms var(--ease-out) calc(220ms + var(--i, 0) * 70ms) backwards;
+}
+/* The order the nav settles in: links left to right, then the button. Set here,
+   not as an inline custom property, so no inline style sits on the hover rules. */
+[data-nav-links] .nav-in:nth-child(1) {
+  --i: 0;
+}
+[data-nav-links] .nav-in:nth-child(2) {
+  --i: 1;
+}
+[data-nav-links] .nav-in:nth-child(3) {
+  --i: 2;
+}
+[data-nav-cta].nav-in {
+  --i: 3;
+}
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 
-/* Layout helpers for the narrowest phones (< 360px), where a fixed label
-   column plus its text no longer fit side by side and a fixed-height panel
-   would clip its own copy. Everything from 360px up keeps the authored
-   layout untouched. */
-/* A label column beside its description reads well on a laptop and badly on a
-   phone, where the description gets squeezed to a couple of words per line.
-   Below 720px these rows stack — label over text, full measure for both. */
+/* ── process motion ────────────────────────────────────────────────────────
+   Where the site shows a process, the process draws itself once as it comes
+   into view: the rules between steps, the connectors of a timeline, the bars of
+   a funnel. Same grammar as the pencil marks (data-proof="scroll" arms them,
+   "play" runs them), same restraint: line and length, nothing that slides in.
+   ───────────────────────────────────────────────────────────────────────── */
+
+@keyframes flow-rule {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes flow-vline {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.flow-rule {
+  display: block;
+  height: 1px;
+  background: var(--color-divider);
+  transform-origin: left;
+}
+.flow-vline {
+  transform-origin: top;
+}
+/* A bar whose length is its meaning: --w is its share of the track. */
+.flow-bar {
+  display: block;
+  position: relative;
+  height: 3px;
+  background: var(--color-hairline);
+}
+.flow-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--w, 100%);
+  background: var(--color-text);
+  transform-origin: left;
+}
+[data-proof="wait"] .flow-rule {
+  transform: scaleX(0);
+}
+/* A pseudo-element is not valid inside :is(), so the bar gets its own rule. */
+[data-proof="wait"] .flow-bar::after {
+  transform: scaleX(0);
+}
+[data-proof="wait"] .flow-vline {
+  transform: scaleY(0);
+}
+[data-proof="play"] .flow-rule {
+  animation: flow-rule 760ms var(--ease-pencil) var(--mk-delay, 0ms) both;
+}
+[data-proof="play"] .flow-bar::after {
+  animation: flow-rule 900ms var(--ease-pencil) var(--mk-delay, 0ms) both;
+}
+[data-proof="play"] .flow-vline {
+  animation: flow-vline 520ms var(--ease-pencil) var(--mk-delay, 0ms) both;
+}
+
+/* A tab panel fades in when its tab is chosen: feedback for the click, not an entrance. */
+.view-panel {
+  animation: view-in 200ms var(--ease-out) both;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── responsive hooks ─────────────────────────────────────────────────────
+   Layouts are inline styles, so the hooks that override them at a
+   breakpoint carry !important. Use the hooks; do not add a media query.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.bento-col-half {
+  grid-column: span 6;
+}
+
 @media (max-width: 719px) {
+  .bento-col-half {
+    grid-column: 1 / -1 !important;
+  }
   [data-stack-sm] {
     grid-template-columns: 1fr !important;
     gap: 6px !important;
   }
 }
 
-/* A panel with an authored fixed height would clip its own copy once the
-   column gets narrow enough for the text to need another line. */
 @media (max-width: 359px) {
   [data-fluid-h] {
     height: auto !important;
@@ -372,26 +1246,27 @@ section[id] {
   }
 }
 
-/* A scrollable region is a tab stop, so it needs a focus ring like any other.
-   Browsers make these focusable automatically and then draw nothing. */
+/* Positioned so an absolute child (a visually hidden label in a far-right cell) is laid out,
+   and clipped, inside the scroller rather than against the page, where it widens the page. */
 [data-scroll-x] {
+  position: relative;
   overflow-x: auto;
 }
 [data-scroll-x]:focus-visible {
-  outline: 3px solid var(--color-accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-pencil);
+  outline-offset: 3px;
 }
 
-/* Skip link: off-screen until focused, then a normal accent button. */
+/* Skip link: off-screen until focused. */
 .skip-link {
   position: absolute;
   left: -9999px;
   top: 0;
   z-index: 100;
-  background: var(--color-accent);
+  background: var(--color-text);
   color: var(--color-bg);
-  font-family: var(--font-heading);
-  font-weight: 800;
+  font-family: var(--font-sans);
+  font-weight: 650;
   font-size: 15px;
   padding: 12px 20px;
   text-decoration: none;
@@ -400,15 +1275,6 @@ section[id] {
   left: 8px;
   top: 8px;
 }
-
-/* Reveal-on-scroll base state. The observer flips `data-shown` to "1". */
-[data-reveal] {
-  will-change: opacity, transform;
-}
-
-/* ── responsive ───────────────────────────────────────────────────────────
-   Same breakpoints as the prototypes.
-   ───────────────────────────────────────────────────────────────────────── */
 
 @media (max-width: 1023px) {
   [data-nav-links] {
@@ -419,17 +1285,42 @@ section[id] {
   }
   [data-cols] {
     grid-template-columns: 1fr !important;
-    gap: 44px !important;
+    gap: 40px !important;
   }
   [data-foot-cols] {
     grid-template-columns: 1fr 1fr !important;
     gap: 36px !important;
   }
+  /* The margin column folds under its text: notes become endnotes. */
+  [data-margin] {
+    grid-template-columns: 1fr !important;
+  }
 }
 
+/* The slug line keeps its one action down to 360px: on a phone the hero's
+   own button sits below the fold, and the first viewport must offer it. */
 @media (max-width: 719px) {
   [data-nav-cta] {
+    min-height: 36px !important;
+    padding: 0 12px !important;
+    font-size: 14px !important;
+  }
+}
+@media (max-width: 359px) {
+  [data-nav-cta] {
     display: none !important;
+  }
+}
+
+/* Where the pointer is a finger, every control clears 44px (PRODUCT.md). This
+   sits after the phone rules above so it wins over their smaller CTA. `.btn`
+   already floors at 44px in its own rule; listing it here with !important would
+   also shrink the 50px CTAs that set a taller inline minHeight. */
+@media (pointer: coarse) {
+  .chip,
+  .tab,
+  [data-nav-cta] {
+    min-height: 44px !important;
   }
 }
 
@@ -439,15 +1330,309 @@ section[id] {
   }
 }
 
+/* ── Modern Premium Design System (Seaglass & Liquid Glass) ────────────────── */
+
+.liquid-glass {
+  background: rgba(251, 251, 249, 0.76);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid rgba(26, 80, 72, 0.12);
+  box-shadow: 0 4px 20px -2px rgba(17, 40, 36, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+}
+
+.liquid-glass-dark {
+  background: rgba(17, 40, 36, 0.88);
+  backdrop-filter: blur(20px) saturate(190%);
+  -webkit-backdrop-filter: blur(20px) saturate(190%);
+  border: 1px solid rgba(96, 192, 171, 0.24);
+  box-shadow: 0 12px 36px 0 rgba(10, 27, 24, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  color: #fbfbf9;
+}
+
+.bento-card {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid rgba(26, 80, 72, 0.12);
+  border-radius: 12px;
+  padding: clamp(24px, 3vw, 36px);
+  transition: transform 280ms var(--ease-out), box-shadow 280ms var(--ease-out), border-color 280ms var(--ease-out);
+  box-shadow: 0 2px 8px rgba(17, 40, 36, 0.03);
+}
+
+.bento-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(58, 136, 120, 0.35);
+  box-shadow: 0 12px 32px -4px rgba(17, 40, 36, 0.08), 0 0 0 1px rgba(96, 192, 171, 0.18);
+}
+
+.btn-premium-seaglass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--color-deep-seaglass);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 24px;
+  border-radius: 9999px;
+  border: 1px solid rgba(96, 192, 171, 0.3);
+  box-shadow: 0 2px 10px rgba(26, 80, 72, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.26s ease, background 0.2s ease;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-premium-seaglass:hover {
+  background: var(--color-deep-seaglass);
+  box-shadow: 0 8px 24px rgba(26, 80, 72, 0.3), 0 0 0 2px rgba(96, 192, 171, 0.4);
+  color: var(--color-bg);
+}
+
+.btn-premium-seaglass:active {
+  box-shadow: 0 2px 8px rgba(26, 80, 72, 0.2);
+}
+
+.btn-warm-chrome {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #fff9ee 0%, #e8dfc8 50%, #d4c5a5 100%);
+  color: var(--color-deep-seaglass);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 650;
+  padding: 12px 24px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 16px rgba(17, 40, 36, 0.08), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.26s ease;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-warm-chrome:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 10px 28px rgba(26, 80, 72, 0.16), 0 0 0 2px rgba(232, 223, 200, 0.7);
+  color: #0d2622;
+}
+
+.btn-warm-chrome:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.btn-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(251, 251, 249, 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 22px;
+  border-radius: 9999px;
+  border: 1px solid rgba(26, 80, 72, 0.18);
+  box-shadow: 0 2px 6px rgba(17, 40, 36, 0.04);
+  transition: all 220ms var(--ease-out);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-glass:hover {
+  background: #ffffff;
+  border-color: var(--color-seaglass);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(17, 40, 36, 0.08);
+}
+
+.badge-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 9999px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: rgba(216, 240, 236, 0.7);
+  border: 1px solid rgba(58, 136, 120, 0.28);
+  color: var(--color-deep-seaglass);
+}
+
+.badge-live-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--color-aqua);
+  box-shadow: 0 0 8px var(--color-aqua);
+  animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(80px);
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  z-index: 0;
+}
+
+/* Tactile film grain overlay for editorial depth */
+.film-grain {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  transform: translateZ(0);
+}
+
+/* Border-beam traveling kinetic light loop */
+.border-beam-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.border-beam-box::before {
+  content: "";
+  position: absolute;
+  inset: -150%;
+  background: conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg,
+    transparent 70deg,
+    rgba(96, 192, 171, 0.45) 88deg,
+    rgba(232, 223, 200, 0.95) 100deg,
+    rgba(96, 192, 171, 0.45) 112deg,
+    transparent 130deg,
+    transparent 360deg
+  );
+  animation: border-beam-spin 6.5s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.border-beam-box::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background: var(--color-surface);
+  border-radius: calc(var(--radius-lg) - 1px);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.border-beam-content {
+  position: relative;
+  z-index: 2;
+}
+
+@keyframes border-beam-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Spotlight card with refined border illumination */
+.spotlight-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(26, 80, 72, 0.12);
+  border-radius: var(--radius-lg);
+  transition: border-color 0.28s ease, box-shadow 0.28s ease, transform 0.22s ease;
+  overflow: hidden;
+}
+
+.spotlight-card:hover {
+  border-color: rgba(96, 192, 171, 0.45);
+  box-shadow: 0 12px 32px -8px rgba(26, 80, 72, 0.12), 0 0 0 1px rgba(96, 192, 171, 0.25);
+  transform: translateY(-2px);
+}
+
+/* Liquid glass card container with dynamic refraction variable hooks */
+.liquid-glass-card {
+  --refract-angle: 135deg;
+  --refract-intensity: 0;
+  will-change: transform;
+}
+
+/* Magnetic spring interaction for primary actions */
+.btn-magnetic {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+}
+
+.btn-magnetic:hover {
+  transform: translateY(-2px) scale(1.018);
+}
+
+.btn-magnetic:active {
+  transform: translateY(1px) scale(0.985);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .marquee-track {
-    display: none;
+  /* Every mark shows drawn, at once: the check is the content, not the show. */
+  [data-proof] :is(.mk-check, .mk-cut, .mk-signal) {
+    animation: none !important;
+    background-size: 100% var(--mk-h) !important;
   }
-  .marquee-static {
-    display: block;
+  [data-proof] :is(.flow-rule, .flow-vline) {
+    animation: none !important;
+    transform: none !important;
+  }
+  [data-proof] .flow-bar::after {
+    animation: none !important;
+    transform: none !important;
+  }
+  .rise-w > span,
+  .nav-in {
+    animation: none !important;
+  }
+  [data-proof] :is(.mk-note, .stamp, .mk-stroke) {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  [data-proof] .stamp {
+    opacity: 0.92 !important;
+  }
+  [data-proof] .mk-cut {
+    color: var(--color-graphite) !important;
+  }
+  [data-proof] .mk-infer {
+    animation: none !important;
+    text-decoration-color: var(--color-graphite) !important;
   }
   *,
   *::before,

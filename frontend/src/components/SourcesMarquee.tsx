@@ -1,54 +1,73 @@
 import { MARQUEE_SOURCES } from "@/lib/content";
-import { ink } from "@/lib/tokens";
-
-/** The scrolling copy ends on a separator, so the loop seam reads as one list. */
-const LOOP = `${MARQUEE_SOURCES.join(" · ")} ·`;
-/** The still copy is a sentence, not a loop, so it ends on the last source. */
-const STILL = MARQUEE_SOURCES.join(" · ");
-
-const type: React.CSSProperties = {
-  fontSize: 15,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: ink(0.6),
-};
-
-const itemStyle: React.CSSProperties = { ...type, paddingRight: 48 };
+import { DEEP_SEAGLASS, SEAGLASS, ink } from "@/lib/tokens";
 
 /**
- * The band of sources under the hero. Two identical runs slide by half their
- * combined width, so the loop is seamless; hovering or touching pauses it.
- *
- * The prototype ships two mutually exclusive markups for this band — a
- * scrolling one and a still one — and the still version is not the scrolling
- * version stopped. It is a single wrapping copy, because a `white-space:nowrap`
- * track frozen at translateX(0) inside `overflow:hidden` would cut six of the
- * nine sources off the right edge of a phone. Both are rendered here and
- * globals.css picks one on `prefers-reduced-motion`; the hidden branch is
- * `display:none`, so the list is announced exactly once.
+ * The checker's index under the hero: one refined strip that displays
+ * where the checking is conducted across public data streams.
  */
 export function SourcesMarquee() {
   return (
     <div
       style={{
-        borderTop: `2px solid ${ink(0.4)}`,
-        borderBottom: `2px solid ${ink(0.4)}`,
-        overflow: "hidden",
-        fontFamily: "var(--font-heading)",
+        borderTop: `1px solid ${ink(0.08)}`,
+        borderBottom: `1px solid ${ink(0.08)}`,
+        background: "rgba(251, 251, 249, 0.5)",
       }}
     >
       <div
-        className="marquee-track"
-        style={{ whiteSpace: "nowrap", width: "max-content", padding: "14px 0" }}
+        style={{
+          maxWidth: "var(--page-max)",
+          margin: "0 auto",
+          padding: "16px var(--page-pad)",
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "10px 18px",
+        }}
       >
-        <span style={itemStyle}>{LOOP}</span>
-        <span style={itemStyle} aria-hidden="true">
-          {LOOP}
+        <span
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "13px",
+            fontWeight: 650,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase",
+            color: DEEP_SEAGLASS,
+          }}
+        >
+          Public Sources Verified:
         </span>
-      </div>
-      <div className="marquee-static" style={type}>
-        {STILL}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 8px" }}>
+          {MARQUEE_SOURCES.map((source) => (
+            <span
+              key={source}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "3px 10px",
+                borderRadius: 9999,
+                fontSize: 12.5,
+                fontFamily: "var(--font-sans)",
+                fontWeight: 500,
+                color: "var(--color-ink-2)",
+                background: "rgba(216, 240, 236, 0.4)",
+                border: "1px solid rgba(58, 136, 120, 0.16)",
+              }}
+            >
+              <span
+                style={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: "50%",
+                  background: SEAGLASS,
+                  display: "inline-block",
+                }}
+              />
+              {source}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://fiktivia.example/</loc><lastmod>@D9@</lastmod></url>
+  <url><loc>https://fiktivia.example/priser</loc><lastmod>@D19@</lastmod></url>
+  <url><loc>https://fiktivia.example/karriar</loc><lastmod>@D28@</lastmod></url>
+  <url><loc>https://fiktivia.example/no/</loc><lastmod>@D46@</lastmod></url>
+  <url><loc>https://fiktivia.example/no/priser</loc><lastmod>@D40@</lastmod></url>
+  <url><loc>https://fiktivia.example/no/kontakt</loc><lastmod>@D38@</lastmod></url>
+  <url><loc>https://fiktivia.example/no/om-oss</loc><lastmod>@D35@</lastmod></url>
+  <url><loc>https://fiktivia.example/team/anna-exempel</loc><lastmod>@D4@</lastmod></url>
+  <url><loc>https://fiktivia.example/om-oss/medarbetare/anna-exempel</loc><lastmod>@D3@</lastmod></url>
+</urlset>

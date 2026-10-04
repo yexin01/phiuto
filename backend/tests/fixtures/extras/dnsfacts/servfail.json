@@ -1,0 +1,1 @@
+{"Status":2,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"nordlys.example.","type":15}],"edns_client_subnet":"0.0.0.0/0","Comment":"Synthetic SERVFAIL in the live NXDOMAIN shape (no Answer); the SERVFAIL status itself was not seen live."}

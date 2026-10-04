@@ -1,0 +1,89 @@
+{
+ "_about": "What the module gave for the two ordinary fixtures BEFORE the second screen was added (final review round, 2026-09-30): the facts and the provenance rows' kind, title, URL and outcome. The second screen must change none of it. spotify_ab: lookup_spotify_ab.json + ultimate_rel + record_spotify_technology; orn_software: lookup_orn_software.json.",
+ "spotify_ab": {
+  "fact": {
+   "source": "GLEIF",
+   "licence": "CC0 1.0",
+   "lei": "5493004INDUJX1TDHI57",
+   "legal_name": "Spotify AB",
+   "lei_status": "ISSUED",
+   "record_url": "https://api.gleif.org/api/v1/lei-records/5493004INDUJX1TDHI57",
+   "group_key": "lei:549300B4X0JHWV0DTD60",
+   "parent_known": true,
+   "parent": {
+    "relation": "ultimate",
+    "lei": "549300B4X0JHWV0DTD60",
+    "name": "SPOTIFY TECHNOLOGY S.A.",
+    "country": "LU",
+    "lei_status": "LAPSED",
+    "corroboration": "PARTIALLY_CORROBORATED",
+    "record_url": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60"
+   },
+   "number_source": "register",
+   "basis": "GLEIF LEI records (CC0 1.0): the parent relationship as the company reported it to its LEI issuer, matched on its organisation number from the company register.",
+   "coverage": "LEI records cover mostly larger or finance-active companies; a company without one, or without a reported parent, may still belong to a group."
+  },
+  "rows": [
+   {
+    "kind": "query",
+    "title": "",
+    "url": "https://api.gleif.org/api/v1/lei-records?filter%5Bentity.registeredAs%5D=556703-7485%2C5567037485&filter%5Bentity.legalAddress.country%5D=SE&page%5Bsize%5D=5",
+    "outcome": "ok"
+   },
+   {
+    "kind": "hit",
+    "title": "Spotify AB",
+    "url": "https://api.gleif.org/api/v1/lei-records/5493004INDUJX1TDHI57",
+    "outcome": ""
+   },
+   {
+    "kind": "query",
+    "title": "",
+    "url": "https://api.gleif.org/api/v1/lei-records/5493004INDUJX1TDHI57/ultimate-parent-relationship",
+    "outcome": "ok"
+   },
+   {
+    "kind": "query",
+    "title": "",
+    "url": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60",
+    "outcome": "ok"
+   },
+   {
+    "kind": "hit",
+    "title": "SPOTIFY TECHNOLOGY S.A.",
+    "url": "https://api.gleif.org/api/v1/lei-records/549300B4X0JHWV0DTD60",
+    "outcome": ""
+   }
+  ]
+ },
+ "orn_software": {
+  "fact": {
+   "source": "GLEIF",
+   "licence": "CC0 1.0",
+   "lei": "549300B46BT7OZSPE624",
+   "legal_name": "ØRN SOFTWARE AS",
+   "lei_status": "LAPSED",
+   "record_url": "https://api.gleif.org/api/v1/lei-records/549300B46BT7OZSPE624",
+   "group_key": "lei:549300B46BT7OZSPE624",
+   "parent_known": false,
+   "parent": null,
+   "number_source": "register",
+   "basis": "GLEIF LEI records (CC0 1.0): the parent relationship as the company reported it to its LEI issuer, matched on its organisation number from the company register.",
+   "coverage": "LEI records cover mostly larger or finance-active companies; a company without one, or without a reported parent, may still belong to a group."
+  },
+  "rows": [
+   {
+    "kind": "query",
+    "title": "",
+    "url": "https://api.gleif.org/api/v1/lei-records?filter%5Bentity.registeredAs%5D=979+443+471%2C979443471&filter%5Bentity.legalAddress.country%5D=NO&page%5Bsize%5D=5",
+    "outcome": "ok"
+   },
+   {
+    "kind": "hit",
+    "title": "ØRN SOFTWARE AS",
+    "url": "https://api.gleif.org/api/v1/lei-records/549300B46BT7OZSPE624",
+    "outcome": ""
+   }
+  ]
+ }
+}

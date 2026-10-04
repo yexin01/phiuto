@@ -35,11 +35,12 @@ function wrapSlice<T>(arr: T[], start: number, count: number): T[] {
 
 /* ── the cadence ──────────────────────────────────────────────────────── */
 
+/** `rate` is an illustrative benchmark, never a measured result; empty when a touch has none. */
 export type CadenceStep = { day: string; channel: string; action: string; rate: string };
 
 export const SEQUENCE_PLAN: CadenceStep[] = [
   { day: "Day 0", channel: "Email", action: "The signal note — one specific thing we found", rate: "31% open" },
-  { day: "Day 2", channel: "LinkedIn", action: "Connect, no message", rate: "—" },
+  { day: "Day 2", channel: "LinkedIn", action: "Connect, no message", rate: "" },
   { day: "Day 4", channel: "LinkedIn DM", action: "One line, same signal, no pitch", rate: "19% reply" },
   { day: "Day 7", channel: "Email", action: "One new piece of evidence", rate: "12% reply" },
   { day: "Day 12", channel: "Call", action: "Script, 15-second opener", rate: "9% connect" },
@@ -71,7 +72,7 @@ export function buildQueue(leads: Lead[]): QueueRow[] {
     contact: l.contactName,
     role: l.contactRole,
     city: l.city,
-    channel: i % 4 === 3 ? "Warm intro" : "Email → LinkedIn",
+    channel: i % 4 === 3 ? "Warm intro" : "Email, then LinkedIn",
     slot: SEND_SLOTS[i % SEND_SLOTS.length] as string,
     score: l.score,
   }));
@@ -120,7 +121,7 @@ export function buildTrack(leads: Lead[]): TrackRow[] {
             : "Delivered";
     const detail =
       state === "meeting"
-        ? `Thu ${10 + (i % 6)}:00 \u00b7 30 min \u00b7 ${l.contactName}`
+        ? `Thu ${10 + (i % 6)}:00, 30 minutes with ${l.contactName}`
         : state === "replied"
           ? (REPLY_LINES[i % REPLY_LINES.length] as string)
           : state === "opened"
@@ -186,15 +187,15 @@ export type ConvThread = {
 };
 
 const CONV_TEMPLATES: { s: string; m: string; sug: string; by: string; act: string }[] = [
-  { s: "Meeting booked", m: "Thursday 10:00 works. Send an invite and I will bring our platform lead.", sug: "Send the invite with one line of context, nothing attached. Bring the trace of their own stack shape.", by: "SDR \u00b7 Opener Writer", act: "Send invite" },
-  { s: "Interested", m: "Interesting timing \u2014 we just lost a night to a p99 spike. What does onboarding look like?", sug: "They named the pain themselves. Answer onboarding in two sentences and ask for 20 minutes, not a demo.", by: "SDR \u00b7 Opener Writer", act: "Use this reply" },
-  { s: "Not this quarter", m: "Budget is locked until January. Ping me then?", sug: "Set a January reminder and mute them from the sequence. I will re-check their signals before you write again.", by: "AE Support \u00b7 Brief Writer", act: "Snooze to January" },
-  { s: "Wrong person", m: "Not me \u2014 talk to our Head of SRE.", sug: "Their Head of SRE is already in your backups. I have corrected the seniority rule for 200+ headcount.", by: "RevOps \u00b7 Entity Matcher", act: "Route to backup" },
-  { s: "Interested", m: "How is this different from what we built on OpenTelemetry?", sug: "This is a buy-versus-build question. Lead with the maintenance cost of their own collector, not features.", by: "AE Support \u00b7 Brief Writer", act: "Use this reply" },
-  { s: "Meeting booked", m: "Booked for Tuesday. Can you show it on a stack like ours?", sug: "Yes \u2014 and their tracing commits tell you exactly which services to mirror in the demo.", by: "SDR \u00b7 Incident Watcher", act: "Prep the demo" },
-  { s: "Interested", m: "Send pricing and I will take it to our CTO.", sug: "Their CTO owns the budget and is in your backups. Send pricing and offer to join that conversation.", by: "SDR \u00b7 Opener Writer", act: "Use this reply" },
-  { s: "Not this quarter", m: "We just signed with someone else six weeks ago.", sug: "Mark as closed-lost with the reason. I will watch for renewal timing in eleven months.", by: "AE Support \u00b7 Brief Writer", act: "Log as lost" },
-  { s: "Interested", m: "Curious. Who else like us uses it?", sug: "Two of your customers match their shape. Name them, then ask for the 20 minutes.", by: "SDR \u00b7 Opener Writer", act: "Use this reply" },
+  { s: "Meeting booked", m: "Thursday 10:00 works. Send an invite and I will bring our platform lead.", sug: "Send the invite with one line of context, nothing attached. Bring the trace of their own stack shape.", by: "Opener Writer (SDR)", act: "Send invite" },
+  { s: "Interested", m: "Interesting timing \u2014 we just lost a night to a p99 spike. What does onboarding look like?", sug: "They named the pain themselves. Answer onboarding in two sentences and ask for 20 minutes, not a demo.", by: "Opener Writer (SDR)", act: "Use this reply" },
+  { s: "Not this quarter", m: "Budget is locked until January. Ping me then?", sug: "Set a January reminder and mute them from the sequence. I will re-check their signals before you write again.", by: "Brief Writer (AE Support)", act: "Snooze to January" },
+  { s: "Wrong person", m: "Not me \u2014 talk to our Head of SRE.", sug: "Their Head of SRE is already in your backups. I have corrected the seniority rule for 200+ headcount.", by: "Entity Matcher (RevOps)", act: "Route to backup" },
+  { s: "Interested", m: "How is this different from what we built on OpenTelemetry?", sug: "This is a buy-versus-build question. Lead with the maintenance cost of their own collector, not features.", by: "Brief Writer (AE Support)", act: "Use this reply" },
+  { s: "Meeting booked", m: "Booked for Tuesday. Can you show it on a stack like ours?", sug: "Yes \u2014 and their tracing commits tell you exactly which services to mirror in the demo.", by: "Incident Watcher (SDR)", act: "Prep the demo" },
+  { s: "Interested", m: "Send pricing and I will take it to our CTO.", sug: "Their CTO owns the budget and is in your backups. Send pricing and offer to join that conversation.", by: "Opener Writer (SDR)", act: "Use this reply" },
+  { s: "Not this quarter", m: "We just signed with someone else six weeks ago.", sug: "Mark as closed-lost with the reason. I will watch for renewal timing in eleven months.", by: "Brief Writer (AE Support)", act: "Log as lost" },
+  { s: "Interested", m: "Curious. Who else like us uses it?", sug: "Two of your customers match their shape. Name them, then ask for the 20 minutes.", by: "Opener Writer (SDR)", act: "Use this reply" },
 ];
 
 export function buildThreads(leads: Lead[]): ConvThread[] {
@@ -210,7 +211,7 @@ export function buildThreads(leads: Lead[]): ConvThread[] {
       signal: l.top.type,
       state: c.s,
       message: c.m,
-      meta: `replied ${1 + (i % 5)} days ago \u00b7 sequence stopped automatically \u00b7 ${l.city}`,
+      meta: `Replied ${1 + (i % 5) === 1 ? "yesterday" : `${1 + (i % 5)} days ago`}. The sequence stopped automatically.`,
       suggestion: c.sug,
       by: c.by,
       actLabel: c.act,
@@ -222,7 +223,7 @@ export function buildThreads(leads: Lead[]): ConvThread[] {
 
 export const DEAL_STAGES = ["Meeting booked", "Evaluating", "Proposal", "Won"] as const;
 const DEAL_SPREAD = [2, 2, 1, 2];
-const SQUADS = ["SDR \u00b7 Job-Post Watcher", "Research Analyst \u00b7 Registry Crawler", "RevOps \u00b7 Entity Matcher", "Sales Engineer \u00b7 Stack Detector"];
+const SQUADS = ["Job-Post Watcher (SDR)", "Registry Crawler (Research Analyst)", "Entity Matcher (RevOps)", "Stack Detector (Sales Engineer)"];
 
 export type DealCard = {
   leadId: string;
@@ -232,7 +233,10 @@ export type DealCard = {
   foundBy: string;
   signal: string;
   next: string;
+  /** The deal is in the last stage: won. */
   nextIsWon: boolean;
+  /** The next move is the one to make now (the highlighter's, one on the board). */
+  nudge: boolean;
 };
 
 export function buildDealBoard(leads: Lead[]): { stage: string; deals: DealCard[] }[] {
@@ -252,17 +256,18 @@ export function buildDealBoard(leads: Lead[]): { stage: string; deals: DealCard[
           : i === 0
             ? `Meeting ${["Tue 10:00", "Thu 14:00"][k % 2]}`
             : i === 1
-              ? `Security review \u00b7 day ${4 + k * 3}`
+              ? `Security review, day ${4 + k * 3}`
               : `Proposal sent ${8 + k * 3} days ago \u2014 I would nudge via the warm path`;
       deals.push({
         leadId: l.id,
         company: l.company,
         value: dealValue,
-        who: `${l.contactName} \u00b7 ${l.contactRole}`,
+        who: `${l.contactName}, ${l.contactRole}`,
         foundBy: SQUADS[(di + i) % SQUADS.length] as string,
         signal: `${l.top.type} signal, ${l.top.ago}`,
         next,
-        nextIsWon: i === 2,
+        nextIsWon: i === DEAL_STAGES.length - 1,
+        nudge: i === 2,
       });
     }
     return { stage, deals };

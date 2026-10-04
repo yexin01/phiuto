@@ -1,0 +1,19 @@
+{
+  "_fixture": "Shape of GET https://boards-api.greenhouse.io/v1/boards/{token}/departments as answered live on 2026-09-29 (keys, nesting, the 'No Department' entry with id 0, ISO offsets). Every value is invented; the metadata 'Hiring Manager' row carries a synthetic person the leak test hunts for.",
+  "departments": [
+    {"id": 4000100, "name": "Engineering", "parent_id": null, "child_ids": [4000101, 4000102], "jobs": []},
+    {"id": 4000101, "name": "Data Science & Engineering", "parent_id": 4000100, "child_ids": [], "jobs": [
+      {"absolute_url": "https://job-boards.greenhouse.io/fiktivia/jobs/5001", "data_compliance": [{"type": "gdpr", "requires_consent": false, "requires_processing_consent": false, "requires_retention_consent": false, "retention_period": null, "demographic_data_consent_applies": true}], "education": "education_optional", "internal_job_id": 9001, "location": {"name": "Stockholm, Sweden"}, "metadata": [{"id": 1, "name": "Hiring Manager", "value": "Anna Exempel", "value_type": "short_text"}, {"id": 2, "name": "Recruiter e-mail", "value": "person@example.com", "value_type": "short_text"}], "id": 5001, "updated_at": "2026-09-20T10:00:00-04:00", "requisition_id": "REQ-1", "title": "Senior Data Engineer", "company_name": "Fiktivia", "first_published": "2026-09-19T10:00:00-04:00", "language": "en", "application_deadline": null},
+      {"absolute_url": "https://job-boards.greenhouse.io/fiktivia/jobs/5002", "data_compliance": [], "education": "education_optional", "internal_job_id": 9002, "location": {"name": "Remote (Europe)"}, "metadata": [], "id": 5002, "updated_at": "2026-08-02T09:00:00-04:00", "requisition_id": "REQ-2", "title": "Analytics Engineer", "company_name": "Fiktivia", "first_published": "2026-08-01T09:00:00-04:00", "language": "en", "application_deadline": null}
+    ]},
+    {"id": 4000102, "name": "Product Engineering", "parent_id": 4000100, "child_ids": [], "jobs": [
+      {"absolute_url": "https://job-boards.greenhouse.io/fiktivia/jobs/5003", "data_compliance": [], "education": "education_optional", "internal_job_id": 9003, "location": {"name": "Göteborg"}, "metadata": [], "id": 5003, "updated_at": "2026-09-01T08:00:00+02:00", "requisition_id": "REQ-3", "title": "Backend Engineer, Payments", "company_name": "Fiktivia", "first_published": "2026-09-01T08:00:00+02:00", "language": "en", "application_deadline": null}
+    ]},
+    {"id": 4000103, "name": "People", "parent_id": null, "child_ids": [], "jobs": [
+      {"absolute_url": "https://fiktivia.example/careers?gh_jid=5004", "data_compliance": [], "education": "education_optional", "internal_job_id": 9004, "location": {"name": "Stockholm, Sweden"}, "metadata": [], "id": 5004, "updated_at": "2026-07-15T12:00:00+02:00", "requisition_id": "REQ-4", "title": "Talent Acquisition Partner", "company_name": "Fiktivia", "first_published": "2026-07-15T12:00:00+02:00", "language": "en", "application_deadline": null}
+    ]},
+    {"id": 0, "name": "No Department", "parent_id": null, "child_ids": [], "jobs": [
+      {"absolute_url": "https://job-boards.greenhouse.io/fiktivia/jobs/5005", "data_compliance": [], "education": "education_optional", "internal_job_id": 9005, "location": {"name": "Stockholm, Sweden"}, "metadata": [], "id": 5005, "updated_at": "2025-01-10T12:00:00+01:00", "requisition_id": "REQ-5", "title": "General Application", "company_name": "Fiktivia", "first_published": "2025-01-10T12:00:00+01:00", "language": "en", "application_deadline": null}
+    ]}
+  ]
+}

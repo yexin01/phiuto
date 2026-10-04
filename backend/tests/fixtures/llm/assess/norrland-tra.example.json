@@ -1,0 +1,48 @@
+{
+  "is_operating_company": true,
+  "name": "Norrland Trä AB",
+  "description": "Sågar och hyvlar virke",
+  "description_quote": "Norrland Trä AB sågar och hyvlar virke i vårt eget sågverk i Skellefteå.",
+  "sector": "Manufacturing",
+  "country": "Sweden",
+  "city": "Skellefteå",
+  "employees": "",
+  "employees_quote": "",
+  "verdicts": [
+    {
+      "criterion_id": "C-geo",
+      "verdict": "pass",
+      "reason": "Swedish company",
+      "quote": "Västerbotten, Sverige",
+      "source_url": "https://norrland-tra.example/om-oss"
+    },
+    {
+      "criterion_id": "C-sector",
+      "verdict": "pass",
+      "reason": "A manufacturer",
+      "quote": "Norrland Trä AB sågar och hyvlar virke i vårt eget sågverk i Skellefteå.",
+      "source_url": "https://norrland-tra.example/"
+    },
+    {
+      "criterion_id": "C-q1",
+      "verdict": "pass",
+      "reason": "Runs its own site",
+      "quote": "i vårt eget sågverk i Skellefteå",
+      "source_url": "https://norrland-tra.example/"
+    },
+    {
+      "criterion_id": "C-d1",
+      "verdict": "pass",
+      "reason": "A manufacturer, not a consultancy",
+      "quote": "Norrland Trä AB sågar och hyvlar virke i vårt eget sågverk i Skellefteå.",
+      "source_url": "https://norrland-tra.example/"
+    },
+    {
+      "criterion_id": "C-size",
+      "verdict": "undecidable",
+      "reason": "Headcount not stated",
+      "quote": "",
+      "source_url": "https://norrland-tra.example/"
+    }
+  ]
+}

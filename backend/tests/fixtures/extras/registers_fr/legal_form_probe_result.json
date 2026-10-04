@@ -1,0 +1,113 @@
+{
+ "probed": "2026-09-29",
+ "user_agent": "phiuto-dev-verification/0.1 (+https://phiuto.com)",
+ "requests": 48,
+ "cells": [
+  {
+   "naf": "62.01Z",
+   "band": "NN",
+   "departement": "33",
+   "all": 1072,
+   "table": 1020,
+   "rest": 52
+  },
+  {
+   "naf": "62.01Z",
+   "band": "00",
+   "departement": "33",
+   "all": 23,
+   "table": 23,
+   "rest": 0
+  },
+  {
+   "naf": "62.01Z",
+   "band": "01",
+   "departement": "33",
+   "all": 174,
+   "table": 174,
+   "rest": 0
+  },
+  {
+   "naf": "62.01Z",
+   "band": "02",
+   "departement": "33",
+   "all": 91,
+   "table": 91,
+   "rest": 0
+  },
+  {
+   "naf": "70.22Z",
+   "band": "NN",
+   "departement": "33",
+   "all": 4943,
+   "table": 4783,
+   "rest": 152
+  },
+  {
+   "naf": "70.22Z",
+   "band": "00",
+   "departement": "33",
+   "all": 67,
+   "table": 67,
+   "rest": 0
+  },
+  {
+   "naf": "70.22Z",
+   "band": "01",
+   "departement": "33",
+   "all": 752,
+   "table": 745,
+   "rest": 7
+  },
+  {
+   "naf": "70.22Z",
+   "band": "02",
+   "departement": "33",
+   "all": 180,
+   "table": 176,
+   "rest": 4
+  },
+  {
+   "naf": "73.11Z",
+   "band": "NN",
+   "departement": "33",
+   "all": 442,
+   "table": 421,
+   "rest": 21
+  },
+  {
+   "naf": "73.11Z",
+   "band": "00",
+   "departement": "33",
+   "all": 9,
+   "table": 9,
+   "rest": 0
+  },
+  {
+   "naf": "73.11Z",
+   "band": "01",
+   "departement": "33",
+   "all": 86,
+   "table": 84,
+   "rest": 2
+  },
+  {
+   "naf": "73.11Z",
+   "band": "02",
+   "departement": "33",
+   "all": 36,
+   "table": 36,
+   "rest": 0
+  }
+ ],
+ "verdict": {
+  "verdict": "closed_with_residual",
+  "gate_closed": true,
+  "evidence_cells": 6,
+  "worst_share": 0.0016184503338053813,
+  "pooled_share": 0.001057781303715457,
+  "reasons": [
+   "at most 0.16% of an exact cell is filed under a code the filter cannot ask for"
+  ]
+ }
+}

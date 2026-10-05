@@ -264,6 +264,7 @@ def test_a_market_study_that_fails_to_start_costs_the_card_only(tmp_path, monkey
 # ── the corporate-group roll-up at delivery ──────────────────────────────────
 
 
+@pytest.mark.full_spine
 def test_a_sister_company_is_merged_into_the_stronger_lead_and_listed_with_its_reason(tmp_path, monkeypatch):
     """No group result offline (GLEIF needs its client), so the roll-up is given one: the second lead is merged into
     the first. It leaves the leads, is listed at stage "group" with a reason naming the kept company, and the kept
@@ -363,6 +364,7 @@ def test_a_flagged_line_is_withheld_in_the_stored_scout_and_its_public_view_and_
     assert "harassment" not in text and "categories" not in text        # the operator's record stays the operator's
 
 
+@pytest.mark.full_spine
 def test_a_failing_content_check_fails_open_to_exactly_what_the_name_nets_keep_and_never_blocks_the_run(tmp_path,
                                                                                                        monkeypatch):
     off = _moderated(monkeypatch, tmp_path / "off", None)

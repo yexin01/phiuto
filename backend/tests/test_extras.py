@@ -2415,6 +2415,7 @@ def test_the_facts_a_company_run_returns_are_already_the_scrubbed_ones_for_a_vis
 # ── the ordinary fixtures still say what they said ────────────────────────────────
 
 
+@pytest.mark.full_spine
 def test_the_ordinary_fixtures_still_produce_the_same_facts_signals_and_rows_through_every_net(monkeypatch):
     """The false-positive gate: run the well-formed synthetic company with the last net switched OFF (the facade as it was
     before the final review), then ON, for a visitor and for a hosted client: nothing is withheld, blanked, cleaned or

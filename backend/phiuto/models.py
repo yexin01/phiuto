@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 # moved to phiuto.urls (2026-09-30); the name stays importable from here until 2026-10-13, for the modules another
 # session is still editing
@@ -245,6 +245,10 @@ class PlanPreview(BaseModel):
     est_minutes: float = 0.0
     binding_constraint: str = ""
     narrative: str = ""
+    # what the estimate was multiplied by, from earlier runs of this store (``Store.estimate_calibration``); 1.0 =
+    # none. Kept so the next calibration divides it out and measures the raw estimate, not an already-corrected one
+    cost_scale: float = 1.0
+    time_scale: float = 1.0
 
 
 class Plan(BaseModel):
@@ -275,7 +279,7 @@ class Company(BaseModel):
     origin: Literal["search", "lookalike", "signal_first", "seller_list", "register", "directory"] = "search"
     origin_note: str = ""
     # which source of the search produced it, as the search tells itself: "q:<query>" for a query's own result, "l:<host>"
-    # for a list page mined (docs/adr/0015). What lets the search learn which of its queries pay; empty for anything else.
+    # for a list page mined (docs/adr/0019). What lets the search learn which of its queries pay; empty for anything else.
     found_via: str = ""
     # set only when an open register supplied this company (register.enumerate): the source's
     # name, the record's public URL, and the ISO country it is registered in
@@ -286,6 +290,9 @@ class Company(BaseModel):
     # the company's own page on a platform, as a SEARCH RESULT showed it (its LinkedIn company page, docs/adr/0012):
     # a link for the seller, recorded as a search hit — the page itself is never fetched
     profiles: list[Evidence] = []
+    # how likely discovery thought this candidate to fit (``priors``): an ordering hint for the queue, never serialised
+    # — it is not part of what the company IS, and no stored result or API answer carries it
+    _prior: float = PrivateAttr(default=0.5)
 
 
 class CriterionResult(BaseModel):
@@ -465,6 +472,7 @@ class GapReport(BaseModel):
     next_steps: list[str] = []
     funnel: list[FunnelStep] = []
     source_yield: list[FunnelStep] = []
+    cost_note: str = ""     # operator-only (V6): what a counted lead cost this run; the public view never carries it
 
 
 class CostLine(BaseModel):
@@ -558,6 +566,9 @@ class RunOptions(BaseModel):
     geographies: list[str] = []
     exclusions: list[str] = []
     competitors: list[str] = []
+    # who this seller does NOT sell to, in the seller's own words: each becomes a hard "Is NOT this kind of company"
+    # criterion ahead of any the site let the model infer (``understand.compile_goal``)
+    disqualifiers: list[str] = []
     persona_titles: list[str] = []
     target_list: list[str] = []
     capacity_per_week: int | None = None

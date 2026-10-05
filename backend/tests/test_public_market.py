@@ -331,6 +331,13 @@ def test_public_brief_is_normalized_into_the_existing_safe_run_envelope(scout):
     assert options["persona_titles"] == ["VP Sales"]
 
 
+def test_a_long_offer_never_costs_the_visitor_the_signals_they_ticked(scout):
+    client = scout(engine_factory=held())
+    token = started(client, offer="y" * 490, signals=["funding", "expansion"])["id"]
+    brief = options_of(client, token)["brief"]
+    assert len(brief) <= 500 and brief.endswith("Signals: funding, expansion")
+
+
 @pytest.mark.parametrize("body, code", [
     ({"offer": "x" * 501}, "brief_too_long"),
     ({"personas": ["sales"] * 6}, "brief_too_many"),

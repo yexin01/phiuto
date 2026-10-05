@@ -15,7 +15,7 @@ from fastapi import Response
 from fastapi.responses import PlainTextResponse
 from pydantic import ValidationError
 
-from ..deliver import CSV_BOM, csv_safe, to_csv, to_html
+from ..deliver import CRM_PRESETS, CSV_BOM, csv_safe, to_crm_csv, to_csv, to_html
 from ..models import RunResult
 from .errors import Problem
 from .responses import JSONResponse, attachment, text_bytes
@@ -69,6 +69,19 @@ def run_export(run: dict[str, Any], fmt: str, *, stem: str, public: bool,
     return Response(text_bytes(page + _booking_list(result, booking) if booking else page),
                     media_type="text/html; charset=utf-8",
                     headers={**attachment(name), **(PUBLIC_HTML_HEADERS if public else {})})
+
+
+def crm_export(run: dict[str, Any], preset: str, *, stem: str, triage: bool) -> Response:
+    """The owner's leads as one CRM's import file (``deliver.to_crm_csv``). Never part of a public export: it carries the
+    person columns a CRM matches contacts on. 404 for a preset there is none of, 409 while there is no result or for a
+    result stored in a shape this version cannot lay out."""
+    if preset not in CRM_PRESETS:
+        raise Problem(404, f"The CRM layout is one of: {', '.join(CRM_PRESETS)}.", code="not_found")
+    if not run.get("result"):
+        raise Problem(409, "There is nothing to export yet.", code="nothing_yet")
+    table = to_crm_csv(laid_out(run), preset, triage=triage)
+    return PlainTextResponse(text_bytes(table), media_type="text/csv; charset=utf-8",
+                             headers=attachment(f"{stem}-{preset}.csv"))
 
 
 def _cells(booking: dict[str, Any]) -> dict[str, tuple[str, str]]:

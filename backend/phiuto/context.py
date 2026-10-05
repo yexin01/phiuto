@@ -494,6 +494,11 @@ class Ctx:
     def out_of_time(self) -> bool:
         return self.elapsed > self.max_minutes * 60
 
+    @property
+    def time_left(self) -> float:
+        """Seconds of the run's wall clock still unspent, never below zero."""
+        return max(0.0, self.max_minutes * 60 - self.elapsed)
+
 
 # ── site.map ─────────────────────────────────────────────────────────────────
 # URL-path and anchor-text vocabulary per page kind. English first, then the

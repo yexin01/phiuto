@@ -419,6 +419,9 @@ _RUNNING = frozenset({"queued", "in_progress"})       # a background response's 
 # tried, and the run is never flipped to stored state (L1 item 5).
 _CONTENT_CODES = frozenset({"invalid_prompt", "content_policy_violation", "content_filter", "context_length_exceeded",
                             "string_above_max_length"})
+# Bump when a seam's prompt changes in a way that makes the provider's cached prefix worthless: the cache key names the
+# prompt family, so a new version starts a new family (docs/PIPELINE-STEP-3-4 D9).
+PROMPT_VERSION = 1
 _NEVER_DROPPED = frozenset({"max_output_tokens", "safety_identifier"})      # L1 REVISION 4
 # What a refusal of the stateless replay itself names (L1 REVISION 3): the parameter that asks for stored state, or,
 # in the message, the store switch or a replayed reasoning item ("Item with id 'rs_…' not found. Items are not
@@ -619,7 +622,8 @@ class OpenAILLM:
         else:
             for name, marks in (("filters", ("filters", "allowed_domains")), ("user_location", ("user_location",)),
                                 ("return_token_budget", ("return_token_budget",)),
-                                ("max_tool_calls", ("max_tool_calls",))):
+                                ("max_tool_calls", ("max_tool_calls",)),
+                                ("prompt_cache_key", ("prompt_cache_key",))):
                 if any(mark in param for mark in marks):
                     feature = name
                     break
@@ -764,6 +768,11 @@ class OpenAILLM:
             kwargs["max_output_tokens"] = out_cap
             if self._safety_identifier:
                 kwargs["safety_identifier"] = self._safety_identifier
+            # which prompts share a prefix: the provider routes requests with the same key to the same cache, and a prefix
+            # it has already read is billed at a tenth. The key names the SEAM and the prompt version — nothing of a run,
+            # a visitor, a company or a person — and it is an optional extra like the search ones: refused once, dropped
+            if getattr(self.meter.settings, "prompt_cache_key", False) and "prompt_cache_key" not in self._dropped:
+                kwargs["prompt_cache_key"] = f"phiuto:{seam}:v{PROMPT_VERSION}"[:64]
             if reasons:
                 kwargs["reasoning"] = {"effort": effort}
             worst = self._worst(seam, model, system, input, out_cap, kwargs, search_usd)

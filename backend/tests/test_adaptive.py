@@ -1,4 +1,4 @@
-"""Adaptive discovery (docs/adr/0015): the search changes its mind from what it has found.
+"""Adaptive discovery (docs/adr/0019): the search changes its mind from what it has found.
 
 The rules are small, so each is tested as what it decides: a query that earned a page is asked it, once; a kind that cannot
 pay is dropped; what fit becomes new queries — and none of it may raise, widen the run's search cap, or count a

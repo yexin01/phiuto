@@ -28,10 +28,11 @@ are written when the decision is taken.
 | [0011](0011-hosted-bring-your-own-key-product.md) | The hosted product: one workspace per client in its own SQLite file, the client's own OpenAI key held in memory for one run and never stored, documents read locally, a grounded go-to-market playbook | Accepted — built, not yet run for a real client; E6 review still blocks the first one | 2026-09-21 |
 | [0012](0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md) | Sweden first: the register is a free weekly bulk file, hiring signals come from the open job-ads API, and LinkedIn is read from search results — never fetched | Accepted — corrects 0009 and 0010 on Sweden | 2026-09-21 |
 | [0013](0013-licensed-people-data-provider-as-a-lead-source.md) | A licensed people-data provider is a lead source for the person rung, below the company's own pages and above the exploration agent | Accepted in principle — built and inert by default; the treg adapter was written from its published catalog and has never made a live call; needs an `identity/01` amendment before a live run | 2026-10-04 |
-| [0014](0014-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev (TypeSafe System One) is asked by its published contract, and a probability is read as yes, no or unsure — Jev confirms, it does not refute | Accepted — corrects the 2026-10-03 integration; thresholds not yet calibrated | 2026-10-04 |
-| [0015](0015-discovery-learns-from-what-it-finds.md) | Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit | Accepted — built on fixtures, never run live | 2026-10-04 |
+| [0018](0018-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev (TypeSafe System One) is asked by its published contract, and a probability is read as yes, no or unsure — Jev confirms, it does not refute | Accepted — corrects the 2026-10-03 integration; thresholds not yet calibrated | 2026-10-04 |
+| [0019](0019-discovery-learns-from-what-it-finds.md) | Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit | Accepted — built on fixtures, never run live | 2026-10-04 |
+| [0014](0014-pixelrag-optional-wikipedia-leads.md) | PixelRAG adds Wikipedia article leads to the free search tier — operator opt-in, local demo only, never a person or news query | Accepted — extends 0010 | 2026-10-04 |
 
-**Next free number: 0018** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
+**Next free number: 0020** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
 
 ## When an ADR is warranted
 

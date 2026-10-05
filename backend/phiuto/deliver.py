@@ -47,6 +47,7 @@ from pydantic import ValidationError
 
 from . import extras, namesafe, timeline
 from .config import Settings
+from .claimcheck import FILLER_RISK, has_filler, supported_text
 from .context import Ctx, UntrustedText
 from .htmltext import valid_orgnr
 from .llm import cost_scope, count_refusal, soft
@@ -381,6 +382,9 @@ def recommend_route(lead: Lead, s: Settings) -> Routing:
                    reason=f"Confidence is limited by {c.limited_by}; below the automation floor, so a human should check before any touch.")
 
 
+_URGENCY = {"skip": 0, "hold_for_signal": 1, "sequence_candidate": 2, "personal_standard": 3, "personal_priority": 4}
+
+
 async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -> Routing:
     """Optionally calibrates workflow routing via Jev categorical choice."""
     if not (ctx.jev and ctx.s.use_jev and lead.status not in ("company_only", "undecidable")):
@@ -391,9 +395,7 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             f"Company: {lead.company.name} ({lead.company.domain})\n"
             f"Description: {lead.company.description}\n"
             f"Fit headline: {lead.confidence.headline:.2f}, Company fit: {lead.confidence.company_fit:.2f}, Timing: {lead.confidence.timing:.2f}\n"
-            # the role, never the name: a route is chosen on what the contact can do, and a person's name does not go to a
-            # third-party processor to choose it
-            f"Contact role: {lead.person.title if lead.person else 'None'}\n"
+            f"Contact: {'a named decision-maker was found' if lead.person else 'none'}\n"      # never the name or title
             # the kind and strength of each signal, never its words: a leadership change IS a person, and a summary can
             # name one — and none of this needs a name to be judged
             f"Signals: {', '.join(f'{s.type} ({s.strength_label})' for s in lead.signals[:3]) or 'None'}"
@@ -404,7 +406,9 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             instruction="Which sales workflow action is most appropriate for this B2B prospect?",
             meter=ctx.llm.meter,
         )
-        if choice in options and conf >= 0.65 and choice != default_routing.route:
+        # the rules in recommend_route hold the confidence floors; Jev may only be MORE careful than they are
+        if (choice in options and conf >= 0.65 and choice != default_routing.route
+                and _URGENCY[choice] < _URGENCY.get(default_routing.route, 0)):
             log.info("Jev calibrated route for %s from %s to %s (conf: %.2f)", lead.company.domain, default_routing.route, choice, conf)
             return Routing(
                 route=choice,  # type: ignore[arg-type]
@@ -485,7 +489,8 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
     if stored is not None:
         counts = {step.label: step.count for step in stored.funnel}
         report = gap_report(GoalSpec(statement="", n_leads=stored.requested), parsed.leads, parsed.rejected,
-                            stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0))
+                            stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0),
+                            cost=stored.cost_note)
         out["gap_report"] = report.model_dump()
     return out
 
@@ -759,6 +764,25 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
                         avoid=[shown(a) for a in out.avoid if shown(a)][:4],
                         success_factors=[shown(x) for x in out.success_factors if shown(x)][:5],
                         risk_factors=[shown(x) for x in out.risk_factors if shown(x)][:5] or [_NO_RISK_GIVEN])
+    mode = getattr(getattr(ctx, "s", None), "draft_claim_check", "off")
+    if mode != "off":
+        # V4: a draft may not state a figure (or, in "full", a name) that none of the facts it cites says
+        vouching = [by_id[f] for f in used] + [model.offer.value or ""]
+        allowed = [model.seller_name, lead.company.name]
+        nouns = goal.language == "de"       # German capitalises every noun: only acronyms say "a name" there
+        angle, cut_angle = supported_text(approach.angle, vouching, allowed, mode=mode, acronyms_only=nouns)
+        opener, cut_opener = supported_text(approach.opener, vouching, allowed, mode=mode, acronyms_only=nouns)
+        if not angle.strip() or (approach.opener.strip() and not opener.strip()):
+            count_refusal(ctx.llm, "approach.unsupported")
+            return None     # nothing the draft says is backed by a cited fact: no draft beats an invented one
+        if cut_angle or cut_opener:
+            approach.angle, approach.opener = angle, opener
+            approach.automation_allowed = False
+            approach.risk_factors.append(CLAIM_CUT_RISK)
+    if has_filler(approach.angle, approach.opener):
+        approach.automation_allowed = False
+        if FILLER_RISK not in approach.risk_factors:
+            approach.risk_factors.append(FILLER_RISK)
     if getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
         audit = await audit_approach_voice(ctx, approach.angle, approach.opener,
                                            person_name=lead.person.name if lead.person else "")
@@ -770,6 +794,8 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         _scrub_approach(approach, *screen)
     return approach
 
+
+CLAIM_CUT_RISK = "A sentence the cited facts do not support was removed from the draft."
 
 # "(F1)", "(F2, F9)", "(F3,F4)" — a citation of the numbered list, which only the prompt has. Possessive
 # (Python 3.11+): with plain quantifiers both whitespace runs around an id could claim the same spaces, so
@@ -833,8 +859,22 @@ _VISITOR_STOPS = {"budget_ceiling": "Stopped at this scout's limit.",
                   "wall_clock_ceiling": "Stopped at this scout's time limit."}
 
 
+def cost_note(spent_eur: float, counted: int, wanted: int, early_stop: str = "") -> str:
+    """The operator's one-line price of this run (V6): € per counted lead and what the missing ones would add. Empty
+    when nothing was counted or the spend is not a finite number — a sentence about nothing is worse than none."""
+    import math
+    if counted <= 0 or not math.isfinite(spent_eur) or spent_eur < 0:
+        return ""
+    each = spent_eur / counted
+    note = f"This run spent about €{each:.2f} per counted lead (€{spent_eur:.2f} in all)"
+    missing = max(0, wanted - counted)
+    note += f"; the remaining {missing} would need about €{missing * each:.2f} more." if missing else "."
+    return note + (f" {early_stop}" if early_stop else "")
+
+
 def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], termination: str,
-               candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False) -> GapReport:
+               candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
+               cost: str = "") -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more."""
@@ -913,7 +953,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
-                     next_steps=steps, funnel=funnel, source_yield=source_yield)
+                     next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost)
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
@@ -1029,7 +1069,9 @@ def _crm_fields(l: Lead) -> dict[str, str]:
     sources = sorted({e.url for c in l.criteria for e in c.evidence}
                      | {e.url for s in l.signals for e in s.evidence if e.url}
                      | ({e.url for e in person.evidence} if person else set()))
-    return {"company": l.company.name, "domain": l.company.domain, "website": _http_url(l.company.website),
+    return {"route": l.routing.route if l.routing else "", "confidence": f"{l.confidence.headline:.2f}",
+            "timing": f"{l.confidence.timing:.2f}", "angle": l.approach.angle if l.approach else "",
+            "company": l.company.name, "domain": l.company.domain, "website": _http_url(l.company.website),
             "orgnr": _orgnr_cell(l.company.orgnr), "person": person.name if person else "", "first": first, "last": last,
             "title": person.title if person else "", "email": route.value if route else "", "status": l.status,
             "why": " | ".join(l.why), "sources": " ".join(_http_url(u) for u in sources if _http_url(u))}
@@ -1042,18 +1084,31 @@ _PRESET_FIELDS: dict[str, tuple[str, ...]] = {
 }
 
 
-def to_crm_csv(result: RunResult, preset: str) -> str:
+# What a rep sorts a CRM list by, appended AFTER every column a preset already had so a saved import mapping keeps working:
+# the route Phiuto recommends, the confidence and timing dials, and the angle of the approach. The ``nordic`` layout says
+# it in Swedish, as its other headers do.
+CRM_TRIAGE_HEADERS: dict[str, tuple[str, ...]] = {
+    "hubspot": ("Phiuto route", "Phiuto confidence", "Phiuto timing", "Phiuto angle"),
+    "pipedrive": ("Phiuto route", "Phiuto confidence", "Phiuto timing", "Phiuto angle"),
+    "nordic": ("Phiuto rutt", "Phiuto säkerhet", "Phiuto timing", "Phiuto vinkel"),
+}
+_TRIAGE_FIELDS = ("route", "confidence", "timing", "angle")
+
+
+def to_crm_csv(result: RunResult, preset: str, *, triage: bool = False) -> str:
     """The leads as one CRM's import file (see ``CRM_PRESETS``). Same byte-order mark and the same
-    formula guard as ``to_csv``: every cell came from a public page or a model."""
+    formula guard as ``to_csv``: every cell came from a public page or a model. ``triage``: the four columns a rep sorts
+    by (:data:`CRM_TRIAGE_HEADERS`) are appended after the preset's own."""
     if preset not in CRM_PRESETS:
         raise ValueError(f"unknown CRM preset {preset!r} — one of: {', '.join(CRM_PRESETS)}")
     buf = io.StringIO()
     buf.write(CSV_BOM)
     w = csv.writer(buf)
-    w.writerow(CRM_PRESETS[preset])
+    w.writerow([*CRM_PRESETS[preset], *(CRM_TRIAGE_HEADERS[preset] if triage else ())])
+    fields = (*_PRESET_FIELDS[preset], *(_TRIAGE_FIELDS if triage else ()))
     for l in result.leads:
         cells = _crm_fields(l)
-        w.writerow([csv_safe(cells[k]) for k in _PRESET_FIELDS[preset]])
+        w.writerow([csv_safe(cells[k]) for k in fields])
     return buf.getvalue()
 
 

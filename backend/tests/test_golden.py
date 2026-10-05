@@ -4,6 +4,7 @@ The canned model answers deliberately include things the engine must refuse. The
 tests are the proof that the refusals are made by code, not by the model behaving.
 """
 
+import pytest
 import asyncio
 import json
 import re
@@ -29,6 +30,7 @@ def by_company(result):
     return {l.company.name: l for l in result.leads}
 
 
+@pytest.mark.full_spine
 def test_every_lead_class_is_reached_and_the_goal_is_satisfied(run_engine):
     run, result = run_engine(n_leads=4)
     leads = by_company(result)
@@ -56,6 +58,7 @@ def test_the_rejected_set_is_visible_with_a_reason_and_evidence(run_engine):
     assert consult.evidence and consult.evidence[0].grounded and "konsultbyrå" in consult.evidence[0].quote
 
 
+@pytest.mark.full_spine
 def test_a_person_the_page_does_not_name_is_never_recorded(run_engine):
     run, result = run_engine(n_leads=4)
     blob = json.dumps(run["result"], ensure_ascii=False)
@@ -63,6 +66,7 @@ def test_a_person_the_page_does_not_name_is_never_recorded(run_engine):
     assert by_company(result)["Injektion Verktyg AB"].person.name == "Tove Syntetsson"
 
 
+@pytest.mark.full_spine
 def test_an_email_is_observed_never_derived(run_engine):
     run, result = run_engine(n_leads=4)
     leads = by_company(result)
@@ -89,6 +93,7 @@ def test_search_results_are_leads_to_fetch_never_facts(run_engine):
     assert unverified[0].strength < min(s.strength for s in verified if s.type == "hiring_relevant_role")
 
 
+@pytest.mark.full_spine
 def test_corroboration_needs_a_second_independence_group(run_engine):
     _run, result = run_engine(n_leads=4)
     leads = by_company(result)
@@ -121,6 +126,7 @@ def test_the_product_model_does_not_let_the_model_vouch_for_itself(run_engine):
     assert "Bergslagen Stål AB" in run["goal"]["exclusions"]
 
 
+@pytest.mark.full_spine
 def test_every_dossier_is_complete_and_the_approach_is_evidence_bound(run_engine):
     _run, result = run_engine(n_leads=4)
     for lead in result.leads:
@@ -218,6 +224,7 @@ def test_every_search_is_localised_and_has_social_hosts_filtered_at_source(run_e
     assert any(o.effort == "medium" for o in seen)       # the universe search is the agentic one
 
 
+@pytest.mark.full_spine
 def test_thorough_mode_adds_the_long_running_search_and_dedupes_against_the_probe(run_engine):
     run, result = run_engine(n_leads=4, thorough=True)
     assert "Norrland Trä AB" in by_company(result)        # only the deep search returns it at n=4

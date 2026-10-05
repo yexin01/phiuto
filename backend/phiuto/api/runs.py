@@ -23,7 +23,7 @@ from . import streams, views
 from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstorable, website_or_400
 from .deps import ENGINE_ID, audit, document_or_404, enforce, require_principal, run_or_404, store_of
 from .errors import Problem, from_refusal
-from .exports import run_export
+from .exports import crm_export, run_export
 from .registry import Routes
 from .responses import JSONResponse, text_bytes
 from .streams import MAX_SEQ
@@ -311,6 +311,15 @@ def set_outcome(request: Request, run_id: str, lead_id: str, body: OutcomeBody,
 def export_run(request: Request, run_id: str, fmt: str, principal: Principal = Depends(require_principal)) -> Response:
     """The owner's export: the stored row as it is (``api.exports.run_export``, the public export's builder too)."""
     return run_export(run_or_404(store_of(request, principal), run_id), fmt, stem=f"phiuto-leads-{run_id}", public=False)
+
+
+@routes.get("/api/runs/{run_id}/export/crm/{preset}")
+def export_run_crm(request: Request, run_id: str, preset: str,
+                   principal: Principal = Depends(require_principal)) -> Response:
+    """The owner's leads as a CRM import file (HubSpot, Pipedrive, the Nordic layout). Owner-only: a visitor's share link
+    never offers it, because the file carries the person columns a CRM matches contacts on."""
+    return crm_export(run_or_404(store_of(request, principal), run_id), preset, stem=f"phiuto-leads-{run_id}",
+                      triage=bool(getattr(request.app.state.settings, "crm_triage_columns", True)))
 
 
 @routes.get("/api/runs/{run_id}/sources")

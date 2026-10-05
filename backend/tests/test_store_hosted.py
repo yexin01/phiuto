@@ -1175,7 +1175,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     store.set_run_strategy("r1", {"summary": "one play"})
     assert store.get_run("r1") and store.run_extras("r1") == {"document_ids": ["d1"], "strategy": "auto"}
     assert store.run_strategy("r1") == {"summary": "one play"} and store.list_runs() and store.active_run_ids() == ["r1"]
-    assert store.count_runs_since("2000-01-01") == 1 and store.add_event("r1", "info", "one event") == 1
+    assert store.count_runs_since("2000-01-01") == 1 and store.estimate_calibration() == (1.0, 1.0) and store.outcome_rows() == [] and store.calibration_pairs("company_fit") == [] and store.get_assessment("k", 7) is None and store.put_assessment("k", "acme.se", "{}") is None and store.get_assessment("k", 7) == "{}" and store.drop_assessment("k") is None and store.add_event("r1", "info", "one event") == 1
     assert store.events_after("r1", 0)
     store.put_payload(f"https://{HALLSTA}/team", f"https://{HALLSTA}/team", 200, "text/html", f"<p>{KARIN}</p>")
     store.put_payload("https://branschnytt.example/a", "https://branschnytt.example/a", 200, "text/html", f"<p>{KARIN}</p>")

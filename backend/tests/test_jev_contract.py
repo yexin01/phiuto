@@ -1,4 +1,4 @@
-"""Jev System One: the wire contract and the rules callers read an answer by (docs/adr/0014).
+"""Jev System One: the wire contract and the rules callers read an answer by (docs/adr/0018).
 
 TypeSafe's published contract (docs.typesafe.ai, 2026-10-04): a Choice's ``criteria`` is a map of option → description, a
 Score's ``criteria`` an ordered list of levels. This client used to send ``options`` and ``levels`` — fields the API
@@ -236,7 +236,7 @@ class _Fake:
     async def search(self, query, **_kw):
         from phiuto.websearch import WebResult
         self.queries.append(query)
-        return [WebResult(url="https://directory.example/medlemmar", title="Medlemmar", snippet="Alla våra medlemsföretag " * 3)]
+        return [WebResult(url="https://directory.example/", title="Medlemmar", snippet="Alla våra medlemsföretag " * 3)]
 
     async def aclose(self): ...
 
@@ -298,7 +298,7 @@ def test_a_route_is_chosen_without_sending_the_person_s_name():
                 person=Person(id="p", name="Sven Larsson", title="Chief Executive Officer"),
                 confidence=Confidence(headline=0.68, company_fit=0.75, timing=0.6, limited_by="timing"))
     asyncio.run(calibrate_lead_route(ctx, lead, Routing(route="sequence_candidate", reason="r", automation_allowed=True)))  # type: ignore[arg-type]
-    assert "Chief Executive Officer" in sent[0] and "Sven" not in sent[0] and "Larsson" not in sent[0]
+    assert "Sven" not in sent[0] and "Larsson" not in sent[0] and "Chief Executive" not in sent[0]   # neither name nor title
 
 
 # ── review findings, 2026-10-04 ──────────────────────────────────────────────

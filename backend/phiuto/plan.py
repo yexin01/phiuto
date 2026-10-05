@@ -14,6 +14,7 @@ personal data to disclose — and ``visitor`` — an anonymous reader, so no mon
 
 from __future__ import annotations
 
+import math
 import re
 
 from .models import GoalSpec, Plan, PlanPreview, ProductModel, Rung
@@ -21,14 +22,19 @@ from .models import GoalSpec, Plan, PlanPreview, ProductModel, Rung
 # per-unit estimates in EUR; replaced by measured cost in the run's own ledger. The studies' two are unmeasured (B5):
 # one fast call over post titles, and one low-effort provider search restricted to one platform
 _EST = {"seed_query": 0.06, "assess": 0.006, "people": 0.012, "signals": 0.07, "approach": 0.035,
-        "study_themes": 0.003, "study_search": 0.03}
+        "study_themes": 0.003, "study_search": 0.03, "angles": 0.003}
+_FIT_PRIOR, _FIT_PRIOR_WEIGHT = 0.55, 4     # the fit share assumed before it is screened, worth this many sampled homes
+_FIT_LOW, _FIT_HIGH = 0.3, 0.8              # the band the unscreened prior is allowed in the preview range
 _PROVIDER = re.compile(r"\s*\(OpenAI\)")      # how discover.describe_sources and this module name the paid search
 
 
-def seed_angles(goal: GoalSpec, model: ProductModel, wave: int = 1, found: list[str] | None = None) -> list[str]:
-    """``search.pattern`` — templated angles from the sector/persona vocabulary. Each
-    wave looks somewhere new instead of asking the same question louder (loop
-    detection, ``02`` re-planning guardrails)."""
+# The families of search angle. Each is one way of asking "who are the companies", written once; a wave is a choice of
+# families (the old per-wave map, :func:`seed_angles` without ``kinds``, or what ``replan.plan_next`` picks from a
+# diagnosis). The wording of every family is exactly what the per-wave templates always said.
+ANGLE_KINDS = ("sector", "lookalike", "hiring", "directory", "attribute", "signals", "regional")
+
+
+def _ctx(goal: GoalSpec, model: ProductModel) -> tuple[str, list[str], str, str, str]:
     geo = " / ".join(goal.geographies)
     sectors = model.icp.sectors or [model.category.value]
     owner = goal.persona[0]
@@ -36,33 +42,84 @@ def seed_angles(goal: GoalSpec, model: ProductModel, wave: int = 1, found: list[
     size = ""
     if model.icp.size_min or model.icp.size_max:
         size = f" with roughly {model.icp.size_min or 1}–{model.icp.size_max or 'many'} employees"
+    return geo, sectors, title, owner.function, size
+
+
+def _angles_sector(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo, sectors, _title, _function, size = _ctx(goal, model)
+    return [f"Operating companies in {geo} in the sector: {sector}{size}." for sector in sectors[:2]]
+
+
+def _angles_lookalike(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    """Customers first (a seller's own are the best seed), then the good matches this run has already found."""
+    geo = " / ".join(goal.geographies)
+    out: list[str] = []
+    if model.named_customers:
+        out.append(f"Companies in {geo} that closely resemble these existing customers of the seller "
+                   f"(same kind of business, similar size): {', '.join(model.named_customers[:6])}. "
+                   "Do NOT return those customers themselves.")
+    if found:
+        out.append(f"Companies in {geo} similar to these good matches already found: {', '.join(found[:6])}. "
+                   "Do not return them again.")
+    return out
+
+
+def _angles_hiring(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo, _sectors, title, function, _size = _ctx(goal, model)
+    return [f"Companies in {geo} that are right now hiring for, or recently appointed, a '{title}' "
+            f"or a similar {function} role — evidence the problem is live."]
+
+
+def _angles_directory(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo, sectors, _title, _function, _size = _ctx(goal, model)
+    return [f"Member lists, award lists, exhibitor lists or industry-association directories of "
+            f"{sector} companies in {geo} — return the member companies, not the directory."
+            for sector in sectors[2:4] or sectors[:1]]
+
+
+def _angles_attribute(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo = " / ".join(goal.geographies)
+    return [f"Companies in {geo} for which this is clearly true: {attr.value}" for attr in model.qualifying_attributes[:1]]
+
+
+def _angles_signals(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo = " / ".join(goal.geographies)
+    return [f"Companies in {geo} where this recently happened: {signal}" for signal in goal.signal_focus[:2]]
+
+
+def _angles_regional(goal: GoalSpec, model: ProductModel, found: list[str] | None) -> list[str]:
+    geo, sectors, _title, _function, size = _ctx(goal, model)
+    return [f"Less well-known, smaller or regional companies in {geo} in: {', '.join(sectors[:4])}{size}."]
+
+
+_FAMILY = {"sector": _angles_sector, "lookalike": _angles_lookalike, "hiring": _angles_hiring,
+           "directory": _angles_directory, "attribute": _angles_attribute, "signals": _angles_signals,
+           "regional": _angles_regional}
+# what each wave asked before the families were named — the default whenever no diagnosis chooses
+_WAVE_FAMILIES = {1: ("sector", "lookalike", "hiring"), 2: ("directory", "lookalike", "attribute"),
+                  3: ("signals", "regional")}
+
+
+def seed_angles(goal: GoalSpec, model: ProductModel, wave: int = 1, found: list[str] | None = None,
+                *, kinds: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """``search.pattern`` — templated angles from the sector/persona vocabulary. Each
+    wave looks somewhere new instead of asking the same question louder (loop
+    detection, ``02`` re-planning guardrails).
+
+    ``kinds`` (``replan.plan_next``) names the families to draw from, in that order; empty means the wave's own families,
+    which is what this function always did. In wave 1 the lookalike family is the customers only (nothing has been found
+    yet) and in later waves the good matches only, as before."""
+    asked = tuple(k for k in kinds if k in _FAMILY)
+    chosen = asked or _WAVE_FAMILIES.get(wave, _WAVE_FAMILIES[3])
     angles: list[str] = []
-    if wave == 1:
-        for sector in sectors[:2]:
-            angles.append(f"Operating companies in {geo} in the sector: {sector}{size}.")
-        if model.named_customers:
-            angles.append(
-                f"Companies in {geo} that closely resemble these existing customers of the seller "
-                f"(same kind of business, similar size): {', '.join(model.named_customers[:6])}. "
-                "Do NOT return those customers themselves."
-            )
-        angles.append(
-            f"Companies in {geo} that are right now hiring for, or recently appointed, a '{title}' "
-            f"or a similar {owner.function} role — evidence the problem is live."
-        )
-    elif wave == 2:
-        for sector in sectors[2:4] or sectors[:1]:
-            angles.append(f"Member lists, award lists, exhibitor lists or industry-association directories of "
-                          f"{sector} companies in {geo} — return the member companies, not the directory.")
-        if found:
-            angles.append(f"Companies in {geo} similar to these good matches already found: {', '.join(found[:6])}. "
-                          "Do not return them again.")
-        for attr in model.qualifying_attributes[:1]:
-            angles.append(f"Companies in {geo} for which this is clearly true: {attr.value}")
-    else:
-        for signal in goal.signal_focus[:2]:
-            angles.append(f"Companies in {geo} where this recently happened: {signal}")
-        angles.append(f"Less well-known, smaller or regional companies in {geo} in: {', '.join(sectors[:4])}{size}.")
+    for kind in chosen:
+        if kind == "lookalike" and not asked:
+            # the legacy waves: wave 1 resembles the customers; later waves the good matches (wave 2 only when found)
+            produced = _angles_lookalike(goal, model, None if wave == 1 else found)
+            produced = produced[:1] if wave == 1 else produced[-1:] if found else []
+        else:
+            produced = _FAMILY[kind](goal, model, found)
+        angles += produced
     return list(dict.fromkeys(angles))[:4]
 
 
@@ -77,7 +134,7 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
     ``people`` off: no person rung and nothing personal collected. ``visitor``: the provider is
     not named and the stops are the scout's limits, not a budget. ``people_broker``: the name of the licensed
     people-data provider this run will ask (docs/adr/0013), "" when there is none — the seller reads it, and what
-    it collects, before anything is searched. ``jev``: Jev (docs/adr/0014) reads page text in this run, and says so."""
+    it collects, before anything is searched. ``jev``: Jev (docs/adr/0018) reads page text in this run, and says so."""
     n = goal.n_leads
     universe = n * candidate_multiplier
     seed_sources = universe_sources or ["web search (OpenAI), localised to your market, social hosts filtered out — "
@@ -212,11 +269,27 @@ def study_searches(fits: float, *, free_web: bool, company_pages: bool, visitor:
     return min(cap, (0 if reddit_api else 1) + (round(fits) if visitor and company_pages else 0))
 
 
+def _wilson(hits: int, n: int, z: float = 1.28) -> tuple[float, float]:
+    """The 80 % Wilson interval of a rate seen ``hits`` times in ``n``. The probe samples a handful of companies,
+    and a rate read off six is not a point: the preview says the range it can stand behind."""
+    if n <= 0:
+        return 0.0, 1.0
+    p, denom = hits / n, 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def _span(low: int, high: int) -> str:
+    return f"likely {low}–{high}" if low != high else f"likely {low}"
+
+
 def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: int, people_pages: int,
                        candidate_multiplier: int, queries: int, *, universe_note: str = "",
                        free_seed: bool = False, people: bool = True, visitor: bool = False,
                        free_web: bool = True, company_pages: bool = False, study_cap: int = 0,
-                       reddit_api: bool = False) -> PlanPreview:
+                       reddit_api: bool = False, fit_hits: int = 0, fit_screened: int = 0,
+                       cost_scale: float = 1.0, time_scale: float = 1.0) -> PlanPreview:
     """``14`` §5.2 — the cheapest possible probe, extrapolated honestly. ``universe_note`` is the
     register's own count of matching companies, when there is one: the only number in this
     paragraph that is a fact rather than an extrapolation. ``people`` off: every company that fits is
@@ -229,13 +302,28 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     site_rate = usable / sampled if sampled else 0.0
     people_rate = people_pages / usable if usable else 0.0
     universe = max(candidates, 1) * max(1, round(n * candidate_multiplier / max(candidates, 1)))
-    fit_rate = 0.55  # prior until measured; the run replaces it with its own funnel
+    # the share that fits: the prior until the probe screened some of its own pages (``fit_screened`` homes read for
+    # geography and sector, free — ``qualify.screen_fit``), then the prior shrunk toward what the screen saw; the run
+    # replaces both with its own funnel
+    fit_rate = ((fit_hits + _FIT_PRIOR * _FIT_PRIOR_WEIGHT) / (fit_screened + _FIT_PRIOR_WEIGHT)
+                if fit_screened else _FIT_PRIOR)
+    fit_lo, fit_hi = _wilson(fit_hits, fit_screened) if fit_screened else (_FIT_LOW, _FIT_HIGH)
     est_fit = universe * site_rate * fit_rate
-    if people:
-        est_qual = min(n, round(est_fit * people_rate))
-        est_co = max(0, round(est_fit * (1 - people_rate)))
-    else:
-        est_qual, est_co = 0, min(n, round(est_fit))
+
+    def estimate(rate: float, fit: float, found: float) -> tuple[int, int]:
+        fits_here = universe * rate * fit
+        if people:
+            return min(n, round(fits_here * found)), min(n, max(0, round(fits_here * (1 - found))))
+        return 0, min(n, round(fits_here))
+
+    est_qual, est_co = estimate(site_rate, fit_rate, people_rate)
+    # the range is the sample's (an 80 % interval on each rate read off a handful) and the fit prior's: fit is not
+    # measured here, so it is allowed to be well off the 0.55 it is assumed to be
+    site_lo, site_hi = _wilson(usable, sampled)
+    found_lo, found_hi = _wilson(people_pages, usable)
+    corners = [estimate(r, f, g) for r in (site_lo, site_hi) for f in (fit_lo, fit_hi) for g in (found_lo, found_hi)]
+    qual_lo, qual_hi = min(c[0] for c in corners), max(c[0] for c in corners)
+    co_lo, co_hi = min(c[1] for c in corners), max(c[1] for c in corners)
     fits = min(est_fit, n * 1.5)            # the companies that reach signals — and the LinkedIn lookup
     studies = study_searches(fits, free_web=free_web, company_pages=company_pages, visitor=visitor, cap=study_cap,
                              reddit_api=reddit_api)
@@ -243,6 +331,8 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
             + (est_fit * _EST["people"] if people else 0.0)
             + fits * _EST["signals"] + n * _EST["approach"]
             + _EST["study_themes"] + studies * _EST["study_search"])
+    raw_minutes = 3 + universe * 0.12
+    cost *= cost_scale              # what earlier runs of this store showed the constants above to be off by
     if sampled == 0:
         constraint = "the seed search returned nothing to sample — the criteria may be too narrow"
     elif site_rate < 0.5:
@@ -258,14 +348,14 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     if people:
         found = (f"{usable} had a usable website and {people_pages} of those publish a team, management or contact "
                  f"page where a person could be named. Extrapolated to ~{universe} candidates: about {est_qual} leads "
-                 f"with a named person and ~{est_co} company-only")
+                 f"with a named person ({_span(qual_lo, qual_hi)}) and ~{est_co} company-only ({_span(co_lo, co_hi)})")
     else:
         found = (f"{usable} had a usable website. Extrapolated to ~{universe} candidates: about {est_co} "
-                 f"{'company' if est_co == 1 else 'companies'} that fit")
+                 f"{'company' if est_co == 1 else 'companies'} that fit ({_span(co_lo, co_hi)})")
     narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}"
                  + ("" if visitor else f", for roughly €{cost:.2f}")
                  + f". The binding constraint is {constraint}.")
     return PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
                        est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
-                       est_minutes=round(3 + universe * 0.12, 1), binding_constraint=constraint,
-                       narrative=narrative)
+                       est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
+                       narrative=narrative, cost_scale=cost_scale, time_scale=time_scale)

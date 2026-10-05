@@ -1,4 +1,4 @@
-"""What the search has learned so far — and what it does about it (docs/adr/0015).
+"""What the search has learned so far — and what it does about it (docs/adr/0019).
 
 Discovery used to be a script: one cheap model call wrote 6-9 queries up front and each wave asked the next three, whatever
 the earlier ones had found. A query that surfaced twelve companies that all fit and one that surfaced nothing were asked

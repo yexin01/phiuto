@@ -40,10 +40,11 @@ from .geo import country_code
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
 from .llm import LLM, BudgetExceeded, LLMUnavailable, OpenAILLM, OutOfTime, aclose_llm, soft
 from .models import (
-    Company, GateStop, GoalSpec, Lead, Person, Plan, ProductModel, Rejected, RunOptions, RunResult, StackSummary, Study,
-    StudyItem, short_id,
+    Company, Evidence, GateStop, GoalSpec, Lead, Person, Plan, ProductModel, Rejected, RunOptions, RunResult, StackSummary,
+    Study, StudyItem, short_id,
 )
-from .people import explore_for_person, find_company_route, find_people, names_on_pages
+from .people import BROKER_NOTE, explore_for_person, find_company_route, find_people, find_via_broker, names_on_pages
+from .websearch import PROFILE_HOST
 from .plan import build_plan, preview_from_probe, seed_angles
 from .publicview import PUBLIC_VOCAB
 from .qualify import assess_company
@@ -94,6 +95,24 @@ class _NobodyConfirmed(Exception):
 def _time_left(ctx: Ctx) -> float:
     """Seconds of the run's wall clock still unspent, never below zero."""
     return max(0.0, ctx.max_minutes * 60 - ctx.elapsed)
+
+
+def _corroborated(owner: Person, corroboration: list[Evidence]) -> bool:
+    """Whether the owner is named by two independent sources: the evidence they were found on, and what the corroboration
+    search turned up. For a person a people-data provider reported (docs/adr/0013) the professional-network profile is left
+    out — the provider's data most likely comes from it, so a search finding it is one source asked twice. The provider's
+    own host is already the one group such a person carries, so a page on that host is not a second one either."""
+    groups = {e.independence_group for e in owner.evidence} | {e.independence_group for e in corroboration}
+    if owner.from_provider:
+        groups.discard(PROFILE_HOST)
+    return len(groups) >= 2
+
+
+def _broker_name(ctx: Ctx) -> str:
+    """The people-data provider this run will ask (docs/adr/0013), by name — "" when none is wired or the run collects
+    no names. The plan the seller reads before anything is searched says it, so it is decided in one place."""
+    people = getattr(ctx.sources, "people", None)
+    return people.backend.name if people is not None and ctx.s.people and not ctx.s.visitor else ""
 
 
 async def _discovered_in_time(ctx: Ctx, wave: Awaitable[list[Company]]) -> list[Company]:
@@ -424,7 +443,7 @@ class Engine:
         await disc.prepare()
         plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
                           free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
-                          people=s.people, visitor=s.visitor)
+                          people=s.people, visitor=s.visitor, people_broker=_broker_name(ctx), jev=ctx.jev is not None)
         await self._store_shown(ctx, plan_json=plan)
         for note in goal.assumptions:
             ctx.emit("info", f"Assumption: {note}")
@@ -475,7 +494,8 @@ class Engine:
                 disc.goal = goal
                 plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
                                   free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
-                                  people=s.people, visitor=s.visitor).model_copy(update={"preview": plan.preview})
+                                  people=s.people, visitor=s.visitor,
+                                  people_broker=_broker_name(ctx), jev=ctx.jev is not None).model_copy(update={"preview": plan.preview})
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
 
         # the market card's study (INTEGRATION-extras §2.2): only here are the target countries and the register's
@@ -518,6 +538,10 @@ class Engine:
             state.candidates = len(known) - 1
             fit_before = state.fit_count
             await self._process_wave(ctx, state, excl, queue)
+            # docs/adr/0015: what fit shapes the next wave — but a wave that ends the run has no next one to shape
+            ending = (state.counted >= goal.n_leads or state.time_hit or ctx.out_of_time or state.budget_hit
+                      or ctx.llm.meter.exhausted or state.fatal is not None)
+            await disc.adapt(wave, queue, state.leads, state.rejected, finishing=ending)
             self._snapshot(ctx, state, termination="", final=False)
             if state.fatal is not None:
                 # the key was refused or the project is out of quota (Q1 item 3): no call of this run can succeed,
@@ -749,6 +773,16 @@ class Engine:
                 people = await find_people(ctx, goal, assessed)
                 owner, notes = people.owner, list(people.notes)
                 fallback = bool(notes)
+                if owner is None:
+                    # docs/adr/0013 — the people-data provider, when the operator wired one: a lookup costs cents, the
+                    # exploration below a strong-model loop. Nothing it names is read from a page, so it says so.
+                    owner, group, broker_notes = await find_via_broker(ctx, goal, assessed)
+                    if owner:
+                        # beside, never instead of, the colleagues the company's own pages named (grounded)
+                        people.buying_group = [*people.buying_group, *(p for p in group if p.id not in
+                                                                         {q.id for q in people.buying_group})]
+                        fallback = bool(broker_notes)
+                        notes += [*broker_notes, BROKER_NOTE]
                 if owner is None and not ctx.llm.meter.exhausted:
                     ctx.emit("replan", f"{company.name}: the mapped pages name nobody — exploring their site, then press.",
                              domain=company.domain)
@@ -776,8 +810,7 @@ class Engine:
             if research.group_result is not None:
                 state.groups[assessed.company.id] = research.group_result
             if owner:
-                groups = {e.independence_group for e in owner.evidence} | {e.independence_group for e in research.corroboration}
-                corroborated = len(groups) >= 2
+                corroborated = _corroborated(owner, research.corroboration)
                 owner.corroborated = corroborated
                 owner.evidence += research.corroboration
                 lead.status = "qualifying" if owner.contact_route else "unreachable"

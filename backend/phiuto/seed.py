@@ -157,7 +157,7 @@ async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains
 
 
 def _accept(goal: GoalSpec, batch: list[tuple[str, str, str, str]], origin: str,
-            known_domains: set[str], rejected: list[Rejected]) -> list[Company]:
+            known_domains: set[str], rejected: list[Rejected], via: str = "") -> list[Company]:
     """Dedupe by registrable domain, drop aggregators, apply the seller's exclusions."""
     excl = Exclusions(goal)
     companies: list[Company] = []
@@ -180,7 +180,7 @@ def _accept(goal: GoalSpec, batch: list[tuple[str, str, str, str]], origin: str,
         note = f"{why} (found via {registrable_domain(source_url)})" if source_url else why
         # search output is a lead to fetch, not evidence — hence evidence=[]
         companies.append(Company(id=short_id(domain), name=name, domain=domain, website=url,
-                                 origin=origin, origin_note=note, evidence=[]))  # type: ignore[arg-type]
+                                 origin=origin, origin_note=note, found_via=via, evidence=[]))  # type: ignore[arg-type]
     return companies
 
 

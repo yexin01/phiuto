@@ -70,7 +70,7 @@ class WebSearch(Protocol):
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
-                     keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]: ...
+                     keep_hosts: frozenset[str] = frozenset(), page: int = 1) -> list[WebResult]: ...
 
     async def aclose(self) -> None: ...
 
@@ -93,8 +93,8 @@ class Searxng:
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
-                     keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]:
-        params = {"q": query, "format": "json", "safesearch": "0", "pageno": "1",
+                     keep_hosts: frozenset[str] = frozenset(), page: int = 1) -> list[WebResult]:
+        params = {"q": query, "format": "json", "safesearch": "0", "pageno": str(max(1, page)),
                   "categories": "news" if news else "general"}
         if language:
             params["language"] = language
@@ -171,7 +171,7 @@ class RunSearch:
     on_search: SearchSink | None = None
     _consecutive: int = 0
     _asking: int = 0                    # queries sent and not yet come back
-    _cache: dict[tuple[str, str, str, bool, bool, frozenset[str]], list[WebResult]] = field(default_factory=dict)
+    _cache: dict[tuple[str, str, str, bool, bool, frozenset[str], int], list[WebResult]] = field(default_factory=dict)
     _capped_told: set[str] = field(default_factory=set)
     _cap_marked: bool = False
 
@@ -196,16 +196,16 @@ class RunSearch:
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
                      keep_hosts: frozenset[str] = frozenset(), person_scoped: bool = False,
-                     seam: str = "") -> list[WebResult]:
+                     seam: str = "", page: int = 1) -> list[WebResult]:
         results, _ok = await self.search_ok(query, language=language, time_range=time_range, news=news,
                                             max_results=max_results, keep_profiles=keep_profiles,
-                                            keep_hosts=keep_hosts, person_scoped=person_scoped, seam=seam)
+                                            keep_hosts=keep_hosts, person_scoped=person_scoped, seam=seam, page=page)
         return results
 
     async def search_ok(self, query: str, *, language: str = "", time_range: TimeRange = "",
                         news: bool = False, max_results: int = 10, keep_profiles: bool = False,
                         keep_hosts: frozenset[str] = frozenset(), person_scoped: bool = False, seam: str = "",
-                        on_refused: Callable[[], None] | None = None) -> tuple[list[WebResult], bool]:
+                        on_refused: Callable[[], None] | None = None, page: int = 1) -> tuple[list[WebResult], bool]:
         """``search``, plus whether THIS query was answered. ``False`` only when this query's own call
         failed, or it was skipped because the circuit is open. Six companies share one RunSearch, so a
         caller that compared the run-wide failure counter before and after its own awaits would count
@@ -224,7 +224,7 @@ class RunSearch:
         of it is its results' addresses only (ledger Rulings 7 and 33). ``seam``: the stage asking, said on
         the row of a query the spent cap refused — as the callers' own rows of what they did not ask say it."""
         query = " ".join(query.split())
-        key = (query, language, time_range, news, keep_profiles, keep_hosts)
+        key = (query, language, time_range, news, keep_profiles, keep_hosts, page)
         if key in self._cache:
             return self._cache[key][:max_results], True
         if not query:
@@ -239,9 +239,11 @@ class RunSearch:
         self.used += 1
         self._asking += 1
         try:
+            # ``page`` is sent only beyond the first, so a backend that predates it is asked exactly what it always was
             results = await self.backend.search(query, language=language, time_range=time_range,
                                                 news=news, max_results=max(max_results, 10),
-                                                keep_profiles=keep_profiles, keep_hosts=keep_hosts)
+                                                keep_profiles=keep_profiles, keep_hosts=keep_hosts,
+                                                **({"page": page} if page > 1 else {}))
         except Exception as exc:    # "never raises" is the contract: any backend fault is a failed query
             self.failures += 1
             self._consecutive += 1

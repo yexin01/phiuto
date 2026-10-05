@@ -212,6 +212,7 @@ const SOURCE_KIND: Record<SourceKind, string> = {
   seller_document_transcript: "Your document",
   market_page: "A market page",
   seller_edit: "Your own edit",
+  broker: "A people-data provider",
   search: "A search result",
 };
 

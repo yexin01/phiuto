@@ -306,7 +306,9 @@ Cost figures are **estimates** from token counts at OpenAI's list prices (`PRICE
 ## What it deliberately does not do
 
 - **Fetch any social or professional-network profile.** Deny-listed at the gateway. People are found
-  from pages their employer published, and corroborated from press where possible. A profile *link*
+  from pages their employer published, and corroborated from press where possible — or, only where the operator wired one
+  ([`docs/adr/0013`](../docs/adr/0013-licensed-people-data-provider-as-a-lead-source.md)), reported by a licensed people-data
+  provider and marked so. A profile *link*
   may be read from a search result; the page itself is never opened.
 - **Guess an email address.** A route is delivered only if a fetched page prints it *and* it is on the
   company's own domain. "Not published" is a delivered fact.

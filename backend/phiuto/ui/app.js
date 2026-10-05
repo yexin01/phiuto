@@ -115,14 +115,14 @@ function evidence(evs) {
     if (!e.url) return h("div", { class: "src evline" }, h("span", { class: "verdict infer" }, "your correction at the review, not read from a page"));
     const doc = uploadName(e.url) != null;
     const transcript = e.grounded && e.source_kind === "seller_document_transcript";
-    const verdict = !e.grounded ? "not verified"
+    const verdict = e.source_kind === "broker" ? "reported by a people-data provider, not read from a page" : !e.grounded ? "not verified"
       : transcript ? "verbatim in a machine transcript of your PDF, not checked against the PDF itself"
         : doc ? "verbatim in your document" : "verified on the page";
     const mark = !e.grounded ? "cut" : transcript ? "infer" : "check";
     return h("div", { class: "evidence" },
       e.quote ? h("blockquote", { class: "q" }, h("span", { class: "mk-" + mark }, "“" + e.quote + "”")) : null,
       h("div", { class: "src evline" }, source(e.url), h("span", { class: "verdict " + mark }, verdict),
-        e.fetched_at && !doc ? h("span", {}, "fetched " + when(e.fetched_at) + " UTC") : null));
+        e.fetched_at && !doc ? h("span", {}, (e.source_kind === "broker" ? "reported " : "fetched ") + when(e.fetched_at) + " UTC") : null));
   });
 }
 

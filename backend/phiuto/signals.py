@@ -31,8 +31,9 @@ from typing import Any, Awaitable
 from . import extras
 from .context import Ctx, lane
 from .gateway import DENY_HOSTS, FetchResult
-from .htmltext import Page, clip, find_best_sentence, grounds_claim, is_grounded, names_company, normalise
+from .htmltext import Page, clip, grounds_claim, is_grounded, names_company, normalise
 from .llm import BudgetExceeded, SearchHit, count_refusal, soft
+from .proposition import supported_sentence
 from .models import SIGNALS, Company, CompetitorView, Evidence, GoalSpec, Person, ProductModel, Signal
 from .provenance import record_job_ads, say_study
 from .qualify import Assessed
@@ -153,8 +154,10 @@ async def calibrate_signal_urgency(ctx: Ctx, sig: Signal) -> Signal:
             "Moderate interest: minor expansion, standard hiring, or incidental mention",
             "High buying urgency: active vendor search, C-suite mandate, regulatory deadline, or immediate growth initiative",
         ]
+        # a leadership change IS a person: it is sent as its kind, never its words (docs/adr/0014)
+        described = "A leadership change was reported at the company." if sig.type == "leadership_change" else sig.summary
         score, confidence = await ctx.jev.evaluate_score(
-            sig.summary,
+            described,
             levels,
             instruction="Score the commercial buying urgency of this business event for a B2B vendor.",
             meter=ctx.llm.meter,
@@ -375,8 +378,6 @@ async def _job_ad_signal(ctx: Ctx, goal: GoalSpec, company: Company) -> Signal |
 VERIFIED, UNREACHABLE, REFUTED, UNCHECKED = "verified", "unreachable", "refuted", "unchecked"
 
 
-_find_best_sentence = find_best_sentence
-
 
 async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str, str, FetchResult | None]:
     """Re-fetch and ground. Returns (outcome, quote, date_found, page).
@@ -395,23 +396,13 @@ async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str,
     if grounds_claim(quote, page.page.text):
         return VERIFIED, quote, "", page
 
-    # Jev System One proposition verification (<100ms vs 1800ms)
-    if ctx.jev and ctx.s.use_jev:
-        try:
-            instruction = f"Does the text explicitly support this factual claim without extrapolation: '{ctx.untrusted.line(claim, 300)}'?"
-            noul = await ctx.jev.evaluate_noul(
-                clip(page.page.main_text, 6000),
-                instruction,
-                meter=ctx.llm.meter,
-            )
-            if noul < 0.25:
-                return REFUTED, quote, "", page
-            if noul >= 0.70:
-                extracted = _find_best_sentence(claim, page.page.text)
-                if extracted and grounds_claim(extracted, page.page.text):
-                    return VERIFIED, extracted, "", page
-        except Exception as exc:
-            log.warning("Jev quote verification failed, falling back to LLM: %s", type(exc).__name__)
+    # Jev can SAVE the model check, never replace it with a no: one sentence of the page that it clearly says supports the
+    # claim, on its own, is quoted and verified here (proposition.supported_sentence). Anything less — a low probability,
+    # a maybe, a failed call — falls through to the check below, because a probability read from a few sentences of a
+    # long page is not a reading of the page (it used to be called REFUTED on a 6,000-character window of it).
+    found = await supported_sentence(ctx, claim, [page.page.text], seam="signals.quote_verify", target=page.final_url)
+    if found is not None:
+        return VERIFIED, found.sentence, "", page
 
     # the page is somebody else's, and the claim a model's reading of pages: neither may address the checker (task U1)
     prompt = (f"CLAIM: {ctx.untrusted.line(claim, 400)}\n\nPAGE: {page.final_url}\n\n"

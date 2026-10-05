@@ -77,6 +77,8 @@ SourceKind = Literal[
     # local parser, so its quotes are matched in a machine transcript and say so; a seller's edit is
     # "stated" by the seller, not read from anywhere.
     "seller_document", "seller_document_transcript", "market_page", "seller_edit",
+    # docs/adr/0013 — a licensed people-data provider's report of a person: provider-reported, never read from a page
+    "broker",
 ]
 RejectReason = Literal[
     "failed_hard_criterion",
@@ -272,6 +274,9 @@ class Company(BaseModel):
     description: str = ""
     origin: Literal["search", "lookalike", "signal_first", "seller_list", "register", "directory"] = "search"
     origin_note: str = ""
+    # which source of the search produced it, as the search tells itself: "q:<query>" for a query's own result, "l:<host>"
+    # for a list page mined (docs/adr/0015). What lets the search learn which of its queries pay; empty for anything else.
+    found_via: str = ""
     # set only when an open register supplied this company (register.enumerate): the source's
     # name, the record's public URL, and the ISO country it is registered in
     register_name: str = ""
@@ -293,8 +298,9 @@ class CriterionResult(BaseModel):
 
 
 class ContactRoute(BaseModel):
-    """Observed, never derived (``14`` §3.4): a route the employer published on a
-    page this run already fetched."""
+    """Observed, never derived (``14`` §3.4): a route the employer published on a page this run already fetched — or,
+    when its evidence is ``broker``, a work address a people-data provider reported verified on the company's own domain
+    (docs/adr/0013), which no page of ours prints."""
 
     kind: Literal["email", "phone", "contact_page"]
     value: str
@@ -312,9 +318,16 @@ class Person(BaseModel):
     evidence: list[Evidence] = []
     corroborated: bool = False
     contact_route: ContactRoute | None = None
-    # the person's own public profile, as a SEARCH RESULT showed it beside their name and employer —
-    # read from the result, never fetched (docs/adr/0012). A link for the seller, not a contact route.
+    # the person's own public profile, as a SEARCH RESULT showed it beside their name and employer — or, for a person a
+    # people-data provider reported, as the provider gave it (docs/adr/0013). Never fetched either way. A link for the
+    # seller, not a contact route.
     profile_url: str = ""
+
+    @property
+    def from_provider(self) -> bool:
+        """Whether a people-data provider first reported this person rather than a page of ours naming them: the FIRST
+        evidence is where they came from — corroboration is appended after it, and must not change the answer."""
+        return bool(self.evidence) and self.evidence[0].source_kind == "broker"
 
 
 class Signal(BaseModel):

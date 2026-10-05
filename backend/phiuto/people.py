@@ -11,6 +11,11 @@ a stored person, all deterministic:
 3. **Observed, never derived** — a work email is kept only if the page itself prints
    it *and* it is on the company's own domain. Nothing is ever guessed from a pattern.
 
+One source is not a page: when an operator has wired a licensed people-data provider (``docs/adr/0013``), a company whose own
+pages name nobody may be asked of it before the exploration (:func:`find_via_broker`). Its person is a lead, filed as
+``broker`` and ungrounded; a work address is kept only if the provider says it verified it and it is on the company's own
+domain, and is marked so wherever it is shown. With no provider wired — the default — none of this runs.
+
 When no route is published, that absence is a delivered fact (``unreachable``), not a
 blank for inference to fill.
 """
@@ -25,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import islice
 
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 from . import dom, namesafe
 from .context import Ctx
@@ -40,6 +45,7 @@ from .seed import search_options
 from .shown import ShownUrls
 from .signals import function_stems
 from .urls import registrable_domain, same_site
+from .websearch import PROFILE_HOST
 
 log = logging.getLogger("phiuto.people")
 
@@ -369,6 +375,129 @@ async def find_people(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> PeopleRes
     if note:
         result.notes.append(note)
     return result
+
+
+# ── the people-data provider (docs/adr/0013) ─────────────────────────────────
+
+_BROKER_LIMIT = 5
+_PROFILE_PATH = re.compile(r"/in/([^/?#\s]{2,100})/?")
+BROKER_NOTE = ("Name and role come from a licensed people-data provider, not from a page the company published — "
+               "confirm they are still in the role before you write.")
+
+
+def _work_email(raw: str, company_domain: str) -> str:
+    """A provider's address as ONE plain mailbox on the company's own domain, or "". Its shape is the one the page path
+    accepts (``htmltext.find_emails``) and the whole string must be that one address: a provider answers with free text,
+    and "a@x.example,anna@acme.example", markup, whitespace or a second "@" would otherwise reach the dossier, the CSV,
+    the CRM export and the approach prompt as a "route". A role mailbox is nobody's own."""
+    email = raw.strip().lower()
+    if not email or len(email) > 254 or find_emails(email) != [email]:
+        return ""
+    local, _at, host = email.rpartition("@")
+    if registrable_domain(host) != company_domain or local in _GENERIC_LOCALPARTS:
+        return ""
+    return email
+
+
+def _erased_as_spelled(ctx: Ctx, name: str, company_domain: str) -> bool:
+    """The erasure index, asked for the name as the provider spells it AND for its first and last word. A page spells a
+    name the same way each time; a provider's spelling varies between lookups and between its own sources, so a person
+    erased as "Anna Testsson" must not come back as "Anna Maria Testsson". The guarantee is still a match on a person's
+    name and employer — not on who they are."""
+    words = name.split()
+    spellings = [name] + ([f"{words[0]} {words[-1]}"] if len(words) > 2 else [])
+    return any(ctx.store.is_erased(spelling, company_domain) for spelling in spellings)
+
+
+def _profile_link(url: str) -> str:
+    """A person's own LinkedIn profile as the one address ``https://<host>/in/<slug>/`` — any country subdomain, without
+    the query, fragment, port or credentials a provider may append — or "" for anything else. It is a link for the
+    seller and is never opened: the gateway deny-lists the host."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return ""
+    found = _PROFILE_PATH.fullmatch(parts.path)
+    if (parts.scheme not in ("http", "https") or found is None or not parts.hostname
+            or registrable_domain(url) != PROFILE_HOST):
+        return ""
+    return f"https://{parts.hostname}/in/{found.group(1)}/"
+
+
+async def find_via_broker(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> tuple[Person | None, list[Person], list[str]]:
+    """``people.broker`` — ask the operator's people-data provider who owns this problem at a company whose own pages
+    name nobody. The rung between the site and the exploration agent: a lookup costs cents, the exploration a
+    strong-model loop.
+
+    Everything the provider says is a lead, held to the gates a model's reading of a page meets:
+
+    * shape — a full name and a title, each one line, neither addressed to a model (``UntrustedText``);
+    * the erasure index — asked for the name as spelled and for its first and last word, failing closed (an outage is
+      counted as ``people.erasure_unavailable``, never as an erasure);
+    * a role — the person goes through the same ``_select`` as anyone found on a page, so the owner is chosen the
+      same way and a person outside the persona is still only a sponsor;
+    * a work address — kept only when the provider says it checked it, it is on the company's own domain and it is not
+      a role mailbox, and it is one plain mailbox (:func:`_work_email`). It is marked ``broker`` and ungrounded: no page of
+      ours says it. A profile link is kept only under ``Settings.linkedin_lookup``. No phone number is ever kept;
+      :class:`peoplesearch.PersonHit` has no field for one.
+
+    What it is NOT: grounded. The evidence is filed under the provider's own host as its independence group, so press
+    or another independent site naming the same person afterwards corroborates them. A page on the provider's host does
+    not, nor does the LinkedIn profile the provider most likely drew from (``Engine._process_company`` leaves both out),
+    and a company page never does — corroboration is sought outside the company's own domain. ``compute_confidence``
+    reads the person's ORIGIN, so a provider-only person keeps the lowest dial once corroborated. Returns ``(owner,
+    buying_group, notes)``; ``(None, [], [])`` when no provider is wired, the run collects no names (a public scout
+    never reaches here), nothing passes the gates, or nobody the provider named fits the role."""
+    people = getattr(ctx.sources, "people", None)      # a stand-in for the free tiers need not carry one
+    if (people is None or not ctx.s.people or ctx.s.visitor or ctx.llm.meter.exhausted or not people.available):
+        return None, [], []
+    company = assessed.company
+    titles = list(dict.fromkeys(t for role in goal.persona for t in role.titles))[:8]
+    titles = titles or list(dict.fromkeys(role.function for role in goal.persona))[:4]
+    answer = await people.find(company.name, company.domain, titles,
+                               country=company.register_country or company.country, limit=_BROKER_LIMIT)
+    if answer.billed_eur > 0:       # what the provider charged for THIS call — a miss included — whatever the gates below keep
+        ctx.llm.meter.note_spend("people.broker", 0, 0, answer.billed_eur, model=people.backend.name)
+    if not answer.hits:
+        return None, [], []
+    built: list[Person] = []
+    for hit in answer.hits:
+        name, title = ctx.untrusted.value(hit.name, 120), ctx.untrusted.value(hit.title, 120)
+        if len(name.split()) < 2 or not title:
+            count_refusal(ctx.llm, "people.broker_shape")
+            continue
+        try:
+            erased = _erased_as_spelled(ctx, name, company.domain)
+        except Exception as exc:           # the index could not be asked: not collecting is the safe side of not knowing
+            log.error("erasure lookup failed with %s — a provider's person is not collected", type(exc).__name__)
+            count_refusal(ctx.llm, "people.erasure_unavailable")      # an outage is not an erasure, and is counted apart
+            continue
+        if erased:
+            count_refusal(ctx.llm, "people.erased")
+            continue
+        # a profile link only where the operator allows one (``Settings.linkedin_lookup``), as for a search result's
+        profile = _profile_link(hit.profile_url) if ctx.s.linkedin_lookup else ""
+        # filed under the provider's bare host: a page on that host is then the same source, not a second one
+        origin = Evidence(url=profile or f"https://{people.backend.host}/", quote=f"{name} — {title}", grounded=False,
+                          source_kind="broker", independence_group=people.backend.host)
+        person = Person(id=short_id(company.domain, name.casefold()), name=name, title=title,
+                        seniority=_seniority(title), evidence=[origin], profile_url=profile)   # type: ignore[arg-type]
+        email = _work_email(hit.email, company.domain) if hit.email_verified else ""
+        if email:
+            person.contact_route = ContactRoute(
+                kind="email", value=email, scope="personal_work",
+                evidence=Evidence(url=origin.url, quote=email, grounded=False, source_kind="broker",
+                                  independence_group=origin.independence_group))
+        built.append(person)
+    if not built:
+        return None, [], []
+    owner, group, note = await _select(ctx, goal, built)
+    if owner is None:
+        return None, [], []         # nobody the provider named fits the role: the exploration is still to come
+    ctx.emit("info", f"{company.name}: the people-data provider named {len(built)} "
+                     f"{'person' if len(built) == 1 else 'people'}, one for the role",
+             domain=company.domain, people=len(built), method="provider")
+    return owner, group, [note] if note else []
 
 
 _FOLD = str.maketrans("åäöéèüøæ", "aaoeeuoa")

@@ -71,8 +71,9 @@ _OWN_SITE_BASIS = "Person named with a title on the company's own site."
 _PRESS_BASIS = "Person named in press only — not on the company's own site."
 _CORROBORATED_BASIS = "Role corroborated by an independent source."
 _SINGLE_SOURCE_BASIS = "Role is single-source and undated — the site does not say since when."
+_BROKER_BASIS = "Person reported by a people-data provider only — no page of the company or press names them."
 _FALLBACK_BASIS = "No role in the target function is published; this is the fallback owner."
-_PERSON_BASIS = frozenset({_OWN_SITE_BASIS, _PRESS_BASIS, _CORROBORATED_BASIS, _SINGLE_SOURCE_BASIS, _FALLBACK_BASIS})
+_PERSON_BASIS = frozenset({_OWN_SITE_BASIS, _PRESS_BASIS, _BROKER_BASIS, _CORROBORATED_BASIS, _SINGLE_SOURCE_BASIS, _FALLBACK_BASIS})
 NOBODY_IDENTIFIABLE = "person identification (nobody publicly identifiable)"
 _NO_ROUTE_WHY_NOT = "No work contact route is published for this person — reach them via the switchboard or a colleague."
 _NO_PERSON_WHY_NOT = "No person in the target function is publicly identifiable — company-only lead."
@@ -122,8 +123,11 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     person = 0.0
     if lead.person:
         own_site = any(e.source_kind == "company_site" for e in lead.person.evidence)
-        person = 0.62 if own_site else 0.5
-        basis.append(_OWN_SITE_BASIS if own_site else _PRESS_BASIS)
+        # a provider's word is a lead, not a read page: it starts below press, and only an independent page or press
+        # naming the same person (``corroborated``) lifts it
+        provider_only = not own_site and lead.person.from_provider
+        person = 0.62 if own_site else 0.4 if provider_only else 0.5
+        basis.append(_OWN_SITE_BASIS if own_site else _BROKER_BASIS if provider_only else _PRESS_BASIS)
         if corroborated:
             person += 0.2
             basis.append(_CORROBORATED_BASIS)
@@ -171,7 +175,11 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
         when = f"{max(0, s.age_days)} days ago" if s.age_days is not None else "undated"
         why.append(f"Timing — {s.summary} ({when}, {s.strength_label}{'' if s.verified else ', unverified'})")
     if lead.person:
-        why.append(f"{lead.person.name} is named as {lead.person.title} on {lead.person.evidence[0].independence_group}.")
+        if lead.person.from_provider:
+            why.append(f"{lead.person.name} is reported as {lead.person.title} by {lead.person.evidence[0].independence_group}, "
+                       "a people-data provider — not read from a page.")
+        else:
+            why.append(f"{lead.person.name} is named as {lead.person.title} on {lead.person.evidence[0].independence_group}.")
     elif people:
         why_not.append(_NO_PERSON_WHY_NOT)
     if lead.person and not lead.person.contact_route:
@@ -383,8 +391,12 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             f"Company: {lead.company.name} ({lead.company.domain})\n"
             f"Description: {lead.company.description}\n"
             f"Fit headline: {lead.confidence.headline:.2f}, Company fit: {lead.confidence.company_fit:.2f}, Timing: {lead.confidence.timing:.2f}\n"
-            f"Contact: {lead.person.name if lead.person else 'None'} ({lead.person.title if lead.person else 'None'})\n"
-            f"Signals: {', '.join(s.summary for s in lead.signals[:3]) or 'None'}"
+            # the role, never the name: a route is chosen on what the contact can do, and a person's name does not go to a
+            # third-party processor to choose it
+            f"Contact role: {lead.person.title if lead.person else 'None'}\n"
+            # the kind and strength of each signal, never its words: a leadership change IS a person, and a summary can
+            # name one — and none of this needs a name to be judged
+            f"Signals: {', '.join(f'{s.type} ({s.strength_label})' for s in lead.signals[:3]) or 'None'}"
         )
         choice, conf = await ctx.jev.evaluate_choice(
             lead_summary,
@@ -628,19 +640,30 @@ class VoiceAuditResult:
     warning: str = ""
 
 
+def _without_name(text: str, name: str) -> str:
+    """``text`` with every word of ``name`` (two letters or more) replaced by ``[name]``: a draft that addresses a person
+    can be judged for its voice without the person's name leaving the machine."""
+    for word in {w for w in re.split(r"[\s\-]+", name) if len(w) >= 2}:
+        text = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", "[name]", text, flags=re.I)
+    return text
+
+
 async def audit_approach_voice(
     ctx: Ctx,
     angle: str,
     opener: str = "",
+    *,
+    person_name: str = "",
 ) -> VoiceAuditResult:
-    """Evaluate drafted outreach against consultative B2B standards using Jev System One."""
+    """Evaluate drafted outreach against consultative B2B standards using Jev System One. ``person_name`` is the contact the
+    draft addresses; it is redacted from what is sent (the voice does not depend on it)."""
     if not (getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False)):
         return VoiceAuditResult(score=2.0, confidence=1.0, passed=True)
 
     if not angle.strip() and not opener.strip():
         return VoiceAuditResult(score=2.0, confidence=1.0, passed=True)
 
-    text = f"ANGLE: {angle}\nOPENER: {opener}".strip()
+    text = _without_name(f"ANGLE: {angle}\nOPENER: {opener}".strip(), person_name)
 
 
     levels = [
@@ -702,7 +725,10 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         route = (f"Published company contact route: {company_route}" if company_route
                  else "No company contact route is published.")
     elif work_email:
-        route = f"Published work email: {work_email}"
+        route_ev = lead.person.contact_route.evidence if lead.person and lead.person.contact_route else None
+        route = (f"Work email reported by a people-data provider — the company did NOT publish it, so never say it was "
+                 f"found on their site: {work_email}" if route_ev is not None and route_ev.source_kind == "broker"
+                 else f"Published work email: {work_email}")
     else:
         route = "No personal contact route is published — only a generic address, switchboard or contact form."
     system = (_APPROACH_SYSTEM if people else _COMPANY_APPROACH_SYSTEM) + (_PLAYBOOK_RULE if messaging else "")
@@ -734,7 +760,8 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
                         success_factors=[shown(x) for x in out.success_factors if shown(x)][:5],
                         risk_factors=[shown(x) for x in out.risk_factors if shown(x)][:5] or [_NO_RISK_GIVEN])
     if getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
-        audit = await audit_approach_voice(ctx, approach.angle, approach.opener)
+        audit = await audit_approach_voice(ctx, approach.angle, approach.opener,
+                                           person_name=lead.person.name if lead.person else "")
         if not audit.passed:
             approach.automation_allowed = False
             if audit.warning:
@@ -993,7 +1020,8 @@ CRM_PRESETS: dict[str, tuple[str, ...]] = {
 
 def _crm_fields(l: Lead) -> dict[str, str]:
     """One lead's cells, before a preset picks and names them. The email is the person's own work
-    address only where the employer printed it — observed, never derived; otherwise blank."""
+    address only where the employer printed it — observed, never derived — or where a people-data provider reported it
+    verified on the company's own domain (docs/adr/0013, said so on the lead itself); otherwise blank."""
     person = l.person
     route = (person.contact_route if person and person.contact_route and person.contact_route.kind == "email"
              and person.contact_route.scope == "personal_work" else None)
@@ -1057,12 +1085,16 @@ def to_html(website: str, model: dict, goal: dict, result: RunResult, *, show_co
             route = e(l.person.contact_route.value) if l.person and l.person.contact_route else "<em>not published</em>"
             opener = f"<p><b>Opener draft</b><br>{e(l.approach.opener)}</p>" if l.approach else ""
             profile = _http_url(l.person.profile_url) if l.person else ""
+            if l.person and l.person.from_provider:
+                route += " <small>(reported by a people-data provider, not published by the company)</small>" if l.person.contact_route else ""
         else:
             route = e(l.company_route.value) if l.company_route else "<em>not published</em>"
             opener, profile = "", ""
         if profile:     # a search result showed it beside their name; Phiuto never opened it — say so
             route += (f" · <b>Profile</b> <a href='{e(profile)}' rel='noopener noreferrer'>public profile</a> "
-                      "<small>seen in a search result, not opened or verified</small>")
+                      + ("<small>reported by a people-data provider, not opened or verified</small>"
+                         if result.people and l.person and l.person.from_provider else
+                         "<small>seen in a search result, not opened or verified</small>"))
         who = f"<b>Person</b> {person}" if result.people else f"<b>Role to reach</b> {role}"
         # what their own pages load (C2), each with the page it was seen on — a page loading a vendor, said as that
         stack = ("<p><b>What they run</b> <small>read from their own pages: a page loads it, not proof they are a "

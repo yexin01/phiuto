@@ -168,24 +168,21 @@ async def test_jev_cost_metering():
 
 
 @pytest.mark.anyio
-async def test_verify_with_jev_refuted():
+async def test_a_jev_no_never_refutes_a_claim_the_model_decides():
+    """Jev may SAVE the model check with a clear yes; it never replaces it with a no. The old code called a claim REFUTED
+    on a probability read from a window of the page and skipped the model, which loses a real signal whenever the
+    claim is further down the page than the window."""
     from types import SimpleNamespace
     from phiuto.gateway import FetchResult
+    from phiuto.schemas import QuoteCheckOut
     from phiuto.signals import _verify, REFUTED
     from phiuto.config import Settings
     from phiuto.context import Ctx
+    from tests.conftest import jev_echo
 
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {"proposition": {"type": "noul", "noul": 0.05}},
-        })
-
-    transport = httpx.MockTransport(mock_handler)
-    jev_client = JevClient(api_key="test-key", transport=transport)
-
+    jev_client = JevClient(api_key="test-key", transport=httpx.MockTransport(jev_echo(0.05)))
     url = "https://news.example/acme"
-    html = "<html><body><main><p>Acme is closing down its operations.</p></main></body></html>"
+    html = "<html><body><main><p>Acme is hiring dozens of new engineers this autumn.</p></main></body></html>"
     page_res = FetchResult(url=url, final_url=url, html=html, fetched_at="2026-10-01T00:00:00+00:00")
 
     class FakeGateway:
@@ -198,27 +195,20 @@ async def test_verify_with_jev_refuted():
 
     class FakeLLM:
         def __init__(self):
-            self.structured_called = False
+            self.asked = 0
             self.meter = SimpleNamespace(note_spend=lambda *a, **k: None)
 
-        async def structured(self, *a, **k):
-            self.structured_called = True
-            raise AssertionError("LLM structured should not be called when Jev refutes")
+        async def structured(self, seam, *a, **k):
+            self.asked += 1
+            return QuoteCheckOut(supported=False, quote="", date="")
 
     fake_llm = FakeLLM()
-    settings = Settings(use_jev=True)
-    ctx = Ctx(
-        run_id="r1",
-        s=settings,
-        store=FakeStore(),  # type: ignore[arg-type]
-        gw=FakeGateway(),   # type: ignore[arg-type]
-        llm=fake_llm,       # type: ignore[arg-type]
-        jev=jev_client,
-    )
+    ctx = Ctx(run_id="r1", s=Settings(use_jev=True), store=FakeStore(),  # type: ignore[arg-type]
+              gw=FakeGateway(), llm=fake_llm, jev=jev_client)  # type: ignore[arg-type]
 
-    outcome, quote, date_found, page = await _verify(ctx, "Acme is hiring 50 new engineers", url, "non-matching quote")
-    assert outcome == REFUTED
-    assert not fake_llm.structured_called
+    outcome, _quote, _date, _page = await _verify(ctx, "Acme is hiring dozens of new engineers", url, "no such quote")
+    assert fake_llm.asked == 1                    # Jev said no (p=0.05) — and the model was still asked
+    assert outcome == REFUTED                     # and it is the MODEL's no that refutes
     await jev_client.aclose()
 
 
@@ -230,13 +220,8 @@ async def test_verify_with_jev_verified():
     from phiuto.config import Settings
     from phiuto.context import Ctx
 
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {"proposition": {"type": "noul", "noul": 0.95}},
-        })
-
-    transport = httpx.MockTransport(mock_handler)
+    from tests.conftest import jev_echo
+    transport = httpx.MockTransport(jev_echo(0.95))
     jev_client = JevClient(api_key="test-key", transport=transport)
 
     url = "https://news.example/acme"
@@ -725,14 +710,8 @@ async def test_criteria_recovery_success():
     from phiuto.context import Ctx
     from types import SimpleNamespace
 
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {"proposition": {"type": "noul", "noul": 0.88}},
-        })
-
-
-    transport = httpx.MockTransport(mock_handler)
+    from tests.conftest import jev_echo
+    transport = httpx.MockTransport(jev_echo(0.88))
     jev_client = JevClient(api_key="test-key", transport=transport)
 
     raw_page_text = (

@@ -279,7 +279,7 @@ class Company(BaseModel):
     origin: Literal["search", "lookalike", "signal_first", "seller_list", "register", "directory"] = "search"
     origin_note: str = ""
     # which source of the search produced it, as the search tells itself: "q:<query>" for a query's own result, "l:<host>"
-    # for a list page mined (docs/adr/0015). What lets the search learn which of its queries pay; empty for anything else.
+    # for a list page mined (docs/adr/0019). What lets the search learn which of its queries pay; empty for anything else.
     found_via: str = ""
     # set only when an open register supplied this company (register.enumerate): the source's
     # name, the record's public URL, and the ISO country it is registered in

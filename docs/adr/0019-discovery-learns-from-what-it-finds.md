@@ -1,4 +1,4 @@
-# ADR-0015 — Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit
+# ADR-0019 — Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit
 
 **Status:** Accepted (2026-10-04) — built and tested on fixtures; **never run live**, so the rules' thresholds are starting values, not measurements.
 **Decided:** 2026-10-04
@@ -15,7 +15,7 @@ Each candidate carries where it came from (`Company.found_via`: `q:<query>` or `
 1. **Deepen what pays.** A query with at least two candidates, one or more fitting and at least a quarter of those judged fitting, has its next page of results asked, at most three pages in all and two deepenings a wave. A page is a slot of the run's own search cap like any query.
 2. **Stop asking what cannot pay.** When two list pages have been opened and read and not one company mined from any of them, the rest of the plan's list queries are skipped. A query that was asked but whose page the wave never opened, a search that failed, and a page the gateway could not fetch say nothing about the kind. Companies queries are never dropped on yield alone — there is nothing cheaper to replace them with.
 3. **Follow what fit.** After a wave, when two or more of its companies fit, one fast-model call reads their own descriptions (each one line, clipped, withheld if addressed to a model) and the queries already asked, and proposes up to three new queries at the front of the plan. At most two such calls a run; none after the last wave, in the wave that ends the run (goal met, a ceiling reached — what was learned is still recorded), with the budget spent, or with no free search tier to ask the answer of. A proposed query that repeats one already asked, reads as an instruction, or is under three characters is refused.
-4. **Fetch the likeliest list pages first.** Jev ranks a wave's candidate pages by how likely each is to be a list of companies (title, address and snippet only); ordering only, so a wrong judgement costs a position, never a page. Without Jev the engine's own order stands (ADR-0014).
+4. **Fetch the likeliest list pages first.** Jev ranks a wave's candidate pages by how likely each is to be a list of companies (title, address and snippet only); ordering only, so a wrong judgement costs a position, never a page. Without Jev the engine's own order stands (ADR-0018).
 
 Everything is bookkeeping and ordering: it never raises (a defect in it is logged by type and frames and costs the next wave its cleverness), never widens a cap, and decides nothing about a company.
 
@@ -43,4 +43,4 @@ Everything is bookkeeping and ordering: it never raises (a defect in it is logge
 | [`../../backend/phiuto/engine.py`](../../backend/phiuto/engine.py) | Calls `adapt` after each wave has been through the spine |
 | [`../../backend/tests/test_adaptive.py`](../../backend/tests/test_adaptive.py) | Each rule, checked to fail with it removed |
 | [`0010-cost-ordered-discovery-ladder.md`](0010-cost-ordered-discovery-ladder.md) | The ladder this works inside |
-| [`0014-jev-system-one-wire-contract-and-how-an-answer-is-read.md`](0014-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev's part in rule 4 |
+| [`0018-jev-system-one-wire-contract-and-how-an-answer-is-read.md`](0018-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev's part in rule 4 |

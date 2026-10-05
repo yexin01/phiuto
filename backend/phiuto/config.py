@@ -230,6 +230,7 @@ class Settings:
     # ── the discovery ladder (docs/adr/0010): free sources first, the client's key last ──
     registers: bool = True          # open company registers + Wikidata: free, no credential
     searxng_url: str = ""           # the operator's self-hosted SearXNG; "" = no free search tier
+    pixelrag_url: str = ""          # PixelRAG's search API (docs/adr/0014); "" = off; needs searxng_url; local mode only
     search_query_cap: int = 60      # free-search queries one run may spend
     paid_search: str = "fallback"   # fallback | always | never — OpenAI web_search on the client's key
     contact: str = ""               # operator contact for the open-data APIs' User-Agent (Wikimedia asks for one)
@@ -331,6 +332,7 @@ def get_settings() -> Settings:
     s.dns_over_https = env_flag(env, "PHIUTO_DOH")
     s.registers = env_flag(env, "PHIUTO_REGISTERS", True)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
+    s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
     s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60)
     s.paid_search = env.get("PHIUTO_PAID_SEARCH", "fallback").strip().lower() or "fallback"
     s.contact = env.get("PHIUTO_CONTACT", "").strip()

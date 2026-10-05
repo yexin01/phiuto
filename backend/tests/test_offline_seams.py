@@ -37,7 +37,7 @@ _DECLARED: dict[tuple[str, str], frozenset[str]] = {
     ("strategy.py", "_specialist.run"): frozenset(strategy.SPECIALISTS),
 }
 # The free tiers' own seams: a discovery plan for the registers and the free search (``Discovery.prepare``), the
-# follow-up queries a wave's fits suggest (``Discovery.adapt``, docs/adr/0015: it returns at once without a free search)
+# follow-up queries a wave's fits suggest (``Discovery.adapt``, docs/adr/0019: it returns at once without a free search)
 # and the reading of the pages a free search found (``research`` free signal research). Offline mode builds no free tier
 # (``sources.make_sources``: see the last test), so no offline run reaches them; the tests that configure a free tier
 # answer them with their own model (tests/test_discover.py ``LadderLLM``, tests/test_adaptive.py ``_LLM``).

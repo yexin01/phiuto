@@ -134,7 +134,7 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
     ``people`` off: no person rung and nothing personal collected. ``visitor``: the provider is
     not named and the stops are the scout's limits, not a budget. ``people_broker``: the name of the licensed
     people-data provider this run will ask (docs/adr/0013), "" when there is none — the seller reads it, and what
-    it collects, before anything is searched. ``jev``: Jev (docs/adr/0014) reads page text in this run, and says so."""
+    it collects, before anything is searched. ``jev``: Jev (docs/adr/0018) reads page text in this run, and says so."""
     n = goal.n_leads
     universe = n * candidate_multiplier
     seed_sources = universe_sources or ["web search (OpenAI), localised to your market, social hosts filtered out — "

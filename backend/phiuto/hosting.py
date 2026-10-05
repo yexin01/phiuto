@@ -347,6 +347,9 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
         problems.append(f"{', '.join(leftovers)} must NOT be set in {mode} mode: the OpenAI SDK reads them from the "
                         "environment by itself, and they would re-route Phiuto's own requests without any code asking "
                         "for it.")
+    if env.get("PHIUTO_PIXELRAG_URL", "").strip():
+        problems.append(f"PHIUTO_PIXELRAG_URL must NOT be set in {mode} mode: it sends the search queries of every "
+                        "client's run to a third party, which docs/adr/0014 allows only in the local demo.")
     if env.get("OPENAI_LOG", "").strip():
         problems.append(f"OPENAI_LOG must NOT be set in {mode} mode: the OpenAI SDK reads it by itself, and at "
                         "'debug' it writes every request's options — the prompts, so the page text and the "

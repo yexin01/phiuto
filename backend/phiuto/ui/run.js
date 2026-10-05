@@ -469,7 +469,9 @@ const labelledList = (items) => (items && items.length ? h("ul", { class: "clean
 function profileLink(p) {
   if (!p || !p.profile_url || !/^https?:\/\//i.test(p.profile_url)) return null;
   const name = /(^|\.)linkedin\.com$/i.test(host(p.profile_url)) ? "LinkedIn" : host(p.profile_url);
-  return h("p", { class: "src profile" }, link(p.profile_url, name), ", seen in a search result, not opened or verified");
+  const origin = (p.evidence || [])[0];
+  const provider = origin && origin.source_kind === "broker";     // a people-data provider gave it, not a search result
+  return h("p", { class: "src profile" }, link(p.profile_url, name), provider ? ", reported by a people-data provider, not opened or verified" : ", seen in a search result, not opened or verified");
 }
 
 function openDossier(l, opener) {
@@ -509,7 +511,7 @@ function openDossier(l, opener) {
       h("p", {}, l.company.description),
       h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "Nobody in the target function is publicly identifiable.")),
       profileLink(l.person),
-      h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),
+      h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", route.evidence && route.evidence.source_kind === "broker" ? chip("reported by a data provider, not published", "warn") : chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),
       h("p", {}, chip(sLabel, sKind), " ", rLabel ? chip(rLabel, rKind) : "", " ", l.routing && !l.routing.automation_allowed ? chip("below the automation floor, human only", "warn") : ""),
       l.routing ? h("p", {}, l.routing.reason) : null),
     h("div", { class: "dials" }, dial("fit", "Company fit", c.company_fit, "does it meet the criteria?"), dial("person", "Person identification", c.person_identification, "right person, that role, now?"), dial("timing", "Timing", c.timing, "a live reason to call?")),
@@ -530,11 +532,11 @@ function openDossier(l, opener) {
     l.buying_group.length ? sec("Buying group", l.buying_group.map((p) => {
       const ev = evidence(p.evidence);        // every Person is grounded: its source, shown as the person's own is
       return h("div", { class: "claim" }, h("b", {}, p.name), ", " + p.title + " ", chip(rel(p.relation)), profileLink(p), ev,
-        h("p", { class: "src" }, !ev.length ? "No source was stored with this person." : p.corroborated ? "Corroborated by a second, independent source." : "Single source. The role is as current as that page."));
+        h("p", { class: "src" }, !ev.length ? "No source was stored with this person." : p.corroborated ? "Corroborated by a second, independent source." : (p.evidence[0] && p.evidence[0].source_kind === "broker") ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page."));
     })) : null,
     sec("Criteria", l.criteria.map((k) => h("div", { class: "claim" }, chip(k.verdict, k.verdict === "pass" ? "ok" : k.verdict === "fail" ? "accent" : "warn"), " ", k.text, h("div", { class: "src" }, k.reason), evidence(k.evidence)))),
     l.raise_confidence.length ? sec("What would raise confidence", list(l.raise_confidence)) : null,
-    l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : "Single source. The role is as current as that page.")) : null,
+    l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
     // store.get_outcomes feeds the run view and the JSON exports only: no stage reads a mark back
     sec("What happened?", h("p", { class: "src" }, "One click. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Phiuto does not yet use it to change later searches."),
       h("div", { class: "marks" }, state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(mark === m), on: { click: async (e) => {

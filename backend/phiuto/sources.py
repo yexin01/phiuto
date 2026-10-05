@@ -18,9 +18,11 @@ from typing import Literal
 from .apiclient import ApiClient
 from .config import Settings
 from .jobs import JOBTECH_HOST, JobAds
+from .peoplesearch import RunPeople
 from .registers import REGISTER_HOSTS, Register, build_registers
 from .registers_se import SwedenRegister
 from .store import Store
+from .treg import TREG_HOST, Treg
 from .websearch import RunSearch, Searxng
 
 log = logging.getLogger("phiuto.sources")
@@ -36,6 +38,7 @@ class Sources:
     web: RunSearch | None = None
     paid_search: PaidSearch = "fallback"
     jobs: JobAds | None = None          # Sweden's open job-ads API: hiring signals by organisation number
+    people: RunPeople | None = None     # a licensed people-data provider (docs/adr/0013): None until an operator wires one
     _clients: list[ApiClient | Searxng] = field(default_factory=list)
 
     @property
@@ -74,8 +77,26 @@ class Sources:
         return self.free_search, self.paid_allowed and not self.free_cap_spent
 
     async def aclose(self) -> None:
-        for client in self._clients:
-            await client.aclose()
+        try:
+            for client in self._clients:
+                await client.aclose()
+        finally:                    # the provider holds a key and sockets: closed even if another client's close raised
+            if self.people is not None:
+                await self.people.aclose()
+
+
+def _make_people(s: Settings) -> RunPeople | None:
+    """The people-data provider (docs/adr/0013), or None. Three things must all be true: the operator NAMED a provider, holds its
+    token, and this run collects names at all — a public scout (``Settings.visitor``, ``people`` off) never reaches one."""
+    if s.people_provider != "treg" or not s.treg_token or not s.people or s.visitor:
+        if s.people_provider and s.people_provider != "treg":
+            log.warning("PHIUTO_PEOPLE_PROVIDER=%r is not a provider this build has — no people lookup", s.people_provider)
+        elif s.people_provider == "treg" and not s.treg_token:
+            log.warning("PHIUTO_PEOPLE_PROVIDER=treg is set without TREG_TOKEN — no people lookup")
+        return None
+    api = ApiClient({TREG_HOST}, user_agent=s.user_agent, min_interval_s=0.2, timeout_s=70.0)   # treg polls a child up to 60 s
+    return RunPeople(Treg(api, s.treg_token, max_cost_usd=s.treg_max_cost_usd), eur_per_hit=s.people_eur_per_hit,
+                     cap=s.people_lookup_cap)
 
 
 def make_sources(s: Settings, store: Store) -> Sources:
@@ -89,6 +110,9 @@ def make_sources(s: Settings, store: Store) -> Sources:
         sources.registers = [SwedenRegister(s.registers_path), *build_registers(api, store)]
         sources.jobs = JobAds(api)
         sources._clients.append(api)
+    people = _make_people(s)
+    if people is not None:
+        sources.people = people
     if s.searxng_url:
         try:
             backend = Searxng(s.searxng_url, user_agent=s.user_agent)

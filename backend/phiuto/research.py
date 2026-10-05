@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -39,12 +40,16 @@ from .context import PROVIDER_SEARCH, Ctx, keeping, lane
 from .gateway import DENY_HOSTS
 from .geo import country_code
 from .htmltext import clip, distinctive_words, fold_letters as _fold, names_company
+from .jev import decide
 from .llm import SearchHit, SearchOptions, count_refusal, soft
 from .models import Company, Evidence, GoalSpec, Person, ProductModel
 from .provenance import in_lane, record_capped, say_capped, say_study
 from .schemas import ResearchOut
 from .urls import registrable_domain
 from .websearch import PROFILE_HOST, RunSearch, WebResult
+
+if TYPE_CHECKING:
+    from .gateway import FetchResult
 
 log = logging.getLogger("phiuto.research")
 
@@ -336,22 +341,33 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
         return ResearchOut(signals=[], person_mentions=[]), hits
 
     if ctx.jev and ctx.s.use_jev and len(pages) > 2:
-        # Pre-screen external news/press pages with Jev to keep only those with commercial relevance
-        filtered_pages = []
-        for p in pages:
+        # Pre-screen external news/press pages with Jev: a page that clearly reports no business event about this company
+        # (p <= jev.NO) is not read by the model. Judged in parallel, on the first 3,000 characters of the article as one
+        # structured state; a page Jev could not judge is kept, and if every page would go, none does.
+        # the pages the OWNER search found are read for who holds a role, not for a business event, so they are not screened
+        # by this question (ADR-0013's corroboration of a provider's person rests on them)
+        corroboration = {r.url for r in (batches[2] if owner else [])}
+
+        async def reports_an_event(p: "FetchResult") -> bool:
+            if p.url in corroboration or p.final_url in corroboration:
+                return True
             try:
                 has_event = await ctx.jev.evaluate_noul(
-                    clip(p.page.main_text, 1200),
-                    f"This text discusses an actual business event, hiring, funding, partnership, regulation, or commercial development involving {company.name}.",
+                    {"company": company.name, "article": clip(p.page.main_text, 3000)},
+                    "The article reports an actual business event, hiring, funding, partnership, regulation or commercial "
+                    "development involving the company.",
                     meter=ctx.llm.meter,
                 )
-                if has_event >= 0.20:
-                    filtered_pages.append(p)
-                else:
-                    log.info("Jev filtered out irrelevant news article: %s (p=%.2f)", p.final_url, has_event)
             except Exception as exc:
                 log.warning("Jev news article pre-screening skipped: %s", type(exc).__name__)
-                filtered_pages.append(p)
+                return True
+            if decide(has_event) == "no":
+                log.info("Jev filtered out irrelevant news article: %s (p=%.2f)", p.final_url, has_event)
+                return False
+            return True
+
+        verdicts = await asyncio.gather(*(reports_an_event(p) for p in pages))
+        filtered_pages = [p for p, keep in zip(pages, verdicts) if keep]
         if filtered_pages:
             pages = filtered_pages
 

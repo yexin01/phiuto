@@ -190,10 +190,8 @@ async def test_search_snippet_triage_concurrency_stress_and_fail_open():
 async def test_recover_criterion_evidence_recovers_verbatim_quote():
     """Verify that recover_criterion_evidence locates and verifies verbatim quote when Jev p >= 0.70."""
 
-    async def mock_handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"model": "jev-latest", "answers": {"proposition": {"type": "noul", "noul": 0.88}}})
-
-    client = JevClient(api_key="test-key", transport=httpx.MockTransport(mock_handler))
+    from tests.conftest import jev_echo
+    client = JevClient(api_key="test-key", transport=httpx.MockTransport(jev_echo(0.88)))
     ctx = make_test_ctx(client)
 
     quote_text = "Nordlys AB operates proprietary wind energy farms with 250 megawatts total generation capacity."

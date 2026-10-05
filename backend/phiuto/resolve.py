@@ -179,7 +179,7 @@ async def resolve_corporate_entity(
     ]
     instruction = (
         f"Classify the exact legal/corporate relationship between the entity operating this website ({domain}) "
-        f"and the official Swedish register entity '{register_name}' ({register_orgnr})."
+        f"and the official company-register entity '{register_name}' ({register_orgnr})."
     )
 
     try:

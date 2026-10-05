@@ -27,8 +27,11 @@ are written when the decision is taken.
 | [0010](0010-cost-ordered-discovery-ladder.md) | Candidates come from a cost-ordered ladder: open registers, then self-hosted search (SearXNG), then the client's metered search | Accepted — **materially corrected on Sweden and on tier 0 by 0012**; one founder decision open (search-engine profile) | 2026-09-21 |
 | [0011](0011-hosted-bring-your-own-key-product.md) | The hosted product: one workspace per client in its own SQLite file, the client's own OpenAI key held in memory for one run and never stored, documents read locally, a grounded go-to-market playbook | Accepted — built, not yet run for a real client; E6 review still blocks the first one | 2026-09-21 |
 | [0012](0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md) | Sweden first: the register is a free weekly bulk file, hiring signals come from the open job-ads API, and LinkedIn is read from search results — never fetched | Accepted — corrects 0009 and 0010 on Sweden | 2026-09-21 |
+| [0013](0013-licensed-people-data-provider-as-a-lead-source.md) | A licensed people-data provider is a lead source for the person rung, below the company's own pages and above the exploration agent | Accepted in principle — built and inert by default; the treg adapter was written from its published catalog and has never made a live call; needs an `identity/01` amendment before a live run | 2026-10-04 |
+| [0014](0014-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev (TypeSafe System One) is asked by its published contract, and a probability is read as yes, no or unsure — Jev confirms, it does not refute | Accepted — corrects the 2026-10-03 integration; thresholds not yet calibrated | 2026-10-04 |
+| [0015](0015-discovery-learns-from-what-it-finds.md) | Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit | Accepted — built on fixtures, never run live | 2026-10-04 |
 
-**Next free number: 0013.** Allocate it here, in the table, before writing the file.
+**Next free number: 0018** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
 
 ## When an ADR is warranted
 
@@ -74,13 +77,14 @@ it was is the one thing this format exists to prevent.
 in the repository as `docs/adr/NNNN-*.md`, one file per entry, each carrying **Status / Decided /
 Review trigger**. Numbers are allocated in `docs/adr/README.md` before a file is written."* It also
 records that the inline registers in `13` §2 and `12` §13.1 migrate here at M0. **That migration
-has still not happened.** What has: of the twelve records above, **0001–0007 are site-level and
-0008–0012 are the backend's** — the Python toolchain, the reduced demo, the discovery ladder, the
-hosted bring-your-own-key product and Sweden-first. **0008 is the first backend record**, not a
+has still not happened.** What has: of the fifteen records above, **0001–0007 are site-level and
+0008–0015 are the backend's** — the Python toolchain, the reduced demo, the discovery ladder, the
+hosted bring-your-own-key product, Sweden-first, the licensed people-data provider, Jev's wire
+contract and the discovery that learns. **0008 is the first backend record**, not a
 site one: it names Python 3.13, `uv` and a committed `uv.lock`, and its own review trigger — the
 first `uv add` that lands a runtime dependency — is the one that fired when the backend of 0009
-itself landed. Each of those five carries the **Status / Decided / Review trigger** header `13` §13 requires,
-and three of the five triggers have already fired (0008's on 2026-09-18, when
+itself landed. Each of those eight carries the **Status / Decided / Review trigger** header `13` §13 requires,
+and three of the eight triggers have already fired (0008's on 2026-09-18, when
 `backend/pyproject.toml` and `backend/uv.lock` landed; 0009's into 0011; 0010's premise into 0012).
 
 Two things still to get right. First, the review trigger is not optional — the rule `13` §13 states

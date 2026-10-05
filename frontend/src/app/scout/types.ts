@@ -186,6 +186,8 @@ export type SourceKind =
   | "seller_document_transcript"
   | "market_page"
   | "seller_edit"
+  // a licensed people-data provider's report of a person: provider-reported, never read from a page (docs/adr/0013)
+  | "broker"
   // LinkedIn company pages read from search results (plan workstream E) — never fetched
   | "search";
 export type RejectReason =

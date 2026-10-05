@@ -88,6 +88,7 @@ async def test_jev_circuit_breaker_fallback_in_signals():
     # Setup mock Ctx with broken Jev client and functioning LLM
     broken_jev = MagicMock()
     broken_jev.evaluate_noul = AsyncMock(side_effect=RuntimeError("Jev offline"))
+    broken_jev.evaluate_nouls = AsyncMock(side_effect=RuntimeError("Jev offline"))   # the sentence check is the one _verify asks
 
     mock_llm = MagicMock()
     mock_llm.meter = Meter(budget_eur=4.0, settings=Settings())
@@ -129,7 +130,7 @@ async def test_jev_circuit_breaker_fallback_in_signals():
     # Invariant: Jev failed, but _verify gracefully fell back to LLM and verified the claim!
     assert outcome == VERIFIED
     assert quote == "Leading provider of SaaS analytics."
-    assert broken_jev.evaluate_noul.called
+    assert broken_jev.evaluate_nouls.called            # Jev was tried (the sentence check) and its failure was absorbed
     assert mock_llm.structured.called
 
 

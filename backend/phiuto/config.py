@@ -210,6 +210,13 @@ class Settings:
     search_query_cap: int = 60      # free-search queries one run may spend
     paid_search: str = "fallback"   # fallback | always | never — OpenAI web_search on the client's key
     contact: str = ""               # operator contact for the open-data APIs' User-Agent (Wikimedia asks for one)
+    # docs/adr/0013: a licensed people-data provider for the person rung. OFF unless the operator names one AND holds its
+    # token — and the founder amends identity/01 first (the ADR says why). "treg" is the one adapter there is.
+    people_provider: str = ""
+    treg_token: str = field(default="", repr=False)     # a secret: treg bills the holder per hit
+    treg_max_cost_usd: float = 0.10     # the most one lookup may cost, whatever treg's waterfall would try (its default is $1)
+    people_lookup_cap: int = 25         # lookups one run may make
+    people_eur_per_hit: float = 0.0083  # applied when the provider does not state its charge: treg's "from $0.0089"
     linkedin_lookup: bool = True    # read a lead's public profile link from SEARCH RESULTS; never fetches LinkedIn
     # docs/adr/0013: the company's own LinkedIn page, read from SEARCH RESULTS only (a company, not a person —
     # so it stays on in a public scout, which switches linkedin_lookup off). Never fetches LinkedIn either.
@@ -306,6 +313,11 @@ def get_settings() -> Settings:
     s.contact = env.get("PHIUTO_CONTACT", "").strip()
     # a deployment identifies itself honestly, under its own name — the default says "demo"
     s.user_agent = env.get("PHIUTO_USER_AGENT", "").strip() or s.user_agent
+    s.people_provider = env.get("PHIUTO_PEOPLE_PROVIDER", "").strip().lower()
+    s.treg_token = env_text(env, "TREG_TOKEN")
+    s.treg_max_cost_usd = env_float(env, "PHIUTO_TREG_MAX_COST_USD", 0.10, low=0.001, high=5.0)
+    s.people_lookup_cap = env_int(env, "PHIUTO_PEOPLE_LOOKUP_CAP", 25, low=0)
+    s.people_eur_per_hit = env_float(env, "PHIUTO_PEOPLE_EUR_PER_HIT", 0.0083, low=0.0, high=5.0)
     s.linkedin_lookup = env_flag(env, "PHIUTO_LINKEDIN_LOOKUP", True)
     s.linkedin_company_lookup = env_flag(env, "PHIUTO_LINKEDIN_COMPANY_LOOKUP", True)
     s.reddit_client_id = env_text(env, "REDDIT_CLIENT_ID")

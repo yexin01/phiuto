@@ -284,24 +284,37 @@ def grounds_claim(quote: str, visible_text: str) -> bool:
     return len(q) >= MIN_QUOTE and len(q.split()) >= MIN_QUOTE_WORDS and q in normalise(visible_text)
 
 
-def find_best_sentence(claim: str, text: str) -> str:
-    """Find a sentence in visible text that lexically overlaps with claim,
-    returning it only if it satisfies grounds_claim."""
+_BEST_SENTENCES_TEXT_MAX = 150_000     # characters of a page looked at: a quote further down than this is not found
+
+
+def best_sentences(claim: str, text: str, n: int = 3) -> list[str]:
+    """Up to ``n`` sentences of visible text that lexically overlap with ``claim`` (two words or more, best first),
+    each one only if it satisfies ``grounds_claim`` — verbatim, so a caller may quote it as evidence. Ties keep their
+    order on the page. Lexical overlap finds the sentences worth judging; it does not say any of them supports the
+    claim, which is what a caller that quotes one must still ask."""
     claim_words = {w.casefold() for w in re.findall(r"\w+", claim) if len(w) > 3}
     if not claim_words:
-        return ""
-    best_sentence = ""
-    best_score = 0
+        return []
+    text = text[:_BEST_SENTENCES_TEXT_MAX]
+    # the page is normalised ONCE: ``grounds_claim`` normalises its whole text each call, which made this quadratic in the
+    # number of sentences — seconds for a long page, on the event loop every run shares (a hostile page could stall it)
+    haystack = normalise(text)
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = set()
     for raw in re.split(r"(?<=[.!?\n])\s+", text):
         clean = raw.strip()
-        if grounds_claim(clean, text):
-            words = {w.casefold() for w in re.findall(r"\w+", clean) if len(w) > 3}
-            overlap = len(claim_words & words)
-            if overlap > best_score:
-                best_score = overlap
-                best_sentence = clean
-    return best_sentence if best_score >= 2 else ""
-
+        if clean in seen:
+            continue
+        q = normalise(clean).strip(" .,:;\"'")
+        if not (len(q) >= MIN_QUOTE and len(q.split()) >= MIN_QUOTE_WORDS and q in haystack):
+            continue                                    # the same test ``grounds_claim`` makes, against the one haystack
+        seen.add(clean)
+        words = {w.casefold() for w in re.findall(r"\w+", clean) if len(w) > 3}
+        overlap = len(claim_words & words)
+        if overlap >= 2:
+            scored.append((overlap, clean))
+    scored.sort(key=lambda pair: -pair[0])          # stable: the first of equals on the page stays first
+    return [sentence for _overlap, sentence in scored[:n]]
 
 
 # ── small deterministic extractors ───────────────────────────────────────────

@@ -2,6 +2,16 @@
 
 Enforces zero-new-dependencies by using the already locked httpx library.
 Integrates directly with Phiuto's cost_scope and Meter.
+
+What the API takes and returns is TypeSafe's published contract (docs.typesafe.ai, read 2026-10-04): ``POST
+/v1/systemone`` with a ``state`` and ``questions``; a **Choice** carries ``criteria`` as a map of option → description, a
+**Score** carries ``criteria`` as an ordered list of level descriptions, a **Noul** an ``instructions`` string and,
+optionally, ``criteria`` ``{true, false}``. Until 2026-10-04 this client sent ``options`` and ``levels`` — fields the API
+does not know — so every Choice and Score answered HTTP 422 and the callers, which fail open by design, quietly ran
+without them. :func:`wire_question` is the one place the wire shape is written, and it still reads the old keys.
+
+A Noul is a probability, not a verdict (docs: "a value near 0.5 means the model gives yes and no similar probability").
+Code decides what to do with it, and a middle band is a third answer — *unsure* — not a yes: see :func:`decide`.
 """
 
 from __future__ import annotations
@@ -20,9 +30,56 @@ log = logging.getLogger("phiuto.jev")
 TYPESAFE_API_URL = "https://api.typesafe.ai/v1/systemone"
 OPENROUTER_SYSTEMONE_URL = "https://openrouter.ai/api/v1/systemone"
 
-# Cost: $0.042 per 1M input tokens, $0.00 output tokens
+# Cost: $0.042 per 1M input tokens, $0.00 output tokens (docs.typesafe.ai, jev-1.13)
 USD_PER_INPUT_TOKEN = 0.042 / 1_000_000
 USD_TO_EUR = 0.92  # Synchronized with config.py
+
+# The thresholds every caller reads a Noul with, named once. They are a starting point taken from the docs' own example
+# (YES 0.8 / NO 0.2) and NOT calibrated on Phiuto's data — no labelled outcomes exist yet. Each decision a caller makes
+# is emitted (``Ctx.emit_jev``) so they can be calibrated from a real run; moving them is a change here, in one place.
+YES = 0.80
+NO = 0.20
+# A COMPANY is rejected outright (``qualify.assess_company``'s operating-company screen) only below this — stricter than NO,
+# because a wrong reject loses a lead for good and nothing downstream revisits it, while an unsure answer costs one model call.
+REJECT = 0.15
+
+# The API accepts 64k tokens per request and 32k for the state plus the longest question; 4 characters a token is the
+# usual English figure, and a page excerpt a caller sends is clipped to a few thousand characters long before that.
+_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504, 529})   # 529 is TypeSafe's own "overloaded"
+_REFUSED_STATUSES = frozenset({401, 403})
+_ATTEMPTS = 3
+_CIRCUIT_OPENS_AFTER = 5          # requests that failed after every retry, in a row, before the run stops asking
+_MAX_RETRY_AFTER_S = 2.0
+
+Decision = Literal["yes", "no", "unsure"]
+
+
+def decide(probability: float, *, yes: float = YES, no: float = NO) -> Decision:
+    """A Noul read the way the docs read it: a clear yes, a clear no, or *unsure* — which the caller answers with the
+    stronger, slower check it had before Jev, never with a guess."""
+    return "yes" if probability >= yes else "no" if probability <= no else "unsure"
+
+
+class JevError(RuntimeError):
+    """The request was refused or malformed: a bad key (401/403) or a question the API rejects (422). Not retried."""
+
+
+class JevUnavailable(JevError):
+    """The service could not answer after every retry, or the run has stopped asking it. Callers treat it as "Jev
+    did not decide" and run the check they had before."""
+
+
+def wire_question(question: dict[str, Any]) -> dict[str, Any]:
+    """One question as the API reads it. A Choice's ``options`` (a list, or a map with descriptions) become
+    ``criteria`` as a map; a Score's ``levels`` become ``criteria`` as a list — the keys this client used to send, which
+    the API answers with 422. Everything else passes through untouched."""
+    wire = dict(question)
+    options, levels = wire.pop("options", None), wire.pop("levels", None)
+    if wire.get("type") == "choice" and "criteria" not in wire and options is not None:
+        wire["criteria"] = dict(options) if isinstance(options, dict) else {str(o): None for o in options}
+    if wire.get("type") == "score" and "criteria" not in wire and levels is not None:
+        wire["criteria"] = list(levels)
+    return wire
 
 
 class JevChoiceResult(BaseModel):
@@ -49,10 +106,12 @@ class JevResponse(BaseModel):
     model: str
     answers: dict[str, JevChoiceResult | JevScoreResult | JevNoulResult]
     latency_ms: float = 0.0
+    input_tokens: int = 0       # what TypeSafe billed (``usage.input_tokens``); 0 when the response carried none
 
 
 class JevClient:
-    """Async, zero-dependency client for Jev System One evaluation."""
+    """Async, zero-dependency client for Jev System One evaluation. One per run; it stops asking when the service has
+    failed :data:`_CIRCUIT_OPENS_AFTER` requests in a row, or when the key is refused."""
 
     def __init__(
         self,
@@ -66,6 +125,12 @@ class JevClient:
         self.timeout_s = timeout_s
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
+        self._failed_in_a_row = 0
+        self._refused = False
+
+    @property
+    def available(self) -> bool:
+        return not self._refused and self._failed_in_a_row < _CIRCUIT_OPENS_AFTER
 
     async def client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
@@ -88,14 +153,19 @@ class JevClient:
         model: str = "jev-latest",
         meter: Any = None,
     ) -> JevResponse:
-        """Execute a multi-question System One evaluation against state in a single pass."""
+        """Execute a multi-question System One evaluation against state in a single pass. Every question of one request
+        sees the same state and is answered in parallel, so a caller with several things to ask of one text asks them
+        here, in one call."""
         if not self.api_key:
             raise ValueError("TypeSafe API key not configured")
+        if not self.available:
+            raise JevUnavailable("Jev is not being asked any more this run "
+                                 + ("(the key was refused)" if self._refused else "(it failed several requests in a row)"))
 
         payload = {
             "model": model,
             "state": state,
-            "questions": questions,
+            "questions": {name: wire_question(q) for name, q in questions.items()},
         }
 
         headers = {
@@ -108,48 +178,91 @@ class JevClient:
         http_client = await self.client()
 
         last_exc: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(_ATTEMPTS):
+            wait = 0.15 * (2 ** attempt)
             try:
                 resp = await http_client.post(self.base_url, json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    elapsed_ms = (time.perf_counter() - start) * 1000.0
-
-                    parsed_answers: dict[str, Any] = {}
-                    for q_name, ans_data in data.get("answers", {}).items():
-                        ans_type = ans_data.get("type")
-                        if ans_type == "choice":
-                            parsed_answers[q_name] = JevChoiceResult(**ans_data)
-                        elif ans_type == "score":
-                            parsed_answers[q_name] = JevScoreResult(**ans_data)
-                        elif ans_type == "noul":
-                            parsed_answers[q_name] = JevNoulResult(**ans_data)
-                        else:
-                            log.warning("Unknown answer type %s for question %s", ans_type, q_name)
-
-                    # Estimate and record cost into Phiuto's meter
-                    state_str = state if isinstance(state, str) else str(state)
-                    approx_tokens = len(state_str) // 4 + 100
-                    cost_eur = approx_tokens * USD_PER_INPUT_TOKEN * USD_TO_EUR
-                    if meter:
-                        meter.note_spend("jev.evaluate", approx_tokens, 0, cost_eur, scope=cost_scope.get())
-
-                    return JevResponse(model=data.get("model", model), answers=parsed_answers, latency_ms=elapsed_ms)
-
-                if resp.status_code in (429, 500, 502, 503, 504):
-                    last_exc = httpx.HTTPStatusError(
-                        f"HTTP {resp.status_code}: {resp.text[:120]}",
-                        request=resp.request,
-                        response=resp,
-                    )
-                    await asyncio.sleep(0.15 * (2**attempt))
-                    continue
-                resp.raise_for_status()
             except (httpx.TransportError, httpx.TimeoutException) as exc:
                 last_exc = exc
-                await asyncio.sleep(0.15 * (2**attempt))
+            else:
+                status = resp.status_code
+                if status == 200:
+                    try:
+                        data = resp.json()
+                    except ValueError:      # a 200 that is not JSON (a proxy's page, a truncated body) is a failed request
+                        last_exc = ValueError("HTTP 200 with a body that is not JSON")
+                    else:
+                        return self._answered(data, state, model, start, meter)
+                elif status in _REFUSED_STATUSES:
+                    self._refused = True
+                    raise JevError(f"HTTP {status}: the TypeSafe key was refused")
+                elif status not in _RETRY_STATUSES:
+                    # 422 and the like: OUR request is wrong, and asking again will not change it. The status and the
+                    # offending field are named; the state, which may be a page's text, is not.
+                    raise JevError(f"HTTP {status}: {resp.text[:160]}")
+                else:
+                    last_exc = httpx.HTTPStatusError(f"HTTP {status}: {resp.text[:120]}", request=resp.request, response=resp)
+                    try:
+                        wait = min(_MAX_RETRY_AFTER_S, float(resp.headers.get("retry-after", wait)))
+                    except ValueError:
+                        pass
+            if attempt < _ATTEMPTS - 1:         # no sleep after the last attempt: there is nothing left to wait for
+                await asyncio.sleep(wait)
 
-        raise RuntimeError(f"Jev evaluation failed after 3 attempts: {last_exc}")
+        self._failed_in_a_row += 1
+        if not self.available:
+            log.warning("Jev failed %s requests in a row — it is not asked again this run", self._failed_in_a_row)
+        raise JevUnavailable(f"Jev evaluation failed after {_ATTEMPTS} attempts: {last_exc}")
+
+    def _answered(self, data: dict[str, Any], state: str | dict[str, Any], model: str, start: float,
+                  meter: Any) -> JevResponse:
+        """A 200: parse it, and book what TypeSafe says it billed."""
+        self._failed_in_a_row = 0
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+
+        parsed_answers: dict[str, Any] = {}
+        for q_name, ans_data in (data.get("answers") or {}).items():
+            ans_type = ans_data.get("type") if isinstance(ans_data, dict) else None
+            try:
+                if ans_type == "choice":
+                    parsed_answers[q_name] = JevChoiceResult(**ans_data)
+                elif ans_type == "score":
+                    parsed_answers[q_name] = JevScoreResult(**ans_data)
+                elif ans_type == "noul":
+                    parsed_answers[q_name] = JevNoulResult(**ans_data)
+                else:
+                    log.warning("Unknown answer type %s for question %s", ans_type, q_name)
+            except (TypeError, ValueError) as exc:     # one malformed answer must not cost the others
+                log.warning("Jev answer %s did not have the expected shape (%s)", q_name, type(exc).__name__)
+
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        state_str = state if isinstance(state, str) else str(state)
+        billed_in = int(usage.get("input_tokens") or 0)
+        tokens_in = billed_in or len(state_str) // 4 + 100       # the estimate only when the response said nothing
+        cost_eur = tokens_in * USD_PER_INPUT_TOKEN * USD_TO_EUR
+        if meter:
+            meter.note_spend("jev.evaluate", tokens_in, int(usage.get("output_tokens") or 0), cost_eur,
+                             scope=cost_scope.get())
+        return JevResponse(model=data.get("model", model), answers=parsed_answers, latency_ms=elapsed_ms,
+                           input_tokens=billed_in)
+
+    async def evaluate_nouls(
+        self,
+        state: str | dict[str, Any],
+        propositions: dict[str, str | tuple[str, dict[str, str]]],
+        *,
+        model: str = "jev-latest",
+        meter: Any = None,
+    ) -> dict[str, float]:
+        """Several yes/no questions about ONE state in one request — the pattern the docs call speculative fan-out. A
+        proposition is its instruction, or ``(instruction, {"true": …, "false": …})`` where the boundary is subtle.
+        Returns the probability of each answered one; a proposition the API did not answer is simply absent."""
+        questions: dict[str, dict[str, Any]] = {}
+        for name, prop in propositions.items():
+            instructions, criteria = (prop, None) if isinstance(prop, str) else prop
+            questions[name] = {"type": "noul", "instructions": instructions, **({"criteria": criteria} if criteria else {})}
+        res = await self.evaluate(state, questions, model=model, meter=meter)
+        return {name: ans.noul for name, ans in res.answers.items() if isinstance(ans, JevNoulResult)}
 
     async def evaluate_noul(
         self,
@@ -174,18 +287,18 @@ class JevClient:
     async def evaluate_choice(
         self,
         state: str | dict[str, Any],
-        options: list[str],
+        options: list[str] | dict[str, str | None],
         *,
         instruction: str = "",
         model: str = "jev-latest",
         meter: Any = None,
     ) -> tuple[str, float]:
-        """Convenience method to evaluate a categorical choice."""
+        """Convenience method to evaluate a categorical choice. ``options`` is a list of names, or a map of name →
+        description (the model reads both, so a description that separates the options sharpens the answer)."""
         if not options:
             raise ValueError("options must not be empty")
-        q: dict[str, Any] = {"type": "choice", "options": options}
-        if instruction:
-            q["instructions"] = instruction
+        q: dict[str, Any] = {"type": "choice", "options": options,
+                             "instructions": instruction or "Choose the option that best fits the state."}
         res = await self.evaluate(state, {"choice": q}, model=model, meter=meter)
         ans = res.answers.get("choice")
         if isinstance(ans, JevChoiceResult):
@@ -204,9 +317,8 @@ class JevClient:
         """Convenience method to evaluate a rubric score."""
         if not levels:
             raise ValueError("levels must not be empty")
-        q: dict[str, Any] = {"type": "score", "levels": levels}
-        if instruction:
-            q["instructions"] = instruction
+        q: dict[str, Any] = {"type": "score", "levels": levels,
+                             "instructions": instruction or "Rate the state against the levels."}
         res = await self.evaluate(state, {"score": q}, model=model, meter=meter)
         ans = res.answers.get("score")
         if isinstance(ans, JevScoreResult):

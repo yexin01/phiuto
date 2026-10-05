@@ -44,6 +44,19 @@ def run_engine(settings: Settings, store: Store):
     return go
 
 
+def jev_echo(probability: float):
+    """A Jev transport handler that answers every Noul in the request, under the id it was asked with — the way the
+    real API does. (A handler that answers one fixed id only suits a caller that asks one question.)"""
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+        questions = json.loads(request.content)["questions"]
+        return httpx.Response(200, json={"model": "jev-latest", "answers": {
+            name: {"type": "noul", "noul": probability} for name in questions}})
+    return handler
+
+
 def adaptive_rows(path):
     """Read Scrapling's adaptive store through SQLite, not as raw bytes: it runs in WAL mode, so
     the main file can look empty while everything sits in the -wal side file."""

@@ -111,6 +111,13 @@ class SearchQueryOut(BaseModel):
                     "lists, exhibitor lists, award lists or association directories that LINK to companies")
 
 
+class FollowupOut(BaseModel):
+    queries: list[SearchQueryOut] = Field(
+        description="2-3 NEW queries that would find more companies like the ones given — what they have in common, not "
+                    "a repeat of any query already asked. Same rules as before: short, in the market's business language, "
+                    "no quotes, no operators; at least one of kind 'list' when the companies look like members of something.")
+
+
 class DiscoveryPlanOut(BaseModel):
     industry_classes: list[IndustryClassOut] = Field(
         description="At most 8 NACE classes for the TARGET companies' own main activity — who the seller sells "

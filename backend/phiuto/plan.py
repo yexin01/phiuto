@@ -68,13 +68,16 @@ def seed_angles(goal: GoalSpec, model: ProductModel, wave: int = 1, found: list[
 
 def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
                universe_sources: list[str] | None = None, free_first: bool = False,
-               profile_lookup: bool = False, *, people: bool = True, visitor: bool = False) -> Plan:
+               profile_lookup: bool = False, *, people: bool = True, visitor: bool = False,
+               people_broker: str = "", jev: bool = False) -> Plan:
     """``universe_sources`` is what the discovery ladder has configured, cheapest first
     (``free_first`` = at least one of them costs the client nothing); without it the universe
     comes from the provider's web search alone. ``profile_lookup`` adds the one personal-data
     field it collects to the disclosure the seller reads before anything is searched.
     ``people`` off: no person rung and nothing personal collected. ``visitor``: the provider is
-    not named and the stops are the scout's limits, not a budget."""
+    not named and the stops are the scout's limits, not a budget. ``people_broker``: the name of the licensed
+    people-data provider this run will ask (docs/adr/0013), "" when there is none — the seller reads it, and what
+    it collects, before anything is searched. ``jev``: Jev (docs/adr/0014) reads page text in this run, and says so."""
     n = goal.n_leads
     universe = n * candidate_multiplier
     seed_sources = universe_sources or ["web search (OpenAI), localised to your market, social hosts filtered out — "
@@ -95,7 +98,8 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
         archetypes.append("AR3 Signal-first (ordering weight)")
         parts.append("prioritise the ones showing a live buying signal")
     owner = goal.persona[0].function
-    at_each = (f"find who owns {owner} from the company's own site and press, " if people
+    at_each = (f"find who owns {owner} from the company's own site and press"
+               + (f", or from {people_broker}, a licensed people-data provider, " if people_broker else ", ") if people
                else f"name the role that owns {owner}, ")
     sentence = (parts[0].capitalize() + (", " + ", ".join(parts[1:]) if len(parts) > 1 else "")
                 + f"; at each that fits, {at_each}then check timing and how your competitors show up there.")
@@ -113,11 +117,16 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
              sources=["each company's own website"],
              est_cost_eur=round(universe * _EST["assess"], 2), est_minutes=2.0),
         Rung(id="B", title="Find the person",
-             purpose=f"Who owns {owner} — from team, management and contact pages; if those name nobody, a "
-                     "bounded exploration of their site, then dated press",
-             capabilities=["page.find_people", "page.find_contact", "explore (bounded, through the gateway)", "team.map"],
-             sources=["company team / management / contact pages", "any page the exploration opens — capped, "
-                      "fetched by us, grounded", "dated press"],
+             purpose=f"Who owns {owner} — from team, management and contact pages; if those name nobody, "
+                     + ("a lookup at the people-data provider (metered per person returned, capped per run), then " if people_broker else "")
+                     + "a bounded exploration of their site, then dated press",
+             capabilities=["page.find_people", "page.find_contact", *(["people.broker"] if people_broker else []),
+                           "explore (bounded, through the gateway)", "team.map"],
+             sources=["company team / management / contact pages",
+                      *([f"{people_broker}, a licensed people-data provider — asked only when those pages name nobody, "
+                         "before the exploration; its answer is a lead, marked as provider-reported"]
+                        if people_broker else []),
+                      "any page the exploration opens — capped, fetched by us, grounded", "dated press"],
              est_cost_eur=round(universe * 0.5 * _EST["people"], 2), est_minutes=2.5),
         Rung(id="C", title="Signals and competitor view",
              purpose="A dated reason to call now, and where your competitors already are",
@@ -145,6 +154,7 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
     # and it is a sentence the seller reads before any personal data is collected.
     storage = ("Stored only in this workspace's own database, on the machine running Phiuto, and sent to "
                + ("the model provider" if visitor else "your OpenAI account")
+               + (" and to TypeSafe (Jev), which answers with yes/no probabilities," if jev else "")
                + " as part of the page text a step reads; erasable per person in one call")
     return Plan(
         archetypes=archetypes, sentence=sentence, rungs=rungs,
@@ -153,15 +163,28 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
             *([] if people else ["Looking anyone up — this scout names the role to reach, never a person, and leaves "
                                  "out the quotes that name one"]),
             "Anything behind a login, and any social or professional-network profile page (deny-listed at the gateway)",
-            "Guessing or deriving an email address — a contact route is delivered only where the employer published it",
+            ("Guessing or deriving an email address — a work address is delivered only where the employer published "
+             "it, or where the provider reports it verified and it is on the company's own domain, and then it is "
+             "marked as provider-reported" if people_broker else
+             "Guessing or deriving an email address — a contact route is delivered only where the employer published it"),
             "Private contact details, mobile numbers, anything about a person's private life",
-            "Purchased or licensed contact data",
+            *([] if people_broker else ["Purchased or licensed contact data"]),
             "Sending anything — openers are drafts for you to rewrite" if people
             else "Sending anything — Phiuto contacts nobody; the approach notes are yours to use",
         ],
         personal_data=[] if not people else [
             "Name and job title of people the employer published in a professional capacity — basis: legitimate interest (B2B role)",
-            "Work contact route, only where printed on a page already fetched — observed, never derived",
+            "Work contact route, only where printed on a page already fetched — observed, never derived"
+            if not people_broker else
+            "Work contact route — printed on a page already fetched, or reported verified by the people-data provider "
+            "and on the company's own domain (then marked provider-reported); never a phone number",
+            *([f"Name and job title as reported by {people_broker}, a licensed people-data provider, for a company whose "
+               "own pages name nobody — marked provider-reported, never presented as read from a page; the company's "
+               "domain, its country and the main job title are sent to the provider — basis: legitimate "
+               "interest (B2B role)"]
+              if people_broker else []),
+            *(["A link to the person's own public LinkedIn profile, where the provider returns one — never opened"]
+              if people_broker and profile_lookup else []),
             *(["A link to the person's own public LinkedIn profile, only where a search result shows it beside "
                "their name and their employer — read from the search result; the profile itself is never opened"]
               if profile_lookup else []),

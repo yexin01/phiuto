@@ -98,7 +98,8 @@ class ApiClient:
             raise ApiUnavailable(f"host not on this client's allow-list: {host or '(none)'}")
         return host
 
-    async def _json(self, method: str, url: str, host: str, **request: Any) -> Any:
+    async def _json(self, method: str, url: str, host: str, *, headers_into: dict[str, str] | None = None,
+                    **request: Any) -> Any:
         """One request to an allowed ``host`` and its JSON answer: spaced, counted, size-capped. A failure says the host
         and the status or the exception's type — never the body, which can echo what was sent (a credential)."""
         await self._space(host)
@@ -109,6 +110,8 @@ class ApiClient:
             async with self._client.stream(method, url, **request) as resp:
                 if resp.status_code != 200:
                     raise ApiUnavailable(f"{host}: HTTP {resp.status_code}", status=resp.status_code)
+                if headers_into is not None:
+                    headers_into.update({k.lower(): v for k, v in resp.headers.items()})
                 chunks: list[bytes] = []
                 size = 0
                 async for chunk in resp.aiter_bytes():
@@ -127,6 +130,16 @@ class ApiClient:
                        headers: dict[str, str] | None = None, timeout_s: float | None = None) -> Any:
         host = self._allowed_host(url)
         return await self._json("GET", url, host, params=params, headers=headers,
+                                **({"timeout": timeout_s} if timeout_s else {}))
+
+    async def post_json(self, url: str, body: dict[str, Any], *, headers: dict[str, str] | None = None,
+                        timeout_s: float | None = None, headers_into: dict[str, str] | None = None) -> Any:
+        """A JSON POST to a configured service and its JSON answer, with :meth:`get_json`'s discipline: the allow-list
+        first, no redirect, the spacing, the size cap. ``headers_into``, when given, receives the response's headers
+        (lower-cased) — for a metered service that states what it charged there. Neither the body nor the headers sent
+        are ever logged or put in an error."""
+        host = self._allowed_host(url)
+        return await self._json("POST", url, host, json=body, headers=headers, headers_into=headers_into,
                                 **({"timeout": timeout_s} if timeout_s else {}))
 
     async def post_form(self, url: str, data: dict[str, str], *, headers: dict[str, str] | None = None,

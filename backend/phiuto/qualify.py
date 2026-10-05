@@ -22,8 +22,9 @@ from . import dom, namesafe
 from .context import Ctx, classify_urls, site_map
 from .discover import register_verdicts
 from .gateway import FetchResult
-from .htmltext import MIN_READABLE_CHARS, clip, find_best_sentence, find_orgnr, grounds_claim, is_grounded
-from .jev import JevChoiceResult, JevNoulResult, JevScoreResult
+from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, grounds_claim, is_grounded
+from .jev import REJECT, JevChoiceResult, JevNoulResult, JevScoreResult
+from .proposition import supported_sentence
 
 
 from .llm import cost_scope, count_refusal
@@ -143,14 +144,20 @@ async def recover_criterion_evidence(
     criterion_text: str,
     reason: str,
     pages: list[FetchResult],
+    verdict: str = "pass",
 ) -> tuple[str, list[Evidence]]:
-    """Attempt to recover verbatim evidence for an ungrounded criterion using Jev proposition checking."""
-    if not (getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False) and pages):
-        return "undecidable", []
+    """A model said a criterion ``pass``es and quoted nothing that is on the page. Look for the evidence ourselves: the
+    few sentences that overlap with the criterion are each judged ALONE by Jev (``proposition.supported_sentence``), and a
+    sentence it clearly says supports the criterion is quoted — verbatim, grounded, and labelled as recovered.
 
-    t0 = time.monotonic()
+    Only a ``pass`` is recovered. A ``fail`` or ``unknown`` the model could not quote is not turned into anything by a
+    sentence that happens to resemble the criterion: the old behaviour answered any such verdict with ``pass``, which
+    converted a model's "this criterion fails" into a pass on the strength of a lexical match. They stay
+    ``undecidable`` — not counted, as before."""
+    if verdict != "pass" or not (getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False) and pages):
+        return "undecidable", []
     crit_words = {w.casefold() for w in re.findall(r"\w+", criterion_text) if len(w) > 3}
-    candidate_pages: list[tuple[int, FetchResult]] = []
+    ranked: list[tuple[int, FetchResult]] = []
     for p in pages:
         if not p.page or not p.page.text:
             continue
@@ -158,38 +165,20 @@ async def recover_criterion_evidence(
         page_words = {w.casefold() for w in re.findall(r"\w+", body) if len(w) > 3}
         overlap = len(crit_words & page_words)
         if overlap > 0:
-            candidate_pages.append((overlap, p))
-    candidate_pages.sort(key=lambda x: x[0], reverse=True)
-
-    target_pages = [p for _, p in candidate_pages[:2]] if candidate_pages else pages[:1]
-
-    for p in target_pages:
-        body = p.page.main_text or p.page.text
-        if not body:
-            continue
-        try:
-            p_val = await ctx.jev.evaluate_noul(
-                clip(body, 5000),
-                f"Does the text explicitly support this qualification criterion without speculation: '{ctx.untrusted.line(criterion_text, 300)}'?",
-                meter=ctx.llm.meter,
-            )
-            if p_val >= 0.70:
-                extracted = find_best_sentence(criterion_text + " " + reason, p.page.text)
-                if extracted and grounds_claim(extracted, p.page.text):
-                    elapsed_ms = (time.monotonic() - t0) * 1000
-                    ctx.emit_jev("qualify.criteria_recovery", p.final_url, elapsed_ms, "recovered", p_val)
-                    return "pass", [Evidence(
-                        url=p.final_url,
-                        quote=extracted,
-                        grounded=True,
-                        fetched_at=p.fetched_at,
-                        source_kind="company_site",
-                    )]
-        except Exception as exc:
-            log.warning("Jev criterion recovery failed for %s: %s", p.final_url, exc)
-            break
-
-    return "undecidable", []
+            ranked.append((overlap, p))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    target_pages = [p for _, p in ranked[:2]] or [p for p in pages if p.page and p.page.text][:1]
+    if not target_pages:
+        return "undecidable", []
+    found = await supported_sentence(ctx, f"{criterion_text} ({reason})" if reason else criterion_text,
+                                     [p.page.text for p in target_pages], seam="qualify.criteria_recovery",
+                                     target=target_pages[0].final_url)
+    if found is None:
+        return "undecidable", []
+    # the page the sentence is verbatim in is the page we cite
+    source = next((p for p in target_pages if found.sentence in p.page.text), target_pages[0])
+    return "pass", [Evidence(url=source.final_url, quote=found.sentence, grounded=True,
+                             fetched_at=source.fetched_at, source_kind="company_site")]
 
 
 async def composite_company_evaluation(
@@ -349,7 +338,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                 instruction,
                 meter=ctx.llm.meter,
             )
-            if is_operating_prob < 0.15:
+            if is_operating_prob < REJECT:
                 return Rejected(
                     company_name=company.name,
                     domain=company.domain,
@@ -456,7 +445,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
         why = v.reason.strip()
         if verdict != "undecidable" and not ev:
             if getattr(ctx, "jev", None) and getattr(ctx.s, "use_jev", False):
-                recovered_verdict, recovered_ev = await recover_criterion_evidence(ctx, crit.text, why, pages)
+                recovered_verdict, recovered_ev = await recover_criterion_evidence(ctx, crit.text, why, pages, verdict)
                 if recovered_ev:
                     verdict, ev = recovered_verdict, recovered_ev
                     why = f"{why} [Grounded via Jev proposition verification]"

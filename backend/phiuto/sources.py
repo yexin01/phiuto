@@ -18,6 +18,7 @@ from typing import Literal
 from .apiclient import ApiClient
 from .config import Settings
 from .jobs import JOBTECH_HOST, JobAds
+from .pixelrag import PixelRag, WithPixelRag
 from .registers import REGISTER_HOSTS, Register, build_registers
 from .registers_se import SwedenRegister
 from .store import Store
@@ -95,6 +96,14 @@ def make_sources(s: Settings, store: Store) -> Sources:
         except ValueError as exc:
             log.warning("free search tier disabled: %s", exc)
         else:
+            if s.pixelrag_url:
+                try:
+                    backend = WithPixelRag(backend, PixelRag(s.pixelrag_url, user_agent=s.user_agent))
+                except ValueError as exc:
+                    log.warning("PixelRAG leads disabled: %s", exc)
             sources.web = RunSearch(backend, cap=s.search_query_cap)
             sources._clients.append(backend)
+    elif s.pixelrag_url:
+        log.warning("PHIUTO_PIXELRAG_URL ignored: it adds to the free search tier, which needs PHIUTO_SEARXNG_URL "
+                    "(alone it would switch off the paid fallback for a Wikipedia-only index)")
     return sources

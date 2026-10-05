@@ -129,6 +129,11 @@ class ApiClient:
         return await self._json("GET", url, host, params=params, headers=headers,
                                 **({"timeout": timeout_s} if timeout_s else {}))
 
+    async def post_json(self, url: str, body: dict[str, Any]) -> Any:
+        """A JSON POST to a configured service, with :meth:`get_json`'s discipline: the allow-list first, no
+        redirect, the spacing, the size cap. The body is never logged or put in an error."""
+        return await self._json("POST", url, self._allowed_host(url), json=body)
+
     async def post_form(self, url: str, data: dict[str, str], *, headers: dict[str, str] | None = None,
                         auth: tuple[str, str] | None = None) -> dict[str, Any]:
         """A form POST to a configured service — an OAuth token endpoint (``phiuto.studies.reddit``) — and its JSON

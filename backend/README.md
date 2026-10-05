@@ -282,6 +282,7 @@ always win.
 | `PHIUTO_REGISTERS` | `1` | Tier 0: the open registers and Wikidata. `0` switches them off |
 | `PHIUTO_REGISTER_DIR` | the data dir | Where the shared Swedish register index lives. Company data, not tenant data: one copy however many workspaces |
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
+| `PHIUTO_PIXELRAG_URL` | — | Local demo only: adds Wikipedia article leads from [PixelRAG](https://github.com/StarTrail-org/PixelRAG)'s search API (`https://api.pixelrag.ai`) to the free search tier. Needs `PHIUTO_SEARXNG_URL`; queries leave the machine, except person and news queries (ADR-0014). Refused in hosted/public mode |
 | `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend |
 | `PHIUTO_PAID_SEARCH` | `fallback` | `fallback` · `always` · `never` — when OpenAI's metered search runs |
 | `PHIUTO_LINKEDIN_LOOKUP` | `1` | Read a found person's public profile *link* from a search result. LinkedIn is never fetched. `0` = collect no profile links |

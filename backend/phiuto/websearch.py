@@ -239,9 +239,11 @@ class RunSearch:
         self.used += 1
         self._asking += 1
         try:
+            # a backend that sends a query to a further third party says so, and is told which queries name a person
+            scope = {"person_scoped": person_scoped} if getattr(self.backend, "accepts_person_scope", False) else {}
             results = await self.backend.search(query, language=language, time_range=time_range,
                                                 news=news, max_results=max(max_results, 10),
-                                                keep_profiles=keep_profiles, keep_hosts=keep_hosts)
+                                                keep_profiles=keep_profiles, keep_hosts=keep_hosts, **scope)
         except Exception as exc:    # "never raises" is the contract: any backend fault is a failed query
             self.failures += 1
             self._consecutive += 1

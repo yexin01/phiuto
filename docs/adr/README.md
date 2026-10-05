@@ -27,6 +27,7 @@ are written when the decision is taken.
 | [0010](0010-cost-ordered-discovery-ladder.md) | Candidates come from a cost-ordered ladder: open registers, then self-hosted search (SearXNG), then the client's metered search | Accepted — **materially corrected on Sweden and on tier 0 by 0012**; one founder decision open (search-engine profile) | 2026-09-21 |
 | [0011](0011-hosted-bring-your-own-key-product.md) | The hosted product: one workspace per client in its own SQLite file, the client's own OpenAI key held in memory for one run and never stored, documents read locally, a grounded go-to-market playbook | Accepted — built, not yet run for a real client; E6 review still blocks the first one | 2026-09-21 |
 | [0012](0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md) | Sweden first: the register is a free weekly bulk file, hiring signals come from the open job-ads API, and LinkedIn is read from search results — never fetched | Accepted — corrects 0009 and 0010 on Sweden | 2026-09-21 |
+| [0014](0014-pixelrag-optional-wikipedia-leads.md) | PixelRAG adds Wikipedia article leads to the free search tier — operator opt-in, local demo only, never a person or news query | Accepted — extends 0010 | 2026-10-04 |
 
 **Next free number: 0013.** Allocate it here, in the table, before writing the file.
 

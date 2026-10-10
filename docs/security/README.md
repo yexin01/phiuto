@@ -10,6 +10,10 @@ Written 2026-09-29 after an 11-dimension adversarial audit (119 findings, indepe
 | A buyer's DPA review | `SUBPROCESSORS.md`, `DPIA.DRAFT.md`, `ROPA.DRAFT.md`, `../legal/*.DRAFT.md` | Drafts, unreviewed by any professional |
 | Availability questions | `SLO.DRAFT.md` | Internal objectives; **no contractual SLA** |
 | A breach | `BREACH-RUNBOOK.md` (personal data), `../INCIDENT-RESPONSE.md` (repo/site supply chain) | Draft |
+| Spend or traffic out of control; before the first live run | `OPERATIONS-RUNBOOK.md` (four levers, drill, go/no-go list) | Draft |
+| The domain's mail, certificate and signing records; where `security.txt` can point | `DNS-RECORDS.md` (measured state, ready-to-paste records) | Draft; only you can publish them (Cloudflare) |
+| A security fix that must not wait for the 14-day cooldown; a pinned dependency that has fallen behind | `PATCH-LANE.md` (two lanes, the written exception, today's state) | Draft; needs the staged bundle applied |
+| What to improve next | `internal/SECURITY-IMPROVEMENT-PLAN.md` (internal: lists unfixed weaknesses) and `internal/SECURITY-IMPROVEMENT-WORKPACKAGES.md` | Draft |
 | Reporting a vulnerability | `security.txt.DRAFT` | Needs a real mailbox |
 | **The founder** | `FOUNDER-ACTIONS.md`, `PROPOSALS-hard-stop.md` | Decisions and approvals waiting |
 | Engineers of the v1.0 session | `HANDOFF-v1-public-mode.md`, `HANDOFF-deploy.md` | Advisory, ids into the register |

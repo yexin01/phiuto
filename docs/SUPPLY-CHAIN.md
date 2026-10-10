@@ -75,11 +75,14 @@ everything. **They are terminal-only** — a GUI commit box cannot set them.
 **Whenever you change a guard file, regenerate the manifest in the same commit:**
 
 ```bash
-shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretscan.sh \
+shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/uvlockscan.mjs tools/guard/secretscan.sh \
   tools/guard/secret-patterns.txt tools/guard/triage.js tools/guard/check-action-pins.sh \
   tools/guard/lock-cooldown.mjs tools/guard/lock-signatures.mjs tools/guard/verify-build-output.sh \
   tools/guard/allow-install-scripts.txt tools/guard/allowlist.txt \
-  .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push > tools/guard/SHA256SUMS
+  .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push \
+  tools/guard/pyadvisories.mjs tools/guard/advisory-ack.txt tools/guard/patchage.mjs tools/guard/patch-ack.txt \
+  tools/guard/build-output-hosts.txt tools/guard/cooldown-ack.txt tools/guard/check-dead-css.mjs \
+  tools/guard/verify-installed-tree.js > tools/guard/SHA256SUMS
 ```
 
 ---
@@ -193,34 +196,17 @@ shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/secretsca
     since every native binary here is a plain `optionalDependency` with no
     install script. And it covers **this laptop only**: not CI, not Vercel's
     builder, and a fresh clone on a new machine has none of it.
-15. **Two of the guard's policy data files sit outside its own integrity
-    manifest.** As read 2026-09-10, `SHA256SUMS` covers 15 files, three of them
-    data (`secret-patterns.txt`, `allowlist.txt`, `allow-install-scripts.txt`) —
-    so hashing the data the scripts read is plainly the intent, and this is an
-    omission rather than a design decision. Three files in `tools/guard/` are
-    absent from it, and two of those decide pass/fail:
-    `tools/guard/build-output-hosts.txt`, the allowlist of network hosts
-    permitted in the shipped bundle that `verify-build-output.sh` diffs against —
-    append one host and the bundle check is defeated with a **green** CI; and
-    `tools/guard/cooldown-ack.txt`, the exemption list for the 14-day
-    minimum-release-age gate, passed as the fourth argument to
-    `lock-cooldown.mjs` in `.github/workflows/ci.yml` — append one `name@version`
-    and the zero-day window is off for that package, also green.
-    (`verify-installed-tree.js` is unhashed too, but it is a forensic tool run on
-    demand rather than a gate: a tampered copy lies to you, it does not pass a
-    bad commit.) This is item 2 at one remove — the manifest catches a silent
-    edit of a *script*, and nothing catches a one-line append to a *list*. Note
-    also that the regeneration command above names 14 files while the manifest
-    holds 15, so running it verbatim silently drops `check-dead-css.mjs`.
-    `tools/checks/check-guard-manifest.mjs` detects this class by comparing the
-    files present under `tools/guard/` and `.githooks/` against the manifest's
-    coverage. The fix — adding those files to `SHA256SUMS`, and naming them in
-    the command above — is awaiting approval: `SHA256SUMS` is a **HARD STOP**
-    path under `.claude/hard-stop-paths.json`, which is machine-local, so a
-    fresh clone has neither that list nor the hook that reads it. The command
-    block here is not protected. Until then,
-    `git log -p tools/guard/build-output-hosts.txt tools/guard/cooldown-ack.txt`
-    is the only review those two files get.
+15. **~~Two of the guard's policy data files sat outside its own integrity manifest.~~ RESOLVED
+    2026-10-07.** As read 2026-09-10, `SHA256SUMS` covered 15 files, three of them data, while
+    `tools/guard/build-output-hosts.txt` (the allowlist of network hosts permitted in the shipped
+    bundle) and `tools/guard/cooldown-ack.txt` (the exemption list for the 14-day release-age gate)
+    were unhashed: one appended line defeated a CI gate with a green run, and
+    `verify-installed-tree.js` and `check-dead-css.mjs` were unhashed too.
+    `tools/checks/check-guard-manifest.mjs` detected the class. The founder-approved bundle
+    (`docs/security/staged-hardstop/`, applied 2026-10-07) hashes all four, so the manifest now
+    holds 23 files and the regeneration command above names every one. Residual: the manifest still
+    catches a silent edit, not a declared one (item 2), and a pushed commit can still change a guard
+    file and the manifest together.
 16. **The Vercel GitHub App is a credential in the deploy path that nothing here
     can see.** Its installation holds org-wide read/write on **code** and
     **administration** — enough to force-push `main` itself, which is exactly the

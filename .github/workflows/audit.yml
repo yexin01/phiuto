@@ -53,3 +53,23 @@ jobs:
 
       - name: Registry signatures
         run: node tools/guard/lock-signatures.mjs frontend/package-lock.json
+
+      # The backend's PyPI pins (lxml, curl-cffi, starlette, h11, uvicorn, the pinned Chromium via
+      # playwright) parse pages an anonymous visitor chooses, and the lock is frozen on purpose:
+      # this is the only thing that notices a disclosure published after the freeze. One request
+      # to api.osv.dev carrying package names and versions, nothing else. Unlike ci.yml, an
+      # unreachable OSV FAILS this weekly job: a silent skip here would be the whole failure.
+      - name: Python advisories against backend/uv.lock (OSV)
+        run: |
+          node tools/guard/pyadvisories.mjs --selftest
+          node tools/guard/pyadvisories.mjs backend/uv.lock tools/guard/advisory-ack.txt
+
+      # The patch lane (decision D5, docs/security/PATCH-LANE.md). The npm tree is held still on purpose (14-day cooldown,
+      # Dependabot npm is security-only), so nothing else says when the hold has gone on too long. Red when a newer patch of
+      # next, react or react-dom has been out 28 days (the cooldown plus 14 days to review) and tools/guard/patch-ack.txt has
+      # no live line for that exact pin. Three reads of registry.npmjs.org, package names only; an unreachable registry FAILS
+      # this job, like the OSV step above.
+      - name: Newer patches of the runtime dependencies (patch lane)
+        run: |
+          node tools/guard/patchage.mjs --selftest
+          node tools/guard/patchage.mjs frontend/package-lock.json tools/guard/patch-ack.txt

@@ -140,3 +140,97 @@ jobs:
         working-directory: frontend
         continue-on-error: true
         run: npm audit --audit-level=moderate --package-lock-only
+
+  # The backend's own suite. Every security regression from the two audits lives in it, and until this
+  # job existed nothing ran it: CI only ever built the site. Reports, does not gate (same honest scope
+  # as `verify`). No new action: checkout is the same SHA pin, everything else is `docker`, which the
+  # runner ships. The images are the ones backend/Dockerfile pins by digest, read from its own ARG lines,
+  # so there is one place to bump them.
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Offline: the tests use no key and no internet (a local server, a fake OpenAI transport, a
+      # fixture web). Chromium is installed because the live-browser tests are the ones that prove
+      # the render guard and the browser's environment; unlike production this image keeps Playwright's headless shell
+      # (three tests launch with headless=True, which prefers it) and has procps (tests read the process table with `ps`).
+      # Source is copied in AFTER the dependency
+      # layers so a code-only change reuses them. The image keeps the repo's LAYOUT (/repo/backend and
+      # /repo/docs): tests locate docs/legal and docs/security through config.REPO_ROOT, which is the
+      # parent of backend/ - in an image holding only backend/ those tests fail on a missing file.
+      - name: Backend test suite (offline)
+        run: |
+          set -eu
+          PYTHON_IMAGE="$(sed -n 's/^ARG PYTHON_IMAGE=//p' backend/Dockerfile)"
+          UV_IMAGE="$(sed -n 's/^ARG UV_IMAGE=//p' backend/Dockerfile)"
+          case "$PYTHON_IMAGE" in *@sha256:*) ;; *) echo "PYTHON_IMAGE is not digest-pinned"; exit 1 ;; esac
+          case "$UV_IMAGE" in *@sha256:*) ;; *) echo "UV_IMAGE is not digest-pinned"; exit 1 ;; esac
+          docker build --build-context docs=docs --build-context frontend=frontend/src -t phiuto-backend-test -f - backend <<DOCKERFILE
+          FROM ${UV_IMAGE} AS uv
+          FROM ${PYTHON_IMAGE}
+          COPY --from=uv /uv /bin/uv
+          ENV UV_PYTHON_DOWNLOADS=0 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/repo/backend/.venv \
+              PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright PHIUTO_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp/home
+          WORKDIR /repo/backend
+          COPY pyproject.toml uv.lock .python-version ./
+          RUN uv sync --locked --no-build --no-install-project
+          RUN /repo/backend/.venv/bin/python -m playwright install --with-deps chromium && mkdir -p /tmp/home
+          RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
+          COPY --from=docs . /repo/docs
+          COPY --from=frontend . /repo/frontend/src
+          COPY . .
+          CMD ["/repo/backend/.venv/bin/python", "-m", "pytest", "-p", "no:warnings", "-q", "-o", "addopts=", "--basetemp=/tmp/pt"]
+          DOCKERFILE
+          # The suite as root, minus the one test that proves Chromium's sandbox: it needs what production gives
+          # the app (uid 10001, the committed seccomp profile, SYS_CHROOT) and fails without it. --basetemp keeps
+          # Chromium's profile socket path under the 108-character limit (pytest's default is exactly 108).
+          docker run --rm phiuto-backend-test /repo/backend/.venv/bin/python -m pytest -p no:warnings -q -o addopts= --basetemp=/tmp/pt \
+            --deselect tests/test_security_browser_env.py::test_the_chromium_the_scraper_launches_is_sandboxed_when_the_server_says_so_and_not_otherwise
+          docker run --rm --user 10001:10001 -e HOME=/tmp --cap-drop ALL --cap-add SYS_CHROOT --security-opt no-new-privileges:true \
+            --security-opt seccomp=backend/deploy/seccomp-chromium.json phiuto-backend-test \
+            /repo/backend/.venv/bin/python -m pytest -p no:warnings -p no:cacheprovider -q -o addopts= --basetemp=/tmp/pt tests/test_security_browser_env.py
+
+      # Proves the production image still builds from the committed lock, and names what was built.
+      - name: Production image builds
+        run: |
+          set -eu
+          docker build -f backend/Dockerfile -t phiuto-app backend
+          docker image inspect --format 'image {{.Id}} {{.Size}} bytes' phiuto-app
+
+  # Its own job so that a fresh advisory in ANY pinned package (a dev or transitive one too) reddens THIS check
+  # and leaves the site's typecheck, lint, build and bundle audit - the site's real gate - untouched. Exit codes:
+  # 1 an unacknowledged advisory and 2 a local fault (a person must fix a file) fail; 3 = OSV could not be
+  # asked = warn, because a third party's outage must not redden every push (audit.yml fails on it instead).
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The guard has not been tampered with
+        run: shasum -a 256 -c tools/guard/SHA256SUMS
+
+      - name: Python advisories against backend/uv.lock (OSV) - self-test, then the committed lock
+        run: |
+          node tools/guard/pyadvisories.mjs --selftest
+          rc=0
+          node tools/guard/pyadvisories.mjs backend/uv.lock tools/guard/advisory-ack.txt || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "::warning::OSV unreachable - Python advisories were NOT checked on this run"
+            exit 0
+          fi
+          exit "$rc"

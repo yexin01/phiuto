@@ -108,11 +108,17 @@ path_allowed() {
 # future npm install, including Vercel's, at an attacker-controlled mirror.
 # .claude/settings.json and .vscode/tasks.json are code-execution config - the
 # same class of threat, and this repo has a .claude/ directory.
-FORBID_RE='(^|/)node_modules/|(^|/)\.env($|\.)|(^|/)\.npmrc$|(^|/)\.yarnrc(\.yml)?$|(^|/)\.pnpmfile\.cjs$|(^|/)\.netrc$|(^|/)\.pypirc$|(^|/)\.htpasswd$|(^|/)\.aws/|(^|/)\.ssh/|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.vscode/tasks\.json$|(^|/)npm-shrinkwrap\.json$|(^|/)pnpm-lock\.yaml$|(^|/)yarn\.lock$|(^|/)bun\.lockb$|(^|/)poetry\.lock$|(^|/)Pipfile\.lock$|(^|/)pdm\.lock$'
-ALLOW_RE='(^|/)\.env\.(example|sample|template|defaults)$|(^|/)\.env-example$'
+FORBID_RE='(^|/)node_modules/|(^|/)\.env($|\.)|(^|/)\.npmrc$|(^|/)\.yarnrc(\.yml)?$|(^|/)\.pnpmfile\.cjs$|(^|/)\.netrc$|(^|/)\.pypirc$|(^|/)\.htpasswd$|(^|/)\.aws/|(^|/)\.ssh/|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.vscode/tasks\.json$|(^|/)npm-shrinkwrap\.json$|(^|/)pnpm-lock\.yaml$|(^|/)yarn\.lock$|(^|/)bun\.lockb$|(^|/)poetry\.lock$|(^|/)Pipfile\.lock$|(^|/)pdm\.lock$|(^|/)[^/]*\.env(\.[^/]+)?$|(^|/)\.envrc$'
+# Any file whose name CONTAINS .env, with or without an extension (backend/hosted.env, prod.env.local,
+# hosted.env.bak, Hosted.ENV, .envrc): a filled-in deployment file carries PHIUTO_SECRET and the operator's
+# OpenAI key. The rule before it only saw names STARTING .env. Matched case-insensitively (grep -i below);
+# templates stay committable by suffix, see ALLOW_RE.
+ALLOW_RE='(^|/)[^/]*\.env\.(example|sample|template|defaults)$|(^|/)\.env-example$'
 # Credential/keystore material with no .pem/.key extension - .gitignore covers
 # neither. .crt/.cer/.asc are deliberately ABSENT: they are public material.
-CREDFILE_RE='\.(p12|pfx|jks|keystore|kdbx|ppk|der|gpg|p8|ovpn|mobileprovision|kubeconfig|sqlite|sqlite3|db|sql)$|(^|/)id_(rsa|dsa|ecdsa|ed25519)$|(^|/)credentials\.json$|(^|/)service-account[^/]*\.json$|[-_]sa\.json$'
+CREDFILE_RE='\.(p12|pfx|jks|keystore|kdbx|ppk|der|gpg|p8|ovpn|mobileprovision|kubeconfig|sqlite|sqlite3|db|sql)$|(^|/)id_(rsa|dsa|ecdsa|ed25519)$|(^|/)credentials\.json$|(^|/)service-account[^/]*\.json$|[-_]sa\.json$|\.(sqlite3?|db)-(wal|shm|journal)$|(^|/)run-[^/]+/(leads\.(csv|json)|report\.html)$'
+# The last two alternatives: a SQLite database's write-ahead sidecars hold committed rows even when the
+# .sqlite3 file itself is absent, and `python -m phiuto` writes run-<id>/leads.csv|report.html — named contacts.
 MAX_BLOB=2097152     # 2 MiB hard block (largest tracked file today: 335 KiB)
 WARN_BLOB=524288     # 512 KiB warn
 
@@ -122,7 +128,12 @@ SKIP_SCAN_RE='package-lock\.json$|\.lock$|\.min\.(js|css)$|\.map$|\.svg$|\.(png|
 while IFS= read -r -d '' f; do
   [ -n "$f" ] || continue
 
-  if printf '%s\n' "$f" | grep -Eq "$FORBID_RE" && ! printf '%s\n' "$f" | grep -Eq "$ALLOW_RE"; then
+  # grep matches per line: a path holding a newline could match FORBID on one line and ALLOW on another and be waved through
+  case "$f" in
+    *$'\n'*) note_fail "newline in a file name: $(printf '%s' "$f" | tr '\n' '?')"; continue ;;
+  esac
+
+  if printf '%s\n' "$f" | grep -Eqi "$FORBID_RE" && ! printf '%s\n' "$f" | grep -Eqi "$ALLOW_RE"; then
     case " ${GUARD_ALLOW_FILE:-} " in
       *" $f "*) note_warn "allowing $f (GUARD_ALLOW_FILE)" ;;
       *) note_fail "must not be committed: $f"
@@ -143,7 +154,7 @@ while IFS= read -r -d '' f; do
     oid="$(git rev-parse ":$f" 2>/dev/null)"
     SZ="$(git cat-file -s "$oid" 2>/dev/null)"
   else
-    SZ="$(wc -c < "$f" 2>/dev/null | tr -d ' ')"
+    SZ="$({ wc -c < "$f"; } 2>/dev/null | tr -d ' ')"   # braces: the shell's own "No such file" for a deleted path goes to /dev/null too
   fi
   case "${SZ:-x}" in ''|*[!0-9]*) SZ="" ;; esac
   if [ -n "$SZ" ]; then
@@ -282,7 +293,10 @@ done 4< "$TMP/uvlocks.z"
 : > "$TMP/scanlist.z"
 while IFS= read -r -d '' f; do
   [ -n "$f" ] || continue
-  path_allowed "$f" && continue
+  case "$f" in
+    .github/*|.githooks/*) ;;                 # CI and hook files are ALWAYS scanned, allowlisted or not
+    *) path_allowed "$f" && continue ;;
+  esac
   printf '%s\n' "$f" | grep -Eq "$SKIP_SCAN_RE" && continue
   printf '%s\0' "$f" >> "$TMP/scanlist.z"
 done < "$TMP/files.z"

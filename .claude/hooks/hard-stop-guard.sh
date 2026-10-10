@@ -110,12 +110,16 @@ esac
 # Glob match. Bash `case` is anchored to the whole string and its `*` crosses
 # `/`, so `tools/guard/**` and `tools/guard/*` both mean "anything under it".
 match_pattern() {
-  local path="$1" pattern="$2"
+  local path="$1" pattern="$2" rc=1 saved
+  # macOS volumes are case-insensitive: `Tools/Guard/guard.sh` is the guard file, so the match must be too
+  saved=$(shopt -p nocasematch || true)
+  shopt -s nocasematch
   # shellcheck disable=SC2254  # pattern is intentional glob
   case "$path" in
-    $pattern) return 0 ;;
+    $pattern) rc=0 ;;
   esac
-  return 1
+  eval "$saved"
+  return "$rc"
 }
 
 # ── Session-approval override ────────────────────────────────────────

@@ -192,7 +192,7 @@ function readTOML(p, what) {
 const readAcks = (p) => new Set(
   (p && p !== '-' && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '')
     .split('\n').map(l => l.replace(/#.*/, '').trim()).filter(Boolean));
-const acks = readAcks(ackP);        // cooldown-ack.txt   - unhashed, costs a delay
+const acks = readAcks(ackP);        // cooldown-ack.txt   - hashed (SHA256SUMS), costs a delay
 const sdistAcks = readAcks(sdistP); // allow-install-scripts.txt - hashed, costs execution
 
 const newLock = readTOML(newLockP, 'uv.lock');
@@ -262,17 +262,19 @@ for (const p of pkgs) {
   // every pin in it is newly introduced and every one must be aged. Without
   // this, the first backend commit - the one that lands the whole tree at once
   // - would be the only commit that never gets a cooldown check, which is
-  // precisely the commit that most needs one. In tracked/range with no
-  // baseline, skip: re-aging an established tree on every run would block for
+  // precisely the commit that most needs one. CI reaches the same commit in `range` mode, with
+  // no baseline lock because the base commit had none — it must be aged there too (2026-09-29;
+  // before, only the local hook did). In `tracked` mode with no baseline, skip: re-aging an established tree on every run would block for
   // ever on a package that is merely young, not suspect.
-  if (isNewVersion && (oldLock || MODE === 'staged')) {
+  if (isNewVersion && (oldLock || MODE !== 'tracked')) {
     let youngest = null;
     for (const a of arts) {
       const t = Date.parse(a['upload-time'] || '');
       if (!Number.isNaN(t)) youngest = youngest === null ? t : Math.max(youngest, t);
     }
     if (youngest === null) {
-      warn('NO_UPLOAD_TIME', `${id} carries no upload-time; its age cannot be checked offline.`);
+      if (acks.has(`pypi:${id}`)) warn('NO_UPLOAD_TIME', `${id} carries no upload-time (acked in ${ackP}).`);
+      else fail('NO_UPLOAD_TIME', `${id} is new in this change and carries no upload-time, so its age cannot be checked offline. Pin a version whose lock entry has one, or - if the index simply omits it - add  pypi:${id}  to ${ackP} after checking its release date by hand.`);
     } else {
       const ageDays = (now - youngest) / 86400000;
       if (ageDays < COOLDOWN_DAYS) {

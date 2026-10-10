@@ -3,6 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-09-10 (documents a decision taken and built 2026-09-09)
 
+> **RESOLVED 2026-10-07:** the manifest now holds 23 files, including every file named below, and `check-guard-manifest.mjs` exits 0 (`../SUPPLY-CHAIN.md`, residual risk 15). The text that follows is the record of the gap as found.
+>
 > **Update 2026-09-10 — a known open gap in the guard's own integrity.**
 > `tools/guard/SHA256SUMS` covers 15 files, every one of them a script or a pattern list. Three
 > files under `tools/guard/` are absent from it, and **two of those are the policy data that decides

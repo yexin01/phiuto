@@ -1,7 +1,7 @@
 # systemd unit: re-apply Phiuto's container egress rules after every Docker start.
 # iptables rules live in memory — without this unit they are gone after a reboot and nothing says so.
 #
-# NOT TESTED on a real host (written 2026-09-21). Install, reboot once, and check:
+# Tested on Ubuntu 24.04 and Debian 13 virtual machines (2026-10-06, incl. a real reboot); not yet on your provider's host. Install, reboot once, and check:
 #
 #   install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress-firewall
 #   install -m 0644 -o root -g root phiuto-egress.service /etc/systemd/system/phiuto-egress.service

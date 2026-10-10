@@ -12,9 +12,11 @@ the browser's own process tree:
 
 Why you should run it: the sandbox depends on the HOST, not only on the image. It needs the
 seccomp profile and CAP_SYS_CHROOT from docker-compose.yml, and a kernel that lets an
-unprivileged process create user namespaces. On 2026-09-21 this passed under Docker Desktop
-(linux/arm64). It was NOT run on a Debian or Ubuntu server; some distributions restrict
-unprivileged user namespaces (sysctl, AppArmor), and then Chromium answers "sandboxing failed".
+unprivileged process create user namespaces. It passed under Docker Desktop (2026-09-21), and on
+2026-10-06 on Ubuntu 24.04.4 (kernel 6.8.0-134, with kernel.apparmor_restrict_unprivileged_userns = 1 and Docker's
+docker-default profile: no denial, no extra profile) and on Debian 13, both arm64 virtual machines. It was NOT run at
+a hosting provider or on x86-64; some kernels restrict unprivileged user namespaces (sysctl, AppArmor), and then
+Chromium answers "sandboxing failed".
 
 Exit 0 = rendered with the sandbox active. Exit 1 = anything else; the reason is printed.
 If it fails, do not quietly set PHIUTO_CHROMIUM_SANDBOX=0. Running hostile pages in an

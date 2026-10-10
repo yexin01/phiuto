@@ -146,13 +146,15 @@ def sync_once(directory: Path) -> int:
         return lock
     with lock:
         remove_leftovers(directory)
-        # The child gets this process's environment UNCHANGED, PHIUTO_SECRET included. Dropping the
-        # secret looked like free hygiene and was not: `python -m phiuto.registers_se` asks
-        # `sync_user_agent()` who it is, which calls `load_hosting()`, and where PHIUTO_MODE=hosted
-        # reaches this container from the shared settings file that check REFUSES an environment
-        # with no secret — so every sync would end in a configuration error instead of an index.
-        # It was never a boundary either: this runs as the same user on the same volume as the app
-        # and could read every database there, and a checkout's .env is read by the child directly.
+        # The child gets this process's environment unchanged, and needs no secret from it. What it
+        # reads: PHIUTO_REGISTER_DIR / PHIUTO_DATA_DIR (where the index goes), PHIUTO_MODE and the
+        # contact variables (PHIUTO_CONTACT_URL, PHIUTO_CONTACT, PHIUTO_USER_AGENT: its User-Agent).
+        # `sync_user_agent()` calls `load_hosting()`, which is refused in the sidecar whatever the
+        # secrets hold (PHIUTO_PUBLIC_URL is set for `app` alone), and it CATCHES that refusal: a
+        # hosted one falls back to the Settings User-Agent, a public one to the product's name with
+        # the checked contact. So the compose file blanks PHIUTO_SECRET, OPENAI_API_KEY and every
+        # other secret for this service, and a sync still builds its index. (This comment used to
+        # say the child needed PHIUTO_SECRET; that was before sync_user_agent caught the refusal.)
         env = dict(os.environ)
         started = time.monotonic()
         try:

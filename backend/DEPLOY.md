@@ -84,21 +84,20 @@ addresses of real people. Treat the volume, its backups and the host as personal
 3. **You control the network and the stop signal**: the egress rules of §5.5 need a host
    firewall, and only you can decide to wait for a quiet moment before a deploy.
 
-**Why Debian and not Ubuntu, for now.** Reason 2 is the point of hosting it yourself, and
-Ubuntu puts a question mark behind it. Ubuntu 24.04's release notes (read 2026-09-21,
-<https://documentation.ubuntu.com/release-notes/24.04/>): "the Ubuntu kernel now restricts the
-use of unprivileged user namespaces. This affects all programs on the system that are
-unprivileged and unconfined" — through AppArmor and the sysctl
-`kernel.apparmor_restrict_unprivileged_userns`. Ubuntu's announcement of the feature
-(<https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces>) names the two
-ways in: a `userns,` rule in the program's AppArmor profile, or `CAP_SYS_ADMIN`. An
-unprivileged user namespace is exactly what Chromium's sandbox is built on. The app container
-has no `CAP_SYS_ADMIN` and runs under Docker's `docker-default` AppArmor profile; neither page
-mentions Docker, and whether the sandbox starts there has **not been tested by anyone**. It has
-not been tested on Debian either — the sandbox
-was verified on one Docker Desktop kernel — but Debian ships no such restriction that we know
-of (not checked today). Ubuntu 24.04 becomes an equal choice the day `sandbox-probe.py`
-([step 10](#10-prove-the-chromium-sandbox-on-this-host)) has passed on it.
+**Debian or Ubuntu.** Reason 2 is the point of hosting it yourself, and Ubuntu 24.04 put a question mark
+behind it. Its release notes (read 2026-09-21, <https://documentation.ubuntu.com/release-notes/24.04/>): "the
+Ubuntu kernel now restricts the use of unprivileged user namespaces. This affects all programs on the system that
+are unprivileged and unconfined" — through AppArmor and the sysctl `kernel.apparmor_restrict_unprivileged_userns`.
+Ubuntu's announcement (<https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces>) names the
+two ways in: a `userns,` rule in the program's AppArmor profile, or `CAP_SYS_ADMIN`. An unprivileged user namespace
+is exactly what Chromium's sandbox is built on, and the app container has no `CAP_SYS_ADMIN` and runs under Docker's
+`docker-default` profile. **Measured 2026-10-06:** on Ubuntu 24.04.4 LTS (kernel 6.8.0-134-generic, arm64, Docker
+29.8.2 from Docker's repository) with that sysctl at its default `1`, the app container, started by the compose file
+as written, passed `sandbox-probe.py` (`SANDBOX PROBE OK`, 6 of 12 Chromium processes in their own user namespace, no
+`--no-sandbox`) and the kernel log held no AppArmor denial: **no extra profile is needed there.** **Debian 13** (trixie, kernel 6.12.95+deb13-cloud-arm64, `kernel.unprivileged_userns_clone = 1`, no AppArmor restriction) passed the same probe the same way, so on this evidence the two are equal choices.
+Both were virtual machines on an Apple Silicon Mac (arm64), not a hosting provider: your provider's kernel flavour
+and an x86-64 build are what is left, so [step 10](#10-prove-the-chromium-sandbox-on-this-host) stays the gate on the
+server you really use.
 
 The price is that you operate it: OS patches, the firewall, backups, monitoring. If that is not
 acceptable, see "[The managed alternative](#the-managed-alternative-flyio--untested)" and read
@@ -118,6 +117,8 @@ what you give up.
 | `register-sync.py` | The loop of the `register-sync` service: builds Sweden's company-register index at first start, refreshes it weekly. Baked into the image. See "[Scheduled jobs](#scheduled-jobs)". |
 | `smoke.py` | Keyless, network-less end-to-end test of an image. |
 | `sandbox-probe.py` | Proves, on *your* host, that Chromium's sandbox is really on. |
+| `firewall-flow-test.sh` | Rehearses `egress-firewall.sh` packet by packet inside one throwaway container, no server needed (27 checks). |
+| `prove-egress.sh` | Step 9's three proofs, run for you on the host: PASS or FAIL, exit status 0 only if all pass. Run it as root after `docker compose up -d` and the firewall. |
 | `fly.toml` | The managed alternative. Untested. |
 
 ## Step by step on a fresh Debian / Ubuntu server
@@ -155,6 +156,11 @@ apt update
 apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
+On a brand-new cloud image the first minutes can hold the apt lock: `E: Could not get lock
+/var/lib/apt/lists/lock ... held by process ... (apt-get)` is cloud-init still installing. It hit both
+rehearsal runs of 2026-10-06; wait with `cloud-init status --wait` and run the commands again. Docker's
+repository served 29.8.2 and Compose v5.6.0 for Debian 13 ("trixie") and Ubuntu 24.04 ("noble") that day.
+
 Your distribution's own Docker packages also work **if** they bring Compose v2 and Buildx: the
 Dockerfile needs BuildKit (`RUN --mount`, `Dockerfile.dockerignore`). Package names differ per
 release and were not checked here.
@@ -177,7 +183,7 @@ Know the limit: **ports that Docker publishes bypass ufw** (Docker's install pag
 is harmless here only because the compose file publishes exactly 80 and 443. It is the reason
 you must **never add `ports:` to `app` or `searxng`** — ufw would not save you. If your provider
 has a network firewall in front of the server, set the same three ports there as well; it is
-the only layer Docker cannot reach. ufw and the egress script below were not tested together.
+the only layer Docker cannot reach. ufw and the egress script below were tested together on 2026-10-06 (Ubuntu 24.04, `ufw` allowing only 22, 80 and 443, the unit applied): `DOCKER-USER` kept its rules and every proof of step 9 still passed.
 
 ### 4. The code
 
@@ -207,6 +213,15 @@ IPv6-preferring clients would instead find nothing listening. Serving IPv6 prope
 work that is **not done and not tested**: `enable_ipv6` and IPv6 subnets on the compose networks,
 the two ports published on `[::]` as well, `PHIUTO_SUBNETS6` for the egress script,
 `FORWARDED_ALLOW_IPS` extended, and a test of the client address the app then sees.
+
+**The record must be "DNS only", not proxied.** At a DNS provider that offers a proxy in front of the record (Cloudflare's
+orange cloud, any CDN), Caddy would see the proxy's address for every visitor. The app then either puts every visitor in
+one rate-limit bucket (the daily ceiling and the per-visitor share become one visitor's), or — if an operator "fixed" that
+by trusting a client-address header — keys buckets by a value a visitor can forge (security plan RT-02, 2026-10-05).
+`phiuto.com`'s nameservers are Cloudflare's: set the API's name (`api.…`) to *DNS only*. Check from outside, once the stack
+is up: two requests from two different networks must be told apart, e.g. open the scout from a phone on mobile data and
+from the office, start nothing, and read the refusal counters (or `docker compose logs app`); a proxied record shows one
+address for both.
 
 ### 6. Configuration — two files, neither in git
 
@@ -259,10 +274,24 @@ client's OpenAI request and every page fetch. Hosted mode refuses to boot with a
 Egress is controlled at the network layer instead ([step 9](#9-egress-firewall--the-network-layer-half-of-the-ssrf-defence)),
 which does not sit inside the TLS session.
 
-Compose sets these itself, so leave them out of `hosted.env`: `PHIUTO_MODE=hosted`,
+Compose sets these itself, so leave them out of `hosted.env`: `PHIUTO_MODE` (`hosted` unless `deploy/.env` sets `PHIUTO_MODE=public` for the no-login scout, see `deploy/public.env.example`),
 `PHIUTO_PUBLIC_URL=https://$PHIUTO_DOMAIN`, `PHIUTO_DATA_DIR=/data`, `PHIUTO_REGISTER_DIR=/data`,
 `PHIUTO_CHROMIUM_SANDBOX=1`, `PHIUTO_SEARXNG_URL=http://searxng:8080`,
 `FORWARDED_ALLOW_IPS=172.28.0.0/24`.
+
+**The backup directory — once, on the host, before the first `up`.** `admin backup` refuses every
+directory inside the data volume (a copy there dies with the volume and outlives the retention you
+promise), so the compose file mounts a host directory at `/backups` in the app container:
+`/var/backups/phiuto` unless `PHIUTO_BACKUP_DIR` in `deploy/.env` names another. Create it yourself,
+owned by the container's user and closed to everyone else — ideally on another disk than
+Docker's volumes:
+
+```bash
+install -d -m 0700 -o 10001 -g 10001 /var/backups/phiuto     # or the PHIUTO_BACKUP_DIR you set
+```
+
+Left to Docker, the directory is created owned by root and every backup fails on it. It holds
+personal data, as the volume does ("[Backups](#backups)").
 
 Before going live, read the top of [`searxng/settings.yml`](searxng/settings.yml): which upstream
 search engines are switched on is a recorded decision (ADR-0010), and the default profile is thin.
@@ -283,6 +312,15 @@ and person in them is invented. Expect `SMOKE TEST OK` and exit 0 (2026-09-22: 8
 rejected, the whole `docker exec` in 2.3 s). It proves the image starts,
 writes its database and completes a run. It proves nothing about live sites, a client's key,
 speed or cost. Never set `PHIUTO_OFFLINE` on the production service.
+
+**The public image has a second leg.** With `PHIUTO_MODE=public` the same script runs the public checks (no docs,
+no operator facts, CSRF header, one whole scout, deleted with its secret). A public server answers 421 to any Host
+but its own, and inside the container the script reaches it as `127.0.0.1`, so name the host:
+`docker exec -e SMOKE_HOST=<the host of PHIUTO_PUBLIC_URL> -i phiuto-smoke python - < deploy/smoke.py`. Without it the
+script stops at once and says so. Measured 2026-10-06 on Docker Desktop (kernel 7.0.12-linuxkit, arm64) with the
+compose file's hardening flags (`--cap-drop ALL --cap-add SYS_CHROOT`, the committed seccomp profile, `--read-only`,
+`--network none`): both legs `SMOKE TEST OK`, and `sandbox-probe.py` `SANDBOX PROBE OK` (6 of 12 Chromium processes in
+another user namespace, no `--no-sandbox`). That is a Linux kernel in a VM, not your server: step 10 is still yours.
 
 ### 8. Preflight, then start it
 
@@ -352,22 +390,28 @@ address when checked and to `169.254.169.254` when fetched) is closed in the app
 the process's other connections (the fixed OpenAI and register hosts) and anything that bypasses the app
 altogether, and a bug in the app is not a reason to lose the network layer, so `egress-firewall.sh` stays as the
 second layer underneath: packets **from Phiuto's
-three compose subnets** to RFC 1918, `169.254.0.0/16` (cloud metadata), `127.0.0.0/8` and
-`100.64.0.0/10` are dropped in Docker's `DOCKER-USER` chain. Traffic between Phiuto's own
+three compose subnets** to RFC 1918, `169.254.0.0/16` (cloud metadata), `127.0.0.0/8`,
+`100.64.0.0/10`, `0.0.0.0/8`, `192.0.0.0/24`, `198.18.0.0/15` and `224.0.0.0/3` (and the matching IPv6 ranges) are dropped in Docker's `DOCKER-USER` chain. Traffic between Phiuto's own
 containers and replies to allowed connections pass. From the `sync` subnet (the register
 sidecar) only tcp/443 and DNS get out at all. It only drops or returns — it cannot open anything.
 
-**DNS is the one exception, and it is needed.** Docker's embedded resolver forwards a
-container's queries to the host's upstream resolver *from inside the container's network
-namespace, with the container's address as source* (moby `resolver.go`, read 2026-09-21;
-measured the same day). On a host whose resolver is a private or link-local address — a VPC
-resolver, a LAN router, a metadata address that also answers DNS — the DROP rules would
-therefore cut name resolution in every container: every run fails, and so does certificate
-renewal. The script reads the host's resolvers (`/etc/resolv.conf`, systemd-resolved's
-`/run/systemd/resolve/resolv.conf`, the `dns` list of `/etc/docker/daemon.json`, `PHIUTO_DNS`)
-and, for each one inside a blocked range, lets **udp/53 and tcp/53 to that one address** through
-— and prints it. Port 80 on `169.254.169.254` stays dropped even where that address is the
-resolver. If you give a compose service its own `dns:`, name those addresses in `PHIUTO_DNS`.
+**DNS is the one exception, and it stays, but it is not what keeps names resolving by default.** The script
+reads the host's resolvers (`/etc/resolv.conf`, systemd-resolved's `/run/systemd/resolve/resolv.conf`, the `dns`
+list of `/etc/docker/daemon.json`, `PHIUTO_DNS`) and, for each one inside a blocked range, lets **udp/53 and tcp/53
+to that one address** through, and prints it. Port 80 on `169.254.169.254` stays dropped even where that address is
+the resolver. Why it exists was first read from moby's `resolver.go` and measured with an explicit `--dns` on
+2026-09-21 (the embedded resolver's forwarding sockets had the container's address as source, so the query is
+forwarded traffic and goes through `DOCKER-USER`). **A second measurement on 2026-10-06 corrects how far that
+reaches** (Ubuntu 24.04.4, Docker 29.8.2; `docker-compose.yml` sets no `dns:`): with Docker's default resolver
+(`127.0.0.11`) the queries to the host's upstream resolver left from the **host's** address (`tcpdump` saw only the
+host's address, on its own interface, and nothing on any docker or veth interface), so they never pass
+`DOCKER-USER`. With the exception deleted names kept resolving, both behind the stock systemd-resolved stub (a host
+loopback) and with a private, non-loopback resolver (`192.168.5.2`). The case that does break is the one the first
+measurement saw: a container started with the private resolver set explicitly (what a compose `dns:` does) failed to
+resolve after 8 s without the exception and answered at once with it. So keep the exception: a `dns:` line, or a
+Docker version that forwards from the container, brings the failure back, and `prove-egress.sh` check 1b tests
+exactly that case. If a compose service gets its own `dns:`, name those addresses in `PHIUTO_DNS`. Other Docker
+versions were not tested.
 
 ```bash
 ./egress-firewall.sh --dry-run        # read what it will do
@@ -381,7 +425,7 @@ Run it **after** the first `docker compose up`: it cross-checks its subnets agai
 networks and warns if they differ. Read its "This host's DNS resolvers" lines. iptables rules
 live in memory; the unit re-applies them after every Docker start — which is also when a changed
 resolver is picked up; after a network change, run `systemctl restart phiuto-egress` yourself.
-Then **prove it on your host** — this script has never seen a real one. Three proofs, all three:
+Then **prove it on your host**. The script has now run on two real hosts ("Verified and not verified"), but yours is the one that counts. `sudo ./prove-egress.sh` does all of this and a little more, prints PASS or FAIL for each check and exits non-zero on any failure; by hand, the three proofs are, all three:
 
 ```bash
 # 1. Names still resolve — in EVERY container. This is the proof that fails if the DNS exception
@@ -402,6 +446,28 @@ iptables -nvxL PHIUTO-EGRESS | grep -F '169.254.0.0/16'
 docker compose exec app python -c "import socket; socket.create_connection(('1.1.1.1', 443), 5); print('ok')"
 ```
 
+**Rehearse it first, without a server.** `firewall-flow-test.sh` (its header has the one `docker run` command) builds the
+compose subnets, a control subnet, a fake metadata address, a private resolver and a public address as network namespaces
+inside one container, proves every path works with no firewall, applies the real script and then checks the three proofs
+above, plus RFC 1918, the sync subnet's tcp/443-and-DNS rule, "port 80 on the metadata address stays dropped even where it is
+the resolver", and `--remove`. Measured 2026-10-06 on Docker Desktop (kernel 7.0.12-linuxkit, `iptables` 1.8.11 nf_tables), on
+the image `Dockerfile` pins: **27 passed, 0 failed**, including a mutation (delete the DNS exception and DNS must fail) and a
+control (the same metadata address is reachable from a subnet the firewall does not name). It does not replace the three
+proofs on your host: Docker's own chains, your resolver, IPv6 and your distribution's iptables backend are not in it.
+
+**A fuller rehearsal on a real distribution, still without a server.** Lima (`brew install lima`) boots Ubuntu 24.04 or
+Debian 13 with no host directory mounted: `limactl start --name=rehearse --tty=false --vm-type=vz --cpus=4 --memory=6
+--disk=40 --mount-none --containerd=none template:ubuntu-24.04` (`template:debian-13` for Debian). Put `backend/` in
+with a `tar` stream over `limactl shell` or `limactl copy`, then follow steps 2 and 6 to 10 as written (dummy values and
+`PHIUTO_OFFLINE=1`; generate the key-shaped value at run time so that no file holds one) and finish with `sudo
+./prove-egress.sh`. That is how the 2026-10-06 runs in "Verified and not verified" were made. Two traps: run a
+multi-line script inside the VM as a **file** (`limactl copy`, then `limactl shell NAME sudo bash /path`): piped into
+`bash -s` its own stdin is eaten by `docker compose exec`; and `/tmp` is cleared by a reboot. Delete the VM with
+`limactl delete -f rehearse` when you are done.
+
+With Docker's default resolver proof 1 is passed by the host's own address and says nothing about the exception (see
+above); `prove-egress.sh` adds check 1b for that, when this host's resolver is a private address.
+
 If proof 1 fails, do not reach for `--remove` — that takes the SSRF control away. Look at the
 script's resolver lines, put the address the containers really use into `PHIUTO_DNS`
 (`Environment=PHIUTO_DNS=…` in the unit file), and run it again.
@@ -417,7 +483,7 @@ docker compose exec -T app python - < sandbox-probe.py ; echo "exit=$?"
 ```
 
 Expect `SANDBOX PROBE OK`. The sandbox depends on the host kernel as well as on the compose
-file, and that was **not tested** on any server distribution. If Chromium answers "sandboxing
+file. It passed on Ubuntu 24.04.4 and on Debian 13 (arm64 virtual machines, 2026-10-06: see "Verified and not verified"); your provider's kernel is the remaining variable. If Chromium answers "sandboxing
 failed" although the compose file is untouched, look at the host, in this order:
 
 - `sysctl kernel.apparmor_restrict_unprivileged_userns` — `1` on Ubuntu 24.04 by default
@@ -425,7 +491,8 @@ failed" although the compose file is untouched, look at the host, in this order:
   `docker-default` AppArmor profile lets the container create a user namespace: `dmesg | grep -i
   apparmor` shows a denial if it does not. The fix, if that is the cause, is an AppArmor profile
   for this one container that allows `userns` — not switching the restriction off for the host.
-  Nobody has written or tested that profile.
+  Not needed on Ubuntu 24.04.4 (the probe passed with the sysctl at `1` and no denial in the log, 2026-10-06), so
+  nobody has written that profile; if another kernel or Docker version does show the denial, that is the fix to write.
 - `sysctl kernel.unprivileged_userns_clone` (Debian-family kernels) and
   `sysctl user.max_user_namespaces` — `0` in either switches unprivileged user namespaces off.
   (These two names, and the `dmesg` hint above, are from memory — not checked today.)
@@ -547,7 +614,7 @@ configuration is refused, or an account command was run outside hosted mode.
 | `erasures [--workspace <id>] [--limit N]` | Lists what the global erasure index suppresses — hash, date, and **which client asked** (`operator` for your own `erase`) — newest first, 100 by default. No `--workspace` reads across every workspace; `--workspace ""` is the operator's own; `--workspace <id>` is one client's. The hashes are peppered from `PHIUTO_SECRET` and name nobody, so the listing cannot be read back into a person. |
 | `unerase <hash>` | Lifts one suppression so the person can be collected again. Takes the 64-character hex hash from `erasures` (upper case is accepted). Only the global index entry goes: what a workspace already erased stays erased, and the workspace that filed it still holds the person in its own index — what this undoes is the block on *re-collection* in the workspaces that never asked. Writes an `erasure.removed` audit row against the workspace the suppression was attributed to. Exits 1, changing nothing, if the hash is malformed or not in the index. |
 | `sweep` | Runs the retention sweep now, and removes expired session, invitation and reset rows. |
-| `backup <dir>` | Consistent copies of the control database and every workspace database, each integrity-checked, readable by its owner only. |
+| `backup <dir> [--keep-days N]` | Consistent copies of the control database and every workspace database, each integrity-checked, readable by its owner only. Each copy is written under a `.partial` name and renamed into place only once it passed its check, so a backup that fails half-way (a full disk) leaves nothing behind and the copy already there whole; a run that is killed (`kill -9`, out of memory, a SIGTERM) cannot clean up, and the next run removes what it left once it is more than a day old. In every mode `<dir>` must be **outside the data directory** (a copy there is lost with the volume and outlives the 30-day retention; in local mode the data directory itself holds the live database the copy would land on) — in the compose stack that is `/backups` (step 6). With `--keep-days` (1 to 36500), the copies go into a dated subdirectory of `<dir>` that gets its dated name only when every copy in it passed, and then dated copies older than N days are deleted — by one run at a time (a run that finds another pruning leaves it to that one), and a prune that fails says the backup above it succeeded: a backup holds scouts that visitors deleted, so pick N no larger than the retention you promise plus your restore window (the privacy notice must say what it is). |
 
 Measured on 2026-09-22, each through `docker compose exec app` in the running stack:
 
@@ -587,12 +654,18 @@ while the server is running, and runs `PRAGMA integrity_check` on every copy:
 
 ```bash
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-docker compose exec app python -m phiuto admin backup /data/backups/$STAMP
-# on the host the result is under /var/lib/docker/volumes/phiuto_phiuto_data/_data/backups/$STAMP,
-# or copy it out — to an ABSOLUTE path outside the checkout:
+docker compose exec -T app python -m phiuto admin backup /backups/$STAMP
+# /backups is the host directory of step 6: on the host the result is /var/backups/phiuto/$STAMP (or under your
+# PHIUTO_BACKUP_DIR). Never /data/...: the command refuses any directory inside the data volume and writes nothing.
+# To copy it somewhere else through Docker instead — to an ABSOLUTE path outside the checkout:
 install -d -m 700 /root/phiuto-backups
-docker compose cp app:/data/backups/$STAMP /root/phiuto-backups/
+docker compose cp app:/backups/$STAMP /root/phiuto-backups/
 ```
+
+A run that is killed mid-way — `kill -9`, the out-of-memory killer, a timeout or systemd stopping it
+— leaves its unfinished copy behind under a `.partial` name, and it may be a whole copy. The next
+`admin backup` into the same directory removes every such leftover that is more than a day old
+(younger ones may be a run that is copying now). Never restore from a name that ends in `.partial`.
 
 Measured on 2026-09-22 with the server running: 1.2 s for two databases; the result is
 `<dir>/control.sqlite3` and `<dir>/ws/<workspace id>/phiuto.sqlite3`, files mode 0600 in a 0700
@@ -613,11 +686,15 @@ personal data: never let it land in the checkout.
   be read (each workspace's `uploads/` directory — the only originals Phiuto keeps; they are
   deleted once transcribed) and Scrapling's page fingerprints (`adaptive.sqlite3`, a cache). Copy
   `uploads/` yourself if a pending PDF must survive a restore; otherwise the client uploads it
-  again.
+  again. **Anonymous scouts' workspaces are left out on purpose** (decision 2026-10-07): they are
+  disposable and kept 30 days, and a copy would hold what a visitor deleted, or retention removed,
+  long after the promise ended. The control-plane copy still lists their hashed handles, so after
+  a restore run `admin reapply-deletions`.
 - **The register index is not in it, and need not be.** `register_se.sqlite3` is public company
   data that `register-sync` rebuilds by itself ("[Scheduled jobs](#scheduled-jobs)").
 - **Get it off the host, encrypted before it leaves.** A backup on the same volume dies with the
-  volume. Use a tool that encrypts on the client (restic is one, and is in Debian's archive), to
+  volume — which is why the command refuses one there — and `/var/backups/phiuto` dies with the
+  host. Use a tool that encrypts on the client (restic is one, and is in Debian's archive), to
   storage in the EU. The backup holds the same personal data as the live system.
 - **Schedule it** (a systemd timer or cron on the host), and **prune it**. The interval is your
   **RPO**: with a nightly backup, a lost host loses up to 24 hours of clients' results. State
@@ -636,7 +713,9 @@ personal data: never let it land in the checkout.
 2. Move the current contents of the data volume aside, into a directory **inside the volume** such
    as `/data/pre-restore/` (so step 5 can read it); do not delete them yet. They are personal data:
    delete them once the restore is done and checked.
-3. Put each database back where it came from: the backup's `control.sqlite3` at the top of
+3. Put each database back where it came from — from a backup under `/var/backups/phiuto` (`/backups`
+   inside the container), never from a directory or file whose name ends in `.partial`, which is a run
+   that did not finish: the backup's `control.sqlite3` at the top of
    `/data`, and each `ws/<id>/phiuto.sqlite3` at `/data/ws/<id>/phiuto.sqlite3`. **Delete any `-wal` and `-shm` file left
    beside a restored database** — they belong to the old database, and SQLite would replay them
    into the restored one. Restore the `uploads/` directories if you copied them. Everything owned
@@ -739,10 +818,19 @@ erasures are re-applied, one row at a time, reading the listing as you go.
 ```bash
 cd /opt/phiuto && git pull            # read the diff: Dockerfile digests, deploy/, uv.lock
 cd backend/deploy
-docker compose exec app python -m phiuto admin backup /data/backups/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)
-docker tag phiuto-app phiuto-app:previous
-docker compose build app              # then the smoke test of step 7 against the new image
-#                                       and the preflight of step 8 (it runs the NEW image)
+# ONE chain: when the backup fails it exits 1 and says why, and nothing after it runs — an upgrade without its
+# backup is the one thing this block must never do. `run`, not `exec`: a one-off container of the compose file just
+# pulled, so /backups (step 6) is mounted even where the running container predates it.
+docker compose run --rm --no-deps -T app python -m phiuto admin backup /backups/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ) \
+  && docker tag phiuto-app phiuto-app:previous \
+  && docker compose build app \
+  && echo "backup and build done: now the smoke test of step 7 and the preflight of step 8"
+```
+
+Only after that last line printed — and the smoke test of step 7 against the new image and the
+preflight of step 8 (it runs the NEW image) both passed:
+
+```bash
 docker compose up -d                  # stops the old containers, starts the new ones. register-sync runs
 #                                       the same image, so it restarts too; it downloads nothing unless
 #                                       the index is a week old
@@ -785,6 +873,11 @@ install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress
   is always a mistake; so is a second host on a copy of the volume.
 - **Rollback:** `docker tag phiuto-app:previous phiuto-app && docker compose up -d`. If the new
   version changed a database, roll the data back too — that is a restore, with everything above.
+- **The pre-upgrade copy is yours to delete.** `/backups/pre-upgrade-<stamp>` is not named like a dated backup (a bare
+  `YYYYMMDDTHHMMSSZ`), so `admin backup --keep-days` never removes it, and it holds the same personal data as the live
+  system. Once the upgrade has been verified and you no longer need the rollback, delete it by hand
+  (`rm -rf /var/backups/phiuto/pre-upgrade-<stamp>`, or under your `PHIUTO_BACKUP_DIR`): left alone it outlives the
+  retention your privacy notice states.
 - **Building on the server is the simple path, not the strong one.** Two builds on two days are
   not the same image (see residual risk 2). The stronger path — build once in CI, push to a
   registry, put the `@sha256:` digest in `image:` — is not set up in this repo; CI workflows
@@ -858,6 +951,15 @@ including reading a body.
 - Logs are `json-file`, rotated at 10 MB × 5 per service (SearXNG: 1 MB × 1, because queries
   describe a client's market). They are deleted with the container. Do not ship them to a
   third-party log service without a processor agreement and a retention period.
+- **The rotation is by size, not by age**, and the `json-file` driver has no age setting: a quiet service keeps
+  its oldest lines for as long as it takes to write 50 MB, which can be longer than the 30 days the privacy
+  notice promises for a scout (an app line can carry a fetched page's URL, and a team-page URL can carry a name).
+  The age bound is the container's life: recreate the app on a schedule shorter than the retention you state,
+  e.g. weekly from the host's cron or systemd timer —
+  `cd /opt/phiuto/backend/deploy && docker compose up -d --force-recreate app caddy` — which starts a fresh log
+  (scouts running at that moment are interrupted, so run it in the night; `touch /data/PAUSED` first and wait for
+  the live ones to finish if you want none lost). Say in the privacy notice that operational logs are kept until
+  the container is recreated, at most 7 days.
 - `register-sync` logs dates, counts and the sync's own error line (a host name, an HTTP status,
   a resolver failure): how many companies were indexed, how many sole traders and opt-outs were
   skipped. No company name and no person.
@@ -923,13 +1025,13 @@ with the test to run.
    same destination, same port. What it buys an attacker is searches on your SearXNG through
    the app's page reader; no secret and no personal data sit behind it. The rules also leave
    port 53 open to the host's own resolver where that is a private address. Beyond that: the
-   script was exercised in network namespaces inside a throwaway container — never against real
-   container traffic on a real Docker host. After a reboot there are a few seconds in which
+   script was exercised in network namespaces inside a throwaway container and, on 2026-10-06, on
+   Ubuntu 24.04 and Debian 13 virtual machines (not on your provider's resolver and metadata service, nor x86-64). After a reboot there are a few seconds in which
    containers run and the rules are not yet applied. Traffic from a container to the host's
    **own** addresses goes through `INPUT`, not `DOCKER-USER`, and is governed by your host
    firewall. On Fly there is no such layer at all.
-5. **The sandbox was verified on one kernel.** Docker Desktop, linux/arm64. Not on Debian, not on
-   Ubuntu, not on x86-64. Run `sandbox-probe.py` on your host.
+5. **The sandbox was verified on three kernels.** Docker Desktop (linux/arm64), Ubuntu 24.04.4 and Debian 13 virtual
+   machines (2026-10-06). Not on x86-64, not on your provider's kernel. Run `sandbox-probe.py` on your host.
 6. **One host is a single point of failure.** Host loss means downtime until a restore, and
    data loss back to the last off-host backup — your stated RPO. The restore has not been
    rehearsed by anyone.
@@ -937,9 +1039,10 @@ with the test to run.
    window cannot be replayed by you (above). This needs an engineering answer, not a procedure.
 8. **Secrets are environment variables.** `PHIUTO_SECRET` is readable through `docker inspect`
    by anyone in the `docker` group, and sits in a root-readable file. The `register-sync`
-   container gets the same file, so the secret is in its environment too although nothing there
-   reads it. **A file named `deploy/hosted.env` is not refused by the commit guard**, whose
-   forbidden environment-file names are `.env` and `.env.*`. The repo's `.gitignore` now carries
+   container reads the same file, but its `environment:` blanks every secret in it (the OpenAI key
+   and `PHIUTO_SECRET` among them): nothing there uses one. **A file named `deploy/hosted.env` is
+   not refused by the commit guard**, whose forbidden environment-file names are `.env` and
+   `.env.*`. The repo's `.gitignore` now carries
    `backend/deploy/*.env` (in the working tree on 2026-09-22; the two `.env.example` files do not
    match it), so a plain `git add` skips such a file — a `git add -f` would not. That is why the
    compose file still refuses to start without an explicit `PHIUTO_ENV_FILE` and the guide puts
@@ -1160,10 +1263,42 @@ every `admin` command. What it added or corrected:
   tag** to the newly built image. If you keep a tagged image as your rollback, tag it by digest or
   by version first.
 
+**Run on 2026-10-06 on two real Linux hosts** (Lima virtual machines on an Apple Silicon Mac, Apple's
+Virtualization framework, arm64, no host directory mounted; offline fixtures only): **Ubuntu 24.04.4 LTS** (kernel
+6.8.0-134-generic) and **Debian 13** (kernel 6.12.95+deb13-cloud-arm64). Docker 29.8.2 and Compose v5.6.0 were
+installed by step 2's commands as written, the backend copied in, and steps 6 to 10 followed as written
+(`PHIUTO_MODE=public`, dummy values, `PHIUTO_OFFLINE=1`).
+
+- Step 2 worked unchanged on both, except the first-boot apt lock described there. `docker compose build app`
+  (step 7) took 2 min 32 s on Ubuntu; the image was 2.08 GB, as before.
+- Compose's `app` came up healthy with the hardening on (`docker-default` AppArmor, the committed seccomp profile,
+  `cap_drop ALL` plus `SYS_CHROOT`, `no-new-privileges`, read-only root, tmpfs).
+- `sandbox-probe.py`: `SANDBOX PROBE OK` on both (Ubuntu: 6 of 12 processes in their own user namespace,
+  `kernel.apparmor_restrict_unprivileged_userns = 1`, no AppArmor denial in the kernel log). `smoke.py`'s public leg
+  with `SMOKE_HOST=phiuto.example`: `SMOKE TEST OK (public)`.
+- The egress firewall, installed with step 9's commands (the script and the systemd unit): the unit was
+  `active (exited)` with status 0, and the proofs passed. Names resolved in `app` and in `register-sync`; the
+  metadata address timed out and the `169.254.0.0/16` DROP counter rose (0 to 3); `1.1.1.1:443` answered; this
+  host's private default gateway went from "connection refused" (reachable) before the firewall to a timeout after;
+  the sync subnet reached tcp/443 and not tcp/80. `prove-egress.sh` is those checks automated: 9 passes, and each of
+  five mutations of the live rules (the DNS exception, the metadata rule, the private-range rule, the sync subnet's
+  HTTPS-only jump, the whole firewall) made it fail. A packet-level model of the same rules (`firewall-flow-test.sh`,
+  27 checks) passed on the image `Dockerfile` pins.
+- **The DNS rationale was wrong for Docker's default resolver** (step 9 has the finding): queries left from the host's
+  address; only a container with an explicit `--dns` failed without the exception.
+- `ufw` enabled with 22, 80 and 443 allowed, together with the unit: rules kept, proofs passed. `systemctl restart
+  docker`: the unit (`PartOf=docker.service`) re-applied the rules, proofs passed. A real reboot (Ubuntu): the unit
+  was enabled and active, the rules were back, `app` healthy, proofs passed. **There is a window of under a second**
+  at boot: Docker restarted `app` at 22:50:43.86 and the unit finished at 22:50:44.54, so for that moment the
+  container ran with no firewall (its own address checks and egress proxy are unaffected).
+- Drill lever 1 of `docs/security/OPERATIONS-RUNBOOK.md` (pause new scouts) was rehearsed in the built image: the
+  pause landed while a scout ran, `/api/health` said `accepting: false` (reason `closing`), a second start got 429,
+  the running scout finished `done`, and resuming restored starts.
+
 **Not run by anyone:** a client's real OpenAI key or a live site through the hosted server (so
 nothing about the provider path, cost or speed); a real
-certificate from a real CA; the egress rules on a real Docker host, against real container
-traffic and a real resolver — and, in the 2026-09-22 pass, egress at all; the systemd unit; ufw
-together with Docker; **the register download from the `register-sync` service**, and therefore
-its memory and disk use; the Chromium sandbox on Debian or Ubuntu; a stop while a run is fetching
-or rendering; a restore; an x86-64 build of the whole image; IPv6; anything on Fly.
+certificate from a real CA; the egress rules at a hosting provider (a real VPC resolver and metadata service;
+the 2026-10-06 hosts were virtual machines with a private resolver and no metadata service) and with Docker versions
+other than 29.8.2; **the register download from the `register-sync` service**, and therefore its memory and disk
+use; the Chromium sandbox on your provider's kernel; a stop while a run is fetching or rendering; a restore; an
+x86-64 build of the whole image; IPv6; anything on Fly.

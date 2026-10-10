@@ -586,6 +586,11 @@ def _contact_hit(readings: list[str]) -> bool:
         if (_EMAIL.search(tight) or _profile_hit(r, tight) or _SCHEME.search(r)
                 or _number_hit(r)):
             return True
+        # the forms the public projection's net reads and this screen's own readers do not (review 2026-10-07): an at-sign
+        # in braces or as a bracketed "a" ("anna{@}acme.se", "matti(a)yritys.fi"), the Norwegian "krøllalfa", a dot in
+        # brackets, and a Norwegian or Danish number after its label ("Tlf.nr.: 22 12 34 56", "M: 412 34 567")
+        if ((contacted := contact.spelled_out(r)) != r and contact.AT.search(contacted)) or contact.cued_phone(r):
+            return True
     return False
 
 

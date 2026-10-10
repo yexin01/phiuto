@@ -39,7 +39,11 @@ def test_check_url_shape_refuses_what_check_url_refuses_before_dns():
                      # a trailing dot is the root label: the same host to a resolver, which the checks below must not miss
                      ("http://localhost./", "internal"), ("http://LOCALHOST../x", "internal"), ("http://10.0.0.1./", "IP-literal"),
                      ("http://[::1]./", "not a valid"), ("http://[::1", "not a valid"), ("http://foo.internal./", "internal"), ("http://x.local./", "internal"),
-                     ("http://./", "no host"), ("https://www.linkedin.com./in/x", "deny-listed")):
+                     ("http://./", "no host"), ("https://www.linkedin.com./in/x", "deny-listed"),
+                     # the spellings inet_aton reads as an address: short, octal, hex, fullwidth; and a host with a control byte
+                     ("https://127.1/", "IP-literal"), ("https://0x7f.1/", "IP-literal"), ("https://0177.1/", "IP-literal"),
+                     ("https://10.1/", "IP-literal"), ("https://\uff11\uff12\uff17.\uff11/", "IP-literal"),
+                     ("https://a.se\x00b/", "not a valid"), ("http://a.se:abc/", "not a valid")):
         with pytest.raises(GatewayRefused, match=why):
             check_url_shape(bad)
 
@@ -314,3 +318,60 @@ def test_a_fixture_page_prints_the_date_its_days_ago_marker_stands_for(tmp_path)
     printed = asyncio.run(fetch())
     old, new = (date.today() - timedelta(days=20)).isoformat(), (date.today() - timedelta(days=9)).isoformat()
     assert printed == f"<p>Publicerad {old} och {new}, men inte @-d, @20d eller @-20dagar</p>"
+
+
+def test_a_flood_of_fetches_to_one_domain_never_waits_longer_than_the_politeness_cap(monkeypatch):
+    from phiuto import gateway
+    slept: list[float] = []
+
+    async def fake_sleep(d):
+        slept.append(d)
+    monkeypatch.setattr(gateway.asyncio, "sleep", fake_sleep)
+    gateway._DOMAIN_NEXT_SLOT.clear()
+    g = gateway.Gateway.__new__(gateway.Gateway)
+    g.s = type("S", (), {"per_domain_interval_s": 5.0})()
+    g._skip_dns = False
+    refused = 0
+    for _ in range(40):
+        try:
+            asyncio.run(g._politeness("https://flood.example/x"))
+        except gateway.GatewayRefused:
+            refused += 1
+    assert slept and max(slept) <= gateway._MAX_POLITE_WAIT_S + 0.5
+    # a full queue REFUSES: clamping would release every later fetch at the same instant (a burst at one prospect)
+    assert refused >= 30 and len({round(d, 1) for d in slept}) == len(slept)
+
+
+def test_tenants_of_one_hosting_platform_do_not_queue_behind_each_other(monkeypatch):
+    """The politeness slot is the SITE's (``urls.isolated_site``): with one slot a second for all of herokuapp.com across every
+    visitor, the small companies that live on a platform queued behind strangers and the full queue refused their pages as
+    "busy". The same tenant still waits for itself."""
+    from phiuto import gateway
+    slept: list[float] = []
+
+    async def fake_sleep(d):
+        slept.append(d)
+    monkeypatch.setattr(gateway.asyncio, "sleep", fake_sleep)
+    gateway._DOMAIN_NEXT_SLOT.clear()
+    g = gateway.Gateway.__new__(gateway.Gateway)
+    g.s = type("S", (), {"per_domain_interval_s": 1.0})()
+    g._skip_dns = False
+    for i in range(40):
+        asyncio.run(g._politeness(f"https://tenant{i}.herokuapp.com/x"))    # none refused, none made to wait
+    assert slept == []
+    asyncio.run(g._politeness("https://tenant0.herokuapp.com/y"))            # one tenant is one server: it is spaced
+    assert len(slept) == 1
+
+
+@pytest.mark.parametrize("raw", ["http://[::1", "https://a\uff03b.com/", "http://[x/y.xml", "https://good.test/\ud800"])
+def test_a_malformed_address_named_by_a_page_is_a_refusal_not_an_exception(settings, store, raw):
+    """A seller's sitemap or link can name any string; one that is not a URL must cost that fetch, not the company's whole assessment."""
+    gw = Gateway(settings, store, trust_transport=True)
+    result = asyncio.run(gw.fetch(raw))
+    assert result.outcome == "gateway_refused"
+
+
+def test_a_real_domain_with_a_numeric_label_is_not_mistaken_for_an_address():
+    from phiuto.gateway import check_url_shape
+    check_url_shape("https://123.se/")
+    check_url_shape("https://1.2.3.4.se/")

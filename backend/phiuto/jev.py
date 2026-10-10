@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 import httpx
 
 from .llm import cost_scope
+from .redact import mask_personnummer, scrub
+from .untrusted import withhold_instructions
 
 log = logging.getLogger("phiuto.jev")
 
@@ -50,6 +52,12 @@ _REFUSED_STATUSES = frozenset({401, 403})
 _ATTEMPTS = 3
 _CIRCUIT_OPENS_AFTER = 5          # requests that failed after every retry, in a row, before the run stops asking
 _MAX_RETRY_AFTER_S = 2.0
+_CONNECT_S = 3.0                  # the connect timeout, and the grace a whole attempt gets beyond ``timeout_s``
+# What one run may ask of a third party that bills by the request and sees the page text (security plan D3: Jev is on
+# before its terms are read, so what it can receive and how often is bounded here, not by the contract).
+_MAX_REQUESTS_PER_RUN = 400
+_MAX_IN_FLIGHT = 8
+_MAX_BODY_BYTES = 1_000_000       # a whole System One answer is a few KB; anything larger is not one
 
 Decision = Literal["yes", "no", "unsure"]
 
@@ -69,6 +77,18 @@ class JevUnavailable(JevError):
     did not decide" and run the check they had before."""
 
 
+def _masked(state: Any) -> Any:
+    if isinstance(state, str):
+        # a line addressed to a model is withheld here, whichever seam sent the text (security plan jev-01): Jev is a
+        # classifier, but its answers drive gates, and a page chooses its own words
+        return withhold_instructions(mask_personnummer(state))[0]
+    if isinstance(state, dict):
+        return {k: _masked(v) for k, v in state.items()}
+    if isinstance(state, (list, tuple)):
+        return [_masked(v) for v in state]
+    return state
+
+
 def wire_question(question: dict[str, Any]) -> dict[str, Any]:
     """One question as the API reads it. A Choice's ``options`` (a list, or a map with descriptions) become
     ``criteria`` as a map; a Score's ``levels`` become ``criteria`` as a list — the keys this client used to send, which
@@ -86,20 +106,22 @@ class JevChoiceResult(BaseModel):
     type: Literal["choice"] = "choice"
     choice: str
     probabilities: dict[str, float] = Field(default_factory=dict)
-    confidence: float = 1.0
+    confidence: float = Field(1.0, ge=0.0, le=1.0, allow_inf_nan=False, strict=True)
 
 
 class JevScoreResult(BaseModel):
     type: Literal["score"] = "score"
-    score: float
+    score: float = Field(allow_inf_nan=False)       # a vendor's NaN or infinity is no score (it would reach a JSON column)
     legend: dict[str, str] = Field(default_factory=dict)
     probabilities: dict[str, float] = Field(default_factory=dict)
-    confidence: float = 1.0
+    confidence: float = Field(1.0, ge=0.0, le=1.0, allow_inf_nan=False, strict=True)
 
 
 class JevNoulResult(BaseModel):
     type: Literal["noul"] = "noul"
-    noul: float  # Calibrated probability [0.0, 1.0]
+    # calibrated probability; a vendor's 7.5 is not one, nor — strict, a real number only — ``true`` (a lax float reads it
+    # as 1.0, a clear yes) or the string "0.9"
+    noul: float = Field(ge=0.0, le=1.0, allow_inf_nan=False, strict=True)
 
 
 class JevResponse(BaseModel):
@@ -127,16 +149,21 @@ class JevClient:
         self._client: httpx.AsyncClient | None = None
         self._failed_in_a_row = 0
         self._refused = False
+        self._requests = 0
+        self._slots = asyncio.Semaphore(_MAX_IN_FLIGHT)
 
     @property
     def available(self) -> bool:
-        return not self._refused and self._failed_in_a_row < _CIRCUIT_OPENS_AFTER
+        return (not self._refused and self._failed_in_a_row < _CIRCUIT_OPENS_AFTER
+                and self._requests < _MAX_REQUESTS_PER_RUN)
 
     async def client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 transport=self._transport,
-                timeout=httpx.Timeout(self.timeout_s, connect=3.0),
+                trust_env=False,            # no proxy or CA variable from the environment re-routes the bearer key
+                follow_redirects=False,
+                timeout=httpx.Timeout(self.timeout_s, connect=_CONNECT_S),
                 limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
             )
         return self._client
@@ -160,7 +187,13 @@ class JevClient:
             raise ValueError("TypeSafe API key not configured")
         if not self.available:
             raise JevUnavailable("Jev is not being asked any more this run "
-                                 + ("(the key was refused)" if self._refused else "(it failed several requests in a row)"))
+                                 + ("(the key was refused)" if self._refused
+                                    else "(it reached its request cap or failed several requests in a row)"))
+        if meter is not None and getattr(meter, "exhausted", False):
+            raise JevUnavailable("Jev is not asked once the run's budget is spent")
+        self._requests += 1
+        # a sole trader's personnummer on a page must not leave for a processor whatever seam sent it (review int-05)
+        state = _masked(state)
 
         payload = {
             "model": model,
@@ -181,27 +214,41 @@ class JevClient:
         for attempt in range(_ATTEMPTS):
             wait = 0.15 * (2 ** attempt)
             try:
-                resp = await http_client.post(self.base_url, json=payload, headers=headers)
-            except (httpx.TransportError, httpx.TimeoutException) as exc:
+                async with self._slots:
+                    resp = await self._post(http_client, payload, headers)
+            except httpx.RequestError as exc:   # transport, timeout, and a body that will not decode (DecodingError)
                 last_exc = exc
             else:
                 status = resp.status_code
                 if status == 200:
+                    data: Any = None
                     try:
                         data = resp.json()
-                    except ValueError:      # a 200 that is not JSON (a proxy's page, a truncated body) is a failed request
-                        last_exc = ValueError("HTTP 200 with a body that is not JSON")
+                    except (ValueError, RecursionError):   # a 200 that is not JSON (a proxy's page, a truncated body, a
+                        last_exc = ValueError("HTTP 200 with a body that is not JSON")   # body nested past the parser) fails
                     else:
-                        return self._answered(data, state, model, start, meter)
+                        if not isinstance(data, dict):             # a JSON list or a bare number is not an answer either
+                            last_exc = ValueError("HTTP 200 with JSON that is not an object")
+                        elif (not isinstance(data.get("answers") or {}, dict)
+                              or not isinstance(data.get("model", model), str)):
+                            # checked BEFORE _answered clears the failure count: ``answers`` as a list raised
+                            # AttributeError there, after the reset and before the booking — a failure that counted as
+                            # a success, and a billed request booked nowhere
+                            last_exc = ValueError("HTTP 200 with an answer that is not in System One's shape")
+                        else:
+                            return self._answered(data, payload, model, start, meter)
+                    # a 200 was billed whatever it held: booked (its own usage, else the estimate) before it is retried
+                    self._book(data if isinstance(data, dict) else {}, payload, meter)
                 elif status in _REFUSED_STATUSES:
                     self._refused = True
                     raise JevError(f"HTTP {status}: the TypeSafe key was refused")
                 elif status not in _RETRY_STATUSES:
                     # 422 and the like: OUR request is wrong, and asking again will not change it. The status and the
                     # offending field are named; the state, which may be a page's text, is not.
-                    raise JevError(f"HTTP {status}: {resp.text[:160]}")
+                    raise JevError(f"HTTP {status}: {scrub(resp.text[:160])}")
                 else:
-                    last_exc = httpx.HTTPStatusError(f"HTTP {status}: {resp.text[:120]}", request=resp.request, response=resp)
+                    last_exc = httpx.HTTPStatusError(f"HTTP {status}: {scrub(resp.text[:120])}", request=resp.request,
+                                                     response=resp)
                     try:
                         wait = min(_MAX_RETRY_AFTER_S, float(resp.headers.get("retry-after", wait)))
                     except ValueError:
@@ -214,9 +261,28 @@ class JevClient:
             log.warning("Jev failed %s requests in a row — it is not asked again this run", self._failed_in_a_row)
         raise JevUnavailable(f"Jev evaluation failed after {_ATTEMPTS} attempts: {last_exc}")
 
-    def _answered(self, data: dict[str, Any], state: str | dict[str, Any], model: str, start: float,
+    async def _post(self, http_client: httpx.AsyncClient, payload: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+        """One POST whose body is read up to :data:`_MAX_BODY_BYTES` and no further: a slow-drip or endless answer from a
+        third party is a failed attempt, not an unbounded read."""
+        try:
+            # httpx's timeouts are per read: a body dripped a byte at a time never trips them, so the whole attempt has a
+            # deadline of its own — the time to answer, and to connect
+            async with asyncio.timeout(self.timeout_s + _CONNECT_S):
+                async with http_client.stream("POST", self.base_url, json=payload, headers=headers) as resp:
+                    body = bytearray()
+                    async for chunk in resp.aiter_bytes():
+                        body += chunk
+                        if len(body) > _MAX_BODY_BYTES:
+                            raise httpx.TransportError("the answer is larger than any System One answer is")
+                    return httpx.Response(resp.status_code, headers={k: v for k, v in resp.headers.items()
+                                                                     if k.lower() not in {"content-encoding", "content-length"}},
+                                          content=bytes(body), request=resp.request)
+        except TimeoutError as exc:             # asyncio's own (httpx raises its own timeout types, caught as RequestError)
+            raise httpx.ReadTimeout("the answer did not finish within the attempt's deadline") from exc
+
+    def _answered(self, data: dict[str, Any], sent: str | dict[str, Any], model: str, start: float,
                   meter: Any) -> JevResponse:
-        """A 200: parse it, and book what TypeSafe says it billed."""
+        """A 200 in System One's shape (checked by the caller): parse it, and book what TypeSafe says it billed."""
         self._failed_in_a_row = 0
         elapsed_ms = (time.perf_counter() - start) * 1000.0
 
@@ -235,16 +301,35 @@ class JevClient:
             except (TypeError, ValueError) as exc:     # one malformed answer must not cost the others
                 log.warning("Jev answer %s did not have the expected shape (%s)", q_name, type(exc).__name__)
 
-        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-        state_str = state if isinstance(state, str) else str(state)
-        billed_in = int(usage.get("input_tokens") or 0)
-        tokens_in = billed_in or len(state_str) // 4 + 100       # the estimate only when the response said nothing
-        cost_eur = tokens_in * USD_PER_INPUT_TOKEN * USD_TO_EUR
-        if meter:
-            meter.note_spend("jev.evaluate", tokens_in, int(usage.get("output_tokens") or 0), cost_eur,
-                             scope=cost_scope.get())
+        billed_in = self._book(data, sent, meter)
         return JevResponse(model=data.get("model", model), answers=parsed_answers, latency_ms=elapsed_ms,
                            input_tokens=billed_in)
+
+    @staticmethod
+    def _book(data: dict[str, Any], sent: str | dict[str, Any], meter: Any) -> int:
+        """Book one billed request — what TypeSafe says it billed, else the estimate — and return the input tokens it
+        stated (0 when none). ``sent`` is the request as sent (state AND questions): what a vendor's own token count is
+        checked against, so a question-heavy request is not booked short."""
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        sent_str = sent if isinstance(sent, str) else str(sent)
+        estimate = len(sent_str) // 4 + 100
+        try:
+            billed_in = int(usage.get("input_tokens") or 0)
+        except (TypeError, ValueError, OverflowError):
+            billed_in = 0
+        ceiling = max(estimate * 4, 4000)
+        if billed_in > ceiling:
+            log.warning("Jev billed %d input tokens for a request of about %d: booked at %d", billed_in, estimate, ceiling)
+        billed_in = max(0, min(billed_in, ceiling))      # a vendor's own number is trusted only so far
+        tokens_in = billed_in or estimate                        # the estimate only when the response said nothing
+        cost_eur = tokens_in * USD_PER_INPUT_TOKEN * USD_TO_EUR
+        try:
+            billed_out = max(0, min(int(usage.get("output_tokens") or 0), 100_000))
+        except (TypeError, ValueError, OverflowError):
+            billed_out = 0
+        if meter:
+            meter.note_spend("jev.evaluate", tokens_in, billed_out, cost_eur, scope=cost_scope.get())
+        return billed_in
 
     async def evaluate_nouls(
         self,

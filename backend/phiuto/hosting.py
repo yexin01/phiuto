@@ -36,7 +36,7 @@ import math
 import socket
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from .config import FLAG_YES, OFFLINE_YES, Settings, env_flag, env_float, load_env
 from .publicplane import LIVE_STREAMS_MAX
@@ -271,7 +271,7 @@ def load_hosting(env: Mapping[str, str] | None = None) -> Hosting:
     # exactly the values config.get_settings reads as offline ("on" is not one): a server this lets boot
     # without the links must really be serving fixtures
     offline = env_flag(env, "PHIUTO_OFFLINE", yes=OFFLINE_YES)
-    acknowledged = _sandbox_answer(env, offline, problems)
+    acknowledged = _sandbox_answer(env, offline, problems, mode)
     numbers = _Numbers(env, problems, strict=mode == "public")
     max_budget_eur = numbers.real("PHIUTO_MAX_BUDGET_EUR", 25.0, "the most one run's budget may be, in euros", low=0.5)
     own = _hosted_fields(env, offline, problems, client_ip_header) if mode == "hosted" else \
@@ -350,6 +350,32 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
     if env.get("PHIUTO_PIXELRAG_URL", "").strip():
         problems.append(f"PHIUTO_PIXELRAG_URL must NOT be set in {mode} mode: it sends the search queries of every "
                         "client's run to a third party, which docs/adr/0014 allows only in the local demo.")
+    # TypeSafe (Jev) receives page excerpts and company text. It was allowed on by the founder (security plan D3) and is LOCAL
+    # ONLY since decision D5 (2026-10-06, refused further down) until its terms are signed, so the
+    # one thing the environment must not do is point the bearer key and those excerpts somewhere else.
+    from .jev import TYPESAFE_API_URL
+    jev_url = env.get("TYPESAFE_BASE_URL", "").strip()
+    if jev_url and jev_url != TYPESAFE_API_URL:
+        problems.append(f"TYPESAFE_BASE_URL must NOT be set to anything but {TYPESAFE_API_URL} in {mode} mode: it is "
+                        "where the TypeSafe key and every run's page excerpts are sent.")
+    # founder decision D5 (2026-10-06): the two third-party vendors with no read-and-signed processor terms yet are the
+    # local demo's, where the operator holds the keys and answers for what is sent; a client's or a visitor's run never
+    # reaches them until the terms exist (docs/security/SUBPROCESSORS.md)
+    if env.get("TYPESAFE_API_KEY", "").strip():
+        problems.append(f"TYPESAFE_API_KEY must NOT be set in {mode} mode: it would send page excerpts, company names and "
+                        "signal summaries of every run to TypeSafe, whose processor terms are not signed (decision D5).")
+    if env.get("PHIUTO_PEOPLE_PROVIDER", "").strip():
+        problems.append(f"PHIUTO_PEOPLE_PROVIDER must NOT be set in {mode} mode: the people-data provider is the local "
+                        "demo's (docs/adr/0013, decision D5).")
+    if env.get("TREG_TOKEN", "").strip():
+        problems.append(f"TREG_TOKEN must NOT be set in {mode} mode: the people-data provider is the local demo's "
+                        "(docs/adr/0013), and a key in the environment is one setting from a client's run buying "
+                        "personal data.")
+    # CAPTURE_XHR is a regex that config reads as ON whenever it is non-empty (so "0" is a pattern, not "off"); DOH is a flag
+    for name, off_words in (("PHIUTO_CAPTURE_XHR", ("",)), ("PHIUTO_DOH", ("", "0", "false", "no", "off"))):
+        if env.get(name, "").strip().lower() not in off_words:
+            problems.append(f"{name} must NOT be set in {mode} mode: it widens what the browser keeps or where it "
+                            "resolves names, which the egress design does not account for.")
     if env.get("OPENAI_LOG", "").strip():
         problems.append(f"OPENAI_LOG must NOT be set in {mode} mode: the OpenAI SDK reads it by itself, and at "
                         "'debug' it writes every request's options — the prompts, so the page text and the "
@@ -380,9 +406,20 @@ def _links(env: Mapping[str, str], required: Mapping[str, str], offline: bool, p
     for name, value in links.items():
         if not value and not offline:
             problems.append(f"{name} is required: {required[name]}")
-        elif value and not value.lower().startswith("https://"):
+        elif value and not _is_https_link(value):
             problems.append(f"{name} must be an https:// address (it is shown to clients as a link).")
     return links
+
+
+def _is_https_link(value: str) -> bool:
+    """An https address with a host, a client could open: the prefix alone let "https://", "https://#" and "https://a b"
+    boot, and a privacy notice nobody can open is the gate failing quietly."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return (parsed.scheme == "https" and bool(parsed.hostname) and value.isprintable() and not any(c.isspace() for c in value)
+            and not (parsed.username or parsed.password))
 
 
 # A live hosted server records every client's acceptance of the processor terms at sign-up — a legal
@@ -460,7 +497,34 @@ def _public_fields(env: Mapping[str, str], offline: bool, problems: list[str], n
                                                             "to Calendly a minute that checking bookings may make, "
                                                             "all owners together")}
     _visitor_can_pay(env, ceiling, share, max_budget_eur, numbers, problems)
+    _public_extras(env, problems)
     return fields
+
+
+def _public_extras(env: Mapping[str, str], problems: list[str]) -> None:
+    """The extras switches a public server may not have, read exactly as every run reads them
+    (``config.get_settings`` → ``ExtrasFlags.from_env``: ``0/false/no/off`` is off, other words keep the default).
+
+    The content check: a public scout shows model-written lines only once the moderation net has cleared them, and
+    withholds what it could not check (security plan D11, fail closed). With the switch off there is no net at all,
+    so nothing is checked and everything is shown. And the two extras that send each prospect's domain to a recipient
+    docs/security/SUBPROCESSORS.md does not list for the public scout — DNS over HTTPS to ``dns.google`` (Google; the
+    module's integration note: blocking before a public default-on) and the Internet Archive's index (its terms
+    unread) — which stay founder decisions, made in the local demo. The other extras read the prospect's own pages,
+    its own job board, or a public register or statistics office."""
+    from .extras import ExtrasFlags         # here, not at the top: extras → llm → config, as config.get_settings does
+    flags = ExtrasFlags.from_env(env)
+    if not flags.moderation:
+        problems.append("PHIUTO_MODERATION must NOT be set to off in public mode: the content check is what clears the "
+                        "model-written lines a public scout shows, and with it off nothing is checked and everything "
+                        "is shown.")
+    if flags.dns:
+        problems.append("PHIUTO_EXTRA_DNS must NOT be set in public mode: it sends every prospect's domain to dns.google "
+                        "(Google), a recipient docs/security/SUBPROCESSORS.md does not list for the public scout.")
+    if flags.wayback:
+        problems.append("PHIUTO_EXTRA_WAYBACK must NOT be set in public mode: it sends every prospect's site to the "
+                        "Internet Archive (web.archive.org), a recipient docs/security/SUBPROCESSORS.md does not list "
+                        "for the public scout and whose terms were not read.")
 
 
 _BOOKING_VERIFY = {"calendly_token": "calendly_token", "off": ""}
@@ -476,7 +540,7 @@ def _booking_verify(env: Mapping[str, str], problems: list[str]) -> str:
     return _BOOKING_VERIFY[raw]
 
 
-def _sandbox_answer(env: Mapping[str, str], offline: bool, problems: list[str]) -> bool:
+def _sandbox_answer(env: Mapping[str, str], offline: bool, problems: list[str], mode: str = "hosted") -> bool:
     """How Chromium runs on an internet-facing server, hosted or public (B1c REVISION 6; audit ``ssrf-05``, ledger
     Ruling 79). It renders pages the operator did not choose — a stranger's website, a client's prospects — and
     only a compose environment line switched its sandbox on, so a hand-edited file or fly.toml booted it with
@@ -494,6 +558,15 @@ def _sandbox_answer(env: Mapping[str, str], offline: bool, problems: list[str]) 
     if sandbox in FLAG_YES:
         return False
     if sandbox in _FALSY and env.get("PHIUTO_ACK_UNSANDBOXED_CHROMIUM", "").strip() == "1":
+        if mode == "public":
+            # decision D2 of the 2026-10 security plan: anonymous strangers choose what this browser renders, so the
+            # public service does not run it unsandboxed on a recorded say-so; the sandbox is proven on the host
+            # (DEPLOY.md step 10) or rendering is switched off (PHIUTO_RENDER=0)
+            problems.append("Public mode requires Chromium's sandbox: PHIUTO_CHROMIUM_SANDBOX=0 with an acknowledgement "
+                            "is not accepted here, because anonymous visitors choose the pages it renders. Prove the "
+                            "sandbox on this host (DEPLOY.md step 10) and set PHIUTO_CHROMIUM_SANDBOX=1, or set "
+                            "PHIUTO_RENDER=0 to serve without rendering.")
+            return False
         return True
     problems.append("PHIUTO_CHROMIUM_SANDBOX must say how Chromium runs, and has no default: this server renders "
                     "pages it did not choose. Set PHIUTO_CHROMIUM_SANDBOX=1 once the sandbox is proven on this host "

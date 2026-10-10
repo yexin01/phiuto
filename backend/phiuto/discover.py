@@ -342,8 +342,9 @@ class Discovery:
                           run, [], on_error=logged)
 
     async def _validate_codes(self) -> None:
-        """A class is kept only if a national register counts at least one active company in it.
-        This is what catches a code from the wrong NACE revision, or one that never existed."""
+        """A class is kept only if a national register counts at least one active company in it — or cannot count it
+        at all (``None`` is "the source cannot say", not "none"). This is what catches a code from the wrong NACE
+        revision, or one that never existed."""
         assert self.plan is not None
         proposed = list(dict.fromkeys(c for c in (nace_class(i.code) for i in self.plan.industry_classes) if c))
         national = [(country, reg) for country, reg in self.registers if reg.countries]
@@ -362,14 +363,18 @@ class Discovery:
                     continue
                 if n:
                     kept[code] = kept.get(code, 0) + n
+                elif n is None:
+                    kept.setdefault(code, 0)    # e.g. Brreg's band widened past its 1-4 privacy floor: kept, uncounted
         dropped = [c for c in proposed if c not in kept]
         self.codes = list(kept)
         if not national:
             return
         if self.codes:
-            # classes overlap (a company has secondary codes), so ask for the union, not a sum
+            # classes overlap (a company has secondary codes), so ask for the union, not a sum. A register that cannot
+            # count its part leaves no total to quote: the note would call the others' sum the whole universe in its
+            # country too
             totals = [await self._safe_count(country, reg) for country, reg in national]
-            self.register_total = sum(t for t in totals if t) or None
+            self.register_total = None if None in totals else sum(t for t in totals if t) or None
         if dropped:
             self.ctx.emit("info", f"Industry classes {', '.join(_dotted(c) for c in dropped)} match no active company "
                                   "in the register and were dropped — most often a code from the pre-2025 classification.")
@@ -500,10 +505,12 @@ class Discovery:
         for the next one, and a new page is read only when the buffer is empty. The page size is
         constant — a ``limit`` that varied between calls would slide the page windows and skip rows.
         ``read`` is set once the register has answered a page: one it could not answer is an outage, not
-        "nothing listed" (ledger Ruling 8; review B4 I-2)."""
+        "nothing listed" (ledger Ruling 8; review B4 I-2). A page that says ``more`` (its every row filtered out) is
+        read past while the wave's allowance lasts — it used to end the register's turn after one page — and the
+        allowance, spent one page per pass, is what bounds the loop."""
         key = (country, reg.code)
         buffer = self._buffer.setdefault(key, [])
-        if not buffer and key not in self._exhausted and pages_left[0] > 0:
+        while not buffer and key not in self._exhausted and pages_left[0] > 0:
             pages_left[0] -= 1
             page_no = self._register_page.get(key, 0)
             try:
@@ -514,7 +521,7 @@ class Discovery:
                 return None
             read[0] = True
             self._register_page[key] = page_no + 1
-            if not page.hits:
+            if not page.hits and not page.more:
                 self._exhausted.add(key)
             buffer.extend(page.hits)
         return buffer.pop(0) if buffer else None

@@ -633,10 +633,15 @@ def _budgets(pages: list[FetchResult]) -> list[int]:
     return budgets
 
 
-def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen: UntrustedText) -> tuple[str, str]:
+_BRIEF_CHARS = 4000     # what tenancy stores of a brief; a public visitor's is capped far lower at the door (500 a field)
+
+
+def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen: UntrustedText, *,
+            visitor: bool = True) -> tuple[str, str]:
     """``(system, user)`` for ``product.model``. CPU-bound once documents are among the pages. The site is whatever
     the visitor typed, so its pages and titles, and the documents', go through ``screen`` (task U1): a line addressed
-    to a model is withheld; the website itself is the seller's own and is not."""
+    to a model is withheld; the website itself is the seller's own and is not. ``visitor``: whether the brief is an
+    anonymous visitor's (``Settings.visitor``) — screened unless the caller says the run is its operator's own."""
     parts = []
     for page, budget in zip(pages, _budgets(pages)):
         title = screen.line(page.page.title, 200)
@@ -655,7 +660,11 @@ def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen:
                      + (f"\nIMAGES ON THIS PAGE (alt text — often customer logos): {logos}" if logos else ""))
     with_documents = any(documents.is_upload_url(p.final_url) for p in pages)
     lost_deals = any(documents.is_lost_deals(p) for p in pages)
-    brief = f"\n\nThe seller also told us: {options.brief}" if options.brief else ""
+    # the seller's words are a visitor's in public mode: an anonymous stranger's text meets the same instruction filter a
+    # page's does, and a line addressed to a model is withheld rather than read (security plan RT-01). An operator's
+    # (local, hosted) brief is their own instruction for their own run, read as they wrote it — as the playbook reads it
+    said = screen.line(options.brief, _BRIEF_CHARS) if visitor else options.brief
+    brief = f"\n\nThe seller also told us: {said}" if options.brief else ""
     # the rules ask for titles "in the target market's local language(s)": a market the seller SET for this
     # run is named, or a German market on a Swedish site gets its titles in a guessed language
     geos = [" ".join(g.split())[:80] for g in options.geographies if g.strip()][:12]
@@ -940,7 +949,7 @@ async def _read_model(ctx: Ctx, website: str, pages: list[FetchResult], options:
     """The one model call, then the gates — off the event loop: grounding normalises every page. The prompt is built
     in a worker thread with a count of its own, handed to the run's on the loop (``UntrustedText``)."""
     screen = UntrustedText()
-    system, user = await asyncio.to_thread(_prompt, website, pages, options, screen)
+    system, user = await asyncio.to_thread(_prompt, website, pages, options, screen, visitor=ctx.s.visitor)
     ctx.untrusted.add(screen)
     _emit_coverage(ctx, pages)
     out = await ctx.llm.structured("product.model", system, user, ProductModelOut, tier="strong")

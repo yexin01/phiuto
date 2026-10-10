@@ -25,8 +25,18 @@ import re
 # key is 40+ characters of base62; twenty characters with at least one digit or capital is a floor
 # no real key misses and no Swedish company name reaches.
 _KEY = re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{20,}")
-_BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/\-]{8,}=*")
-_HEADER = re.compile(r"(?i)((?:x-openai-key|calendly_token)['\"]?\s*[:=]\s*['\"]?)[^\s'\",}]+")
+_BEARER = re.compile(r"(?i)(bearer(?:\s|%20)+)[A-Za-z0-9._~+/\-]{8,}=*")
+_HEADER = re.compile(r"(?i)((?:x-openai-key|calendly_token|x-treg-token|treg_token|typesafe_api_key|brave_api_key|"
+                     r"reddit_client_secret|client_secret|access_token|refresh_token|x-subscription-token|ocp-apim-subscription-key|api[_-]?key)['\"]?\s*[:=]\s*['\"]?)"
+                     r"[^\s'\",}]+")
+# a credential carried by position in a header the vendors of 2026-10 use (Basic, Token, a Bearer written after
+# "authorization:" with other punctuation) and a cookie header, whose whole value is a session (review int-02)
+_AUTH = re.compile(r"(?i)(authorization['\"]?\s*[:=]\s*['\"]?(?:basic|token|bearer|digest)\s+)[A-Za-z0-9._~+/=\-]{6,}")
+# a password in a URL's userinfo ("http://user:pass@proxy:8080", a PHIUTO_PROXIES entry echoed in a client error) and a
+# secret carried as a query or form value ("?token=…", "password=…"): eight characters is a floor no real one misses
+_USERINFO = re.compile(r"(://[^/\s:@]{1,128}:)[^@\s/]{1,256}(?=@)")
+_QUERY_SECRET = re.compile(r"(?i)\b((?:password|passwd|secret|token)=)[^&\s\"']{8,}")
+_COOKIE = re.compile(r"(?i)((?:set-)?cookie['\"]?\s*:\s*)[^\r\n]{4,}")
 # A JWT — what a Calendly personal access token is (booking.py's verification call, K1): two base64url JSON objects
 # ("eyJ" is '{"') and a signature, dot-separated. Kept in memory for one call only; this is the net if one ever meets
 # free text. No company name or domain has that shape.
@@ -68,6 +78,12 @@ def mask_personnummer(text: str) -> str:
     return _PERSONNUMMER.sub(lambda m: PERSONNUMMER_MASK if _a_person(m) else m.group(0), text)
 
 
+def find_personnummer(text: str) -> list[str]:
+    """Every valid Swedish personal identity number in ``text``, as written — what :func:`mask_personnummer` masks — for a
+    caller that weighs where each one stands (``publicview``: a timestamp in an address)."""
+    return [m.group(0) for m in _PERSONNUMMER.finditer(text) if _a_person(m)]
+
+
 def without_personnummer(value: object) -> object:
     """``value`` — a result or a model as JSON stores it — with :func:`mask_personnummer` applied to every string in it,
     at any depth: the quote path, where a page's words are kept (Q1 item 17). A new structure; nothing given is changed."""
@@ -88,6 +104,8 @@ def scrub(text: object) -> str:
     out = text if isinstance(text, str) else str(text)
     out = _KEY.sub(lambda m: REDACTED if any(c.isdigit() or c.isupper() for c in m.group(0)) else m.group(0), out)
     out = _BEARER.sub(lambda m: m.group(1) + "…redacted", _JWT.sub("…redacted", out))
+    out = _COOKIE.sub(lambda m: m.group(1) + "…redacted", _AUTH.sub(lambda m: m.group(1) + "…redacted", out))
+    out = _QUERY_SECRET.sub(lambda m: m.group(1) + "…redacted", _USERINFO.sub(lambda m: m.group(1) + "…redacted", out))
     return mask_personnummer(_HEADER.sub(lambda m: m.group(1) + "…redacted", out))
 
 

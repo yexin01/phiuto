@@ -374,19 +374,28 @@ def test_extras_of_a_shape_nobody_expected_show_nothing_and_never_raise(bad):
 
 _ALL_OFF = ExtrasFlags(enabled=False, ats=False, sitefacts=False, newsroom=False, marketsize=False, gleif=False,
                        moderation=False)
-_LEAD_ID = re.compile(r'"(?:lead_id|id)": "[0-9a-f]{12}"')
+# a random lead id can be all digits where the redactor sees a personnummer, so the id may be stored mangled
+_LEAD_ID = re.compile(r'"(?:lead_id|id)": "(?:[0-9a-f]{12}|[0-9a-f]*\[personnummer\][0-9a-f]*)"')
+# how many stages happened to overlap is scheduling, not content
+_OVERLAP = re.compile(r'at most \d+ at once|"max_inflight": \d+|"max_waiting": \d+|, \d+ waiting at most')
+# the run's own clock rides on its ``done`` event (``round(ctx.elapsed)``), and the aggregate ``fetch`` line is "one a second at
+# most" with whatever count the second held: both are time, not content (10 of 20 runs differed by a second under load)
+_CLOCK = re.compile(r'"seconds": \d+')
 
 
 def _normalised(run: dict[str, Any], events: list[dict], sources: list[dict]) -> tuple[str, Counter, Counter]:
     """A run's stored result, its ledger and its provenance with what differs between two IDENTICAL runs taken out:
-    the random lead ids, the second a page was fetched, how long it took, and the order concurrent calls were costed in
-    (measured: nothing else differs)."""
+    the random lead ids, the second a page was fetched, how long it took (the result's, and the ``done`` event's), the
+    running page-count lines, and the order concurrent calls were costed in (measured: nothing else differs)."""
     result = copy.deepcopy(run["result"])
     result.pop("elapsed_seconds", None)
     result["costs"] = sorted(result.get("costs", []), key=lambda c: json.dumps(c, sort_keys=True))
+    # rejections are appended as concurrent company tasks finish, so their order is scheduling, not content
+    result["rejected"] = sorted(result.get("rejected", []), key=lambda r: json.dumps(r, sort_keys=True))
     text = re.sub(r'"(fetched_at|seen_at)": "[^"]*"', r'"\1": ""', json.dumps(result, sort_keys=True, ensure_ascii=False))
-    ledger = Counter((e["kind"], e["message"], _LEAD_ID.sub('"id": ""', json.dumps(e["data"], sort_keys=True)))
-                     for e in events)
+    ledger = Counter((e["kind"], _OVERLAP.sub("", e["message"]),
+                      _CLOCK.sub('"seconds": 0', _OVERLAP.sub("", _LEAD_ID.sub('"id": ""', json.dumps(e["data"], sort_keys=True)))))
+                     for e in events if e["kind"] != "fetch")
     record = Counter(json.dumps({k: v for k, v in r.items() if k not in ("seq", "ts")}, sort_keys=True) for r in sources)
     return _LEAD_ID.sub('"id": ""', text), ledger, record
 

@@ -116,3 +116,96 @@ def test_three_failures_in_a_row_open_the_circuit_and_nothing_is_raised():
     for q in ("a", "b", "c", "d", "e"):
         assert asyncio.run(run.search(q)) == []
     assert Down.calls == 3 and run.failures == 3 and not run.available and "429" in run.last_error
+
+
+def test_a_time_range_that_no_active_engine_supports_is_asked_again_without_it():
+    # SearXNG skips every engine without time_range_support and answers {"results": []} — not an error
+    def handler(request):
+        if request.url.params.get("time_range"):
+            return httpx.Response(200, json={"results": []})
+        return httpx.Response(200, json={"results": [{"url": "https://hallsta-verkstad.example/nyheter", "title": "Nytt", "engine": "wikipedia"}]})
+
+    sx, seen = _searxng(handler)
+    results = asyncio.run(sx.search("hallsta verkstad", time_range="year", news=True))
+    assert [r.url for r in results] == ["https://hallsta-verkstad.example/nyheter"]
+    assert [bool(r.url.params.get("time_range")) for r in seen] == [True, False]
+
+
+def test_an_empty_answer_without_a_time_range_is_not_asked_twice():
+    sx, seen = _searxng(lambda r: httpx.Response(200, json={"results": []}))
+    assert asyncio.run(sx.search("nothing")) == [] and len(seen) == 1
+    sx, seen = _searxng(lambda r: httpx.Response(200, json={"results": []}))
+    assert asyncio.run(sx.search("nothing", time_range="year")) == [] and len(seen) == 2    # one retry, never a loop
+
+
+def test_a_failed_second_try_keeps_the_first_answer_which_was_empty_and_fine():
+    def handler(request):
+        return httpx.Response(200, json={"results": []}) if request.url.params.get("time_range") else httpx.Response(500)
+
+    sx, _seen = _searxng(handler)
+    rs = RunSearch(sx)
+    results, ok = asyncio.run(rs.search_ok("q", time_range="year"))
+    assert results == [] and ok is True and rs.failures == 0
+
+
+def test_a_refused_host_spelt_the_way_the_resolver_reads_as_it_never_comes_back_either():
+    # full-width letters, an ideographic full stop and a zero-width space: linkedin.com and facebook.com to the resolver
+    sx, _seen = _searxng(lambda r: httpx.Response(200, json={"results": [
+        {"url": "https://ｌｉｎｋｅｄｉｎ.com/in/anna-berg", "title": "Anna Berg"},
+        {"url": "https://linkedin。com/company/hallsta", "title": "Hallsta"},
+        {"url": "https://face\u200bbook.com/hallsta", "title": "Hallsta"},
+        {"url": "https://hallsta-verkstad.example/", "title": "Hallsta Verkstad AB"}]}))
+    assert [r.url for r in asyncio.run(sx.search("hallsta"))] == ["https://hallsta-verkstad.example/"]
+
+
+def _ranged_only_when_empty(request: httpx.Request) -> httpx.Response:
+    if request.url.params.get("time_range"):
+        return httpx.Response(200, json={"results": []})
+    return httpx.Response(200, json={"results": [{"url": "https://press.example/2016/old-news", "title": "Old",
+                                                  "publishedDate": "2016-03-01T00:00:00"}]})
+
+
+def test_the_record_of_a_search_says_the_time_range_its_answer_was_really_asked_with():
+    """After the retry without the range, the provenance row said "within a year" of a 2016 article."""
+    told: list[dict] = []
+    sx, seen = _searxng(_ranged_only_when_empty)
+    run = RunSearch(sx, on_search=lambda query, results, scoped, meta: told.append(meta))
+    results, ok = asyncio.run(run.search_ok('"Hallsta Verkstad AB"', news=True, time_range="year"))
+    assert ok and [r.published for r in results] == ["2016-03-01"] and len(seen) == 2
+    assert told == [{"news": True}]                       # the answer was not ranged, so the row names no range
+    ranged, _seen = _searxng(lambda r: httpx.Response(200, json={"results": [{"url": "https://press.example/2026/x"}]}))
+    run = RunSearch(ranged, on_search=lambda query, results, scoped, meta: told.append(meta))
+    asyncio.run(run.search("Hallsta", news=True, time_range="year"))
+    assert told[-1] == {"news": True, "time_range": "year"}      # a range that was applied is still named
+
+
+def test_a_spent_request_allowance_is_the_free_cap_reached_never_a_broken_tier_that_buys_paid_search():
+    """Profile A's engines support no time range, so every ranged query is two requests to SearXNG: the per-run allowance
+    of 400 requests (apiclient RT-06) ran out at query 200 of a query cap of 300. Each refusal counted as a failure, three
+    opened the circuit, and ``company_search`` read the free tier as BROKEN — and allowed the client's metered search, which
+    a spent free cap must not buy (founder decision 2026-09-24). Driven at the production allowance, through Searxng's own
+    ApiClient, into the run's search and the ladder's one question."""
+    from phiuto.apiclient import MAX_CALLS_PER_HOST
+    from phiuto.sources import Sources
+
+    sx, seen = _searxng(_ranged_only_when_empty)
+    told: list[tuple[str, dict]] = []
+    run = RunSearch(sx, cap=300, on_search=lambda query, results, scoped, meta: told.append((query, meta)))
+    queries = MAX_CALLS_PER_HOST // 2
+
+    async def go() -> list[bool]:
+        oks = []
+        for i in range(queries + 5):
+            _results, ok = await run.search_ok(f"Company {i} news", news=True, time_range="year", max_results=6,
+                                               seam="signals")
+            oks.append(ok)
+        return oks
+
+    oks = asyncio.run(go())
+    assert len(seen) == MAX_CALLS_PER_HOST                     # every request the allowance had, and not one more
+    assert run.used == queries                                 # one query is one count, however many requests it took
+    assert all(oks) and run.failures == 0 and run.capped and not run.available
+    assert run.refused_by_cap(f"Company {queries} news")       # refused as a query past the cap is: told, and answered
+    assert (f"Company {queries} news", {"capped": True, "seam": "signals"}) in told and ("", {"capped": True}) in told
+    sources = Sources(web=run, paid_search="fallback")
+    assert sources.free_cap_spent and sources.company_search() == (None, False)

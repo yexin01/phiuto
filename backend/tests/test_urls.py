@@ -78,6 +78,30 @@ def test_a_query_a_fragment_or_userinfo_never_becomes_the_domain(raw, want):
     assert registrable_domain(raw) == want
 
 
+@pytest.mark.parametrize("url", [
+    "https://ｌｉｎｋｅｄｉｎ.com/in/x", "https://www.ＬＩＮＫＥＤＩＮ.ＣＯＭ/in/x",          # full-width letters
+    "https://linkedin。com/in/x", "https://linkedin．com/in/x", "https://linkedin｡com/in/x",  # the full stops IDNA reads as one
+    "https://link\u00adedin.com/in/x", "https://face\u200bbook.com/x",                     # code points IDNA deletes
+])
+def test_a_deny_listed_host_is_refused_under_every_spelling_the_resolver_reads_as_it(url):
+    """The resolver maps these onto the ASCII name before it looks it up (Python's idna codec, curl's IDNA — measured on
+    2026-10-06: CONNECT linkedin.com:443); ``registrable_domain``, the deny-list's key, did not, so they passed."""
+    with pytest.raises(gateway.GatewayRefused, match="deny-listed host: linkedin.com|deny-listed host: facebook.com"):
+        gateway.check_url_shape(url)
+    # the key itself, which also judges search results, list-page links and providers' rows before any fetch
+    assert registrable_domain(url) in gateway.DENY_HOSTS
+
+
+@pytest.mark.parametrize("url, domain", [
+    ("https://www.acme.se/x", "acme.se"), ("https://xn--re-xia.se/", "xn--re-xia.se"), ("https://ÅRE.se/", "åre.se"),
+    ("https://straße.de/", "straße.de"),         # an IDNA 2003/2008 deviation stays as written: dnsfacts and timeline refuse it
+    ("https://linkedın.com/", "linkedın.com"),   # a dotless ı is another name (xn--linkedn-wfb.com), not a spelling of this one
+])
+def test_an_ordinary_punycode_or_internationalised_host_reads_as_before_and_passes(url, domain):
+    assert registrable_domain(url) == domain
+    gateway.check_url_shape(url)
+
+
 # ── same_site / is_or_under ──────────────────────────────────────────────────
 
 def test_same_site_compares_registrable_domains_and_never_calls_two_nothings_the_same():
@@ -124,4 +148,18 @@ def test_the_module_imports_nothing_from_the_package():
     """A leaf, so anything may import it — and it can never be part of a cycle."""
     tree = ast.parse(inspect.getsource(urls))
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level]
-    assert {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} <= {"__future__", "urllib.parse"}
+    # pathlib: the tenant platforms are a data file next to the module (config.py and most of the package import it anyway)
+    assert {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} <= {"__future__", "urllib.parse", "pathlib"}
+
+
+def test_ascii_host_does_not_spend_the_event_loop_on_a_label_no_dns_label_can_be():
+    """A 2,000-character internationalised label went through Python's punycode codec, whose work grows with the square of
+    the label (0.2 to 0.8 s a request, on the sign-up form that is read before any rate limit is charged) — to be refused at
+    the end for being longer than 63. Such a label is left as written, which is what the codec's refusal returned."""
+    import time
+
+    host = "".join(chr(0x4E00 + i % 500) for i in range(2000)) + ".com"
+    started = time.perf_counter()
+    assert urls.ascii_host(host) == host
+    assert time.perf_counter() - started < 0.05
+    assert urls.ascii_host("bücher.example") == "xn--bcher-kva.example"      # a label that fits is still punycode

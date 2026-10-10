@@ -31,8 +31,9 @@ Source and terms, read from the live pages on 2026-09-29 (``extras/moderation-re
 The request/response shapes were verified against those live documentation pages and the installed
 ``openai`` SDK (2.54.0); the endpoint itself was **not** called while this was built (it needs a key).
 
-Fail OPEN. Unavailable, timeout, rate limit, error, a response in the wrong shape, a spent cap: the texts
-not checked are shown unmoderated, ``Verdict.available`` is False, the reason is logged by exception TYPE
+Fail OPEN by default; a public scout runs it fail CLOSED (``ModerationRun(fail_closed=True)``, security plan D11: the
+texts a check could not answer for are withheld like a flagged one). Unavailable, timeout, rate limit, error, a response
+in the wrong shape, a spent cap: in the open posture the texts not checked are shown unmoderated, ``Verdict.available`` is False, the reason is logged by exception TYPE
 (a provider message can quote the input), and :meth:`ModerationRun.meta` carries the flag for the operator.
 A flag already learnt before a failure is still honoured. A run that has just met a rate limit, a timeout,
 an unreachable endpoint or three failures in a row PAUSES (a cool-down, reason ``breaker``) instead of paying
@@ -84,7 +85,7 @@ from itertools import islice
 from typing import Any
 from urllib.parse import urlsplit
 
-from .llm import BudgetExceeded
+from .llm import PROVIDER_HEALTH, BudgetExceeded, LLMFatal
 
 log = logging.getLogger("phiuto.moderation")
 
@@ -135,7 +136,8 @@ _PROPAGATE_MAX_FORMS = 256
 
 # The breaker: how long a run stops asking after it meets each kind of failure. A rate limit is the provider's
 # tokens-per-minute window; three failures in a row is a setup problem (a key, a batch size), not a blip.
-_COOLDOWN_S = {"rate_limited": 60.0, "timeout": 30.0, "unreachable": 30.0, "error": 60.0, "bad_shape": 60.0}
+_COOLDOWN_S = {"rate_limited": 60.0, "timeout": 30.0, "unreachable": 30.0, "error": 60.0, "bad_shape": 60.0,
+               "auth": 600.0}
 _STRIKES = 3
 
 # ── the policy: which run fields are checked (dotted paths into ``store.get_run(run_id)``; ``*`` = every
@@ -174,7 +176,10 @@ POLICY: dict[str, tuple[str, ...]] = {
     "why": ("result.leads.*.criteria.*.text", "result.leads.*.criteria.*.reason",
             "result.leads.*.competitor_view.*.competitor", "result.leads.*.competitor_view.*.basis",
             "result.leads.*.competitor_view.*.angle",
-            "result.leads.*.why.*", "result.leads.*.why_not.*"),
+            "result.leads.*.why.*", "result.leads.*.why_not.*",
+            # what the scout says each dated signal is (a sentence the model wrote from a stranger's page, shown on the
+            # lead and in the export): security plan mod-01
+            "result.leads.*.signals.*.summary"),
     # study themes and the posts they point at (progress Ruling 9; the B5 shape: themes are {theme, posts})
     #   (top[].title is a post title, link text: Reddit and HN titles are strangers' words; a LinkedIn result's is a
     #   company page title, a name, and is sent like the rest)
@@ -188,7 +193,7 @@ CHECKED_PATHS: tuple[str, ...] = tuple(p for group in POLICY.values() for p in g
 
 # Why a check did not cover every text. "ok" and "empty" are complete; every other reason fails open.
 REASONS = ("ok", "empty", "no_client", "host_refused", "capped", "timeout", "rate_limited", "unreachable",
-           "error", "bad_shape", "bad_input", "breaker")
+           "error", "bad_shape", "bad_input", "breaker", "auth")
 
 _CATEGORY = re.compile(r"[a-z][a-z-]{0,30}(?:/[a-z][a-z-]{0,30})?")
 _DICT_KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -435,8 +440,10 @@ async def _send_retrying(api: Any, model: str, inputs: list[str], retries: int) 
 
 
 def _classify(exc: BaseException) -> str:
-    from openai import APIConnectionError, APITimeoutError, RateLimitError
+    from openai import APIConnectionError, APITimeoutError, AuthenticationError, PermissionDeniedError, RateLimitError
 
+    if isinstance(exc, (AuthenticationError, PermissionDeniedError)):
+        return "auth"          # the KEY is refused or lacks the moderation scope: a configuration fault, never a blip
     if isinstance(exc, ResponseShapeError):
         return "bad_shape"
     if isinstance(exc, (APITimeoutError, TimeoutError)):
@@ -530,10 +537,12 @@ def _batches(entries: Sequence[_Text], max_items: int, max_chars: int) -> list[l
 async def _check(client: Any, texts: Any, *, model: str, max_chars: int, max_items: int, budgets: Sequence[_Budget],
                  cache: _Cache, timeout_s: float, request_timeout_s: float, max_retries: int,
                  max_texts: int = MAX_TEXTS_PER_CHECK, inflight: dict[str, asyncio.Future[None]] | None = None,
-                 partial: Any = frozenset(), blocked: bool = False, scale_deadline: bool = False) -> _Outcome:
+                 partial: Any = frozenset(), blocked: bool = False, scale_deadline: bool = False,
+                 fail_closed: bool = False) -> _Outcome:
     """The check itself. Fills ``cache`` with every text it settled; ``inflight`` (a run's) lets concurrent
     checks share one answer instead of asking twice. Never raises except ``BudgetExceeded`` (which nothing
-    here can meet)."""
+    here can meet). ``fail_closed`` changes nothing here but the operator's log line: a fail-closed run withholds
+    the texts this check could not answer for (:meth:`ModerationRun.withhold`), and the log must say so."""
     items = _texts_of(texts)
     if items is None:
         log.warning("moderation check refused: the texts were not a string or an iterable of strings")
@@ -689,8 +698,8 @@ async def _check(client: Any, texts: Any, *, model: str, max_chars: int, max_ite
     if verdict.flagged:
         log.info("moderation flagged %d of %d texts (%s)", len(flagged_idx), len(items), ",".join(verdict.categories))
     if unchecked:
-        log.warning("moderation check incomplete (%s%s): %d of %d texts shown unmoderated", reason,
-                    f", {error}" if error else "", len(unchecked), len(items))
+        log.warning("moderation check incomplete (%s%s): %d of %d texts %s", reason, f", {error}" if error else "",
+                    len(unchecked), len(items), "withheld" if fail_closed else "shown unmoderated")
     return _Outcome(verdict, left, settled_partial, flagged_forms)
 
 
@@ -888,8 +897,14 @@ class ModerationRun:
                  max_chars: int = MAX_CHARS_PER_RUN, max_chars_per_request: int = MAX_CHARS_PER_REQUEST,
                  max_items: int = MAX_ITEMS_PER_REQUEST, timeout_s: float = CHECK_TIMEOUT_S,
                  request_timeout_s: float = REQUEST_TIMEOUT_S, max_retries: int = MAX_RETRIES,
-                 max_strings: int = MAX_STRINGS_PER_RUN_CHECK) -> None:
+                 max_strings: int = MAX_STRINGS_PER_RUN_CHECK, fail_closed: bool = False) -> None:
         self._client = client
+        # Fail CLOSED (security plan D11): a text the check could not answer for — the endpoint down, the cap spent, a
+        # shape it did not recognise — is withheld like a flagged one, instead of shown unmoderated. A public page that
+        # says less is better than one that says what nobody checked; the visitor's own result is the same either way
+        # for every text that WAS checked, and a later successful check of the same text lifts the hold (_unchecked is
+        # recomputed against the cache on every check).
+        self._fail_closed = bool(fail_closed)
         self.model = model
         self._max_strings = max(0, int(max_strings))
         self._budget = _Budget(max(0, int(max_requests)), max(0, int(max_chars)))
@@ -913,7 +928,8 @@ class ModerationRun:
     async def check(self, texts: Sequence[str]) -> Verdict:
         outcome = await _check(self._client, texts, budgets=(self._budget,), cache=self._cache,
                                max_texts=MAX_TEXTS_PER_RUN_CHECK, inflight=self._inflight, partial=self._partial,
-                               blocked=time.monotonic() < self._paused_until, scale_deadline=True, **self._opts)
+                               blocked=time.monotonic() < self._paused_until, scale_deadline=True,
+                               fail_closed=self._fail_closed, **self._opts)
         verdict = outcome.verdict
         self._checks += 1
         self._requests += verdict.requests
@@ -928,10 +944,19 @@ class ModerationRun:
         if verdict.error:
             self._errors[verdict.error] = self._errors.get(verdict.error, 0) + 1
         self._breaker(verdict)
+        if verdict.reason == "ok" and verdict.requests:
+            PROVIDER_HEALTH.ok(moderation=True)         # the endpoint answered: a moderation-sticky breaker closes
+        if verdict.reason == "auth" and self._fail_closed:
+            # a public scout cannot show anything the check did not clear, so with a key the endpoint refuses EVERY scout
+            # would end with blanked text and a spent budget and nobody told: end this one with the cause (decision D2,
+            # 2026-10-06), and count it against the operator's key like any refused key
+            PROVIDER_HEALTH.fault(trips=True)
+            raise LLMFatal("OpenAI refused the content check (HTTP 401/403): the API key cannot use the moderation "
+                           "endpoint. A restricted key needs the Moderations permission.")
         return verdict
 
     def _breaker(self, verdict: Verdict) -> None:
-        if verdict.reason in ("rate_limited", "timeout", "unreachable"):
+        if verdict.reason in ("rate_limited", "timeout", "unreachable", "auth"):
             self._pause(verdict.reason)
         elif verdict.reason in ("error", "bad_shape"):
             self._strikes += 1
@@ -971,7 +996,37 @@ class ModerationRun:
     def withhold(self, strings: Mapping[str, Any]) -> dict[str, Any]:
         """Withhold what this run already knows is flagged, with no request — for a synchronous writer
         (``Engine._snapshot``) between checks."""
-        return _withhold(strings, {d for d, (hit, _) in self._cache.items() if hit}, self._forms.values())
+        held = {d for d, (hit, _) in self._cache.items() if hit}
+        if self._fail_closed:
+            held |= self._unchecked
+        out = _withhold(strings, held, self._forms.values())
+        if self._fail_closed:
+            out = self._allow_listed(out)
+        return out
+
+    def _allow_listed(self, strings: Mapping[str, Any]) -> dict[str, Any]:
+        """Fail closed means SHOW ONLY WHAT WAS CHECKED CLEAN. A text this run never submitted (past the string cap,
+        on a path that drifted, written before its first check) has no cache entry and is blanked, not shown
+        and merely counted in :meth:`meta`. A text whose check failed is in ``_unchecked`` and was blanked above."""
+        out: dict[str, Any] = {}
+        for key, value in strings.items():
+            if isinstance(value, str) and value:
+                form = _normalise(value)[0]
+                if form and _digest(form) not in self._cache and not (
+                        _BIDI.search(value) and _digest(form, bidi=True) in self._cache):
+                    value = ""
+            out[key] = value
+        return out
+
+    @property
+    def fail_closed(self) -> bool:
+        return self._fail_closed
+
+    def blank_all(self, run: Mapping[str, Any], paths: Sequence[str] = CHECKED_PATHS) -> dict[str, Any]:
+        """A copy of ``run`` with EVERY policy string blanked: what a fail-CLOSED run writes when its own screening broke
+        (a defect in this module, not a failed check, which :meth:`withhold` already answers) — nothing was cleared, so
+        nothing is shown. No request, no cap."""
+        return apply_withheld(run, {key: "" for key in collect(run, paths, max_strings=None)})
 
     def withhold_run(self, run: Mapping[str, Any], paths: Sequence[str] = CHECKED_PATHS) -> dict[str, Any]:
         """The synchronous writer's whole job in one call: a copy of ``run`` with every policy string this run

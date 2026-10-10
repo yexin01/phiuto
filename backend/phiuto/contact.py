@@ -34,14 +34,18 @@ from urllib.parse import unquote
 _L = r"(?<![^\W_])"        # not right after a letter or a digit (an underscore is no part of a word here)
 _R = r"(?![^\W_])"
 
-# A spelled-out "at", "dot": the words a person writes an address with to keep a robot off it.
-_AT_WORD = r"(?:at|ät|snabel[- ]?a)"
+# A spelled-out "at", "dot": the words a person writes an address with to keep a robot off it. The sign's own names
+# ("snabel-a", the Norwegian "krøllalfa" and "alfakrøll") are no other word, so they are read as the sign wherever they
+# stand; "punktum" is the Norwegian and Danish dot, read only between the words of an address (``_SPELLED_OUT``), never
+# a few words from an "at", which is an ordinary Norwegian and Danish word.
+_AT_NAME = r"(?:snabel[- ]?a|kr[øo]ll-?alfa|alfa-?kr[øo]ll)"
+_AT_WORD = rf"(?:at|ät|{_AT_NAME})"
 _DOT_WORD = r"(?:dot|punkt|prick)"
 
 # "anna [at] …", "anna dot svensson at …": a bracketed at, or "dot" and "at" a few words apart. ("Look at the dot" is
 # withheld too: the safe side of a text nobody reads for its prose.)
 _AT_WORDS = re.compile(
-    r"[\[({<]\s{0,3}(?:at|ät|snabel-?a)\s{0,3}[\])}>]"
+    r"[\[({<]\s{0,3}(?:at|ät|snabel-?a|kr[øo]ll-?alfa|alfa-?kr[øo]ll)\s{0,3}[\])}>]"
     rf"|{_L}{_DOT_WORD}{_R}.{{0,80}}{_L}{_AT_WORD}{_R}"
     rf"|{_L}{_AT_WORD}{_R}.{{0,80}}{_L}{_DOT_WORD}{_R}", re.I)
 
@@ -78,7 +82,12 @@ PROFILE_HOSTS = frozenset({
     "linkedin.com", "lnkd.in", "facebook.com", "fb.com", "instagram.com", "x.com", "twitter.com", "tiktok.com",
     "threads.net", "snapchat.com", "pinterest.com", "reddit.com", "redd.it", "xing.com", "bsky.app", "bsky.social",
     "mastodon.social", "github.com", "gitlab.com", "t.me", "wa.me", "signal.me", "signal.group", "discord.gg",
-    "skype.com", "linktr.ee", "calendly.com", "bit.ly", "youtu.be"})
+    "skype.com", "linktr.ee", "calendly.com", "bit.ly", "youtu.be",
+    # the short forms and the platforms the extras screen (``extras_types._MORE_PROFILE_HOSTS``) already reads as a person's
+    # page, which the public view, the last net before a visitor, did not: "about.me/anna" and "fb.me/anna" passed it
+    "fb.me", "m.me", "telegram.me", "telegram.dog", "linked.in", "keybase.io", "about.me", "mastodon.online", "mstdn.social",
+    "fosstodon.org", "hachyderm.io", "threads.com", "orcid.org", "gravatar.com", "vk.com", "weibo.com", "line.me",
+    "behance.net", "dribbble.com", "zoom.us"})
 # A page of such a host — the host and a path (``linkedin.com/in/…``, ``t.me/annas``) — not the host named on its own
 # ("this recipe points at linkedin.com, which Phiuto never reads" is the engine explaining a refusal, and "linkedin.com" is
 # the independence group of a page: neither reaches a person).
@@ -99,10 +108,21 @@ _INTERNATIONAL = re.compile(rf"(?<![\w+.])\+\s?\d{{1,3}}{_SEP}{{0,3}}\d(?:{_SEP}
 _NATIONAL = re.compile(rf"(?<![\w.+,-])(?<!\d )(?<!\d )0\d{{1,3}}{_SEP}{{0,3}}\(?\d(?:{_SEP}?\d){{4,}}(?!\w)")
 # North American shapes, which have no trunk zero: (555) 123-4567, 555.123.4567, 555 123 4567.
 _NANP = re.compile(r"(?<![\w.+,-])(?<!\d[  ])(?:\(\d{3}\)\s?\d{3}[- .]\d{4}|\d{3}[. -]\d{3}[. -]\d{4})(?![\w])")
-# Any seven digits after a word that says it is a phone number.
+# Any seven digits after a word that says it is a phone number. A Norwegian or Danish number has no trunk zero
+# ("Tlf: 22 12 34 56"), so there the word is all that marks it: their words and the Swedish "tfn" are read too, with the
+# "nr" or "nummer" a label adds ("Tlf.nr.:", "Telefon nr.", "Mobil nr.:", "Direkte linje:") and the switchboard's
+# ("Sentralbord:"). The ``soft`` words are also ordinary words before an amount ("Vi investerte direkte 2 500 000 kroner",
+# "Direkte 1 250 000 visninger"): after one of them, with no colon, equals sign or dash to make it a label, a number grouped
+# in thousands is an amount (``_an_amount``) — a Nordic number is grouped 22 12 34 56, 412 34 567 or 3312 3456, never so.
 _CUED = re.compile(
-    rf"(?<![^\W_])(?:tel(?:efon|efonnr|\.)?|phone|ring|mobil(?:e|nummer)?|mob\.?|direkt(?:nummer)?|fax|call|cell|whatsapp)"
-    rf"[\s:.=-]{{0,4}}\+?\(?\d(?:{_SEP}{{0,3}}\d){{5,}}(?!\w)", re.I)
+    rf"(?<![^\W_])(?:(?P<soft>tlf|tfn|direkte?|mobil(?:nr|telefon|tlf))|tel(?:efon|\.)?|phone|ring|mobil(?:e|nummer)?"
+    rf"|mob\.?|fax|call|cell|whatsapp|sentralbord)(?P<nr>[ .-]{{0,2}}(?:nr|nummer|linje)(?![^\W\d_])\.?)?"
+    rf"(?P<label>[\s:.=)-]{{0,4}})\+?\(?\d(?:{_SEP}{{0,3}}\d){{5,}}(?!\w)", re.I)
+# The one-letter labels of a business card or a footer ("T: 22 12 34 56", "M: 412 34 567"): a capital and a colon, and
+# then only a number grouped as a Norwegian or Danish one is (eight digits: 22 12 34 56, 412 34 567, 3312 3456) — a
+# letter and a colon before other figures is a list's or a table's.
+_LETTER_CUED = re.compile(
+    r"(?<![^\W_])[TMP] ?: {0,3}(?:\d{2}([  ])\d{2}\1\d{2}\1\d{2}|\d{3}([  ])\d{2}\2\d{3}|\d{4}[  ]\d{4})(?![\w.,])")
 _DIGITS = re.compile(r"\d+")
 # A number with no gaps in it, standing on its own, that starts with the calling code of a country a scout works in and is as
 # long as a number there is: 46701234567 (Sweden), 4791234567 (Norway), 358401234567 (Finland). NOT any long number: a
@@ -123,6 +143,30 @@ _SPELLED_NUMBER = re.compile(rf"{_L}(?:{_NUMBER_WORD}{_R}[\s,.\-]{{1,3}}){{6,}}{
 # cannot be judged from its shape and is left to the caller's own rules.
 _PERSONAL_SEGMENTS = {"linkedin.com": frozenset({"in", "pub", "sales", "talent"}),
                       "reddit.com": frozenset({"user", "u"}), "xing.com": frozenset({"profile"})}
+_UNJUDGED_HOSTS = PROFILE_HOSTS - frozenset(_PERSONAL_SEGMENTS)
+# The subdomains where such a platform keeps its own pages — documentation, API, help, status ("docs.github.com",
+# "api.calendly.com") — never an account's. Any other ("www.", "m.", "sv-se.facebook.com") is the platform's front door.
+_PLATFORM_LABELS = frozenset({"docs", "developer", "developers", "api", "help", "support", "status", "blog", "about",
+                              "engineering", "newsroom", "investor", "investors", "transparency"})
+# Code hosts, where a page under an account is a project's ("github.com/caddyserver/caddy/releases"): its owner is as
+# often a project or a firm as a person, and a person's slug in it is the name net's (``namesafe.safe_url``).
+_CODE_HOSTS = frozenset({"github.com", "gitlab.com"})
+
+
+def account_page(host: str, path: str) -> bool:
+    """Is ``host`` + ``path`` an account's page — the account's own page or one under it, which carries its handle or
+    number (``x.com/<handle>``, ``wa.me/<number>``, ``calendly.com/<name>/30min``, ``facebook.com/profile.php?id=…``) —
+    on a platform whose addresses cannot say whether the account is a person's or a company's: every one of
+    :data:`PROFILE_HOSTS` but those :func:`personal_profile` reads by the path. Not the host on its own, not the
+    platform's own pages on a subdomain of :data:`_PLATFORM_LABELS`, and on a code host only the account's page itself,
+    not a project under it (review 2026-10-07: the host test alone read every ``github.com`` and ``docs.github.com`` link
+    in the repository's own documents as a person's page)."""
+    host = (host or "").casefold().rstrip(".")
+    platform = next((h for h in _UNJUDGED_HOSTS if host == h or host.endswith("." + h)), None)
+    if platform is None or host[:-len(platform)].rstrip(".").rpartition(".")[2] in _PLATFORM_LABELS:
+        return False
+    segments = [s for s in path.split("/", 3) if s][:2]
+    return bool(segments) and (platform not in _CODE_HOSTS or len(segments) == 1)
 
 
 def personal_profile(host: str, path: str) -> bool:
@@ -150,6 +194,13 @@ def _opening_hours(groups: list[str]) -> bool:
             and int(groups[1]) <= 59 and int(groups[3]) <= 59)
 
 
+def _an_amount(m: re.Match[str], groups: list[str]) -> bool:
+    """"direkte 2 500 000": a ``soft`` cue word of :data:`_CUED`, written as a word and not as a label (no "nr", no colon,
+    equals sign or dash after it), before a number grouped in thousands — up to three digits, then groups of three."""
+    return (m.re is _CUED and bool(m.group("soft")) and not m.group("nr") and not any(c in ":=-" for c in m.group("label"))
+            and len(groups) >= 2 and len(groups[0]) <= 3 and all(len(g) == 3 for g in groups[1:]))
+
+
 def phone(text: str, *, bare: bool = True) -> bool:
     """A phone number: written with a country code (+46 …), with a trunk zero (070-123 45 67, 08-123 456 78), in a North
     American shape ((555) 123-4567), or after a word that calls it one (tel, ring, mobil, direkt). Seven digits or more,
@@ -159,12 +210,26 @@ def phone(text: str, *, bare: bool = True) -> bool:
     ``bare`` also reads a number with no shape at all — a country's calling code and its digits with nothing between them,
     single digits with gaps, digits in words — as a text field carries them. A URL's path is full of ids
     ("/jobs/4691234567"): its caller leaves ``bare`` off."""
-    for pattern in (_INTERNATIONAL, _NATIONAL, _CUED, _NANP):
+    return (_shaped(text, (_INTERNATIONAL, _NATIONAL, _CUED, _NANP, _LETTER_CUED))
+            or bare and bool(_BARE_E164.search(text) or _DIGIT_CHAIN.search(text) or _SPELLED_NUMBER.search(text)))
+
+
+def cued_phone(text: str) -> bool:
+    """The part of :func:`phone` that reads a number by the word or the one-letter label before it ("Tlf.nr.: 22 12 34
+    56", "M: 412 34 567") — all that marks a Norwegian or Danish number — for a screen that keeps its own rules for the
+    other shapes (``extras_types``), so both read these forms alike."""
+    return _shaped(text, (_CUED, _LETTER_CUED))
+
+
+def _shaped(text: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    """A match of one of ``patterns`` with seven digits or more that is not a date, a time of day or an amount."""
+    for pattern in patterns:
         for m in pattern.finditer(text):
             groups = _DIGITS.findall(m.group(0))
-            if sum(len(g) for g in groups) >= 7 and not _a_date(groups) and not _opening_hours(groups):
+            if (sum(len(g) for g in groups) >= 7 and not _a_date(groups) and not _opening_hours(groups)
+                    and not _an_amount(m, groups)):
                 return True
-    return bare and bool(_BARE_E164.search(text) or _DIGIT_CHAIN.search(text) or _SPELLED_NUMBER.search(text))
+    return False
 
 
 _ADDRESS = re.compile(r"(?<=[\w.+-])@[\w-]+(?:\.[\w-]+)+")
@@ -209,13 +274,61 @@ def decoded(text: str) -> str:
     return text
 
 
-_SPELLED_OUT = (
-    (re.compile(rf"{_L}snabel[- ]?a{_R}", re.I), "@"),
+# A domain after a bracketed "a", with or without spaces round its dots; the last label and the top level are kept.
+_DOMAIN_AFTER_A = re.compile(r"\s{0,3}(?:[a-z0-9][a-z0-9-]{0,62}\s{0,3}\.\s{0,3}){0,6}([a-z0-9][a-z0-9-]{0,62})\s{0,3}\.\s{0,3}"
+                             r"([a-z]{2,24})(?![a-z0-9])", re.I)
+# The top levels of the scout's countries and the common generic ones: a domain under one of these needs no two-letter
+# label before it ("x.ai", "k.se").
+_TOP_LEVELS = frozenset("se no dk fi is de nl be fr es it ch at pl ee lv lt pt ie uk eu com net org io co ai app dev info "
+                        "biz me tech".split())
+
+
+def _bracketed_a(m: re.Match[str]) -> str:
+    """"matti.meikalainen(a)yritys.fi", the Finnish way: the bracketed "a" (also "{a}", "<a>", a Cyrillic "а") is an "@"
+    between a mailbox and a domain. An "a" in brackets is also a list's or a clause's ("Section 2(a) Amazon.com", "Krav:
+    3(a) Node.js", "(a) acme.se"), so the mailbox must start with a letter and hold two characters at least — never a bare
+    number — and the domain must have a label of two letters before its top level, or a top level of :data:`_TOP_LEVELS`.
+    Read last, once a spelled-out dot has become one."""
+    text = m.string
+    j = m.start()
+    while j > 0 and m.start() - j < 3 and text[j - 1].isspace():
+        j -= 1
+    k = j
+    while k > 0 and j - k <= _MAILBOX_MAX and (text[k - 1].isalnum() or text[k - 1] in _MAILBOX_CHARS):
+        k -= 1
+    if j - k < 2 or j - k > _MAILBOX_MAX or not text[k].isalpha():
+        return m.group(0)
+    domain = _DOMAIN_AFTER_A.match(text, m.end())
+    if domain is None or not (sum(c.isalpha() for c in domain.group(1)) >= 2 or domain.group(2).casefold() in _TOP_LEVELS):
+        return m.group(0)
+    return "@"
+
+
+# "punktum" (Norwegian, Danish) is a dot only here, between two words (see ``_AT_NAME``).
+_DOT_SPELLED = r"(?:dot|punkt|prick|punktum)"
+_SPELLED_OUT: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...] = (
+    (re.compile(rf"{_L}{_AT_NAME}{_R}", re.I), "@"),
     (re.compile(r"[\[({<]\s{0,3}(?:at|ät)\s{0,3}[\])}>]", re.I), "@"),
-    (re.compile(rf"\s{{0,3}}[\[({{<]\s{{0,3}}{_DOT_WORD}\s{{0,3}}[\])}}>]\s{{0,3}}", re.I), "."),
-    (re.compile(rf"(?<=\w)\s{{1,3}}{_DOT_WORD}\s{{1,3}}(?=\w)", re.I), "."),
+    (re.compile(r"[\[({<]\s{0,3}@\s{0,3}[\])}>]"), "@"),
+    # "acme(dot)se", "acme[.]se", "acme . se": a dot in brackets, spelled out, or with spaces round it
+    (re.compile(rf"\s{{0,3}}[\[({{<]\s{{0,3}}(?:{_DOT_SPELLED}|\.)\s{{0,3}}[\])}}>]\s{{0,3}}", re.I), "."),
+    (re.compile(rf"(?<=\w)\s{{1,3}}(?:{_DOT_SPELLED}|\.)\s{{1,3}}(?=\w)", re.I), "."),
     (re.compile(r"(?<=\w)\s{1,3}(?:slash|snedstreck)\s{1,3}(?=\w)", re.I), "/"),
+    (re.compile(r"[\[({<]\s{0,3}[aа]\s{0,3}[\])}>]", re.I), _bracketed_a),
 )
+
+
+# One letter, a space, one letter: the spacing a person uses to keep an address from being read ("a n n a @ a c m e . s e").
+_SPACED_LETTERS = re.compile(r"(?<=\b\w) (?=\w\b)")
+
+
+def _close_letters(text: str) -> str:
+    """The text with the spaces between single letters closed: "a n n a @ a c m e . s e" reads "anna @ acme . se". Only
+    read when there is something to close it round (an at-sign or a spelled-out one), so ordinary prose with a lone
+    "a" or "I" costs one scan and changes nothing the other readings would not also have seen."""
+    if "@" not in text and not _AT_WORDS.search(text):
+        return text
+    return _SPACED_LETTERS.sub("", text)
 
 
 def _spell_out(text: str) -> str:
@@ -224,6 +337,13 @@ def _spell_out(text: str) -> str:
     for pattern, sign in _SPELLED_OUT:
         text = pattern.sub(sign, text)
     return text
+
+
+def spelled_out(text: str) -> str:
+    """The reading :func:`has_contact` takes with the spelled-out and bracketed signs put back ("anna(a)acme[.]se" reads
+    "anna@acme.se", "ola krøllalfa firma punktum no" reads "ola @ firma.no"), for a screen that keeps its own readings
+    (``extras_types``) and reads this one with :data:`AT`."""
+    return _spell_out(text)
 
 
 # ── the detectors, each over one reading ─────────────────────────────────────
@@ -297,5 +417,7 @@ def has_contact(text: str) -> bool:
     signs put back."""
     if not text:
         return False
-    readings = (base := _fold(text), decoded_ := decoded(base), _spell_out(decoded_))
+    # the decoded reading is folded again: "anna&#xFF20;acme.se" is a full-width at-sign only once it is decoded
+    readings = (base := _fold(text), decoded_ := _fold(decoded(base)), spelled := _spell_out(decoded_),
+                _close_letters(spelled))
     return any(_reaches(reading) for reading in dict.fromkeys(readings))

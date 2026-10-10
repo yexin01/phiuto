@@ -37,7 +37,8 @@ from .config import (
     price_for,
 )
 from .hosting import OPENAI_BASE_URL
-from .models import CostLine
+from .keycheck import _NO_CREDIT
+from .models import CallStat, CostLine
 
 log = logging.getLogger("phiuto.llm")
 
@@ -101,6 +102,101 @@ class OutOfTime(BudgetExceeded):
 class LLMUnavailable(Exception):
     # False: this call failed and the run may go on without it. :class:`LLMFatal` says the run cannot.
     fatal: bool = False
+
+
+class ProviderHealth:
+    """Whether the operator's OpenAI account is answering at all (security plan C1-02, the breaker half). Only the faults that
+    are the ACCOUNT's, never a visitor's or a page's — the key refused (401/403), the project out of quota (429
+    ``insufficient_quota``), the key refused at the MODERATION endpoint — count; content errors, rate limits and timeouts do
+    not, so no hostile page can trip it. After :data:`FAULTS_TO_OPEN` of them in a row with no answer between, a public server
+    admits no new scouts for :data:`COOL_DOWN_S` (then EXACTLY ONE is let through to find out, :meth:`claim_probe`; the rest
+    stay refused until it answers, faults again, ends without asking the provider anything — :meth:`release_probe` — or
+    :data:`PROBE_TIMEOUT_S` passes); any answered request closes it at once. Process-wide, because the key is the operator's,
+    not a run's.
+
+    A moderation refusal TRIPS it on its own and is *sticky*: an answered Responses call proves the key works there, not at
+    the moderation endpoint, so only a successful moderation check clears it. Without that, a key lacking the Moderations
+    permission made every scout's first answered call zero the count and the breaker never opened. The converse holds too:
+    faults of the Responses endpoint are cleared by a Responses answer only, so a scout already running cannot reopen the
+    door with the free moderation answers it keeps getting while the account is out of credit. Faults within
+    :data:`DEBOUNCE_S` of the last are one incident (two concurrent calls of one run answered 401 together)."""
+
+    FAULTS_TO_OPEN = 2
+    COOL_DOWN_S = 300.0
+    PROBE_TIMEOUT_S = 180.0          # a probe that never reached the provider (refused elsewhere) must not hold the door shut
+    DEBOUNCE_S = 1.0
+
+    def __init__(self) -> None:
+        self.resp_faults = 0             # the Responses endpoint's account faults in a row
+        self.last_fault = 0.0
+        self.probe_at: float | None = None
+        self.sticky = False              # opened by the moderation endpoint: only a moderation answer closes it
+
+    @property
+    def faults(self) -> int:
+        """Faults standing, of either cause: a moderation trip counts as enough to open on its own."""
+        return max(self.resp_faults, self.FAULTS_TO_OPEN if self.sticky else 0)
+
+    def fault(self, *, trips: bool = False) -> None:
+        now = time.monotonic()
+        if not trips and self.faults and now - self.last_fault < self.DEBOUNCE_S:
+            return                       # the same incident, seen twice
+        before = self.faults
+        if trips:
+            self.sticky = True
+        else:
+            self.resp_faults += 1
+        if before < self.FAULTS_TO_OPEN <= self.faults:           # said once, when it happens: nothing else tells the operator
+            log.warning("provider breaker OPEN after %d account faults%s: new public scouts are refused for %d s, then one "
+                        "probe", self.faults, " (the moderation endpoint refused the key)" if self.sticky else "",
+                        int(self.COOL_DOWN_S))
+        self.last_fault = now
+        self.probe_at = None             # the probe found out: another cool-down starts
+
+    def ok(self, *, moderation: bool = False) -> None:
+        """An answer clears ITS OWN cause and no other: a Responses answer proves nothing about the moderation endpoint, and
+        a moderation answer — free, and still arriving for a scout already running — nothing about an account out of credit."""
+        was_open = self.faults >= self.FAULTS_TO_OPEN
+        if moderation:
+            self.sticky = False
+        else:
+            self.resp_faults = 0
+        if was_open and self.faults < self.FAULTS_TO_OPEN:
+            log.warning("provider breaker closed: the provider answered; public scouts are admitted again")
+        if self.faults < self.FAULTS_TO_OPEN:
+            self.probe_at = None
+
+    def _probing(self) -> bool:
+        return self.probe_at is not None and time.monotonic() - self.probe_at < self.PROBE_TIMEOUT_S
+
+    def down(self) -> bool:
+        """Would a new scout be refused now? A pure question (the health route asks it too): open once the cool-down
+        has passed, until a probe is in flight."""
+        if self.faults < self.FAULTS_TO_OPEN:
+            return False
+        return time.monotonic() - self.last_fault < self.COOL_DOWN_S or self._probing()
+
+    def claim_probe(self) -> bool:
+        """The admission's last step, synchronous (no await between :meth:`down` and here, so two scouts arriving
+        together cannot both pass): True for a healthy account, and for the ONE scout that finds out after a cool-down."""
+        if self.faults < self.FAULTS_TO_OPEN:
+            return True
+        if self.down():
+            return False
+        self.probe_at = time.monotonic()
+        return True
+
+    def release_probe(self, token: float | None) -> None:
+        """The scout that claimed the probe (``token`` is its ``probe_at``) ended without the provider answering or faulting:
+        the next visitor may be the probe. A no-op for any other scout, and once the probe has been settled."""
+        if token is not None and self.probe_at == token:
+            self.probe_at = None
+
+    def reset(self) -> None:
+        self.resp_faults, self.last_fault, self.probe_at, self.sticky = 0, 0.0, None, False
+
+
+PROVIDER_HEALTH = ProviderHealth()
 
 
 class LLMFatal(LLMUnavailable):
@@ -200,6 +296,9 @@ class Meter:
     # the value refused, which can be a person's name. The share refused by code is a quality figure
     # that needs no human label.
     refusals: dict[str, int] = field(default_factory=dict)
+    # how each seam's attempts at the provider went — count, wall time, outcome (:meth:`note_call`). Apart from ``lines``:
+    # a line is a cost, and an attempt refused before any work is none
+    calls: dict[str, CallStat] = field(default_factory=dict)
     # The worst case of every call in flight, by ticket (ledger Ruling 37; L1 REVISIONS 2 and 7). Held from the moment
     # a call is admitted until its answer REPLACES it with what the call cost — or, when no answer comes (a time-out,
     # a lost connection, a 5xx, a cancel: the provider may have billed it), until it is BOOKED as a cost line at that
@@ -323,6 +422,21 @@ class Meter:
         scope = self.by_scope.setdefault(cost_scope.get(), {})
         scope[seam] = scope.get(seam, 0.0) + eur
 
+    def note_call(self, seam: str, model: str, seconds: float, outcome: str) -> None:
+        """One attempt's wall time and how it ended. Observability only: it prices nothing, holds nothing and never
+        raises, so a bad value costs the figure and not the run."""
+        try:
+            seconds = float(seconds)
+            seconds = seconds if 0.0 <= seconds < float("inf") else 0.0       # nan, a negative, infinity: no time at all
+            stat = self.calls.setdefault(seam, CallStat(seam=seam))
+            stat.model = model or stat.model
+            stat.attempts += 1
+            stat.seconds = round(stat.seconds + seconds, 3)
+            stat.slowest_s = max(stat.slowest_s, round(seconds, 3))
+            stat.outcomes[outcome] = stat.outcomes.get(outcome, 0) + 1
+        except (TypeError, ValueError, OverflowError):
+            log.warning("could not record a call's timing for %s", seam)
+
     def scope_eur(self, scope: str) -> float:
         return round(sum(self.by_scope.get(scope, {}).values()), 4)
 
@@ -369,6 +483,50 @@ class _Worst:
     def eur(self) -> float:
         return Meter.cost_eur(self.model, self.tokens_in, self.tokens_out, self.searches, search_usd=self.search_usd,
                               service_tier=self.service_tier)
+
+
+_REASON = re.compile(r"[a-z_]{1,32}")
+
+
+def answer_outcome(resp: Any, *, structured: bool) -> str:
+    """How an ANSWERED request ended, in one word for the meter's call record: ``incomplete:<reason>`` (cut off at the
+    output ceiling, or by the provider's content filter), ``failed``, ``refused`` (the model declined: a refusal part in
+    its message), ``unparsed`` (a structured request with neither a parsed answer nor a tool call to run), else ``ok``.
+    Reads attributes only, so a response of any shape gets an answer and none raises."""
+    status = getattr(resp, "status", "")
+    if status == "incomplete":
+        reason = str(getattr(getattr(resp, "incomplete_details", None), "reason", "") or "")
+        return f"incomplete:{reason if _REASON.fullmatch(reason) else 'other'}"
+    if status in {"failed", "cancelled"}:
+        return "failed"
+    items = getattr(resp, "output", None) or []
+    for item in items:
+        for part in getattr(item, "content", None) or []:
+            if getattr(part, "type", "") == "refusal":
+                return "refused"
+    if structured and getattr(resp, "output_parsed", None) is None \
+            and not any(getattr(item, "type", "") == "function_call" for item in items):
+        return "unparsed"
+    return "ok"
+
+
+def cost_unreported(resp: Any) -> bool:
+    """An answer that cannot settle its own reservation: it names no usage (the SDK types the field optional), or it ended
+    ``failed`` / ``cancelled`` — the provider may have run some of it and nobody says how much. It is BOOKED at the worst
+    case, as a background job that ends so is (:meth:`OpenAILLM._await_background`): a cost nobody knows is never counted
+    as nothing."""
+    return getattr(resp, "usage", None) is None or getattr(resp, "status", "") in {"failed", "cancelled"}
+
+
+def failure_outcome(exc: BaseException) -> str:
+    """How an attempt that got no answer ended: ``rate_limited`` (429), ``server_error`` (5xx), ``rejected`` (any other
+    refusal before work), ``timeout`` or ``connection``."""
+    from openai import APITimeoutError
+
+    code = getattr(exc, "status_code", None)
+    if isinstance(code, int):
+        return "rate_limited" if code == 429 else "server_error" if code >= 500 else "rejected"
+    return "timeout" if isinstance(exc, APITimeoutError) else "connection"
 
 
 def count_refusal(llm: Any, gate: str) -> None:
@@ -423,6 +581,7 @@ _CONTENT_CODES = frozenset({"invalid_prompt", "content_policy_violation", "conte
 # prompt family, so a new version starts a new family (docs/PIPELINE-STEP-3-4 D9).
 PROMPT_VERSION = 1
 _NEVER_DROPPED = frozenset({"max_output_tokens", "safety_identifier"})      # L1 REVISION 4
+_OPTIONAL_EXTRAS = 8        # the seven extras ``_degrade`` can drop, and the search tool's rename to its preview name
 # What a refusal of the stateless replay itself names (L1 REVISION 3): the parameter that asks for stored state, or,
 # in the message, the store switch or a replayed reasoning item ("Item with id 'rs_…' not found. Items are not
 # persisted when `store` is set to false.").
@@ -440,10 +599,47 @@ def _error_fields(exc: BaseException) -> tuple[str, str, str]:
             str(message or "").lower())
 
 
+def _missing_scope(exc: BaseException) -> bool:
+    """A refusal that says the KEY lacks a permission ("Missing scopes: model.request", "insufficient permissions") — the
+    reading ``keycheck`` gives it. Never a reason to try the next model: every model on the ladder is refused the same way,
+    and it is the account's fault (:class:`ProviderHealth`)."""
+    text = _error_fields(exc)[2] or str(exc).lower()
+    return "missing scope" in text or "insufficient permissions" in text
+
+
+def _out_of_money(exc: BaseException) -> str:
+    """The code of a 429 that is about MONEY, not pace — "" when it is not one. OpenAI's error docs name several:
+    ``credit_balance_exhausted``, ``project_spend_limit_exceeded``, ``organization_spend_limit_exceeded``,
+    ``organization_usage_limit_exceeded`` and the older ``insufficient_quota`` (which may still arrive as the error's TYPE
+    with another code). ``keycheck._NO_CREDIT`` is the table. None of them is retried, and each is the account's fault
+    (:class:`ProviderHealth`), never a page's."""
+    code = _error_fields(exc)[0]
+    if code in _NO_CREDIT:
+        return code
+    body = getattr(exc, "body", None)
+    kind = str((body.get("type") if isinstance(body, dict) else None) or getattr(exc, "type", None) or "").lower()
+    return "insufficient_quota" if kind == "insufficient_quota" else ""
+
+
 def _replayed_state(exc: BaseException) -> bool:
     """A 400 that refuses the stateless replay itself — the one kind that may flip a run to stored state."""
     code, param, message = _error_fields(exc)
-    return code not in _CONTENT_CODES and (param in _STATE_PARAMS or bool(_STATE_WORDS.search(message)))
+    # the message is read for its first words only (security plan llm-flip-01): the provider's own sentence about a
+    # replayed item opens the message, while a message that QUOTES the refused input carries a page's words after it
+    return code not in _CONTENT_CODES and (param in _STATE_PARAMS or bool(_STATE_WORDS.search(message[:160])))
+
+
+def _carried(feature: str, sent: dict[str, Any]) -> bool:
+    """Whether the request ``sent`` carried the optional extra ``feature`` (a name ``OpenAILLM._degrade`` drops) —
+    read from what was SENT, because a call alongside may have dropped it after this request was built."""
+    include = sent.get("include") or []
+    if feature == "include_sources":
+        return "web_search_call.action.sources" in include
+    if feature == "encrypted_reasoning":
+        return "reasoning.encrypted_content" in include
+    if feature in {"filters", "user_location", "return_token_budget"}:
+        return any(feature in tool for tool in sent.get("tools") or [])
+    return feature in sent          # max_tool_calls, prompt_cache_key: top-level parameters
 
 
 def _retry_after(headers: Any) -> float | None:
@@ -570,7 +766,7 @@ class OpenAILLM:
         # the dearest service tier an answer has reported this run: a call whose answer never comes is priced at it
         self._tier_seen = ""
         # a background response, by id: its reservation, until _await_background settles or books it
-        self._pending: dict[str, tuple[int, _Worst, Tier]] = {}
+        self._pending: dict[str, tuple[int, _Worst, Tier, float]] = {}      # …and when the request was sent
         # A visitor's scout ends at its wall clock (L1 item 7): a call is given no more time than the run has left,
         # and one that would start after it is refused (OutOfTime). Started here, a moment before the run's own clock
         # (the engine builds this object just before its Ctx), so it can only run out first. Visitor runs only: a
@@ -604,11 +800,15 @@ class OpenAILLM:
             tool["return_token_budget"] = "unlimited"
         return tool
 
-    def _degrade(self, param: str, message: str, include: list[str]) -> bool:
+    def _degrade(self, param: str, message: str, include: list[str], sent: dict[str, Any]) -> bool:
         """The optional extra the API NAMED in the error's ``param`` was rejected: drop it for the rest of the run.
         True = retry. Named by ``param``, never by a word in the message, which can quote what was sent — a page's
         text, a prospect's name (L1 REVISION 4). Within the one parameter the API named, ``include``, the message
         or the index tells which of the two includes it was.
+
+        An extra already dropped by a call running alongside is retried once more by every call whose request
+        ``sent`` was built before the drop and still carried it; a request built without it that is refused for it
+        all the same ends the call — the next request would be the same one.
 
         Never the output ceiling or the end-user identifier (``llm-08``): without the first, one answer could spend
         without bound and nothing could be reserved for it; without the second, the provider loses the per-visitor
@@ -627,18 +827,22 @@ class OpenAILLM:
                 if any(mark in param for mark in marks):
                     feature = name
                     break
-        if not feature or feature in self._dropped:
+        if not feature:
             return False
+        if feature in self._dropped:
+            return _carried(feature, sent)
         log.warning("OpenAI rejected the optional %s; continuing without it", feature)
         self._dropped.add(feature)
         return True
 
-    def _on_bad_request(self, exc: Any, model: str, search: SearchOptions | None, include: list[str]) -> str:
+    def _on_bad_request(self, exc: Any, model: str, search: SearchOptions | None, include: list[str],
+                        sent: dict[str, Any]) -> str:
         """What a 400 asks of the call: "retry" (without what it named), "next_model", or "raise" — by the error's
         ``code`` and ``param``, never by its message alone (L1 item 5, REVISION 4). A 400 about WHAT was sent — a page
         that tripped the provider's filter, a replayed page too long — is final: nothing is dropped for it, no model
         is skipped. A 400 that names no parameter is final here too; :meth:`search` and :meth:`agent` decide
-        whether it means something to them."""
+        whether it means something to them. ``sent`` is the refused request: a change a call alongside has already
+        made is retried by a request built before it, never by one built after (see :meth:`_degrade`)."""
         code, param, message = _error_fields(exc)
         if code in _CONTENT_CODES:
             return "raise"
@@ -650,13 +854,16 @@ class OpenAILLM:
         # reasoning off for the model
         if param.startswith("reasoning") and "encrypted_content" not in param:
             if model in self._no_reasoning:
-                return "raise"
+                return "retry" if "reasoning" in sent else "raise"
             self._no_reasoning.add(model)
             return "retry"
-        if search is not None and self._search_tool == "web_search" and re.fullmatch(r"tools(\[0\])?(\.type)?", param):
-            self._search_tool = "web_search_preview"       # older accounts only know this name
-            return "retry"
-        return "retry" if self._degrade(param, message, include) else "raise"
+        if search is not None and re.fullmatch(r"tools(\[0\])?(\.type)?", param):
+            if self._search_tool == "web_search":
+                self._search_tool = "web_search_preview"       # older accounts only know this name
+                return "retry"
+            if any(tool.get("type") == "web_search" for tool in sent.get("tools") or []):
+                return "retry"
+        return "retry" if self._degrade(param, message, include, sent) else "raise"
 
     def _worst(self, seam: str, model: str, system: str, input: Any, out_cap: int, kwargs: dict[str, Any],
                search_usd: float | None) -> _Worst:
@@ -691,7 +898,7 @@ class OpenAILLM:
             return None
         wait: float | None = None
         if isinstance(exc, APIStatusError):
-            if _error_fields(exc)[0] == "insufficient_quota":
+            if exc.status_code == 429 and _out_of_money(exc):
                 return None
             after = _retry_after(exc.response.headers)
             if after is not None and after > _RETRY_AFTER_MAX_S:
@@ -735,7 +942,10 @@ class OpenAILLM:
         # (since docs/adr/0013 the operator's) for this one request, until _await_background deletes it.
         store = True if background else self._store
         last_error: Exception | None = None
-        for _attempt in range(10):
+        # every retry that is not the last changes something for good — a model dropped from the ladder, an optional extra
+        # dropped, reasoning switched off for a model, the search tool renamed — so the loop is bounded by how much there is
+        # to change, not by a number that a longer ladder outgrows
+        for _attempt in range(2 * len(self._models[tier]) + _OPTIONAL_EXTRAS + 1):
             model = self._models[tier][0]
             kwargs: dict[str, Any] = {"model": model, "instructions": system, "input": input,
                                       "store": store, **extra}
@@ -792,7 +1002,7 @@ class OpenAILLM:
                     break
             except BadRequestError as exc:
                 last_error = exc
-                action = self._on_bad_request(exc, model, search, include)
+                action = self._on_bad_request(exc, model, search, include, kwargs)
                 if action == "next_model":
                     if not await self._drop_model(tier, model):
                         break
@@ -800,16 +1010,18 @@ class OpenAILLM:
                     raise
             except APIStatusError as exc:
                 last_error = exc
-                if exc.status_code == 403 and "model" in str(exc).lower():
+                if exc.status_code == 403 and "model" in str(exc).lower() and not _missing_scope(exc):
                     if not await self._drop_model(tier, model):   # a valid key whose project lacks this model
                         break
                 elif exc.status_code in {401, 403}:
+                    PROVIDER_HEALTH.fault()
                     raise LLMFatal(f"OpenAI rejected the API key ({exc.status_code}).") from exc
-                elif exc.status_code == 429 and _error_fields(exc)[0] == "insufficient_quota":
+                elif exc.status_code == 429 and (money := _out_of_money(exc)):
                     # money, not pace: no retry restores it and no later call of the run can succeed. Worded as the
                     # SDK words its errors, with the code and never the provider's message, so keycheck reads it as
                     # "no_credit" (Ruling 30: class and status only)
-                    raise LLMFatal(f"{type(exc).__name__}: Error code: 429 - insufficient_quota") from exc
+                    PROVIDER_HEALTH.fault()
+                    raise LLMFatal(f"{type(exc).__name__}: Error code: 429 - {money}") from exc
                 else:
                     raise
         raise LLMFatal(f"no usable {tier} model for seam {seam}: {_failure(last_error)}")
@@ -821,8 +1033,9 @@ class OpenAILLM:
         the slot let twelve queued calls each pass it at €0), waiting there while only the holds of calls in flight
         stand in its way (:meth:`Meter.admit`). Then:
 
-        * an answer REPLACES the reservation with what it cost (:meth:`_record`) — or, for a background request,
-          hands it to :meth:`_await_background`, which settles it however the job ends;
+        * an answer REPLACES the reservation with what it cost (:meth:`_record`) — unless it names no usage or says it
+          failed (:func:`cost_unreported`), when the worst case is booked — or, for a background request, hands it to
+          :meth:`_await_background`, which settles it however the job ends;
         * a refusal before any work — any 4xx — releases it: nothing was billed;
         * a time-out, a lost connection, a 5xx, a cancel, an answer lost to the SDK's own parse: the provider may
           have billed it, so it stays BOOKED at the worst case (REVISION 7: a visitor's delete mid-call must not
@@ -834,6 +1047,7 @@ class OpenAILLM:
             attempt += 1
             async with self._sem:
                 ticket, timeout = await self._admit(worst)
+                started = time.monotonic()
                 try:
                     if schema is not None:
                         resp = await self._client.responses.parse(text_format=schema, timeout=timeout, **kwargs)
@@ -844,19 +1058,31 @@ class OpenAILLM:
                         self._book(ticket, worst)
                     else:
                         self.meter.release(ticket)
+                    self.meter.note_call(seam, worst.model, time.monotonic() - started, failure_outcome(exc))
                     failure: Exception = exc
                 except APIConnectionError as exc:       # a time-out too: sent, perhaps run, never answered
                     self._book(ticket, worst)
+                    self.meter.note_call(seam, worst.model, time.monotonic() - started, failure_outcome(exc))
                     failure = exc
-                except BaseException:
+                except BaseException as exc:
                     self._book(ticket, worst)
+                    if isinstance(exc, ValidationError):    # the SDK's own parse of an answer cut off or not JSON
+                        self.meter.note_call(seam, worst.model, time.monotonic() - started, "unparsed")
+                    elif isinstance(exc, Exception):        # an error of a kind not named above; a cancel is no outcome
+                        self.meter.note_call(seam, worst.model, time.monotonic() - started, "error")
                     raise
                 else:
+                    PROVIDER_HEALTH.ok()                # an answered request: the account works
                     if background:
-                        self._pending[resp.id] = (ticket, worst, tier)
+                        self._pending[resp.id] = (ticket, worst, tier, started)
                     else:
-                        self.meter.release(ticket)
-                        self._record(seam, tier, resp, worst.search_usd)
+                        if cost_unreported(resp):
+                            self._book(ticket, worst)
+                        else:
+                            self.meter.release(ticket)
+                            self._record(seam, tier, resp, worst.search_usd)
+                        self.meter.note_call(seam, getattr(resp, "model", "") or worst.model, time.monotonic() - started,
+                                             answer_outcome(resp, structured=schema is not None))
                     return resp
             delay = self._retry_delay(failure, attempt)
             if delay is None:
@@ -1122,7 +1348,7 @@ class OpenAILLM:
         reservation, handed over by :meth:`_send`, is REPLACED by the usage reported for a job that ran to its own
         end (completed, or incomplete at a limit); any other end books the worst case (REVISIONS 3 and 7): a failed
         or abandoned job was billed for what it did, and nobody reports how much."""
-        ticket, worst, tier = self._pending.pop(resp.id)
+        ticket, worst, tier, started = self._pending.pop(resp.id)
         response_id, settled = resp.id, False
         try:
             deadline = time.monotonic() + (max_wait_s or 600.0)
@@ -1131,9 +1357,11 @@ class OpenAILLM:
                     raise LLMUnavailable(f"seam {seam}: the background search did not finish in {max_wait_s:.0f}s")
                 await asyncio.sleep(self.poll_interval_s)
                 resp = await self._poll(response_id)
-            if resp.status in {"completed", "incomplete"}:
+            if resp.status in {"completed", "incomplete"} and not cost_unreported(resp):
                 self.meter.release(ticket)
                 self._record(seam, tier, resp, worst.search_usd)
+                self.meter.note_call(seam, getattr(resp, "model", "") or worst.model, time.monotonic() - started,
+                                     answer_outcome(resp, structured=False))
                 settled = True
             if resp.status != "completed":
                 raise LLMUnavailable(f"seam {seam}: the background search ended as '{resp.status}'")
@@ -1141,7 +1369,11 @@ class OpenAILLM:
         finally:
             if not settled:
                 self._book(ticket, worst)
-            await self._discard(response_id, running=getattr(resp, "status", "") in _RUNNING)
+                status = getattr(resp, "status", "")
+                ended = ("failed" if status in {"failed", "cancelled"} else
+                         answer_outcome(resp, structured=False) if status in {"completed", "incomplete"} else "abandoned")
+                self.meter.note_call(seam, worst.model, time.monotonic() - started, ended)    # our deadline, a poll, a cancel
+            await self._discard_through_cancels(response_id, running=getattr(resp, "status", "") in _RUNNING)
 
     async def _poll(self, response_id: str) -> Any:
         """``responses.retrieve``, retried as a request is (the client retries nothing itself). Not metered: reading a
@@ -1158,6 +1390,21 @@ class OpenAILLM:
                 if delay is None:
                     raise
                 await asyncio.sleep(delay)
+
+    async def _discard_through_cancels(self, response_id: str, *, running: bool) -> None:
+        """:meth:`_discard` as ONE task awaited through a shield (the idiom of ``Engine._close``): a second cancel — a
+        double click on delete, the supervisor's net — cannot cut the clean-up short and leave the stored prompt in the key
+        owner's project for 30 days (``llm-02``: however a job ends, it is deleted). A cancel that arrived mid-way is raised
+        again once the clean-up is done."""
+        cleaning = asyncio.ensure_future(self._discard(response_id, running=running))
+        interrupted = False
+        while not cleaning.done():
+            try:
+                await asyncio.shield(cleaning)
+            except asyncio.CancelledError:
+                interrupted = True
+        if interrupted:
+            raise asyncio.CancelledError
 
     async def _discard(self, response_id: str, *, running: bool) -> None:
         """Cancel (when still ``running``) and delete one stored response. Best effort and bounded: the run has what

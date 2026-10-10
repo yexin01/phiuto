@@ -57,8 +57,8 @@ class JobAds:
         self.api = api
 
     async def _search(self, params: dict[str, str | int]) -> list[JobAd]:
-        data = await self.api.get_json(_SEARCH, params, headers={"accept": "application/json", "X-Fields": _FIELDS})
-        with expected_shape("JobTech JobSearch"):
+        with expected_shape("JobTech JobSearch"):       # the request too: a body nested past the parser raises RecursionError
+            data = await self.api.get_json(_SEARCH, params, headers={"accept": "application/json", "X-Fields": _FIELDS})
             ads: list[JobAd] = []
             for hit in data.get("hits") or []:
                 if hit.get("removed"):

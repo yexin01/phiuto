@@ -39,7 +39,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from . import contact
 from .htmltext import find_orgnr, valid_orgnr
@@ -389,6 +389,150 @@ def _a_name(first: str, second: str, allow: frozenset[str]) -> bool:
     return _given(first) and _surname_like(second) and not (_in(first, allow) and _in(second, allow))
 
 
+_INITIAL_DOT = re.compile(r"\.[ \t]{0,2}")
+# Words before an initial that say a person follows: a contact verb ("Kontakta", "Ring", "Skriv till"), a sign-off ("Mvh",
+# "Hälsningar"), and the role cues (:func:`_is_cue`: "Grundaren", "VD"). After one, an initial and a surname are a person's
+# even beside a legal form or a second initial ("Ring H. Svensson AS", "Grundaren L. M. Ericsson").
+_PERSON_BEFORE = _words("kontakta kontakt kontaktperson ring ringa call contact ask fraga mejla maila skriv write email "
+                        "mvh halsningar hilsen regards attn")
+# Words that open a registered name before its founder's initials ("Telefonaktiebolaget L. M. Ericsson", "Bröderna A. B.
+# Svensson"), besides a legal form ("Oy G. W. Sohlberg").
+_FIRM_OPENERS = _words("bröderna brødrene gebrüder firma")
+
+
+def _a_firm_word(folded: str) -> bool:
+    return folded in _LEGAL_FORMS or folded in _FIRM_OPENERS or folded.endswith(("aktiebolag", "aktiebolaget"))
+
+
+def _with_an_initial(text: str, toks: list[re.Match[str]], folded: list[str], allow: frozenset[str]) -> bool:
+    """Rule (e), "Anna S." and "A. Svensson": a given name then ONE capital letter and a full stop (a surname shortened),
+    or one capital letter and a full stop then a word that ends like a Nordic family name (security plan name-01). Both
+    need the full stop and, for the second, the surname ending, so a list marker ("A. Berg" aside), a heading ("Plan A.
+    Intro") or an enumeration does not read as a person. Never when the caller vouches for both words, nor when the
+    initial is part of a company's registered name (:func:`_initials_of_a_firm`)."""
+    def initial(m: re.Match[str]) -> bool:
+        return len(m.group(0)) == 1 and m.group(0).isupper()
+
+    for k in range(len(toks) - 1):
+        a, b = toks[k], toks[k + 1]
+        gap = text[a.end():b.start()]
+        if initial(a) and _INITIAL_DOT.fullmatch(gap):
+            if (len(b.group(0)) >= 3 and _capitalised(b.group(0), folded[k + 1]) and folded[k + 1].endswith(_SURNAME_ENDINGS)
+                    and not _in(folded[k + 1], allow) and not _initials_of_a_firm(text, toks, folded, k)):
+                return True
+        elif (len(b.group(0)) == 1 and b.group(0).isupper() and _capitalised(a.group(0), folded[k])
+              and _SPACE.fullmatch(gap) and text[b.end():b.end() + 1] == "." and _given(folded[k])
+              and not _in(folded[k], allow)):
+            return True
+    return False
+
+
+def _initials_of_a_firm(text: str, toks: list[re.Match[str]], folded: list[str], k: int) -> bool:
+    """Is the initial ``toks[k]``, with the surname after it, part of a company's registered name? It is when a legal form
+    stands within the two words after the surname ("A. Ahlström Oy", "G. Nilsson Bygg AB": a form and up to two words
+    before it name a company, as :func:`_segments` reads one — not "SE", which is Sweden as often), or when it is a
+    second initial after a word that opens a firm's name ("Telefonaktiebolaget L. M. Ericsson"). Initials on their own
+    ("C. J. Andersson") are a person's, and neither holds after a word that says a person follows
+    (:data:`_PERSON_BEFORE`, a role cue, one function word between allowed: "Skriv till O. Hansen Oy") — review
+    2026-10-07: "Kontakta P. G. Svensson" and "Ring H. Svensson AS" were let through."""
+    first = k
+    while (first and len(toks[first - 1].group(0)) == 1 and toks[first - 1].group(0).isupper()
+           and _INITIAL_DOT.fullmatch(text[toks[first - 1].end():toks[first].start()])):
+        first -= 1
+    before = first - 1
+    if before >= 0 and not (folded[before] in _PERSON_BEFORE or _is_cue(folded[before])) and folded[before] in _STOP:
+        before -= 1                                          # "Skriv till O. Hansen Oy": the cue one word further back
+    if before >= 0 and (folded[before] in _PERSON_BEFORE or _is_cue(folded[before])):
+        return False
+
+    def side(j: int) -> bool:
+        return j < len(toks) and _SPACE.fullmatch(text[toks[j - 1].end():toks[j].start()]) is not None
+
+    def form(j: int) -> bool:
+        return _form_width(toks[j].group(0), folded[j]) == 1 and folded[j] != "se"
+
+    s = k + 1                                                # the surname
+    if side(s + 1) and (form(s + 1) or (_capitalised(toks[s + 1].group(0), folded[s + 1]) and side(s + 2) and form(s + 2))):
+        return True
+    return first < k and first > 0 and _a_firm_word(folded[first - 1]) and side(first)
+
+
+_COMMA_ONLY = re.compile(r"\s{0,2},\s{0,2}")
+# What a Nordic family name ends in. Rule (d) reads the directory form only after a word that ends like one: a product or
+# a place before a comma ("Fly, Claude via Bedrock"; "Galley, Mark") is not a surname, and a differential run over 47,000
+# comma-lines of this repository's own prose found exactly those false positives when any capitalised word was accepted.
+#
+# KNOWN, KEPT: a list of Swedish municipalities in which one ends like a family name and the next is a given name too —
+# "Hallsberg, Nora", "Lund, Mark" — reads as the directory form and is withheld. That is the safe side, and telling
+# them apart takes a list of every Nordic municipality. A place before such a pair is not an exemption either: it would
+# be a way to carry "Lund, Mark" (a person) past this net behind one place name.
+_SURNAME_ENDINGS = ("son", "sen", "berg", "gren", "strom", "lund", "qvist", "kvist", "dahl", "blom", "lind", "nen",
+                    "ius", "hammar", "stedt")
+
+
+def _surname_comma_given(text: str, toks: list[re.Match[str]], folded: list[str], allow: frozenset[str]) -> bool:
+    """Rule (d), "Svensson, Anna": a capitalised word that could be a surname, a comma, and a given name — the directory
+    form (security plan name-01). Read only across a comma and one capitalised given name, and never when the caller
+    vouches for both words, so a list of places or products ("Paris, Louis Vuitton" aside) is not a person. Nor when the
+    given name opens a company's name (:func:`_opens_a_company_name`): a customer wall "Atlas Copco, Ericsson, Oscar
+    Properties" lost its whole text (review 2026-10-06). Only what follows the given name decides that, never what comes
+    before the pair (above)."""
+    for k in range(len(toks) - 1):
+        a, b = toks[k], toks[k + 1]
+        if (_COMMA_ONLY.fullmatch(text[a.end():b.start()]) and _capitalised(a.group(0), folded[k])
+                and _capitalised(b.group(0), folded[k + 1]) and folded[k].endswith(_SURNAME_ENDINGS)
+                and _a_name(folded[k + 1], folded[k], allow) and not _opens_a_company_name(text, toks, folded, k + 1)):
+            return True
+    return False
+
+
+# The business words that name a part of a firm or a person's work in it — a department, a function, a job — and not a
+# firm: after a given name they are a directory's entry ("Lindqvist, Maria Inköp", "Hansen, Ole Service", "Berg, Lisa
+# Ekonomi"), not a company's name the way "Oscar Properties" or "Linus Health" is one (review 2026-10-07).
+_DEPARTMENTS = _words(
+    "account accounts accounting advisory affairs analytics assistant associate audit branding business buyer buyers "
+    "campaign care career careers client clients coach communications compliance consultant consultants content "
+    "control customer customers cyber data delivery department deputy design designer developer development digital "
+    "distribution division ecommerce economics education engineer engineering environment environmental events expert "
+    "experts export facility finance fleet governance growth hiring human import infrastructure innovation insights "
+    "integration intelligence interim investor investors leader leaders leadership learning legal logistics maintenance "
+    "management manufacturing media member members office offices operations order orders payments people performance "
+    "planning press procurement product production products professional professionals program programme project "
+    "projects purchasing quality recruitment relations reporting research resources retail revenue review risk safety "
+    "security service services sourcing specialist staff strategy success supply support talent tax team teams "
+    "training transformation transport travel unit user users",
+    "affärsutveckling ekonomi finans försäljning förvaltning hållbarhet inköp kund kunder kvalitet lager logistik marknad "
+    "marknadsföring personal produktion redovisning revision tillverkning utveckling",
+    "vertrieb")
+_AMPERSAND = re.compile(r"\s{0,2}&\s{0,2}")
+
+
+def _opens_a_company_name(text: str, toks: list[re.Match[str]], folded: list[str], i: int) -> bool:
+    """Is the given name ``toks[i]`` the first word of a company's name? It is when a legal form stands within two words
+    after it ("Victor Hasselblad AB", "Anna Bygg AB": a form and up to two words before it name a company, as
+    :func:`_segments` reads one — not "SE"), when "&" and a word that is no given name follow it ("Martin & Servera":
+    a firm's two names, as no directory entry is written), or when business words follow it side by side and then nothing
+    else capitalised ("Oscar Properties och Scania"). A department or a job after it (:data:`_DEPARTMENTS`), a role
+    ("Maria Group CFO") or a surname is a person's."""
+    def side(j: int) -> bool:
+        return j < len(toks) and _SPACE.fullmatch(text[toks[j - 1].end():toks[j].start()]) is not None
+
+    def form(j: int) -> bool:
+        return _form_width(toks[j].group(0), folded[j]) == 1 and folded[j] != "se"
+
+    if side(i + 1) and (form(i + 1) or (_capitalised(toks[i + 1].group(0), folded[i + 1]) and side(i + 2) and form(i + 2))):
+        return True
+    if (i + 1 < len(toks) and _AMPERSAND.fullmatch(text[toks[i].end():toks[i + 1].start()])
+            and _capitalised(toks[i + 1].group(0), folded[i + 1]) and not _given(folded[i + 1])):
+        return True
+    j = i + 1
+    while side(j) and _capitalised(toks[j].group(0), folded[j]):
+        if folded[j] in _DEPARTMENTS or (folded[j] not in _VOCABULARY and folded[j] not in _LEGAL_FORMS):
+            return False
+        j += 1
+    return j > i + 1
+
+
 def _is_cue(folded: str) -> bool:
     return folded in _CUES or folded.endswith(_CUE_ENDINGS) or (_parts(folded) or [""])[-1] in _CUES
 
@@ -551,6 +695,8 @@ def _names_in(read: str, allow: frozenset[str], known: set[str] | frozenset[str]
         pieces = [piece for run in _runs(line, toks, folded) for piece in _segments(run, folded)]
         if _given_beside_a_surname(pieces, folded, allow) or (not spread and _beside_a_role(line, toks, folded, pieces, allow)):
             return True
+        if not spread and (_surname_comma_given(line, toks, folded, allow) or _with_an_initial(line, toks, folded, allow)):
+            return True
     return False
 
 
@@ -592,9 +738,20 @@ def safe_url(url: str, known: set[str] | frozenset[str] = frozenset(), allow: fr
         return url
     try:
         parts = urlsplit(url)
-    except ValueError:
-        return url
-    if contact.personal_profile(parts.hostname or "", parts.path):
+        if parts.username is not None or parts.password is not None:
+            # credentials in an address ("https://user:pw@acme.se/") are a login, and read as a person's: only the host
+            # and port stay (security plan name-02)
+            host = parts.hostname or ""
+            try:
+                port = parts.port
+            except ValueError:                    # "acme.se:99999": the port is junk, the login still goes
+                port = None
+            netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+            parts = urlsplit(urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)))
+            url = parts.geturl()
+    except ValueError:                  # an address ``urlsplit`` cannot read is not read for names: withheld whole
+        return ""
+    if contact.personal_profile(parts.hostname or "", _unquoted(parts.path)):     # "/%69n/…" is "/in/…" to a browser
         # somebody's own page on a social platform (``linkedin.com/in/…``): only the host stays. A company's page there
         # (``/company/…``) is left to the caller's rules, as before
         return f"{parts.scheme}://{parts.netloc}/" if parts.scheme and parts.netloc else ""

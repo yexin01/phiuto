@@ -12,9 +12,20 @@ import asyncio
 import os
 import subprocess
 
+import pytest
+
 from phiuto.config import Settings
 from phiuto.scraping import _BROWSER_ENV, Scraper
 from tests.test_scraping_live import SPA, Site, _gateway
+
+
+@pytest.fixture(autouse=True)
+def _keep_the_browser_open_for_inspection(monkeypatch):
+    """A render now ends its browser (one per render). These tests read the browser's process while it is open, so the
+    end-of-render discard is held back; ``aclose`` still closes it. They test how it is launched, not how long it lives."""
+    async def keep(self, attr, session):
+        return None
+    monkeypatch.setattr(Scraper, "_discard", keep)
 
 # assembled at runtime, never written as a literal: a quoted secret-shaped string trips the repo's secret scanner
 CANARY = "canary-" + "s" * 32
@@ -117,3 +128,39 @@ def test_no_chromium_process_holds_the_operators_secrets(tmp_path, monkeypatch):
     leaked = [pid for pid, env in environments.items() if CANARY in env]
     assert not leaked, f"processes {leaked} hold the secret in their environment"
     assert any("PATH=" in env for env in environments.values()), "the environment could not be read"
+
+
+def _chromium_command_lines() -> list[str]:
+    table = _process_table()
+    return [table[pid][1] for pid in _descendants(os.getpid(), table)
+            if "chrom" in table[pid][1].lower() and "node" not in table[pid][1].split(None, 1)[0].lower()]
+
+
+def _render_and_read_command_lines(tmp_path, **settings) -> list[str]:
+    site = Site({"/spa": (200, SPA), "/robots.txt": (200, "User-agent: *\nAllow: /\n"),
+                 "/a.js": (200, ""), "/b.js": (200, ""), "/c.js": (200, "")})
+
+    async def go() -> list[str]:
+        gw = _gateway(tmp_path, **settings)
+        try:
+            result = await gw.fetch(site.base + "/spa", use_cache=False)
+            assert result.ok and result.tier == "render"
+            return _chromium_command_lines()
+        finally:
+            await gw.aclose()
+    try:
+        return asyncio.run(go())
+    finally:
+        site.close()
+
+
+def test_the_chromium_the_scraper_launches_is_sandboxed_when_the_server_says_so_and_not_otherwise(tmp_path):
+    """egress-07: ``sandbox-probe.py`` proves the HOST can sandbox; this proves the browser the Scraper actually builds does.
+    Read from the real processes' command lines on the path production takes (gateway -> Scraper -> Scrapling -> Playwright
+    -> Chromium). The unsandboxed run is the control: without it a command line that could not show the flag would pass."""
+    off = _render_and_read_command_lines(tmp_path / "off")
+    assert off, "no Chromium process was found — the check would prove nothing"
+    assert any("--no-sandbox" in line for line in off), "the control: Playwright's default must be visible as --no-sandbox"
+    on = _render_and_read_command_lines(tmp_path / "on", extra={"chromium_sandbox": "1"})
+    assert on, "no Chromium process was found with the sandbox on"
+    assert not any("--no-sandbox" in line for line in on), [line[:200] for line in on if "--no-sandbox" in line]

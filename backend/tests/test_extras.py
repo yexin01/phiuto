@@ -282,6 +282,15 @@ def dumped(*objs: Any) -> str:
     return json.dumps([plain(o) for o in objs], ensure_ascii=False, default=str, sort_keys=True)
 
 
+_ISO_CLOCK = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+00:00")
+
+
+def _clockless(blob: str) -> str:
+    """``dumped`` text without its timestamps, which ``volatile_free`` cannot reach inside a repr: two snapshots taken a
+    moment apart straddle a second, and what they must agree on is everything but the clock."""
+    return _ISO_CLOCK.sub("<time>", blob)
+
+
 def string_leaves(value: Any):
     if isinstance(value, str):
         yield value
@@ -1636,6 +1645,7 @@ def test_moderation_run_exists_only_for_a_public_scout_with_the_flag_on_online_a
                           llm=client)
     run = extras.moderation_run(ctx)
     assert isinstance(run, moderation.ModerationRun)
+    assert run._fail_closed is True                  # security plan D11: a public scout withholds what was not checked
     budget = getattr(run, "_budget", None)
     if budget is not None:                                                   # the flags' caps, on the run's own budget
         assert (budget.requests, budget.chars) == (3, 999)
@@ -2433,8 +2443,8 @@ def test_the_ordinary_fixtures_still_produce_the_same_facts_signals_and_rows_thr
         w, after = snapshot(visitor)
         assert after.failed == before[visitor].failed == [] and set(after.facts) == set(FACT_KEYS)
         assert volatile_free(after.facts) == volatile_free(before[visitor].facts), visitor
-        assert dumped(after.signals, after.sources, after.competitor_views) == dumped(
-            before[visitor].signals, before[visitor].sources, before[visitor].competitor_views), visitor
+        assert _clockless(dumped(after.signals, after.sources, after.competitor_views)) == _clockless(dumped(
+            before[visitor].signals, before[visitor].sources, before[visitor].competitor_views)), visitor
     allow, known = _allow_known(w)
     for text in string_leaves(after.as_dict()):                        # every string, key and value, the shared screen keeps whole
         if text:

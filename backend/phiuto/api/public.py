@@ -19,7 +19,8 @@ from .. import publicview
 from ..publicplane import ScoutBusy, ScoutGone
 from ..tenancy import RunRefused
 from . import deps, streams, views
-from .bodies import PublicStartBody, market_or_400, public_brief_or_400, public_brief_readback, website_or_400
+from .bodies import (PublicStartBody, market_or_400, public_brief_or_400, public_brief_readback, refuse_unstorable,
+                     website_or_400)
 from .errors import from_refusal
 from .exports import FORMATS, run_export
 from .registry import Routes
@@ -37,6 +38,8 @@ def install(app: FastAPI) -> None:
 @public_routes.post("/api/public/brief")
 async def read_brief(request: Request, body: PublicStartBody) -> JSONResponse:
     """Validate a brief without charging or creating a run, then return a public-safe read-back."""
+    if refused := refuse_unstorable(body.model_dump(), "body"):
+        return refused
     website_or_400(body.website, public=True)
     market = market_or_400(body.market)
     return JSONResponse(public_brief_readback(body, market), headers={"Cache-Control": "no-store"})
@@ -47,7 +50,11 @@ async def start_scout(request: Request, body: PublicStartBody) -> JSONResponse:
     """A scout of the website, where the visitor said to look (C1: canonical place names only), and nothing else the
     body says (Ruling 12). The address, then the market, are checked BEFORE a start is charged, the hour's and the
     day's starts are charged together, and a refusal — or a failure of ours — hands both back: nothing was started,
-    so it costs the visitor nothing (Ruling 17 REVISED). 201 ``{id, delete_token}``, once."""
+    so it costs the visitor nothing (Ruling 17 REVISED). 201 ``{id, delete_token}``, once. Text SQLite cannot bind (a lone
+    surrogate, ``"\\ud800"`` in JSON) is a 422 at the door: past it, the store raised after the start was charged, the
+    refund handed the tokens back, and one address could make the server log a traceback 300 times a minute."""
+    if refused := refuse_unstorable(body.model_dump(), "body"):
+        return refused
     website = website_or_400(body.website, public=True)
     market = market_or_400(body.market)
     brief, personas, signals = public_brief_or_400(body)

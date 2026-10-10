@@ -31,16 +31,26 @@ import json
 import logging
 import os
 import re
+import secrets
+import shutil
+import signal
 import sqlite3
+import stat
 import sys
 import tempfile
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Sequence
 
 from .config import Settings, get_settings
 from .hosting import Hosting, HostingConfigError, load_hosting
 from .models import RunOptions
+
+try:
+    import fcntl
+except ImportError:          # not POSIX: old dated backups are then pruned without the lock (see _prune_backups)
+    fcntl = None             # type: ignore[assignment]
 
 
 def _hosting_or_exit() -> Hosting | None:
@@ -49,6 +59,22 @@ def _hosting_or_exit() -> Hosting | None:
         return load_hosting()
     except HostingConfigError as exc:
         print(f"\n{exc}\n", file=sys.stderr)
+        return None
+
+
+def _settings_or_exit() -> Settings | None:
+    """``None`` after printing why. ``get_settings`` creates the data directory, and one it cannot create (a path under a
+    regular file) or a ``~name/`` for a user this machine does not have (``Path.expanduser`` raises RuntimeError) was a
+    traceback out of every command but the doctor."""
+    try:
+        return get_settings()
+    except (OSError, RuntimeError, ValueError) as exc:
+        from .config import load_env       # read as get_settings read it, backend/.env included
+
+        where = load_env().get("PHIUTO_DATA_DIR") or str(Settings().data_dir)
+        print(f"\nThe data directory {where} cannot be used ({type(exc).__name__}): the server and every command keep "
+              "their data there. Point PHIUTO_DATA_DIR at a directory this user can create; a ~name/ prefix must name "
+              "a user on this machine.\n", file=sys.stderr)
         return None
 
 
@@ -101,7 +127,9 @@ def _serve(args: argparse.Namespace) -> int:
         return 2
     import uvicorn
 
-    settings = get_settings()
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
     host, port = args.host or settings.host, args.port or settings.port
     _one_process()
     if hosting.internet_facing:
@@ -147,7 +175,9 @@ async def _run_once(website: str, options: RunOptions) -> int:
     from .models import RunResult
     from .store import Store
 
-    settings = get_settings()
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
     if not settings.has_key:
         print("OPENAI_API_KEY is not set (backend/.env). Or use PHIUTO_OFFLINE=1.", file=sys.stderr)
         return 2
@@ -468,29 +498,293 @@ def _admin_sweep(args: argparse.Namespace, settings: Settings, hosting: Hosting,
     _left_out(failures, "swept")
 
 
+_BACKUP_STAMP = re.compile(r"^\d{8}T\d{6}Z$")
+_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+# What a run killed mid-way leaves (kill -9, the OOM killer, a timeout's or systemd's SIGTERM: Python runs no `finally`
+# for any of them): its dated work directory and, beside a target, a copy under its .partial name — often COMPLETE and
+# owner-only, named like nothing the prune or a restore reads, so nothing removed it and the people erased since stayed in
+# it with no time limit (review 2026-10-07). One is taken for left over once it is a day old: a run copying now is younger.
+_PARTIAL_DIR = re.compile(r"^(\d{8}T\d{6}Z)\.[0-9a-f]{8}\.partial$")
+_PARTIAL_COPY = re.compile(r"^(?:control|phiuto)\.sqlite3\.[0-9a-f]{8}\.partial$")
+_ABANDONED_AFTER_S = 86400
+# Held (an exclusive flock) by the one run that prunes a backup directory: two prunes of one directory each removed what
+# the other was removing, and two of three overlapping runs exited 1 after their backups were written (review
+# 2026-10-06). The file stays: it is not named like a stamp, so no prune takes it.
+_PRUNE_LOCK = ".phiuto-backup.lock"
+_MAX_KEEP_DAYS = 36500
+
+
+def _positive_days(raw: str) -> int:
+    """--keep-days: at least one, at most a century. 0 or a negative number would delete every dated backup but the one
+    being written; past a century is no retention anyone promises, and a 310-digit number could not be made into a
+    cutoff date at all (an OverflowError, after the copy was written)."""
+    try:
+        days = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a whole number of days") from None
+    if days < 1:
+        raise argparse.ArgumentTypeError("--keep-days must be at least 1")
+    if days > _MAX_KEEP_DAYS:
+        raise argparse.ArgumentTypeError(f"--keep-days must be at most {_MAX_KEEP_DAYS} (a hundred years)")
+    return days
+
+
+def _prune_backups(root: Path, keep_days: int) -> tuple[int, list[str], int] | None:
+    """Delete the dated backup directories under ``root`` older than ``keep_days`` days, and the work directories of runs
+    stopped mid-way (``<stamp>.<8 hex>.partial``) whose stamp is more than a day old; anything not named like either is
+    left alone. Returns how many dated backups went, the directories that would not go, each with its error (one that will
+    not go does not keep the others), and how many leftover work directories went — or ``None`` when another run holds
+    :data:`_PRUNE_LOCK`: it is pruning ``root`` now. A directory already gone when it is reached counts as none of them."""
+    if not root.is_dir():
+        return 0, [], 0
+    lock = os.open(root / _PRUNE_LOCK, os.O_CREAT | os.O_RDWR, 0o600) if fcntl is not None else None
+    try:
+        if lock is not None:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return None
+            except OSError:               # a share with no lock daemon (ENOLCK, EOPNOTSUPP): prune unlocked, as off POSIX
+                logging.getLogger(__name__).warning("backup root %s does not support locks: pruning without one", root)
+        now = datetime.now(timezone.utc).timestamp()
+        cutoff, abandoned = now - keep_days * 86400, now - _ABANDONED_AFTER_S
+        removed, stuck, left_over = 0, [], 0
+        for child in sorted(root.iterdir()):
+            if not child.is_dir() or child.is_symlink():
+                continue
+            partial = _PARTIAL_DIR.match(child.name)
+            if not (partial or _BACKUP_STAMP.match(child.name)):
+                continue
+            try:
+                made = datetime.strptime(partial.group(1) if partial else child.name,
+                                         _STAMP_FORMAT).replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:                    # shaped like a stamp, not a date (20261399T000000Z): not ours to judge
+                continue
+            if made >= (abandoned if partial else cutoff):
+                continue                          # a younger work directory may be a run that is copying now
+            try:
+                shutil.rmtree(child)
+            except FileNotFoundError:             # removed meanwhile, by hand or by a run from before the lock
+                continue
+            except OSError as exc:
+                stuck.append(f"{child.name} ({type(exc).__name__})")
+                continue
+            if partial:
+                left_over += 1
+            else:
+                removed += 1
+        return removed, stuck, left_over
+    finally:
+        if lock is not None:
+            os.close(lock)                         # and the lock with it
+
+
+def _within(path: Path, directory: Path) -> bool:
+    """Whether ``path`` is ``directory`` or lies under it: by name once both are resolved, and as the same directory on
+    disk for every part of ``path`` that exists — on a case-insensitive disk ``VAR`` is ``var``, and a bind mount is the
+    same directory under another name."""
+    home, target = directory.expanduser().resolve(), path.expanduser().resolve()
+    if target == home or home in target.parents:
+        return True
+    try:
+        return any(os.path.samefile(part, home) for part in (target, *target.parents) if part.exists())
+    except OSError:
+        return False
+
+
+def _checked_copy(backup: Callable[[Path], Path], target: Path) -> Path:
+    """One database copied to ``target`` by ``backup`` — a Store's or the control plane's, which writes a copy at the path
+    it is given and runs SQLite's integrity check on it — through ``<name>.<random>.partial`` beside ``target``, renamed
+    onto it only once that check passed. A copy that failed half-way (a full disk) stayed at ``target``: an empty file,
+    which the integrity check calls "ok" (review 2026-10-06). Now whatever fails, the partial goes, and a good copy
+    already at ``target`` stays until a checked one replaces it. The random part keeps two runs into one directory off
+    each other's file."""
+    partial = target.with_name(f"{target.name}.{secrets.token_hex(4)}.partial")
+    try:
+        backup(partial)
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def _sweep_partial_copies(dest: Path) -> tuple[int, list[str]]:
+    """Remove the ``<name>.<8 hex>.partial`` copies that runs killed mid-way left beside the targets in ``dest`` — its top
+    and each ``ws/<id>/``, where :func:`_admin_backup` writes — once last written more than a day ago: a younger one may be
+    a run copying now. Only regular files: a symlink, or anything named otherwise, is never touched. Returns how many went
+    and the ones that would not go, each with its error."""
+    def listed(folder: Path) -> list[Path]:
+        try:
+            return sorted(folder.iterdir())
+        except OSError:            # not there yet (a first run), or unreadable: the copy into it says so for itself
+            return []
+
+    cutoff = datetime.now(timezone.utc).timestamp() - _ABANDONED_AFTER_S
+    ws = dest / "ws"
+    folders = [dest, *(folder for folder in ([] if ws.is_symlink() else listed(ws))
+                       if folder.is_dir() and not folder.is_symlink())]
+    removed, stuck = 0, []
+    for folder in folders:
+        for entry in listed(folder):
+            if not _PARTIAL_COPY.match(entry.name):
+                continue
+            try:
+                info = entry.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_mtime >= cutoff:
+                    continue
+                entry.unlink()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                stuck.append(f"{entry.relative_to(dest)} ({type(exc).__name__})")
+                continue
+            removed += 1
+    return removed, stuck
+
+
+def _put_in_place(work: Path, root: Path, moment: datetime) -> Path:
+    """A finished run's directory renamed to its dated name. Two runs started in the same second want the same name: the
+    later one takes the next free second (the name only dates the backup for the prune)."""
+    for second in range(60):
+        final = root / (moment + timedelta(seconds=second)).strftime(_STAMP_FORMAT)
+        if final.exists() or final.is_symlink():
+            continue
+        try:
+            work.rename(final)
+        except OSError:
+            if final.exists() or final.is_symlink():
+                continue                           # taken in between
+            raise
+        return final
+    raise FileExistsError(f"every dated name for the minute after {moment:%H:%M:%S} is taken in {root}")
+
+
 def _admin_backup(args: argparse.Namespace, settings: Settings, hosting: Hosting, control, workspaces) -> None:
-    dest = Path(args.dir).expanduser()
-    dest.mkdir(mode=0o700, parents=True, exist_ok=True)
+    """The backup, with SIGTERM turned into an exit: Python has no handler of its own, so a `timeout`, systemd or an
+    orchestrator's stop killed the process where it stood, mid-copy, and the cleanup below never ran. SystemExit lets it."""
+    def _terminated(signum, frame):
+        raise SystemExit(128 + signum)
+    try:
+        previous = signal.signal(signal.SIGTERM, _terminated)
+    except ValueError:                  # not the main thread (a test, an embedding): nothing to install
+        previous = None
+    try:
+        _backup_copies(args, settings, hosting, control, workspaces)
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def _backup_copies(args: argparse.Namespace, settings: Settings, hosting: Hosting, control, workspaces) -> None:
+    try:
+        dest = Path(args.dir).expanduser()
+    except RuntimeError:       # ~name/ for a user this machine does not have: it was "The command failed: RuntimeError"
+        raise _AdminFailed(f"{args.dir} starts with ~ and a user name this machine does not have. Give the directory's "
+                           "full path. Nothing was written.") from None
+    # Refused in every mode. On an internet-facing server a backup in the volume it protects is lost with the volume, and
+    # outlives the 30-day promise there (security plan data-05); in local mode the data dir holds the live database itself,
+    # and `backup <data dir>` copied it onto itself and reported a backup (review 2026-10-06).
+    if _within(dest, settings.data_dir):
+        why = ("is lost with the volume it protects and keeps erased scouts past their retention" if hosting.internet_facing
+               else "is lost with the directory it protects, and in the data directory itself it is the live database")
+        raise _AdminFailed(f"{dest} is inside the data directory {settings.data_dir}: a backup there {why}. Back up to "
+                           "another volume or host. Nothing was written.")
+    keep_days = getattr(args, "keep_days", None)
+    # before anything is copied: what runs killed mid-way left beside these targets (their work directories, in the dated
+    # mode, go under the prune lock: _prune_backups)
+    given = dest
+    swept, unswept = _sweep_partial_copies(given)
+    if swept:
+        _say(f"Removed {swept} unfinished copy(ies) that backup runs stopped more than a day ago left in {given}.")
+    root = work = moment = None
+    if keep_days is not None:
+        # dated subdirectories, and whatever is older than --keep-days is removed: a backup holds scouts the visitor
+        # deleted or the sweep removed, so its life is bound to the retention it would otherwise outlive. The copies go
+        # into a directory of this run's own, which no prune and no restore takes for a backup (it is not named like a
+        # stamp), and it gets its dated name only once every copy in it passed its check: a run that fails half-way leaves
+        # nothing, where it left an empty "newest backup" (review 2026-10-06)
+        root, moment = dest, datetime.now(timezone.utc)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)     # a root made here is owner-only, as without --keep-days
+        work = dest = root / f"{moment.strftime(_STAMP_FORMAT)}.{secrets.token_hex(4)}.partial"
+        dest.mkdir(mode=0o700)
+    else:
+        dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     written: list[Path] = []
     failures: list[tuple[str, str]] = []
-    if control is not None:
-        written.append(control.backup(dest / "control.sqlite3"))
-    for ws_id, store in workspaces.each_store(failures):
-        target = dest / "phiuto.sqlite3" if ws_id == "local" else dest / "ws" / ws_id / "phiuto.sqlite3"
-        try:
-            written.append(store.backup(target))
-        except Exception as exc:  # noqa: BLE001 — the other workspaces are still backed up, and this one is named
-            failures.append((ws_id, type(exc).__name__))
+    try:
+        if control is not None:
+            written.append(_checked_copy(control.backup, dest / "control.sqlite3"))
+        # anonymous scouts' workspaces are not backed up (decision 2026-10-07, FOUNDER-ACTIONS A7): disposable, kept 30
+        # days, and a copy would hold what a visitor deleted — or retention removed — long after the promise ended
+        skipped = control.public_workspace_ids() if control is not None else frozenset()
+        for ws_id, store in workspaces.each_store(failures, skip=skipped):
+            target = dest / "phiuto.sqlite3" if ws_id == "local" else dest / "ws" / ws_id / "phiuto.sqlite3"
+            try:
+                written.append(_checked_copy(store.backup, target))
+            except Exception as exc:  # noqa: BLE001 — the other workspaces are still backed up, and this one is named
+                failures.append((ws_id, type(exc).__name__))
+        if work is not None and written:
+            final = _put_in_place(work, root, moment)
+            written, dest = [final / path.relative_to(work) for path in written], final
+    except BaseException as exc:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)       # checked copies too: a run that failed leaves nothing
+        if not isinstance(exc, Exception):
+            raise
+        # said as it is — "Nothing further was changed" was the generic sentence, and it was not true here
+        if root is not None:
+            said = f"nothing of it was kept, and the dated backups in {root} are as they were"
+        elif written:
+            said = (f"the {len(written)} copy(ies) that had passed their check replaced the earlier ones in {dest}, and "
+                    "every other file there is as it was")
+        else:
+            said = f"no file in {dest} was changed"
+        raise _AdminFailed(f"The backup failed ({type(exc).__name__}) and left no half-written copy: {said}. Check the "
+                           "destination's free space and permissions, then run the command again.") from None
+    if work is not None and not written:
+        shutil.rmtree(work, ignore_errors=True)            # nothing was copied into it
     if not written and not failures:
         raise _AdminFailed(f"There is nothing to back up under {settings.data_dir}.")
-    _say(f"Backed up {len(written)} database(s) to {dest} through SQLite's online backup; each copy passed its "
-         "integrity check and is readable by its owner only:")
-    for path in written:
-        _say(f"  {path}")
-    _say("Not included: PDF originals still waiting to be read (ws/<id>/uploads) and the scraping fingerprints. "
-         "A backup holds everything that was erased AFTER it was made as still present: re-apply erasures after "
-         "a restore.")
+    if written:
+        _say(f"Backed up {len(written)} database(s) to {dest} through SQLite's online backup; each copy passed its "
+             "integrity check and is readable by its owner only:")
+        for path in written:
+            _say(f"  {path}")
+        _say("Not included: PDF originals still waiting to be read (ws/<id>/uploads), the scraping fingerprints"
+             + (f" and the {len(skipped)} anonymous scout(s) kept now" if skipped else "") + ". "
+             "A backup holds everything that was erased AFTER it was made as still present: re-apply erasures after "
+             "a restore.")
     _left_out(failures, "backed up")
+    if root is not None:                           # pruned only AFTER a whole backup: a failed one must not eat the old ones
+        _prune_after_backup(root, keep_days)
+    if unswept:
+        raise _AdminFailed(f"The backup above succeeded; only {len(unswept)} unfinished copy(ies) that stopped runs left in "
+                           f"{given} could not be removed: {', '.join(unswept)}. They hold data past its retention: remove "
+                           "them by hand.")
+
+
+def _prune_after_backup(root: Path, keep_days: int) -> None:
+    """The prune that follows a good backup, said apart from it: a prune that fails exits non-zero, and says the backup
+    above it succeeded — the generic "The command failed … Nothing further was changed" was printed instead, after a
+    backup had been written and old ones deleted (review 2026-10-06)."""
+    try:
+        pruned = _prune_backups(root, keep_days)
+    except OSError as exc:
+        raise _AdminFailed(f"The backup above succeeded; only removing the dated backups older than {keep_days} days "
+                           f"from {root} failed ({type(exc).__name__}). Remove them by hand, or run the command "
+                           "again.") from None
+    if pruned is None:
+        _say(f"Dated backups older than {keep_days} days were left to the other backup run that is pruning {root} now.")
+        return
+    removed, stuck, left_over = pruned
+    _say(f"Removed {removed} dated backup(s) older than {keep_days} days from {root}.")
+    if left_over:
+        _say(f"Removed {left_over} unfinished backup director(ies) that runs stopped more than a day ago left in {root}.")
+    if stuck:
+        raise _AdminFailed(f"The backup above succeeded; only the pruning failed: {len(stuck)} dated backup(s) older than "
+                           f"{keep_days} days could not be removed from {root}: {', '.join(stuck)}. They hold data past its "
+                           "retention: remove them by hand, then run the command again.")
 
 
 # ── public mode: takedown, reapplying deletions after a restore, status (B1c; ledger Rulings 39, 66) ──
@@ -595,7 +889,12 @@ def _admin_reapply_deletions(args: argparse.Namespace, settings: Settings, hosti
     source = "the live audit table"
     if args.from_:
         try:
-            deletions = public_deletions_in(Path(args.from_).expanduser(), args.since) + deletions
+            before = Path(args.from_).expanduser()
+        except RuntimeError:           # ~name/ for a user this machine does not have: it was "The command failed"
+            raise _AdminFailed(f"{args.from_} starts with ~ and a user name this machine does not have. Give the file's "
+                               "full path. Nothing was changed.") from None
+        try:
+            deletions = public_deletions_in(before, args.since) + deletions
         except sqlite3.Error:
             raise _AdminFailed(f"{args.from_} could not be read as a control database. Pass the control.sqlite3 "
                                "moved aside before the restore. Nothing was changed.") from None
@@ -695,7 +994,9 @@ def _admin(args: argparse.Namespace) -> int:
     from .control import ControlError
     from .tenancy import open_tenancy
 
-    settings = get_settings()
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
     control = workspaces = None
     try:
         control, workspaces = open_tenancy(settings, hosting)
@@ -727,8 +1028,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--geo", action="append", default=[])
     run.add_argument("--budget", type=float, default=None, help="hard ceiling in EUR")
 
-    test_jev = sub.add_parser("test-jev", help="benchmark and test Jev System One decision engine")
-    test_jev.add_argument("--key", default="", help="TypeSafe or OpenRouter API key (defaults to PHIUTO_JEV_API_KEY)")
+    doctor = sub.add_parser("doctor", help="check this machine and its settings before the first run; --online also tries the key")
+    doctor.add_argument("--online", action="store_true", help="one tiny call on your own key: does it work, may it use moderation")
+
+    jev_help = ("benchmark and test the Jev System One decision engine at TypeSafe's own address, with the key in "
+                "TYPESAFE_API_KEY (or PHIUTO_JEV_API_KEY): never on the command line, where every process list shows it")
+    test_jev = sub.add_parser("test-jev", help=jev_help, description=jev_help)
     test_jev.add_argument("--iterations", type=int, default=5, help="number of benchmark iterations (default: 5)")
 
     admin = sub.add_parser("admin", help="operator commands for the hosted product")
@@ -756,7 +1061,10 @@ def _parser() -> argparse.ArgumentParser:
     erasures.add_argument("--limit", type=int, default=100)
     asub.add_parser("unerase", help="lift one suppression so the person can be collected again").add_argument("hash")
     asub.add_parser("sweep", help="run the retention sweep now")
-    asub.add_parser("backup", help="consistent copies of every database").add_argument("dir")
+    backup = asub.add_parser("backup", help="consistent copies of every database")
+    backup.add_argument("dir")
+    backup.add_argument("--keep-days", type=_positive_days, default=None, dest="keep_days",
+                        help="write into a dated subdirectory of dir and delete dated backups there older than this")
     takedown = asub.add_parser("delete-scout",
                                help="take an anonymous scout down (public mode), recorded as a takedown")
     takedown.add_argument("scout",
@@ -774,12 +1082,27 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _test_jev(args: argparse.Namespace) -> int:
-    from .jev import run_diagnostics
+    from .jev import TYPESAFE_API_URL, run_diagnostics
 
-    settings = get_settings()
-    key = args.key or settings.jev_api_key or os.environ.get("PHIUTO_JEV_API_KEY", "")
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
+    # From the environment only: a --key argument sat in every process list for as long as the run lasted, and its help
+    # invited an OpenRouter key, which run_diagnostics would have sent to TypeSafe (review 2026-10-06).
+    key = settings.jev_api_key or os.environ.get("PHIUTO_JEV_API_KEY", "")
+    # run_diagnostics builds its client on TYPESAFE_API_URL whatever TYPESAFE_BASE_URL says, and printed the latter as the
+    # target: the address printed is now the one posted to, and a key set for another address is not sent to this one
+    if key.startswith("sk-or-"):
+        print("That is an OpenRouter key: test-jev calls TypeSafe's own address and nothing else, so it is not sent. "
+              "Nothing was sent.", file=sys.stderr)
+        return 2
+    if key and settings.jev_api_url != TYPESAFE_API_URL:
+        print(f"test-jev calls TypeSafe's own address ({TYPESAFE_API_URL}) and nothing else, and TYPESAFE_BASE_URL names "
+              f"another ({settings.jev_api_url}): the key meant for that one is not sent to TypeSafe. Unset "
+              "TYPESAFE_BASE_URL to test TypeSafe. Nothing was sent.", file=sys.stderr)
+        return 2
     print(f"\n--- Jev System One Decision Engine Diagnostics ---")
-    print(f"Target URL:    {settings.jev_api_url}")
+    print(f"Target URL:    {TYPESAFE_API_URL}")
     print(f"API Key:       {'[CONFIGURED]' if key else '[MOCK/OFFLINE MODE]'}")
     print(f"Iterations:    {args.iterations}\n")
 
@@ -802,6 +1125,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run(args)
     if args.cmd == "test-jev":
         return _test_jev(args)
+    if args.cmd == "doctor":
+        from . import doctor
+        return doctor.main(check_online=args.online)      # it reads the settings itself: a data dir it cannot create is a FAIL
     if args.cmd == "admin":
         return _admin(args)
     if args.cmd is None:

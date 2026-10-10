@@ -246,6 +246,18 @@ def test_the_client_origin_is_kept_as_a_browser_writes_its_origin_header(given, 
     ({"PHIUTO_PROXIES": "http://proxy.example:8080"}, "not available in public mode"),
     ({"OPENAI_LOG": "debug"}, "OPENAI_LOG must NOT be set in public mode"),
     ({"OPENAI_BASE_URL": "https://llm-proxy.phiuto.example/v1"}, "OPENAI_BASE_URL must NOT be set in public mode"),
+    ({"TYPESAFE_BASE_URL": "https://typesafe.attacker.example/v1"}, "TYPESAFE_BASE_URL must NOT be set"),
+    ({"TREG_TOKEN": "t" * 32}, "TREG_TOKEN must NOT be set in public mode"),
+    ({"TYPESAFE_API_KEY": "k" * 32}, "TYPESAFE_API_KEY must NOT be set in public mode"),
+    ({"PHIUTO_PEOPLE_PROVIDER": "treg"}, "PHIUTO_PEOPLE_PROVIDER must NOT be set in public mode"),
+    ({"PHIUTO_CAPTURE_XHR": "1"}, "PHIUTO_CAPTURE_XHR must NOT be set in public mode"),
+    ({"PHIUTO_CAPTURE_XHR": "0"}, "PHIUTO_CAPTURE_XHR must NOT be set in public mode"),   # a regex to config, not "off"
+    ({"PHIUTO_CAPTURE_XHR": "false"}, "PHIUTO_CAPTURE_XHR must NOT be set in public mode"),
+    ({"PHIUTO_DOH": "https://dns.example/query"}, "PHIUTO_DOH must NOT be set in public mode"),
+    # the words that turn DNS-over-HTTPS ON (config.env_flag), not only an address that reads as off
+    ({"PHIUTO_DOH": "1"}, "PHIUTO_DOH must NOT be set in public mode"),
+    ({"PHIUTO_DOH": "true"}, "PHIUTO_DOH must NOT be set in public mode"),
+    ({"PHIUTO_DOH": "on"}, "PHIUTO_DOH must NOT be set in public mode"),
     ({"PHIUTO_SECRET": "y" * 31}, "at least 32"),
     ({"PHIUTO_PUBLIC_URL": ""}, "PHIUTO_PUBLIC_URL is required"),
     ({"PHIUTO_PUBLIC_URL": "http://api.phiuto.example"}, "PHIUTO_PUBLIC_URL must be https://"),
@@ -745,9 +757,134 @@ def test_the_concurrency_cap_and_a_restart_refuse_in_their_own_words(settings):
         assert full.value.code == "at_capacity"
         await runs.shutdown()
         assert runs.admission_state() == (False, "closing")
-        with pytest.raises(RunRefused, match="restarting") as closing:
+        with pytest.raises(RunRefused, match="not starting new scouts") as closing:
             runs.start_public(SITE, client_ip=VISITOR)
         assert closing.value.code == "at_capacity" and len(ws_dirs(settings)) == 1
+        control.close()
+
+    asyncio.run(body())
+
+
+def test_the_operators_pause_file_stops_new_scouts_without_a_restart_and_resumes_when_removed(settings):
+    """C1-02: `touch /data/PAUSED` is the lever for an abuse run — no env edit, no restart that would kill live scouts."""
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        live = runs.start_public(SITE, client_ip=VISITOR)
+        pause = settings.data_dir / "PAUSED"
+        pause.write_text("abuse run, 2026-10-05")
+        assert runs.admission_state() == (False, "closing")
+        with pytest.raises(RunRefused, match="not starting new scouts") as paused:
+            runs.start_public(SITE, client_ip=NEIGHBOUR)
+        assert paused.value.code == "at_capacity"
+        assert runs.active() == 1 and live is not None              # the running scout is untouched
+        pause.unlink()
+        assert runs.admission_state() == (True, "ok")
+        runs.start_public(SITE, client_ip=NEIGHBOUR)
+        await runs.shutdown()
+        control.close()
+
+    asyncio.run(body())
+
+
+def test_an_unreadable_data_directory_is_not_a_pause_and_does_not_break_admission(settings, monkeypatch):
+    """C1-02: the pause file's stat may raise (EACCES); admission must keep answering, as _paused() documents."""
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        real = Path.exists
+
+        def exists(self: Path) -> bool:
+            if self.name == "PAUSED":
+                raise PermissionError(13, "denied")
+            return real(self)
+        monkeypatch.setattr(Path, "exists", exists)
+        assert runs.admission_state() == (True, "ok")
+        await runs.shutdown()
+        control.close()
+
+    asyncio.run(body())
+
+
+def _two_faults(health) -> None:
+    """Two separate incidents: a fault inside ``DEBOUNCE_S`` of the last is the same incident, so the first is moved back."""
+    health.fault()
+    health.last_fault -= health.DEBOUNCE_S + 1
+    health.fault()
+
+
+def test_a_refused_key_or_an_empty_account_closes_admission_until_the_provider_answers_again(settings, monkeypatch):
+    """C1-02, the breaker: two account faults in a row (key refused, out of quota) and no answer between them close a public
+    server to new scouts, instead of letting each visitor start a run that fails; an answer, or the cool-down, opens it."""
+    from phiuto import llm
+
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        assert runs.admission_state() == (True, "ok")
+        llm.PROVIDER_HEALTH.fault()
+        assert runs.admission_state() == (True, "ok")                       # one is a blip
+        llm.PROVIDER_HEALTH.last_fault -= llm.ProviderHealth.DEBOUNCE_S + 1
+        llm.PROVIDER_HEALTH.fault()
+        assert runs.admission_state() == (False, "closing")
+        llm.PROVIDER_HEALTH.ok()
+        assert runs.admission_state() == (True, "ok")
+        _two_faults(llm.PROVIDER_HEALTH)
+        assert runs.admission_state() == (False, "closing")
+        monkeypatch.setattr(llm.time, "monotonic", lambda: llm.PROVIDER_HEALTH.last_fault + llm.ProviderHealth.COOL_DOWN_S + 1)
+        assert runs.admission_state() == (True, "ok")                       # the cool-down lets one through to find out
+        control.close()
+        await runs.shutdown()
+
+    asyncio.run(body())
+
+
+@pytest.mark.parametrize("answer, faults", [
+    # not the account's: a page's content, a rate limit (pace, not money), a server error, a lost connection
+    (lambda r: _provider_error(400, "Your request was rejected as a result of our safety system.", "content_policy_violation"), 0),
+    (lambda r: _provider_error(400, "This model's maximum context length is exceeded.", "context_length_exceeded"), 0),
+    (lambda r: _provider_error(429, "Rate limit reached for requests", "rate_limit_exceeded"), 0),
+    (lambda r: _provider_error(500, "The server had an error", "server_error"), 0),
+    # the account's: the key refused, the project out of money
+    (lambda r: _provider_error(401, "Incorrect API key provided", "invalid_api_key"), 1),
+    (lambda r: _provider_error(429, "You exceeded your current quota", "insufficient_quota"), 1),
+])
+def test_only_the_accounts_own_faults_count_not_a_pages_or_a_rate_limit(answer, faults):
+    """Through the real call path: what a page can make a model call fail with must never be able to close a public server."""
+    from phiuto import llm
+    from tests.test_llm_hardening import SYS, USER, _llm
+    from phiuto.schemas import QuoteCheckOut
+
+    client, _ = _llm(answer)
+    with pytest.raises(Exception):
+        asyncio.run(client.structured("s", SYS, USER, QuoteCheckOut))
+    assert llm.PROVIDER_HEALTH.faults == faults and not llm.PROVIDER_HEALTH.down()
+
+
+def _provider_error(status: int, message: str, code: str):
+    import httpx
+    return httpx.Response(status, json={"error": {"message": message, "type": "invalid_request_error", "param": None, "code": code}})
+
+
+def test_the_health_route_repeats_an_answer_for_a_second_but_a_start_never_uses_it(settings, monkeypatch):
+    """pub-04: the anonymous health route runs on the shared event loop and reads spend and storage under the control plane's
+    lock; hammering it must not cost a database read each time. A start asks the gate itself, so a cap is never one second
+    stale for it."""
+    from phiuto import tenancy
+
+    monkeypatch.setattr(tenancy.Runs, "HEALTH_CACHE_S", 1.0)
+
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        reads: list[int] = []
+        original = runs._gate
+        runs._gate = lambda visitor, budget: (reads.append(1), original(visitor, budget))[1]
+        for _ in range(50):
+            assert runs.admission_state_for(VISITOR) == (True, "ok")
+        assert len(reads) == 1, "fifty health checks in a row read the database once"
+        assert runs.admission_state_for(NEIGHBOUR) == (True, "ok") and len(reads) == 2      # another visitor, another answer
+        (settings.data_dir / "PAUSED").write_text("x")
+        assert runs.admission_state_for(VISITOR) == (True, "ok")                           # health: up to a second late
+        with pytest.raises(RunRefused):
+            runs.start_public(SITE, client_ip=VISITOR)                                      # a start: never late
+        await runs.shutdown()
         control.close()
 
     asyncio.run(body())
@@ -1137,3 +1274,139 @@ def test_serving_public_mode_runs_behind_the_proxy_and_the_terminal_run_is_refus
     assert "Sign-up" not in out and service_secret() not in out
     assert main(["run", SITE]) == 2 and "local demo" in capsys.readouterr().err
     assert main(["admin", "workspaces"]) == 2 and "hosted mode only" in capsys.readouterr().err
+
+
+def test_a_deleted_scout_leaves_nothing_of_what_the_visitor_typed_anywhere_under_the_data_directory(settings):
+    """C3-07, the erasure-reach invariant: run a whole scout over the offline fixtures with the visitor's own words in
+    it, delete it with the delete secret, and read EVERY file under the data directory (SQLite files, their journals, any
+    cache) for those words and for the scout's share token and delete secret. What the control plane keeps of a deletion
+    is ids and a reason, never the website or the brief."""
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3))
+        offer = "Offer: erasurecanary compliance software"
+        scout = runs.start_public(SITE, client_ip=VISITOR, brief=offer, personas=["Erasurecanary VP Sales"],
+                                  signals=["funding"])
+        await runs.wait(scout.run_id)
+        await asyncio.sleep(0)
+        ws = ws_of(runs, scout)
+        assert any("erasurecanary" in p.read_bytes().decode("latin-1").lower()
+                   for p in (settings.data_dir / "ws" / ws).rglob("*") if p.is_file()), "the control: it IS stored while it lives"
+        assert await runs.delete_public_run(scout.token, scout.delete_token) is True
+        await asyncio.sleep(0)
+        needles = [b"erasurecanary", scout.token.encode(), scout.delete_token.encode()]
+        left = [str(p.relative_to(settings.data_dir)) for p in settings.data_dir.rglob("*")
+                if p.is_file() and any(n in p.read_bytes().lower() for n in [n.lower() for n in needles])]
+        assert left == [], f"a deleted scout's words survive in: {left}"
+        assert ws not in ws_dirs(settings) and control.public_run(scout.token) is None
+        await runs.shutdown()
+        control.close()
+
+    asyncio.run(body())
+
+
+def test_after_the_cool_down_exactly_one_scout_is_let_through_to_find_out_and_the_rest_stay_refused(monkeypatch):
+    from phiuto import llm
+    health = llm.ProviderHealth()
+    now = [1000.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    assert health.claim_probe() is True and health.probe_at is None             # a healthy account: nobody is a probe
+    _two_faults(health)
+    assert health.down() and health.claim_probe() is False                      # inside the cool-down: refused
+    now[0] += health.COOL_DOWN_S + 1
+    assert health.down() is False                                               # asking is free and never takes the slot
+    assert health.down() is False
+    results = [health.claim_probe() for _ in range(5)]                          # five scouts arrive in the same tick
+    assert results == [True, False, False, False, False]
+    assert health.down() is True                                                # while the probe is out, the health route says closed
+    health.fault()                                                              # the probe found the key still refused
+    assert health.down() is True and health.probe_at is None
+    now[0] += health.COOL_DOWN_S + 1
+    assert health.claim_probe() is True and health.claim_probe() is False       # a new cool-down, a new single probe
+    health.ok()                                                                 # the probe's answer closes the breaker at once
+    assert health.down() is False and [health.claim_probe() for _ in range(3)] == [True, True, True]
+
+
+def test_a_probe_that_never_reached_the_provider_does_not_hold_the_door_shut_for_ever(monkeypatch):
+    from phiuto import llm
+    health = llm.ProviderHealth()
+    now = [0.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    _two_faults(health)
+    now[0] += health.COOL_DOWN_S + 1
+    assert health.claim_probe() is True and health.claim_probe() is False        # that scout was refused elsewhere: no answer, no fault
+    now[0] += health.PROBE_TIMEOUT_S + 1
+    assert health.claim_probe() is True                                          # the next one becomes the probe
+
+
+def test_the_admission_lets_one_scout_through_a_cooled_down_breaker_and_refuses_a_second_in_the_same_tick(settings, monkeypatch):
+    from phiuto import llm
+    from phiuto.tenancy import RunRefused
+
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        _two_faults(llm.PROVIDER_HEALTH)
+        monkeypatch.setattr(llm.time, "monotonic", lambda: llm.PROVIDER_HEALTH.last_fault + llm.ProviderHealth.COOL_DOWN_S + 1)
+        runs._admit_public("visitor-a", 0.5)                                    # the probe
+        with pytest.raises(RunRefused) as refused:
+            runs._admit_public("visitor-b", 0.5)
+        from phiuto.tenancy import _PUBLIC_REFUSALS
+        assert refused.value.code == _PUBLIC_REFUSALS["closing"][0]
+        control.close()
+        await runs.shutdown()
+
+    asyncio.run(body())
+
+
+def test_a_moderation_refusal_opens_the_breaker_at_once_and_only_a_moderation_answer_closes_it(monkeypatch):
+    from phiuto import llm
+    health = llm.ProviderHealth()
+    now = [10.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    health.fault(trips=True)
+    assert health.down() and health.sticky
+    health.ok()                                   # the Responses endpoint answered: the key works THERE, not at moderation
+    assert health.down() and health.faults == health.FAULTS_TO_OPEN
+    now[0] += health.COOL_DOWN_S + 1
+    assert health.claim_probe() is True           # one probe, after the cool-down
+    health.ok()                                   # its first LLM call answers: still not a moderation answer
+    assert health.sticky and health.probe_at is not None
+    health.fault(trips=True)                      # its moderation check is refused again: a new cool-down, no probe out
+    assert health.down() and health.probe_at is None
+    now[0] += health.COOL_DOWN_S + 1
+    assert health.claim_probe() is True
+    health.ok(moderation=True)                    # the moderation endpoint answered
+    assert not health.down() and not health.sticky and health.faults == 0
+
+
+def test_two_calls_of_one_incident_are_one_fault_and_a_later_one_is_another(monkeypatch):
+    from phiuto import llm
+    health = llm.ProviderHealth()
+    now = [0.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: now[0])
+    health.fault(); health.fault()                # two concurrent calls of one run, answered 401 together
+    assert health.faults == 1 and not health.down()
+    now[0] += health.DEBOUNCE_S + 0.1
+    health.fault()
+    assert health.faults == 2 and health.down()
+
+
+def test_a_probe_scout_that_ends_without_asking_the_provider_gives_the_probe_back(settings, monkeypatch):
+    from phiuto import llm
+    from phiuto.tenancy import RunRefused
+
+    async def body() -> None:
+        control, runs = public_runs(settings, public_config(max_runs_global=3), engine_factory=held())
+        _two_faults(llm.PROVIDER_HEALTH)
+        monkeypatch.setattr(llm.time, "monotonic", lambda: llm.PROVIDER_HEALTH.last_fault + llm.ProviderHealth.COOL_DOWN_S + 1)
+        token = runs._admit_public("visitor-a", 0.5)
+        assert token is not None and llm.PROVIDER_HEALTH.probe_at == token
+        with pytest.raises(RunRefused):
+            runs._admit_public("visitor-b", 0.5)
+        llm.PROVIDER_HEALTH.release_probe(token)        # what start_public's failure path and _finished do
+        assert runs._admit_public("visitor-b", 0.5) is not None     # the next visitor is the probe
+        llm.PROVIDER_HEALTH.release_probe(12345.0)      # a stamp that is not the current probe's: a no-op
+        assert llm.PROVIDER_HEALTH.probe_at is not None
+        control.close()
+        await runs.shutdown()
+
+    asyncio.run(body())

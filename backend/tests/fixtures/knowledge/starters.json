@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "The eight starter prompts of the dock, word for word (frontend spec section 10); the frontend's check (f) compares copy.ts with the 'text' fields in 'n' order. 'route' is where the backend sends the question: 'model' must reach the model (never a no-model answer), 'either' may be answered by a handbook entry in 'entries' or by the model. 'page' is where the starter is offered.",
+  "starters": [
+    {"n": 1, "page": "scout", "text": "What does Phiuto do, and what doesn't it do?", "route": "either", "entries": ["what-phiuto-is", "what-a-scout-never-does"]},
+    {"n": 2, "page": "scout", "text": "What will a scout give me for my website?", "route": "either", "entries": ["what-a-scout-does"]},
+    {"n": 3, "page": "scout", "text": "How should I think about my first offer when I negotiate with a procurement team?", "route": "model", "entries": []},
+    {"n": 4, "page": "scout", "text": "Show me where to type my website.", "route": "model", "entries": []},
+    {"n": 5, "page": "run", "text": "What is the strongest company in this scout, and why?", "route": "model", "entries": []},
+    {"n": 6, "page": "run", "text": "Show me how to see only companies with fit 80% or more.", "route": "model", "entries": []},
+    {"n": 7, "page": "run", "text": "Filter to companies with fit 80% or more.", "route": "model", "entries": []},
+    {"n": 8, "page": "run", "text": "What can't this scout do yet?", "route": "either", "entries": ["not-available-yet"]}
+  ]
+}

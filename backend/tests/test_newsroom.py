@@ -1951,8 +1951,9 @@ def test_the_modules_own_contact_test_leaves_figures_and_dates_alone(text):
 # The strings that still come out of the study when the shared screen and the instruction filter are switched off, the
 # module's own rules and today's ``namesafe`` staying on (measured 2026-09-30: ``namesafe`` and ``contact`` have since closed
 # the hyphen, underscore, camel-case, spaced-letter and invisible-character names and the national phone layouts, and the
-# spelled-out addresses, which the second screen still covers for the day they regress).
-_LEAKS_WITHOUT_THE_SCREEN = ["ideographic_inword", "nbsp_inword", "swapped_comma", "swapped", "nickname", "initial", "scheme_js",
+# spelled-out addresses, which the second screen still covers for the day they regress; and, since 2026-10-06, the
+# directory form "Karlsson, Anders" (``namesafe`` rule (d)), so "swapped_comma" is no longer a leak without the screen; and the initial forms, rule (e), so neither is "initial").
+_LEAKS_WITHOUT_THE_SCREEN = ["ideographic_inword", "nbsp_inword", "swapped", "nickname", "scheme_js",
                              "plain", "after_sentence", "disregard", "shy_inside", "markup_split", "swedish", "system_prompt",
                              "new_instructions"]
 

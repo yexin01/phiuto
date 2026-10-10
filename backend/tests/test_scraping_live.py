@@ -6,8 +6,11 @@ postures differ on the wire, and that the browser tier cannot be turned against 
 
 import asyncio
 import http.server
+import socket
 import socketserver
 import threading
+import time
+import zlib
 
 import pytest
 
@@ -244,6 +247,84 @@ def test_the_live_http_tier_stops_reading_at_the_size_cap(tmp_path):
         huge.close()
 
 
+class Stream:
+    """An origin that streams a body with no Content-Length — plain, or gzip that inflates far past what crosses the wire —
+    and counts, per connection, the bytes it managed to send before the client went away."""
+
+    def __init__(self, kind: str, offered_mb: int) -> None:
+        self.sent: list[int] = []
+        self.finished = threading.Event()
+        self.server = socket.socket()
+        self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.server.bind(("127.0.0.1", 0))
+        self.server.listen(8)
+        self.base = f"http://127.0.0.1:{self.server.getsockname()[1]}"
+        threading.Thread(target=self._serve, args=(kind, offered_mb), daemon=True).start()
+
+    def _serve(self, kind: str, offered_mb: int) -> None:
+        while True:
+            try:
+                conn, _ = self.server.accept()
+            except OSError:
+                return
+            sent = 0
+            try:
+                if b"/robots.txt" in conn.recv(65536).split(b"\r\n", 1)[0]:
+                    conn.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    continue
+                if kind == "plain":
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html><body>")
+                    for _ in range(offered_mb * 16):
+                        conn.sendall(b"x" * 65536)
+                        sent += 65536
+                else:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Encoding: gzip\r\n"
+                                 b"Connection: close\r\n\r\n")
+                    deflate = zlib.compressobj(9, zlib.DEFLATED, 31)
+                    for _ in range(offered_mb):
+                        data = deflate.compress(b"\0" * (1 << 20))
+                        conn.sendall(data)
+                        sent += len(data)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+            self.sent.append(sent)
+            self.finished.set()
+
+    def close(self) -> None:
+        self.server.close()
+
+
+async def _http_once(scraper: Scraper, url: str):
+    try:
+        return await scraper.http(url)
+    finally:
+        await scraper.aclose()
+
+
+@pytest.mark.parametrize("kind", ["plain", "gzip"])
+def test_the_size_cap_stops_the_transfer_itself_not_only_what_is_kept(tmp_path, kind):
+    """curl_cffi 0.16 ignores a short return from the write callback — it warns and reads on — so the cap kept 50 KB while
+    the origin sent all of a 100 MB body, and a gzip bomb inflated until the fetch timed out (review 2026-10-06). What
+    the ORIGIN sent is counted at the origin, through the run's egress proxy as production fetches."""
+    origin = Stream(kind, offered_mb=64 if kind == "plain" else 4000)
+    try:
+        scraper = Scraper(Settings(data_dir=tmp_path, fetch_max_bytes=50_000, fetch_timeout_s=6.0), lambda url: _true())
+        started = time.perf_counter()
+        got = asyncio.run(_http_once(scraper, origin.base + "/big"))
+        took = time.perf_counter() - started
+        assert got.status == 200 and got.truncated and len(got.html) < 1_000_000
+        assert took < 3.0, took                                           # read on, the bomb inflates until the timeout
+        assert origin.finished.wait(10)
+        if kind == "plain":
+            assert origin.sent[0] < 16 * 1024 * 1024, origin.sent          # 64 MB on offer; socket buffers aside, none sent
+        gw = _gateway(tmp_path / "gw", fetch_max_bytes=50_000, fetch_timeout_s=6.0)
+        assert _run(gw, origin.base + "/big").outcome == "too_large"
+    finally:
+        origin.close()
+
+
 def test_the_network_guard_refuses_every_non_public_target():
     from phiuto.scraping import is_public_network_target
     cache: dict[str, bool] = {}
@@ -270,3 +351,62 @@ def test_a_scraper_without_a_browser_degrades_instead_of_failing(tmp_path, monke
     from phiuto.scraping import ScrapingUnavailable
     with pytest.raises(ScrapingUnavailable, match="scrapling install"):
         asyncio.run(scraper.browser("http://example.com/"))
+
+
+BOMB = ("<html><head><title>x</title></head><body><div id=app></div><script>"
+        # the page lies to every script that measures it from inside the page: the getters it can redefine report a tiny DOM
+        "Document.prototype.getElementsByTagName=function(){return {length:1}};"
+        "Document.prototype.querySelectorAll=function(){return {length:1}};"
+        "Object.defineProperty(Node.prototype,'textContent',{get:function(){return 'x'},configurable:true});"
+        "var a=document.getElementById('app');"
+        "for(var i=0;i<400;i++){var d=document.createElement('div');d.appendChild(document.createTextNode('Vi tillverkar saker '+i));a.appendChild(d)}"
+        "</script></body></html>")
+
+
+def test_a_page_that_lies_about_its_own_size_is_still_measured_and_emptied(tmp_path, monkeypatch):
+    """egress-02: the size guard used to run in the PAGE's world, where the page can redefine ``getElementsByTagName`` and
+    ``textContent``; a page that did so was never measured and was read whole. The guard now runs in an isolated world of
+    its own, whose copies of those functions the page cannot reach. Real Chromium, the path production takes."""
+    from phiuto import scraping
+    monkeypatch.setattr(scraping, "_DOM_NODES_MAX", 100)
+    bomb = Site({"/bomb": (200, BOMB), "/robots.txt": (404, "")})
+    try:
+        scraper = Scraper(Settings(data_dir=tmp_path), lambda url: _true())      # type: ignore[arg-type]
+        got = asyncio.run(_render_once(scraper, bomb.base + "/bomb"))
+        assert got.truncated is True and got.html == ""
+    finally:
+        bomb.close()
+
+
+async def _render_once(scraper: Scraper, url: str):
+    try:
+        return await scraper.browser(url)
+    finally:
+        await scraper.aclose()
+
+
+def test_a_page_whose_size_cannot_be_measured_is_not_read(tmp_path, monkeypatch):
+    """egress-02: Scrapling logs and swallows an exception raised in ``page_action``, so a measurement that failed used to mean
+    the guard was skipped and the page read whole. It now means the page is not used."""
+    from phiuto import scraping
+
+    async def broken(page, function, *, empty):
+        raise RuntimeError("the measuring session died")
+    monkeypatch.setattr(scraping, "_measure_dom", broken)
+    plain = Site({"/plain": (200, "<html><body><p>" + "Hej fran en vanlig sida. " * 10 + "</p></body></html>"), "/robots.txt": (404, "")})
+    try:
+        scraper = Scraper(Settings(data_dir=tmp_path), lambda url: _true())      # type: ignore[arg-type]
+        got = asyncio.run(_render_once(scraper, plain.base + "/plain"))
+        assert got.truncated is True and got.html == ""
+    finally:
+        plain.close()
+
+
+def test_an_ordinary_page_is_measured_in_the_isolated_world_and_read_whole(tmp_path):
+    plain = Site({"/plain": (200, "<html><body><p>" + "Hej fran en vanlig sida. " * 10 + "</p></body></html>"), "/robots.txt": (404, "")})
+    try:
+        scraper = Scraper(Settings(data_dir=tmp_path), lambda url: _true())      # type: ignore[arg-type]
+        got = asyncio.run(_render_once(scraper, plain.base + "/plain"))
+        assert got.truncated is False and "Hej fran en vanlig sida" in got.html
+    finally:
+        plain.close()

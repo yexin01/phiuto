@@ -14,10 +14,11 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
-from .. import booking, documents, geo, redact
+from .. import booking, documents, geo, namesafe, redact, untrusted
 from ..gateway import GatewayRefused, check_url_shape, normalise_url
 from ..control import storable
 from ..models import ProductModel, RunOptions, registrable_domain
+from ..urls import ascii_host
 from .errors import Problem
 from .responses import JSONResponse
 
@@ -41,6 +42,9 @@ MAX_PUBLIC_PERSONAS = 5
 MAX_PUBLIC_SIGNALS = 5
 PUBLIC_BRIEF_TOO_LONG = "Keep each brief field under 500 characters."
 PUBLIC_BRIEF_TOO_MANY = "Give at most five personas and five signals."
+MAX_PUBLIC_PERSONA_CHARS = 80
+PUBLIC_BRIEF_NOT_ROLES = ("Describe what you sell and the roles you sell to. Leave out names, contact details, links "
+                          "and instructions.")
 
 
 class PublicStartBody(BaseModel):
@@ -61,6 +65,17 @@ def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str
         raise Problem(400, PUBLIC_BRIEF_TOO_LONG, code="brief_too_long")
     if len(personas) > MAX_PUBLIC_PERSONAS or len(body.signals) > MAX_PUBLIC_SIGNALS:
         raise Problem(400, PUBLIC_BRIEF_TOO_MANY, code="brief_too_many")
+    # a stranger's free text reaches a prompt and the search lanes: the product shows roles, never people, and the
+    # visitor's own words are held to the same line (security plan RT-01). The sentence never repeats what was typed.
+    # a name in the offer is refused like one in a persona: blanking it would start (and charge) a scout with no offer and say nothing
+    if offer and (namesafe.has_contact(offer) or "://" in offer or namesafe.has_name(offer) or untrusted.instructs(offer)):
+        raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
+    for value in personas:
+        if (len(value) > MAX_PUBLIC_PERSONA_CHARS or namesafe.has_contact(value) or "://" in value
+                or namesafe.has_name(value) or untrusted.instructs(value)):
+            raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
+    if offer:
+        offer = namesafe.safe_text(offer)
     return (f"Offer: {offer}" if offer else ""), list(dict.fromkeys(personas)), list(dict.fromkeys(body.signals))
 
 
@@ -100,7 +115,7 @@ def website_or_400(raw: str, *, public: bool = False) -> str:
             check_url_shape(website)
         except (GatewayRefused, ValueError):
             raise Problem(400, NOT_A_WEBSITE, code="bad_website") from None
-        if registrable_domain(host) in _NEVER_SCOUTED:
+        if registrable_domain(ascii_host(host)) in _NEVER_SCOUTED:      # as the resolver reads it: "reddit。com" is reddit.com
             raise Problem(400, NOT_A_WEBSITE, code="bad_website")
     return website
 

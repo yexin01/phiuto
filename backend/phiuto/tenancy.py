@@ -69,6 +69,7 @@ from .hosting import Hosting
 # what the watchdog writes on a scout's ledger when it stops it (Ruling 19): keycheck's, so the classifier that reads
 # a run's text back into a code knows the sentence
 from .keycheck import OVERTIME as _OVERTIME
+from .llm import PROVIDER_HEALTH
 from .models import RunOptions
 # re-exported: the public plane owns these two names now (architecture plan §5 rule 5), and every caller that
 # imported them from here keeps working
@@ -120,6 +121,9 @@ SETTLE_SAFETY = 1.5
 # period until a restart, each holding a browser's memory (review B1b-1 M-1). At this bound new scouts meet
 # "concurrency" until one of those tasks ends.
 TASKS_PER_SLOT = 2
+
+# The operator's pause: while a file of this name exists in the data directory, a public server admits no new scout.
+PAUSE_FILE = "PAUSED"
 
 RefusalCode = Literal["workspace_busy", "at_capacity", "daily_limit", "no_key", "budget_paused", "visitor_busy",
                       "visitor_share"]
@@ -592,15 +596,19 @@ class Workspaces:
         legacy = [LOCAL] if not self.hosting.internet_facing or self.base.db_path.is_file() else []
         return legacy + found
 
-    def each_store(self, failures: list[tuple[str, str]] | None = None) -> Iterator[tuple[str, Store]]:
+    def each_store(self, failures: list[tuple[str, str]] | None = None,
+                   skip: frozenset[str] = frozenset()) -> Iterator[tuple[str, Store]]:
         """Walk every workspace on a private connection that is closed after use. The cache is for
         workspaces in use; a sweep over all of them must not hold a thousand files open, and must
         not close a connection a request is using.
 
         A workspace whose database cannot be opened is logged — its id and the error's type, never
         the error's text — and skipped, so one damaged file cannot stop the walk over the others. A
-        caller that must say so (the operator CLI) passes ``failures`` and gets ``(id, type)`` pairs."""
+        caller that must say so (the operator CLI) passes ``failures`` and gets ``(id, type)`` pairs. ``skip`` names
+        workspaces not to open at all (a backup leaves anonymous scouts' out)."""
         for ws_id in self.all_ids():
+            if ws_id in skip:
+                continue
             try:
                 store = self._open(ws_id)
             except Exception as exc:  # noqa: BLE001 — isolation is the point: the next workspace still gets its turn
@@ -819,6 +827,7 @@ class _LiveRun:
     # its reservation settled at — None while it has not, and for good when nobody knows what it spent
     started: float = 0.0
     settled: float | None = None
+    probe_token: float | None = None    # public mode: set when this scout is the breaker's one probe (llm.ProviderHealth)
 
 
 def _row_cost(store: Store, run_id: str) -> float | None:
@@ -873,6 +882,8 @@ class Runs:
         self._live: dict[str, _LiveRun] = {}
         self._stopping: Counter[str] = Counter()     # workspaces being stopped or deleted right now
         self._closing = False
+        self._pause_seen = False        # what _paused last found, so the operator's log hears each change once
+        self._health_cache: dict[str, tuple[float, tuple[bool, AdmissionReason]]] = {}
         self._parked_limit_s = PARKED_LIMIT_S if parked_limit_s is None else max(0.0, parked_limit_s)
         # public mode, in memory only: each visitor's euros reserved or spent on the UTC day _visitor_day
         # (_visitor_totals), and the Stores of ended scouts still closing in a worker thread (_close_off_loop)
@@ -966,8 +977,12 @@ class Runs:
         public_brief = (" ".join(brief.split())[:max(0, 500 - len(signal_line))].rstrip() + signal_line).strip()
         control = self._public_control()
         visitor, budget = self._visitor_tag(client_ip), _run_budget(self.base, self.hosting)
-        self._admit_public(visitor, budget)
-        ws_id = self.workspaces.unused_id()
+        probe = self._admit_public(visitor, budget)
+        try:
+            ws_id = self.workspaces.unused_id()
+        except BaseException:
+            PROVIDER_HEALTH.release_probe(probe)     # the breaker's one probe slot must not stay held for PROBE_TIMEOUT_S
+            raise
         reserved: list[str] = []
         handle: list[tuple[str, str]] = []
 
@@ -990,9 +1005,11 @@ class Runs:
                                   safety_id=safety_identifier("public", visitor), extras={"strategy": "auto"},
                                   then=record, visitor=visitor)
         except BaseException:
+            PROVIDER_HEALTH.release_probe(probe)         # it never started: the next visitor may be the probe
             self._discard(ws_id, reserved)
             raise
         live = self._live[run_id]
+        live.probe_token = probe
         totals = self._visitor_totals()
         totals[visitor] = totals.get(visitor, 0.0) + budget
         live.reserved, live.day, live.started = budget, self._visitor_day, time.monotonic()
@@ -1095,6 +1112,27 @@ class Runs:
             self._visitor_day, self._spent_by_visitor = today, {}
         return self._spent_by_visitor
 
+    def _paused(self) -> bool:
+        """The operator's pause (security plan C1-02): a file named :data:`PAUSE_FILE` at the top of the data directory.
+        While it exists no new scout is admitted, with no restart and without touching the scouts already running — the
+        lever for an abuse run at 3 am (`docker compose exec app touch /data/PAUSED`; `rm` to resume). Read on every
+        admission, one stat of a path the operator owns; an unreadable directory is not a pause (the storage gate
+        already refuses a volume that cannot be read). Public mode only: a local demo has no one to refuse.
+
+        Each change is one WARNING in the operator's log, when an admission or a health check first sees it: the pause
+        is otherwise silent, and a file left behind after the 3 am incident would refuse every visitor unnoticed."""
+        if not self.hosting.public:
+            return False
+        try:
+            paused = (self.base.data_dir / PAUSE_FILE).exists()
+        except OSError:                          # Path.exists() re-raises EACCES: that must not turn admission (and the
+            paused = False                       # health route behind it) into a 500
+        if paused != self._pause_seen:
+            self._pause_seen = paused
+            log.warning("the pause file %s %s", PAUSE_FILE, "now refuses every new scout" if paused
+                        else "is gone: new scouts are admitted again")
+        return paused
+
     def _gate(self, visitor: str | None, budget: float) -> AdmissionReason:
         """Why a new scout of ``budget`` would be refused right now, or ``"ok"`` — the ONE computation behind
         :meth:`_admit_public`, :meth:`admission_state` and :meth:`admission_state_for`, so the health route
@@ -1109,7 +1147,7 @@ class Runs:
         global run slots, which a run holds until its task has ended — and behind them :data:`TASKS_PER_SLOT`, which
         also counts the tasks of abandoned scouts that have not ended."""
         h = self.hosting
-        if self._closing:
+        if self._closing or self._paused() or (h.public and PROVIDER_HEALTH.down()):
             return "closing"
         if visitor is not None and \
                 sum(self._holds_visitor(live, visitor) for live in self._live.values()) >= h.runs_per_visitor_live:
@@ -1174,24 +1212,46 @@ class Runs:
         reason: AdmissionReason = "misconfigured" if self._misconfigured(budget) else self._gate(None, budget)
         return reason == "ok", reason
 
+    # How long the anonymous health route may repeat an answer (security plan pub-04). The answer reads the day's spend
+    # and the stored-scout count under the control plane's lock, and the route runs on the event loop every visitor shares:
+    # a flood of health checks, or a worker thread holding that lock through a slow write, would otherwise be paid for by
+    # everyone. A START never uses this cache — :meth:`_admit_public` asks :meth:`_gate` itself — so a stale "ok" costs a
+    # visitor one refused click at worst, never a scout past a cap.
+    HEALTH_CACHE_S = 1.0
+
     def admission_state_for(self, client_ip: str) -> tuple[bool, AdmissionReason]:
         """The same for one visitor: :meth:`admission_state` plus ``visitor_busy`` and ``visitor_share``, the
-        two caps that are theirs alone. Loop-affine, like :meth:`admission_state`."""
+        two caps that are theirs alone. Loop-affine, like :meth:`admission_state`. Repeated for the same visitor within
+        :data:`HEALTH_CACHE_S`, so the health route is cheap to hammer."""
+        tag = self._visitor_tag(client_ip)
+        now = time.monotonic()
+        cached = self._health_cache.get(tag)
+        if cached is not None and now - cached[0] < self.HEALTH_CACHE_S:
+            return cached[1]
         budget = _run_budget(self.base, self.hosting)
-        reason: AdmissionReason = "misconfigured" if self._misconfigured(budget) else \
-            self._gate(self._visitor_tag(client_ip), budget)
-        return reason == "ok", reason
+        reason: AdmissionReason = "misconfigured" if self._misconfigured(budget) else self._gate(tag, budget)
+        answer = (reason == "ok", reason)
+        if len(self._health_cache) >= 2048:                  # bounded: a stranger chooses the key
+            self._health_cache.clear()
+        self._health_cache[tag] = (now, answer)
+        return answer
 
-    def _admit_public(self, visitor: str, budget: float) -> None:
+    def _admit_public(self, visitor: str, budget: float) -> float | None:
         """Refuse a public start before anything of it exists, for the reason :meth:`_gate` gives. Every scout
         is a fresh workspace, so a per-workspace cap or daily allowance would cap nothing: the caps are the
         service's and the visitor's; the per-address start limits are the routes'."""
         if not self.base.has_key and not self.base.offline:
             raise RunRefused("no_key", _NO_KEY)
-        refusal = _PUBLIC_REFUSALS.get(self._gate(visitor, budget))
+        gate = self._gate(visitor, budget)
+        refusal = _PUBLIC_REFUSALS.get(gate)
+        before = PROVIDER_HEALTH.probe_at
+        if refusal is None and not PROVIDER_HEALTH.claim_probe():
+            refusal = _PUBLIC_REFUSALS["closing"]      # after a cool-down ONE scout finds out whether the account answers
         if refusal is not None:
             # the day was judged on this clock (the control plane's, Runs'): its midnight is the Retry-After's
             raise RunRefused(*refusal, decided_at=self._clock())
+        # the stamp of the probe THIS scout became (None for any other): given back if it ends without the provider answering
+        return PROVIDER_HEALTH.probe_at if PROVIDER_HEALTH.probe_at != before else None
 
     def _arm_watchdog(self, live: _LiveRun) -> None:
         """Ruling 19: cancel a public scout ``watchdog_grace_s`` past its own wall clock, even when a stuck await
@@ -1379,6 +1439,7 @@ class Runs:
         live = self._live.pop(run_id, None)
         if live is None:
             return                   # already taken off the books (this is idempotent)
+        PROVIDER_HEALTH.release_probe(live.probe_token)    # a probe that ended without the provider answering is not still out
         if live.watchdog is not None:
             live.watchdog.cancel()
         self._settle_spend(live)     # before the handle goes: the run's meter is on it

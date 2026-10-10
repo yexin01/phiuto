@@ -230,6 +230,37 @@ def _metadata_unreachable(monkeypatch):
     monkeypatch.setattr(hosting_module, "metadata_reachable", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def _health_answers_are_not_repeated_in_tests(monkeypatch):
+    """The health route repeats an answer for ``Runs.HEALTH_CACHE_S`` (pub-04); a test that changes the world and asks again
+    must see it. The cache has its own test (tests/test_public_mode.py) that puts the second back."""
+    from phiuto import tenancy
+
+    monkeypatch.setattr(tenancy.Runs, "HEALTH_CACHE_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def _politeness_queue_is_per_test():
+    """``gateway._DOMAIN_NEXT_SLOT`` is process-wide (the politeness interval is kept across every run of the server): a
+    test that fetched a domain must not leave the next test queued behind it."""
+    from phiuto import gateway
+
+    gateway._DOMAIN_NEXT_SLOT.clear()
+    yield
+    gateway._DOMAIN_NEXT_SLOT.clear()
+
+
+@pytest.fixture(autouse=True)
+def _provider_health_is_per_test():
+    """``llm.PROVIDER_HEALTH`` is process-wide state (the operator's key is one for the whole server): a test that makes the
+    provider refuse the key must not leave the next test's public server closed."""
+    from phiuto import llm
+
+    llm.PROVIDER_HEALTH.reset()
+    yield
+    llm.PROVIDER_HEALTH.reset()
+
+
 # ── the spine's refinements (docs/PIPELINE-STEP-3-4-DISCOVER-SPINE.md) ───────────────────────────────────────────
 # A test marked ``full_spine`` is about what happens to EVERY candidate (every lead class, every dossier, a person the
 # page does not name): with the admission gate on, a run for a goal of three researches about four companies and

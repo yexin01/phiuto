@@ -418,3 +418,86 @@ def test_a_bare_se_is_a_legal_form_only_after_a_name_that_is_no_persons_and_with
 ])
 def test_a_company_with_the_form_se_or_a_checked_number_is_still_a_company(text):
     assert legal_marker(text, text), text
+
+
+def test_credentials_in_an_address_are_dropped_not_kept():
+    from phiuto.namesafe import safe_url
+    assert safe_url("https://user:pw@acme.se/about") == "https://acme.se/about"
+    assert safe_url("https://user@acme.se:8443/x?y=1") == "https://acme.se:8443/x?y=1"
+    assert safe_url("https://acme.se/about") == "https://acme.se/about"
+
+
+def test_the_directory_form_surname_comma_given_is_a_name_and_a_product_list_is_not():
+    """name-01 rule (d): read across a comma, after a word that ends like a Nordic family name, before a given name."""
+    for text in ("Svensson, Anna", "Contact: Lindqvist, Maria (CFO)", "Berg, Erik"):
+        assert namesafe.has_name(text), text
+    for text in ("Supabase/Fly, Claude via AWS Bedrock", "Galley, Mark, Tick", "Stockholm, Anna", "Berlin, Germany",
+                 "Acme AB, Sweden", "Oslo, Norway, Denmark", "Svensson, Anna Bygg AB vouched"):
+        if "vouched" in text:
+            assert not namesafe.has_name(text, allow=namesafe.allow_set("Svensson", "Anna")), text
+        else:
+            assert not namesafe.has_name(text), text
+
+
+@pytest.mark.parametrize("url", ["https://u:pw@acme.se:99999/", "https://u:pw@acme.se:abc/x", "https://u:pw@[::1]:99999/"])
+def test_credentials_go_even_when_the_port_is_junk(url):
+    out = namesafe.safe_url(url)
+    assert "pw" not in out and "u:" not in out
+
+
+def test_a_shortened_surname_or_a_leading_initial_is_a_name_and_a_heading_is_not():
+    """name-01 rule (e): "Anna S." and "A. Svensson" (a surname-ending word after the initial); not "Phase A. Intro"."""
+    for text in ("Anna S.", "Contact: Erik L. for details", "A. Svensson", "A. Svensson, CFO", "Anna S. Lindqvist"):
+        assert namesafe.has_name(text), text
+    for text in ("Phase A. Intro", "Section A. Overview", "Option B. Costs", "Anna S", "Plan A and plan B",
+                 "Acme AB. Sweden"):
+        assert not namesafe.has_name(text), text
+    assert not namesafe.has_name("A. Svensson", allow=namesafe.allow_set("Svensson"))      # a vouched firm word
+
+
+@pytest.mark.parametrize("url", [
+    "https://acme.se]/staff/anna.svensson@gmail.com", "https://[acme.se]/erik-berg-utsedd-till-ny-cfo",
+    "https://anna.svensson:hemligt@acme.se]/", "https://acme.se／anna-svensson/070-123 45 67",  # guard:allow-secret (a fixture URL, not a credential)
+    "https://linkedin.com／in/asvensson", "https://acme.se] Kontakta Anna Svensson, anna.svensson@gmail.com, 070-123 45 67",
+])
+def test_an_address_urlsplit_cannot_read_is_withheld_not_kept_whole(url):
+    """Review 2026-10-06: ``safe_url`` handed back whole what ``urlsplit`` refused to read, so a malformed address carried a
+    name, a mailbox, a phone number or a login past it (``publicview._host_only`` already failed closed)."""
+    assert namesafe.safe_url(url) == ""
+
+
+def test_a_persons_page_hides_behind_no_percent_escape_in_its_path():
+    assert namesafe.safe_url("https://linkedin.com/%69n/asvensson") == "https://linkedin.com/"
+    assert namesafe.safe_url("https://www.reddit.com/%75ser/annas/") == "https://www.reddit.com/"
+    assert namesafe.safe_url("https://uk.linkedin.com/company/fiktivia-uk/") == "https://uk.linkedin.com/company/fiktivia-uk/"
+
+
+@pytest.mark.parametrize("text", [
+    "Telefonaktiebolaget L. M. Ericsson", "Telefonaktiebolaget L.M. Ericsson", "A. Ahlström Oy", "A. Svensson AB levererar",
+    "Partners: Atlas Copco, Ericsson, Oscar Properties", "Kunder: Volvo, Ericsson, Oscar Properties och Scania",
+])
+def test_a_company_written_with_initials_or_listed_among_others_is_not_a_person(text):
+    """Review 2026-10-06: rules (d) and (e) withheld company references the net kept before them — a founder's initials in
+    a registered name, an initial before a legal form, and a customer wall in which one company ends like a family name
+    and the next starts like a given name (a public offer that listed them lost its whole text)."""
+    assert not namesafe.has_name(text), text
+    assert namesafe.safe_text(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "Svensson, Anna", "Contact: Lindqvist, Maria (CFO)", "Ericsson, Oscar", "Svensson, Anna; Berg, Erik; Lund, Eva",
+    "Deltagare: Svensson, Anna, Berg, Erik", "As Svensson, Anna, and the board said", "A. Svensson", "A. Svensson, CFO",
+    "Kontakta A. Svensson as soon as possible", "Anna S. och L. Berg", "Stockholm, Lund, Mark", "Volvo, Ericsson, Oscar",
+    "Lindqvist, Maria Group CFO", "Svensson, Anna Karin", "A. Svensson as a consultant",
+])
+def test_the_directory_form_and_an_initial_still_name_a_person_beside_those_exemptions(text):
+    """The KEPT decision above ``_SURNAME_ENDINGS`` stands: what comes BEFORE a directory pair never excuses it."""
+    assert namesafe.has_name(text), text
+
+
+def test_what_the_exemptions_for_companies_let_through_is_documented():
+    # a given name before a word that names a firm (not a department, review 2026-10-07) opens a firm's name, as rule (a)
+    # reads "Oscar Properties"; two initials are a firm's only after a word that opens one ("Telefonaktiebolaget L. M.")
+    for text in ("Svensson, Anna Consulting", "Hedlund, Oskar Holding", "Engström, Nils Group", "Ström, Lina Bygg"):
+        assert not has_name(text), text
+    assert has_name("Kontakta A. B. Svensson") and not has_name("Telefonaktiebolaget A. B. Svensson")

@@ -59,11 +59,21 @@ from urllib.parse import urlparse
 from .config import Settings
 from .egress import REFUSED_HEADER, EgressProxy, Resolve
 from .resolve import Resolver
-from .urls import registrable_domain
+from .urls import isolated_site, registrable_domain
 
 import scrapling.core.utils  # noqa: F401,E402 — imported first: Scrapling configures its logger on import
+from scrapling.engines.constants import EXTRA_RESOURCES  # noqa: E402 — what ``disable_resources`` drops
 
 log = logging.getLogger("phiuto.scraping")
+
+# What one rendered page may send (see ``_install_route_guard``): methods that read, and the most requests it may make.
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_RENDER_REQUESTS_MAX = 600
+_RENDER_REQUESTS_PER_HOST_MAX = 200
+# The resource types ``disable_resources`` (``_browser_kwargs``) drops — images, fonts, media, stylesheets... Scrapling drops
+# them in a route of its own, which runs only after the route guard: counted there, a page's 199 images on its own host
+# took the place of its one data call under the per-host cap (review 2026-10-07), though none of them was ever sent.
+_DROPPED_TYPES = frozenset(EXTRA_RESOURCES)
 logging.getLogger("scrapling").setLevel(logging.WARNING)      # one INFO line per fetch is the ledger's job
 
 # ``<meta charset=...>`` / ``<meta http-equiv=content-type ... charset=...>``: the fallback when a
@@ -91,14 +101,27 @@ _WEBRTC_OFF = ("--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 # is in the environment, and then Chromium reaches localhost, 127.0.0.0/8, [::1] and 169.254/16 directly, past the
 # proxy. Asked for here as well, so the environment cannot take it away. The cache flags keep what a page can leave
 # in the profile small; ``_PROFILE_MAX_BYTES`` bounds the rest.
-_BROWSER_FLAGS = (*_WEBRTC_OFF, "--proxy-bypass-list=<-loopback>", "--disk-cache-size=33554432", "--media-cache-size=1")
+# A page's JavaScript heap is capped (security plan egress-08): objects and strings past 512 MB end the renderer. That
+# is V8's heap ONLY — typed arrays' memory and the DOM's are outside it (measured 2026-10-06: a page held 768 MB of
+# Uint8Arrays under this flag, one Chromium process at 865 MB). What bounds those is the container's memory limit
+# (deploy/docker-compose.yml, no swap: the kernel kills a process, usually that browser) and, for what is READ of a DOM,
+# the size guard in ``browser``.
+_BROWSER_FLAGS = (*_WEBRTC_OFF, "--proxy-bypass-list=<-loopback>", "--disk-cache-size=33554432", "--media-cache-size=1",
+                  "--js-flags=--max-old-space-size=512")
 _PROFILE_MAX_BYTES = 150 * 1024 * 1024      # what a rendered page may leave on disk (IndexedDB, Cache Storage, OPFS)
 _PROFILE_POLL_S = 2.0
 _RENDER_GRACE_S = 15.0                      # past render_timeout_s before a tab that will not finish is killed
 _CLOSE_TIMEOUT_S = 8.0                      # a browser that will not close is abandoned, not waited for
 _DOM_NODES_MAX = 300_000                    # a 2.5 MB page is about 60,000 elements; the browser tier is not larger
-_DOM_SIZE_JS = ("() => [document.getElementsByTagName('*').length,"
-                " (document.documentElement && document.documentElement.textContent || '').length]")
+# What Scrapling reads is ``page.content()`` — the doctype and ``documentElement.outerHTML``, the MARKUP — so that is
+# what is measured, not the text: comments, attribute values, ``<template>`` contents and a doctype are in the markup and
+# in no text (a page that kept 48 MB in them passed a ``textContent`` measure and was read whole, review 2026-10-06).
+# Emptying takes away all of it, the root element's own attributes and the doctype too.
+_DOM_SIZE_JS = ("() => { const d = document, t = d.doctype; return [d.getElementsByTagName('*').length,"
+                " (t ? t.name.length + t.publicId.length + t.systemId.length : 0)"
+                " + (d.documentElement ? d.documentElement.outerHTML.length : 0)]; }")
+_DOM_EMPTY_JS = ("() => { const d = document; if (d.doctype) d.doctype.remove();"
+                 " if (d.documentElement) d.documentElement.replaceWith(d.createElement('html')); return [0, 0]; }")
 # The connection budgets of the two proxies of a run: Chromium alone opens about 64 connections at once for a busy
 # page, and it must not be able to fill the curl tier's share (or the other way round).
 _HTTP_TIER_CONNECTIONS = 48
@@ -156,6 +179,15 @@ class _RenderState:
     def __init__(self) -> None:
         self.guarded = False            # the route guard went onto this tab before it navigated
         self.too_large = False          # the page built a DOM no page of ours has any use for
+        self.document: Any = None       # the main frame's last document response: the one Scrapling reads
+        self.sealed = False             # inspect_page has judged that response: no main-frame navigation may replace it
+        self.unread: tuple[int, str, str, dict[str, str]] | None = None    # status, url, type, headers of one not read
+
+
+class _Unread(BaseException):
+    """Raised from ``page_action`` to end Scrapling's fetch BEFORE it reads the page's answer. Scrapling catches
+    ``Exception`` around every hook and then reads the body anyway, so only what a cancellation is — a BaseException —
+    gets past it. Caught in :meth:`Scraper.browser`, never anywhere else."""
 
 
 class EgressUnavailable(Exception):
@@ -178,8 +210,11 @@ class Scraper:
         self._egress: EgressProxy | None = None              # the curl tier's and robots.txt's
         self._egress_browser: EgressProxy | None = None      # Chromium's: its own budget of connections
         self._egress_lock = asyncio.Lock()
-        self._profiles: dict[str, str] = {}                  # tier attribute -> the browser's profile directory
-        self._watchers: dict[str, asyncio.Task[None]] = {}
+        # Keyed by the BROWSER (``id`` of its session), never by tier: a render or a watcher still holding a browser
+        # that was already replaced must not reach its successor's profile, watcher or count (review 2026-10-06)
+        self._profiles: dict[int, str] = {}                  # the browser's profile directory
+        self._watchers: dict[int, asyncio.Task[None]] = {}
+        self._inflight: dict[int, int] = {}                  # renders using the browser right now
         self._closed = False
         self._warned_unpinned = False
         # Names a page chooses are resolved here, for the gateway's pre-check, the route guard and the proxy alike:
@@ -270,21 +305,52 @@ class Scraper:
             self._rotator = ProxyRotator(self.s.stealth_proxies)
         return self._rotator
 
-    async def _install_route_guard(self, page: Any) -> None:
+    async def _install_route_guard(self, page: Any, sealed: Callable[[], bool] | None = None) -> None:
         """``page_setup``: runs before navigation. Aborts any request — document, redirect target
-        the browser re-requests, or sub-resource — whose host is loopback, private or link-local."""
+        the browser re-requests, or sub-resource — whose host is loopback, private or link-local. Once ``sealed()``
+        says so, every navigation of the main frame too (see ``browser``)."""
         from .gateway import DENY_HOSTS
+
+        # A rendered page is a stranger's script running on Phiuto's address: besides what it may READ, it must not be
+        # a way to SEND — a blind POST to a third party, or a flood of requests at one (security plan, egress-03). Per
+        # render (this guard is registered afresh on every fetch): a request that changes state is allowed only to the
+        # page's own site, and the number of requests, in all and to one host, is bounded.
+        seen = {"site": "", "total": 0}
+        per_host: dict[str, int] = {}
 
         async def on_route(route: Any) -> None:
             url = route.request.url
             if url.startswith(("data:", "blob:", "about:")):
                 await route.fallback()
                 return
+            if str(getattr(route.request, "resource_type", "") or "") in _DROPPED_TYPES:
+                await route.abort()                                 # never sent, so never counted against the caps
+                return
+            is_navigation = getattr(route.request, "is_navigation_request", None)
+            if (sealed is not None and sealed() and callable(is_navigation) and is_navigation()
+                    and route.request.frame == page.main_frame):
+                # its answer would replace the one already judged, and be what Scrapling reads. "aborted": any other error
+                # commits Chromium's error page in place of the document that was judged
+                log.info("render: blocked a navigation of the page after it was judged")
+                await route.abort("aborted")
+                return
             # the deny-list by the host as a browser will say it: "linkedin.com." is linkedin.com, and Scrapling's own
             # blocked_domains compares the string
             host = (urlparse(url).hostname or "").lower().rstrip(".")
+            site = isolated_site(host) if host else ""                # tenants of one platform are different sites
+            method = str(getattr(route.request, "method", "GET") or "GET").upper()
+            if not seen["site"] and site and callable(is_navigation) and is_navigation():
+                seen["site"] = site                                  # the page the visitor asked for
+            seen["total"] += 1
+            per_host[host] = per_host.get(host, 0) + 1
             if host and registrable_domain(host) in DENY_HOSTS:
                 log.info("render: blocked a request to a deny-listed host: %s", host[:80])
+                await route.abort()
+            elif method not in _SAFE_METHODS and site != seen["site"]:
+                log.info("render: blocked a %s to another site: %s", method[:10], host[:80])
+                await route.abort()
+            elif seen["total"] > _RENDER_REQUESTS_MAX or per_host[host] > _RENDER_REQUESTS_PER_HOST_MAX:
+                log.info("render: blocked a request past the per-render limit: %s", host[:80])
                 await route.abort()
             elif await self._guard(url):
                 await route.fallback()
@@ -377,6 +443,7 @@ class Scraper:
         """One hop, never following redirects: the gateway follows them itself so that every
         hop meets the same policy. ``impersonate=None`` and ``stealthy_headers=False`` are what
         make this tier honest — both are *on* by default in Scrapling."""
+        from curl_cffi.curl import CURL_WRITEFUNC_ERROR
         from scrapling.fetchers import AsyncFetcher
         cap = self.s.fetch_max_bytes
         body = bytearray()
@@ -385,13 +452,14 @@ class Scraper:
         def sink(chunk: bytes) -> int:
             """curl_cffi buffers and decodes the whole body before Scrapling returns, so this —
             libcurl's write callback — is the only place ``fetch_max_bytes`` can bite on the live
-            path. Returning short aborts the transfer, which is the point: the size of a body is
-            chosen by the host we are fetching from. It works for a chunked response too, where
-            there is no Content-Length to believe."""
+            path. ``CURL_WRITEFUNC_ERROR`` aborts the transfer, which is the point: the size of a body is
+            chosen by the host we are fetching from. A short return does NOT: curl_cffi warns and reads on (0.16.3:
+            all of a 100 MB body was sent past a 50 KB cap, and a gzip bomb inflated until the fetch timed out). It
+            works for a chunked response too, where there is no Content-Length to believe."""
             nonlocal truncated
             if len(body) >= cap:
                 truncated = True
-                return 0
+                return CURL_WRITEFUNC_ERROR
             body.extend(chunk)          # not ``+=``: that would rebind, and ``body`` is a closure
             return len(chunk)
 
@@ -411,11 +479,16 @@ class Scraper:
         mark = self.refusal_mark(url)
         try:
             page = await AsyncFetcher.get(url, **kwargs)
+            status, final_url, raw_headers = page.status, page.url, page.headers
         except Exception as exc:        # an https CONNECT the proxy refused surfaces as a curl error
             if self.refused_by_egress(url, since=mark):
                 raise connect_refused(url) from exc
-            raise
-        headers = {str(k).lower(): str(v) for k, v in dict(page.headers or {}).items()}
+            # so does the sink's abort at the cap: the head had arrived, and the answer is the body the cap kept
+            answered = getattr(exc, "response", None)
+            if not truncated or answered is None:
+                raise
+            status, final_url, raw_headers = answered.status_code, answered.url, answered.headers
+        headers = {str(k).lower(): str(v) for k, v in dict(raw_headers or {}).items()}
         verdict = self._egress_verdict(headers)         # plain http: the proxy's own answer, not the origin's
         if verdict == "refused":
             raise connect_refused(url)
@@ -438,7 +511,7 @@ class Scraper:
             html = bytes(body).decode(charset, "replace")
         except (LookupError, TypeError):
             html = bytes(body).decode("utf-8", "replace")
-        return Fetched(status=int(page.status), final_url=str(page.url or url), html=html,
+        return Fetched(status=int(status), final_url=str(final_url or url), html=html,
                        content_type=raw_type.split(";")[0].strip().lower(),
                        location=headers.get("location", ""), truncated=truncated,
                        tier="stealth_http" if stealth else "http")
@@ -455,21 +528,29 @@ class Scraper:
                 # a directory of its own, so what a page writes to disk (IndexedDB, Cache Storage, OPFS) can be
                 # measured — and the browser killed — when it passes the bound
                 profile = tempfile.mkdtemp(prefix="phiuto-chromium-")
+                starting: asyncio.Future[None] | None = None
                 try:
                     from scrapling.fetchers import AsyncDynamicSession, AsyncStealthySession
                     session = (AsyncStealthySession if stealth else AsyncDynamicSession)(
                         **self._browser_kwargs(stealth=stealth, egress=egress), user_data_dir=profile)
-                    await session.start()
-                except Exception as exc:
-                    shutil.rmtree(profile, ignore_errors=True)
+                    starting = asyncio.ensure_future(session.start())
+                    await asyncio.shield(starting)        # a cancel must not stop a start halfway: see _end_start
+                except BaseException as exc:      # a cancel during the start included: the profile must not outlive it
+                    try:
+                        if starting is not None:
+                            await _end_start(session, starting)
+                    finally:
+                        shutil.rmtree(profile, ignore_errors=True)
+                    if not isinstance(exc, Exception):
+                        raise
                     if isinstance(exc, ScrapingUnavailable):
                         raise
                     raise ScrapingUnavailable(
                         f"the browser tier could not start ({type(exc).__name__}: {exc}). "
                         "Run `uv run scrapling install` once to download Chromium.") from exc
                 setattr(self, attr, session)
-                self._profiles[attr] = profile
-                self._watchers[attr] = asyncio.create_task(self._watch_profile(attr, session, profile))
+                self._profiles[id(session)] = profile
+                self._watchers[id(session)] = asyncio.create_task(self._watch_profile(attr, session, profile))
             return getattr(self, attr)
 
     async def _watch_profile(self, attr: str, session: Any, profile: str) -> None:
@@ -490,19 +571,22 @@ class Scraper:
 
     async def _discard(self, attr: str, session: Any) -> None:
         """End a browser that must not be used again — a page that will not finish, a profile past its bound — and
-        let the next render start a fresh one. Bounded: a browser that will not close is abandoned."""
+        let the next render start a fresh one. Bounded: a browser that will not close is abandoned. Only THIS browser's
+        entries are touched, and its profile is removed even when the close is cancelled — the watchdog cancels exactly
+        the runs whose browser will not close, and then nothing else would remove it."""
         if getattr(self, attr) is session:
             setattr(self, attr, None)
-        profile = self._profiles.pop(attr, "")
-        watcher = self._watchers.pop(attr, None)
+        watcher = self._watchers.pop(id(session), None)
         if watcher is not None and watcher is not asyncio.current_task():
             watcher.cancel()
         try:
             await asyncio.wait_for(session.close(), _CLOSE_TIMEOUT_S)
         except Exception:               # a browser that already died, or will not close, must not mask the result
             log.debug("discarding the %s browser failed", attr, exc_info=True)
-        if profile:
-            shutil.rmtree(profile, ignore_errors=True)
+        finally:
+            profile = self._profiles.pop(id(session), "")
+            if profile:
+                shutil.rmtree(profile, ignore_errors=True)
 
     async def browser(self, url: str, *, stealth: bool = False) -> Fetched:
         """``render`` runs the page's JavaScript in real Chromium. ``stealth`` additionally uses
@@ -512,34 +596,105 @@ class Scraper:
         mark = self.refusal_mark(url)
         state = _RenderState()
         cap = self.s.fetch_max_bytes
+        listening: list[tuple[Any, Callable[[Any], None]]] = []
 
         async def guard_page(page: Any) -> None:
-            await self._install_route_guard(page)
+            await self._install_route_guard(page, sealed=lambda: state.sealed)
+
+            def on_response(response: Any) -> None:
+                # the test Scrapling's own listener makes for the response it reads (``_base.py``), on the same events
+                request = response.request
+                if (request.resource_type == "document" and request.is_navigation_request()
+                        and request.frame == page.main_frame):
+                    state.document = response
+            page.on("response", on_response)
+            listening.append((page, on_response))
             state.guarded = True
 
         async def inspect_page(page: Any) -> None:
-            """After load, before Scrapling reads the DOM: a page that built more than any page of ours has a use for
-            is emptied first (reading 64 MB through the DevTools protocol took 97 s and 3 GB of this process)."""
-            nodes, chars = await page.evaluate(_DOM_SIZE_JS)
+            """After load, before Scrapling reads the page: its answer is judged first, and Scrapling is stopped before
+            it reads one that is not a page this tier is for, or is larger than one (``_judge_document``) — the guard is
+            sealed first, and what is still loading stopped, so the answer judged is the answer Scrapling would read.
+
+            Then a page that built more than any page of ours has a use for is emptied (reading 64 MB through the
+            DevTools protocol took 97 s and 3 GB of this process). Measured in an ISOLATED world (``_measure_dom``), not
+            the page's: a script in the page's own world can redefine ``getElementsByTagName`` and ``textContent`` and
+            report whatever it likes (security plan egress-02). Both fail CLOSED: a page that cannot be judged or measured
+            is not read (``Scrapling`` logs and swallows an exception here, which used to mean the guard was skipped)."""
+            state.sealed = True
+            try:
+                await _stop_loading(page)
+                verdict, media, headers = await _judge_document(state.document, cap)
+            except Exception:
+                log.warning("render: the page's answer could not be judged; it is not read", exc_info=True)
+                raise _Unread
+            if verdict != "read":
+                state.too_large = verdict == "too_large"
+                state.unread = (int(getattr(state.document, "status", 0) or 0), str(page.url or url), media, headers)
+                raise _Unread
+            try:
+                nodes, chars = await _measure_dom(page, _DOM_SIZE_JS, empty=False)
+            except Exception:
+                log.warning("render: the DOM could not be measured; the page is not used", exc_info=True)
+                nodes, chars = _DOM_NODES_MAX + 1, 0
             if nodes > _DOM_NODES_MAX or chars > 2 * cap:
                 state.too_large = True
-                await page.evaluate("() => document.documentElement.replaceChildren()")
+                try:
+                    # leave the document: a script that watches its own <html> and puts it back (a MutationObserver) undoes
+                    # any emptying done in place, and Scrapling would then read all of it
+                    await asyncio.wait_for(page.goto("about:blank"), 5.0)
+                except Exception:
+                    log.warning("render: could not leave the oversized page; emptying it in place", exc_info=True)
+                    try:
+                        await _measure_dom(page, _DOM_EMPTY_JS, empty=True)
+                    except Exception:
+                        log.warning("render: the oversized DOM could not be emptied", exc_info=True)
+        self._inflight[id(session)] = self._inflight.get(id(session), 0) + 1
         try:
-            # ``page.content()`` and ``page.evaluate`` have no timeout of their own: a page that spins after it has
-            # loaded would hold the run — and, hosted, a slot of the server — until the process restarts
-            page = await asyncio.wait_for(session.fetch(url, page_setup=guard_page, page_action=inspect_page),
-                                          self.s.render_timeout_s + _RENDER_GRACE_S)
-        except asyncio.TimeoutError:
-            await self._discard(attr, session)
-            raise
-        except Exception as exc:
-            if self.refused_by_egress(url, since=mark):
-                raise connect_refused(url) from exc
-            if type(exc).__name__ == "TargetClosedError":       # the tab or its browser died: the pool keeps handing it out
+            try:
+                # ``page.content()`` and ``page.evaluate`` have no timeout of their own: a page that spins after it has
+                # loaded would hold the run — and, hosted, a slot of the server — until the process restarts
+                page = await asyncio.wait_for(session.fetch(url, page_setup=guard_page, page_action=inspect_page),
+                                              self.s.render_timeout_s + _RENDER_GRACE_S)
+            except _Unread:
+                page = None                     # inspect_page stopped Scrapling before it read the page's answer
+            except asyncio.TimeoutError:
                 await self._discard(attr, session)
-            raise
+                raise
+            except Exception as exc:
+                if self.refused_by_egress(url, since=mark):
+                    raise connect_refused(url) from exc
+                # The tab or its browser died, or the page left the tab mid-navigation (a page that keeps navigating itself
+                # aborts the NEXT goto on a pooled tab, so an innocent company's render would fail for it): in either case
+                # the pool would keep handing the tab out, so the next render starts a fresh browser instead.
+                await self._discard(attr, session)
+                raise
+        finally:
+            for tab, listener in listening:     # a pooled tab outlives the render
+                try:
+                    tab.remove_listener("response", listener)
+                except Exception:
+                    log.debug("could not remove the response listener", exc_info=True)
+            # One browser per render, never reused: a page can leave its tab mid-navigation, or state in the profile,
+            # and the next company's render would inherit it. Renders in flight at the same moment share the browser,
+            # so the last one out ends it — the last one on THIS browser: a render still running on one already replaced
+            # says nothing about its successor.
+            left = self._inflight.pop(id(session)) - 1
+            if left:
+                self._inflight[id(session)] = left
+            elif getattr(self, attr) is session:
+                await self._discard(attr, session)
         if not state.guarded:                   # Scrapling logs a failed page_setup and navigates anyway
             raise ScrapingUnavailable("the route guard was not installed on this tab; the page is not used")
+        if page is None:
+            if state.unread is None:
+                raise ScrapingUnavailable("the page's answer could not be judged; the page is not used")
+            status, final_url, media, headers = state.unread
+            if self._egress_verdict(headers) == "refused":         # the proxy's refusal page is text/plain
+                raise connect_refused(url)
+            # what the http tier would call not_html (its content type says so) or, past the cap, too_large
+            return Fetched(status=status, final_url=final_url, html="", content_type=media,
+                           tier="stealth" if stealth else "render", truncated=state.too_large)
         # the navigation itself answered with the proxy's refusal page: its marker, with this run's secret in it
         if self._egress_verdict({str(k).lower(): str(v) for k, v in dict(getattr(page, "headers", None) or {}).items()}) == "refused":
             raise connect_refused(url)
@@ -577,6 +732,95 @@ class Scraper:
             shutil.rmtree(profile, ignore_errors=True)
         self._profiles.clear()
         self._egress = self._egress_browser = None
+
+
+async def _end_start(session: Any, starting: asyncio.Future[None]) -> None:
+    """End a browser whose ``start`` did not come back — a cancel (the start runs shielded, so it has gone on) or its
+    own failure. Scrapling stops the Playwright driver its start launched only on an Exception, and its ``close`` does
+    nothing for a session that never finished starting: cancelled halfway, the driver and its Chromium ran on, Chromium
+    wrote the profile again after it was removed, and ``asyncio.run`` hung in its shutdown on the driver's tasks
+    (2026-10-07, real Chromium cancelled at 0.6 s and 0.8 s). So the start is let finish, within the bound every close
+    here has, and the browser is closed whole; one that will not finish starting is interrupted and its driver stopped."""
+    try:
+        if not starting.done():
+            await asyncio.wait({starting}, timeout=_CLOSE_TIMEOUT_S)     # waits; never cancels what it waits for
+        if starting.done() and not starting.cancelled() and starting.exception() is None:
+            await asyncio.wait_for(session.close(), _CLOSE_TIMEOUT_S)
+            return
+        if not starting.done():
+            starting.cancel()
+            await asyncio.wait({starting}, timeout=1.0)
+        driver = getattr(session, "playwright", None)           # None when Scrapling's own failure path stopped it
+        if driver is not None:
+            await asyncio.wait_for(driver.stop(), _CLOSE_TIMEOUT_S)
+    except Exception:                   # a browser that will not close must not mask why it did not start
+        log.debug("ending a browser that did not start failed", exc_info=True)
+
+
+async def _judge_document(response: Any, cap: int) -> tuple[str, str, dict[str, str]]:
+    """Whether Scrapling may read ``response`` — the main frame's last document, the one it reads — as ``(verdict, media
+    type, headers)``, the verdict ``read``, ``too_large`` or ``unread``. Only headers and the size the browser counted are
+    looked at: the body stays in the browser.
+
+    Scrapling reads the DOM (``page.content()``, which ``inspect_page`` measures) when the raw Content-Type contains
+    "html", and otherwise the BODY — ``response.body()``, all of it, into this process, where no DOM measure reaches: a
+    comment before the root element is in the body and in no element (16 MB of it cost this process 1 GB, 2026-10-07).
+    So an answer that is not a document (text, JSON, a PDF, a download) is never read — the browser tier is for JavaScript
+    shells — and one whose body Scrapling would read (XML or SVG, no Content-Type at all, "TEXT/HTML") only when the
+    browser counted it under the cap. Not a compressed one: its size once decoded is not known until it is read."""
+    headers = {str(k).lower(): str(v) for k, v in (await response.all_headers()).items()}
+    raw = headers.get("content-type", "")
+    media = raw.split(";")[0].strip().lower()
+    if media and "html" not in media and media not in ("application/xml", "text/xml") and not media.endswith("+xml"):
+        return "unread", media, headers
+    if "html" in raw:                   # exactly Scrapling's test, case and all
+        return "read", media, headers
+    if headers.get("content-encoding", "").strip().lower() not in ("", "identity"):
+        return "unread", media, headers
+    size = (await asyncio.wait_for(response.request.sizes(), 5.0)).get("responseBodySize", -1)
+    return ("read" if 0 <= size <= cap else "too_large"), media, headers
+
+
+async def _stop_loading(page: Any) -> None:
+    """Cancel every navigation and fetch of ``page`` still under way, through the DevTools protocol (the page's own
+    ``window.stop`` is whatever it made it): a navigation that left before the route guard was sealed could still answer,
+    and its answer, never judged, would be the one Scrapling reads."""
+    session = await page.context.new_cdp_session(page)
+    try:
+        await session.send("Page.stopLoading")
+    finally:
+        try:
+            await asyncio.wait_for(session.detach(), 2.0)
+        except Exception:               # a session whose page already closed
+            log.debug("could not detach the stopping session", exc_info=True)
+
+
+async def _measure_dom(page: Any, function: str, *, empty: bool) -> tuple[int, int]:
+    """Run ``function`` (an arrow function returning ``[nodes, characters]``) in an isolated JavaScript world of the page's
+    main frame, through the DevTools protocol. An isolated world has its own copies of the language's built-ins and its own
+    wrappers of the DOM, so nothing the page assigned to ``Document.prototype`` or ``Node.prototype`` is seen there, while
+    the DOM it reads is the page's own. Raises when the answer is not two numbers."""
+    session = await page.context.new_cdp_session(page)
+    try:
+        tree = await session.send("Page.getFrameTree")
+        world = await session.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"],
+                                                                  "worldName": "phiuto-guard"})
+        answer = await session.send("Runtime.evaluate", {"expression": f"({function})()", "returnByValue": True,
+                                                         "contextId": world["executionContextId"]})
+    finally:
+        try:
+            # bounded: a renderer that is spinning answers nothing, and a detach waited on without a limit would hold the
+            # cancellation that is supposed to end this render
+            await asyncio.wait_for(session.detach(), 2.0)
+        except Exception:               # a session whose page already closed, or a renderer that will not answer
+            log.debug("could not detach the measuring session", exc_info=True)
+    if answer.get("exceptionDetails"):
+        raise ScrapingUnavailable("the DOM measurement threw")
+    value = (answer.get("result") or {}).get("value")
+    if (not isinstance(value, list) or len(value) != 2
+            or not all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in value)):
+        raise ScrapingUnavailable("the DOM measurement did not answer two numbers")
+    return int(value[0]), int(value[1])
 
 
 def _tree_size(path: str) -> int:

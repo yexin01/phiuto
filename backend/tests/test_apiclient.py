@@ -102,3 +102,117 @@ def test_the_client_ignores_the_environments_proxy_and_follows_no_redirect(monke
     c = ApiClient({HOST}, user_agent="phiuto-test", min_interval_s=0.0)
     assert c._client.follow_redirects is False and c._client._trust_env is False
     run(c.aclose())
+
+
+def test_one_run_may_ask_a_source_only_so_many_times(monkeypatch):
+    """RT-06: past the per-host and the per-client caps a source is unavailable for the rest of the run, as a failed one is."""
+    import asyncio
+
+    import httpx
+
+    from phiuto import apiclient
+    from phiuto.apiclient import ApiClient, ApiUnavailable
+
+    monkeypatch.setattr(apiclient, "MAX_CALLS_PER_HOST", 3)
+    monkeypatch.setattr(apiclient, "MAX_CALLS_PER_CLIENT", 5)
+    hits: list[str] = []
+
+    def handler(request):
+        hits.append(request.url.host)
+        return httpx.Response(200, json={"ok": True})
+
+    async def go():
+        api = ApiClient({"a.example", "b.example"}, user_agent="t", min_interval_s=0.0, transport=httpx.MockTransport(handler))
+        try:
+            for _ in range(3):
+                await api.get_json("https://a.example/x")
+            with pytest.raises(ApiUnavailable, match="used up its requests"):
+                await api.get_json("https://a.example/x")             # the fourth to one host
+            await api.get_json("https://b.example/x")                 # another host still answers
+            await api.get_json("https://b.example/x")
+            with pytest.raises(ApiUnavailable, match="used up its requests"):
+                await api.get_json("https://b.example/x")             # the sixth in all
+        finally:
+            await api.aclose()
+    asyncio.run(go())
+    assert len(hits) == 5
+
+
+def test_callers_gathered_at_once_cannot_all_pass_the_cap_while_they_wait_their_turn(monkeypatch):
+    """The cap was checked before the spacing wait and counted after it: with a real interval, every caller gathered at
+    once passed the check — 20 requests went out under a cap of 3. (The test above spaces nothing, so never waits.)"""
+    monkeypatch.setattr(apiclient, "MAX_CALLS_PER_HOST", 3)
+    monkeypatch.setattr(apiclient, "MAX_CALLS_PER_CLIENT", 5)
+    sent: list[httpx.Request] = []
+    api = ApiClient({"gathered.example"}, user_agent="phiuto-test", min_interval_s=0.01,
+                    transport=httpx.MockTransport(lambda request: sent.append(request) or httpx.Response(200, json={})))
+
+    async def go():
+        try:
+            return await asyncio.gather(*(api.get_json("https://gathered.example/x") for _ in range(20)),
+                                        return_exceptions=True)
+        finally:
+            await api.aclose()
+    answers = run(go())
+    assert len(sent) == 3 and sum(isinstance(a, ApiUnavailable) for a in answers) == 17
+
+
+def test_a_byte_range_is_one_of_the_runs_requests_to_its_host_too(monkeypatch):
+    monkeypatch.setattr(apiclient, "MAX_CALLS_PER_HOST", 3)
+    sent: list[httpx.Request] = []
+
+    def handler(request):
+        sent.append(request)
+        if "range" in request.headers:
+            return httpx.Response(206, content=b"ab", headers={"content-range": "bytes 0-1/2"})
+        return httpx.Response(200, json={"ok": True})
+
+    api = ApiClient({"bulk.example"}, user_agent="phiuto-test", min_interval_s=0.0, transport=httpx.MockTransport(handler))
+
+    async def go():
+        try:
+            for _ in range(3):
+                assert await api.get_bytes("https://bulk.example/file.zip", start=0, end=1) == (b"ab", 2)
+            with pytest.raises(ApiUnavailable, match="used up its requests"):
+                await api.get_bytes("https://bulk.example/file.zip", start=0, end=1)
+            with pytest.raises(ApiUnavailable, match="used up its requests"):
+                await api.get_json("https://bulk.example/x")            # one host's cap, whichever way it is asked
+        finally:
+            await api.aclose()
+    run(go())
+    assert len(sent) == 3
+
+
+
+def test_the_caps_are_the_clients_own_and_a_spent_one_is_told_apart_from_an_outage():
+    """A client that carries larger per-run budgets than apiclient's constants is given its own caps (the extras client:
+    ``dns`` at its default 600 under a per-host cap of 400 lost a third of its lookups without a word). Every other
+    client keeps the constants. The refusal is :class:`ApiBudgetSpent` — still an :class:`ApiUnavailable` to every
+    caller that falls through on one, and nothing was sent."""
+    from phiuto.apiclient import ApiBudgetSpent
+
+    hits: list[str] = []
+
+    def handler(request):
+        hits.append(request.url.host)
+        return httpx.Response(200, json={"ok": True})
+
+    async def go():
+        api = ApiClient({"a.example", "b.example"}, user_agent="t", min_interval_s=0.0, transport=httpx.MockTransport(handler),
+                        max_calls=7, max_calls_per_host=5)
+        try:
+            for _ in range(5):
+                await api.get_json("https://a.example/x")
+            with pytest.raises(ApiBudgetSpent, match="used up its requests"):
+                await api.get_json("https://a.example/x")
+            await api.get_json("https://b.example/x")
+            await api.get_json("https://b.example/x")
+            with pytest.raises(ApiUnavailable, match="used up its requests"):
+                await api.get_json("https://b.example/x")             # the eighth in all
+        finally:
+            await api.aclose()
+    asyncio.run(go())
+    assert len(hits) == 7 and issubclass(ApiBudgetSpent, ApiUnavailable)
+    plain = ApiClient({HOST}, user_agent="t")
+    assert (plain._max_calls, plain._max_per_host) == (apiclient.MAX_CALLS_PER_CLIENT, apiclient.MAX_CALLS_PER_HOST)
+    run(plain.aclose())

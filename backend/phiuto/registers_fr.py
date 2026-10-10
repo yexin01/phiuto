@@ -1276,6 +1276,7 @@ class RechercheEntreprises(_Cached):
                 # field (a partial answer would read as the whole page): both are asked again next time
                 self._cache_put(key, page)
             outcome = "ok"
+        listed = bool(page.hits) or bool(extra.get("rows"))    # the register's rows, before this run's filters or ours
         known_dropped, person_dropped, screened_dropped = self._apply_run(page)
         extra["dropped_known_name"] = known_dropped
         if person_dropped:
@@ -1293,6 +1294,13 @@ class RechercheEntreprises(_Cached):
                               snippet=self._snippet(h), outcome="ok",
                               meta={"siren": h.orgnr, "hint": bool(getattr(h, "website_hint", "")),
                                     "band": getattr(h, "band_code", ""), "updated": getattr(h, "updated", "")}))
+        if (listed and not page.hits and total is not None and (q.page + 1) * PER_PAGE < total
+                and q.page + 1 < MAX_PAGE):
+            # Brreg's rule (registers.py): a page whose every row the filters dropped (sole traders, a run of withheld
+            # rows, the run's known names) is not the end of the register while the answer counts rows past it — read
+            # empty, the ladder marked France spent for the run. The last page, or the 10 000-row window's, still ends
+            # it. Not cached: the cache holds register rows, and an empty page is never written (above)
+            return RegisterPage([], total, more=True)
         return page
 
     # -- parsing -------------------------------------------------------------------------------

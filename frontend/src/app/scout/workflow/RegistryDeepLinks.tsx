@@ -1,46 +1,36 @@
 "use client";
 
 import type { Lead } from "../types";
-import { getRegistryLinks } from "./registryLinks";
-import { DEEP_SEAGLASS, ink } from "@/lib/tokens";
+import { ALLOWED_REGISTRY_HOSTS, getRegistryLinks, type RegistryLink } from "./registryLinks";
 
 interface RegistryDeepLinksProps {
   lead: Lead;
 }
 
+/**
+ * What may be linked: https, and a host on the allow-list, checked here at render time. The build-output check that
+ * enforces the same list does not see a protocol-relative literal, and the company name that ends up in a link's
+ * query string comes from a stranger's page (security plan fe-05). A link that fails either test is simply not shown.
+ */
+function linkable(link: RegistryLink): RegistryLink[] {
+  try {
+    const url = new URL(link.url.startsWith("//") ? `https:${link.url}` : link.url);
+    return url.protocol === "https:" && ALLOWED_REGISTRY_HOSTS.has(url.hostname) ? [{ ...link, url: url.href }] : [];
+  } catch {
+    return [];
+  }
+}
+
 export function RegistryDeepLinks({ lead }: RegistryDeepLinksProps) {
-  const links = getRegistryLinks(lead);
+  const links = getRegistryLinks(lead).flatMap(linkable);
 
   if (links.length === 0) return null;
 
   return (
-    <div
-      style={{
-        marginTop: 16,
-        padding: "14px 16px",
-        background: "rgba(255, 255, 255, 0.65)",
-        borderRadius: "var(--radius-sm)",
-        border: `1px solid ${ink(0.1)}`,
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-        <span aria-hidden="true">🏛</span>
-        <span
-          style={{
-            fontSize: 11,
-            fontWeight: 700,
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: DEEP_SEAGLASS,
-          }}
-        >
-          Official National Register Verification
-        </span>
-      </div>
+    <div className="op-panel">
+      <h4 className="op-panel-title">Official national register verification</h4>
 
-      <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-ink-2)" }}>
-        Cross-reference {lead.company.name} directly in national corporate registers:
-      </p>
+      <p className="op-panel-note">Cross-reference {lead.company.name} directly in national corporate registers:</p>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {links.map((link) => (
@@ -49,26 +39,10 @@ export function RegistryDeepLinks({ lead }: RegistryDeepLinksProps) {
             href={link.url}
             target="_blank"
             rel="noopener noreferrer"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "5px 10px",
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              fontFamily: "var(--font-sans)",
-              border: `1px solid ${link.primary ? DEEP_SEAGLASS : ink(0.14)}`,
-              background: link.primary ? "rgba(26, 80, 72, 0.08)" : "transparent",
-              color: DEEP_SEAGLASS,
-              textDecoration: "none",
-              transition: "all 0.15s ease",
-            }}
+            className={`btn op-tool ${link.primary ? "btn-ink" : "btn-outline"}`}
           >
-            <span>{link.label}</span>
-            <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.7 }}>
-              ↗
-            </span>
+            {link.label}
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>
         ))}
       </div>

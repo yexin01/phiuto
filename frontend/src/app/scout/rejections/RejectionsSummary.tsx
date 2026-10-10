@@ -1,18 +1,7 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import type { RejectReason, Rejected } from "../types";
-import { DATA_FONT, MICRO, buttonClass } from "../ui";
-
-const SUMMARY_BOX: CSSProperties = {
-  background: "var(--color-surface)",
-  border: "1px solid var(--color-hairline)",
-  borderRadius: "var(--radius-md)",
-  padding: "clamp(14px, 2vw, 20px)",
-  marginBottom: "var(--space-4)",
-  display: "grid",
-  gap: "var(--space-2)",
-};
+import { buttonClass } from "../ui";
 
 const REJECTION_CATEGORIES: readonly { key: RejectReason | "other"; label: string }[] = [
   { key: "failed_hard_criterion", label: "Missed a must-have" },
@@ -60,42 +49,24 @@ export function RejectionsSummary({
   })).filter((c) => c.count > 0);
 
   return (
-    <div style={SUMMARY_BOX}>
+    <div className="op-panel" style={{ marginTop: 0, marginBottom: "var(--space-4)" }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: "var(--space-2)" }}>
-        <span style={{ ...MICRO, color: "var(--color-graphite)", fontWeight: 700 }}>
-          HONEST FILTRATION • TIME SAVED
-        </span>
-        <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-micro)", color: "var(--color-graphite)" }}>
-          <strong data-num style={{ fontFamily: DATA_FONT, color: "var(--color-text)" }}>{total}</strong> accounts filtered
+        <h3 className="op-panel-title">Companies set aside</h3>
+        <span className="op-panel-note" style={{ color: "var(--color-graphite)" }}>
+          <strong data-num style={{ color: "var(--color-text)" }}>{total}</strong> set aside
         </span>
       </div>
 
-      <p style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-ink-2)", margin: 0 }}>
-        Every rejected company protects your team&apos;s time and domain reputation. We screened public filings and websites to eliminate accounts that didn&apos;t meet your strict ICP.
+      <p className="op-panel-note">
+        These companies came up in the search and the scout did not take them further. Each one keeps its reason.
       </p>
 
       {chips.length ? (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
+        <div className="op-pick">
           {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              className={buttonClass("outline")}
-              onClick={() => onSelectGroup?.(chip.key)}
-              style={{
-                fontSize: "var(--text-micro)",
-                padding: "3px 10px",
-                minHeight: 28,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                cursor: "pointer",
-              }}
-            >
+            <button key={chip.key} type="button" className={`${buttonClass("outline")} op-tool`} onClick={() => onSelectGroup?.(chip.key)}>
               <span>{chip.label}</span>
-              <strong data-num style={{ fontFamily: DATA_FONT, color: "var(--color-text)" }}>
-                {chip.count}
-              </strong>
+              <strong data-num>{chip.count}</strong>
             </button>
           ))}
         </div>

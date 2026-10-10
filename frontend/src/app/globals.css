@@ -22,9 +22,9 @@
 
 :root {
   /* Paper, board, ink */
-  --color-bg: #fbfbf9;
-  --color-surface: #f2f7f5;
-  --color-surface-soft: #f7faf9;
+  --color-bg: #ffffff;
+  --color-surface: #f3f6f9;
+  --color-surface-soft: #f9fafb;
   --color-text: #112824;
   --color-ink-2: #2d4842;
   --color-graphite: #54716b;
@@ -32,36 +32,25 @@
   --color-hairline: rgba(17, 40, 36, 0.1);
 
   /* The checker's marks */
-  --color-accent: #3a8878;
-  --color-pencil: #1a5048;
-  --color-pencil-deep: #10342e;
-  --color-pencil-wash: #e8f5f2;
-  --color-pencil-wash-strong: #d0ece6;
-  --color-pencil-on-ink: #a0d8cc;
-  --color-ok: #3a8878;
-  --color-cut: #c83b2d;
-  --color-cut-wash: #fdf0ee;
-  --color-cut-wash-strong: #fadad6;
-  --color-highlight: #60c0ab;
-  --color-nonphoto: #a0d8cc;
-  /* Brand primary: Deep Seaglass */
+  --color-accent: #2152cc;
+  --color-pencil: #2152cc;
+  --color-pencil-deep: #173c9c;
+  --color-pencil-wash: #e8effb;
+  --color-pencil-wash-strong: #d3e1f8;
+  --color-pencil-on-ink: #9fbef5;
+  --color-ok: #2152cc;
+  --color-cut: #b8291a;
+  --color-cut-wash: #fbeae7;
+  --color-highlight: #ffe357;
+  --color-nonphoto: #9fcdef;
+  /* The logo tile, and nothing else: deep seaglass */
   --color-brand: #1a5048;
-
-  /* Palette extensions */
-  --color-deep-seaglass: #1a5048;
-  --color-seaglass: #3a8878;
-  --color-aqua: #60c0ab;
-  --color-pale-mint: #a0d8cc;
-  --color-seafoam: #d8f0ec;
-  --color-cream: #fbfbf9;
-  --color-chrome-warm: #e8dfc8;
-  --color-chrome-highlight: #fff9ee;
 
   /* Interaction states. Ink and paper each step one tone on hover and on press. */
   --color-ink-hover: #1e3d36;
   --color-ink-press: #0a1b18;
-  --color-paper-hover: #f0f4f2;
-  --color-paper-press: #e5ece9;
+  --color-paper-hover: #f3f6f9;
+  --color-paper-press: #e8eef3;
   --wash-ink-1: rgba(17, 40, 36, 0.04);
   --wash-ink-2: rgba(17, 40, 36, 0.08);
   --line-hover: rgba(17, 40, 36, 0.45);
@@ -94,9 +83,9 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
 
   /* Paper lifted off the board: a tight contact shadow plus a soft fall. */
   --shadow-sm: 0 1px 3px rgba(17, 40, 36, 0.05), 0 1px 2px rgba(17, 40, 36, 0.03);
@@ -145,6 +134,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  /* `clip` keeps the same cut-off without making <body> a scroll container, which in WebKit stopped the
+     sticky header from sticking on / and /product (header at -scrollY after a fresh load). Engines
+     without `clip` ignore this line and keep `hidden`. */
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
   caret-color: var(--color-pencil);
 }
@@ -331,25 +324,25 @@ section[id] {
 /* Checked against a source: a Deep Seaglass pencil underline. */
 .mk-check {
   --mk-h: 0.34em;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%231a5048'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%232152cc'/%3E%3C/svg%3E");
   background-position: 0 100%;
   background-size: 100% var(--mk-h);
   padding-bottom: 0.06em;
 }
 
-/* Could not verify: a coral pencil strike, and the claim steps back. */
+/* Could not verify: a red pencil strike, and the claim steps back. */
 .mk-cut {
   --mk-h: 0.3em;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23c83b2d'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23b8291a'/%3E%3C/svg%3E");
   background-position: 0 58%;
   background-size: 100% var(--mk-h);
   color: var(--color-graphite);
 }
 
-/* The one reason to call: an aqua green highlighter pass behind the words. */
+/* The one reason to call: a yellow highlighter pass behind the words. */
 .mk-signal {
   --mk-h: 0.72em;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 4.5C50 2.6 120 2 198 3.4L197 17C130 18.4 60 18.6 3 17.2C1.6 13 1.4 8.6 2 4.5Z' fill='%2360c0ab'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 4.5C50 2.6 120 2 198 3.4L197 17C130 18.4 60 18.6 3 17.2C1.6 13 1.4 8.6 2 4.5Z' fill='%23ffe357'/%3E%3C/svg%3E");
   background-position: 0 72%;
   background-size: 100% var(--mk-h);
 }
@@ -453,6 +446,7 @@ section[id] {
 .stamp {
   --stamp-rot: -5deg;
   display: inline-flex;
+  width: fit-content;                   /* a grid or column parent would stretch it to the track, and the tilt then cuts the heading below */
   flex-direction: column;
   align-items: center;
   gap: 1px;
@@ -635,13 +629,42 @@ section[id] {
 
 .board {
   background-color: var(--color-surface);
-  background-image:
-    linear-gradient(rgba(96, 192, 171, 0.16) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(96, 192, 171, 0.16) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M28 0H0V28' fill='none' stroke='%239fcdef' stroke-opacity='.42'/%3E%3C/svg%3E");
   background-position: -1px -1px;
-  border: 1px solid rgba(26, 80, 72, 0.1);
-  border-radius: 16px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+}
+
+/* Crop marks at a sheet's corners: they say "this is the extent of the proof".
+   Four empty spans inside a position:relative frame; hidden when the frame is narrow. */
+.crop {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+.crop::before,
+.crop::after {
+  content: "";
+  position: absolute;
+  background: rgba(17, 40, 36, 0.55);
+}
+.crop::before { width: 14px; height: 1px; }
+.crop::after { width: 1px; height: 14px; }
+.crop--tl { left: -26px; top: -26px; }
+.crop--tl::before { left: 0; bottom: -12px; }
+.crop--tl::after { right: -12px; top: 0; }
+.crop--tr { right: -26px; top: -26px; }
+.crop--tr::before { right: 0; bottom: -12px; }
+.crop--tr::after { left: -12px; top: 0; }
+.crop--bl { left: -26px; bottom: -26px; }
+.crop--bl::before { left: 0; top: -12px; }
+.crop--bl::after { right: -12px; bottom: 0; }
+.crop--br { right: -26px; bottom: -26px; }
+.crop--br::before { right: 0; top: -12px; }
+.crop--br::after { left: -12px; bottom: 0; }
+@container (max-width: 640px) {
+  .crop { display: none; }
 }
 
 .sheet {
@@ -728,6 +751,13 @@ section[id] {
   text-decoration-color: var(--color-divider);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.3em;
+}
+
+/* The header's links are 44px targets (the bar is 64px, so nothing grows). */
+[data-nav-links] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 /* Nav and footer links. [aria-current] is the page you are on: underlined. */
@@ -944,8 +974,10 @@ input[type="radio"] {
   .table-row:hover {
     background: var(--color-surface-soft);
   }
+  /* A gap row keeps its wash on hover: the plain hover would erase the red, and a darker red puts graphite text at
+     3.8:1 and cut text at 4.45:1, under AA. The cut wash is the darkest fill graphite text may sit on (4.56:1). */
   .table-row[data-gap]:hover {
-    background: var(--color-cut-wash-strong);
+    background: var(--color-cut-wash);
   }
   .next-page:hover {
     background: var(--color-surface-soft);
@@ -1225,14 +1257,7 @@ html[data-handoff] .nav-in {
    breakpoint carry !important. Use the hooks; do not add a media query.
    ───────────────────────────────────────────────────────────────────────── */
 
-.bento-col-half {
-  grid-column: span 6;
-}
-
 @media (max-width: 719px) {
-  .bento-col-half {
-    grid-column: 1 / -1 !important;
-  }
   [data-stack-sm] {
     grid-template-columns: 1fr !important;
     gap: 6px !important;
@@ -1284,7 +1309,9 @@ html[data-handoff] .nav-in {
     display: inline-flex !important;
   }
   [data-cols] {
-    grid-template-columns: 1fr !important;
+    /* minmax(0, ...): a bare 1fr is minmax(auto, 1fr), so one wide child (a
+       nowrap button, a long word) would stretch the column past the screen. */
+    grid-template-columns: minmax(0, 1fr) !important;
     gap: 40px !important;
   }
   [data-foot-cols] {
@@ -1304,6 +1331,20 @@ html[data-handoff] .nav-in {
     min-height: 36px !important;
     padding: 0 12px !important;
     font-size: 14px !important;
+  }
+}
+/* "See how the scout works" is 194px wide: with the wordmark it leaves the menu
+   button no room from 360 to 479, and with the links hidden the menu is the only
+   way to Product and Examples. The CTA yields with its short label instead. */
+.nav-cta-short {
+  display: none;
+}
+@media (max-width: 479px) {
+  .nav-cta-long {
+    display: none;
+  }
+  .nav-cta-short {
+    display: inline;
   }
 }
 @media (max-width: 359px) {
@@ -1330,273 +1371,435 @@ html[data-handoff] .nav-in {
   }
 }
 
-/* ── Modern Premium Design System (Seaglass & Liquid Glass) ────────────────── */
+/* ── the hero proof (LeadProof) ────────────────────────────────────────────
+   One lead set as a paragraph and checked in front of the reader. The sheet
+   is its own container: wide it is a galley with a ruled margin, narrow the
+   notes fold under the text and a tap on a claim opens the source lens.
+   Marks: text is visible from the first frame; [data-state] sequences them.
+   ───────────────────────────────────────────────────────────────────────── */
 
-.liquid-glass {
-  background: rgba(251, 251, 249, 0.76);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  border: 1px solid rgba(26, 80, 72, 0.12);
-  box-shadow: 0 4px 20px -2px rgba(17, 40, 36, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
-}
-
-.liquid-glass-dark {
-  background: rgba(17, 40, 36, 0.88);
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
-  border: 1px solid rgba(96, 192, 171, 0.24);
-  box-shadow: 0 12px 36px 0 rgba(10, 27, 24, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-  color: #fbfbf9;
-}
-
-.bento-card {
+.lp-frame {
   position: relative;
-  background: #ffffff;
-  border: 1px solid rgba(26, 80, 72, 0.12);
-  border-radius: 12px;
-  padding: clamp(24px, 3vw, 36px);
-  transition: transform 280ms var(--ease-out), box-shadow 280ms var(--ease-out), border-color 280ms var(--ease-out);
-  box-shadow: 0 2px 8px rgba(17, 40, 36, 0.03);
+  container-type: inline-size;
 }
-
-.bento-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(58, 136, 120, 0.35);
-  box-shadow: 0 12px 32px -4px rgba(17, 40, 36, 0.08), 0 0 0 1px rgba(96, 192, 171, 0.18);
+.lp {
+  --brush-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%232152cc'/%3E%3C/svg%3E");
+  --brush-cut: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23b8291a'/%3E%3C/svg%3E");
+  --brush-signal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 4.5C50 2.6 120 2 198 3.4L197 17C130 18.4 60 18.6 3 17.2C1.6 13 1.4 8.6 2 4.5Z' fill='%23ffe357'/%3E%3C/svg%3E");
+  position: relative;
+  background: var(--color-bg);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: clamp(20px, 2.4vw, 34px);
 }
-
-.btn-premium-seaglass {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: var(--color-deep-seaglass);
-  color: #ffffff;
+.lp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  --margin: clamp(260px, 31cqw, 400px);
+}
+@container (min-width: 900px) {
+  .lp .lp-grid {
+    grid-template-columns: minmax(0, 1fr) var(--margin);
+    grid-template-areas: "cap stamp" "text notes";
+  }
+}
+@container (max-width: 899.98px) {
+  .lp .lp-grid {
+    grid-template-areas: "cap" "text" "notes";
+  }
+}
+.lp-cap {
+  grid-area: cap;
+  margin: 0 0 clamp(14px, 1.6vw, 22px);
+  max-width: 68ch;
   font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 600;
-  padding: 12px 24px;
-  border-radius: 9999px;
-  border: 1px solid rgba(96, 192, 171, 0.3);
-  box-shadow: 0 2px 10px rgba(26, 80, 72, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
-  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.26s ease, background 0.2s ease;
-  text-decoration: none;
-  cursor: pointer;
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-graphite);
 }
-
-.btn-premium-seaglass:hover {
-  background: var(--color-deep-seaglass);
-  box-shadow: 0 8px 24px rgba(26, 80, 72, 0.3), 0 0 0 2px rgba(96, 192, 171, 0.4);
-  color: var(--color-bg);
+@container (max-width: 899.98px) {
+  .lp .lp-cap {
+    padding-right: 96px;
+  }
 }
-
-.btn-premium-seaglass:active {
-  box-shadow: 0 2px 8px rgba(26, 80, 72, 0.2);
-}
-
-.btn-warm-chrome {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: linear-gradient(135deg, #fff9ee 0%, #e8dfc8 50%, #d4c5a5 100%);
-  color: var(--color-deep-seaglass);
-  font-family: var(--font-sans);
-  font-size: 15px;
+.lp-cap strong {
   font-weight: 650;
-  padding: 12px 24px;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 4px 16px rgba(17, 40, 36, 0.08), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
-  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.26s ease;
-  text-decoration: none;
-  cursor: pointer;
+  color: var(--color-ink-2);
 }
-
-.btn-warm-chrome:hover {
-  transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 10px 28px rgba(26, 80, 72, 0.16), 0 0 0 2px rgba(232, 223, 200, 0.7);
-  color: #0d2622;
+.lp-replay {
+  margin-left: 6px;
+  min-height: 0;
+  font-size: var(--text-note);
+  text-decoration-thickness: 1px;
 }
-
-.btn-warm-chrome:active {
-  transform: translateY(1px) scale(0.985);
-}
-
-.btn-glass {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: rgba(251, 251, 249, 0.8);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 600;
-  padding: 12px 22px;
-  border-radius: 9999px;
-  border: 1px solid rgba(26, 80, 72, 0.18);
-  box-shadow: 0 2px 6px rgba(17, 40, 36, 0.04);
-  transition: all 220ms var(--ease-out);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.btn-glass:hover {
-  background: #ffffff;
-  border-color: var(--color-seaglass);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(17, 40, 36, 0.08);
-}
-
-.badge-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 14px;
-  border-radius: 9999px;
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  background: rgba(216, 240, 236, 0.7);
-  border: 1px solid rgba(58, 136, 120, 0.28);
-  color: var(--color-deep-seaglass);
-}
-
-.badge-live-pip {
-  width: 7px;
-  height: 7px;
-  border-radius: 9999px;
-  background: var(--color-aqua);
-  box-shadow: 0 0 8px var(--color-aqua);
-  animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@keyframes pulse-glow {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.85);
+/* Where the pointer is a finger the button keeps 44px (PRODUCT.md); under reduced motion the check
+   is already drawn, so a replay would only blank it for two frames: no button. */
+@media (pointer: coarse) {
+  .lp-replay {
+    min-height: 44px;
   }
 }
-
-.ambient-orb {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  filter: blur(80px);
-  opacity: 0.5;
+@media (prefers-reduced-motion: reduce) {
+  .lp-replay {
+    display: none;
+  }
+}
+.lp-stamp-cell {
+  grid-area: stamp;
+}
+@container (min-width: 900px) {
+  .lp .lp-stamp-cell {
+    padding: 2px 0 0 28px;
+    border-left: 1px solid var(--color-divider);
+  }
+}
+@container (max-width: 899.98px) {
+  .lp .lp-stamp-cell {
+    position: absolute;
+    top: 18px;
+    right: 16px;
+  }
+}
+.lp-stamp {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 14px 6px;
+  border: 2px solid currentColor;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 2px var(--color-bg), inset 0 0 0 3px currentColor;
+  color: var(--color-pencil);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  transform: rotate(-6deg);
+  opacity: 0.92;
   mix-blend-mode: multiply;
-  z-index: 0;
+  user-select: none;
+}
+.lp-stamp small {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+@container (max-width: 899.98px) {
+  .lp .lp-stamp {
+    font-size: 11px;
+    padding: 6px 10px 5px;
+  }
 }
 
-/* Tactile film grain overlay for editorial depth */
-.film-grain {
-  position: fixed;
-  top: 0;
+.lp-lead {
+  grid-area: text;
+  margin: 0;
+  padding-top: clamp(2px, 0.4vw, 6px);
+  font-family: var(--font-serif);
+  font-size: clamp(1.1875rem, 1.85vw, 1.6rem);
+  font-weight: 430;
+  line-height: 1.64;
+  letter-spacing: -0.005em;
+  text-wrap: pretty;
+}
+@container (min-width: 900px) {
+  .lp .lp-lead {
+    padding-right: clamp(24px, 3cqw, 44px);
+  }
+}
+.lp-claim {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background-repeat: no-repeat;
+  border-radius: 1px;
+}
+/* A claim only does something when tapped in the narrow layout; in the galley its note is already beside it. */
+@container (max-width: 899.98px) {
+  .lp .lp-claim {
+    cursor: pointer;
+  }
+}
+.lp-claim[data-kind="check"] {
+  --mk-h: 0.34em;
+  background-image: var(--brush-check);
+  background-position: 0 100%;
+  background-size: 100% var(--mk-h);
+  padding-bottom: 0.06em;
+  transition: background-size 180ms var(--ease-out);
+}
+.lp-claim[data-kind="signal"] {
+  --mk-h: 0.72em;
+  background-image: var(--brush-signal);
+  background-position: 0 72%;
+  background-size: 100% var(--mk-h);
+}
+.lp-claim[data-kind="cut"] {
+  --mk-h: 0.3em;
+  background-image: var(--brush-cut);
+  background-position: 0 58%;
+  background-size: 100% var(--mk-h);
+  color: var(--color-graphite);
+}
+.lp-claim[data-kind="infer"] {
+  text-decoration: underline dotted var(--color-graphite);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+.lp-claim.is-lit {
+  background-color: var(--color-pencil-wash);
+}
+.lp-claim[data-kind="cut"].is-lit {
+  background-color: var(--color-cut-wash);
+}
+.lp-claim[data-kind="infer"].is-lit {
+  background-color: rgba(84, 113, 107, 0.12);
+}
+.lp-claim[data-kind="signal"].is-lit {
+  background-color: transparent;
+}
+.lp-claim[data-kind="check"].is-lit {
+  --mk-h: 0.46em;
+}
+.lp-ref {
+  margin-left: 0.14em;
+  font-family: var(--font-sans);
+  font-size: 0.5em;
+  font-weight: 700;
+  line-height: 0;
+  letter-spacing: 0;
+  vertical-align: 0.95em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--color-pencil);
+}
+.lp-ref[data-kind="infer"] { color: var(--color-graphite); }
+.lp-ref[data-kind="cut"] { color: var(--color-cut); }
+.lp-ref[data-kind="signal"] { color: var(--color-text); }
+
+.lp-notes {
+  grid-area: notes;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-ink-2);
+}
+@container (min-width: 900px) {
+  .lp .lp-notes {
+    padding-left: 28px;
+    border-left: 1px solid var(--color-divider);
+  }
+}
+@container (min-width: 900px) {
+  .lp .lp-note {
+    position: absolute;
+    left: 28px;
+    right: 0;
+  }
+}
+@container (max-width: 899.98px) {
+  .lp .lp-notes {
+    margin-top: clamp(18px, 2.4vw, 26px);
+    padding-top: 6px;
+    border-top: 1px solid var(--color-hairline);
+  }
+}
+.lp-note {
+  display: grid;
+  grid-template-columns: 1.5em minmax(0, 1fr);
+  margin-left: -6px;
+  padding: 6px 8px 6px 6px;
+  border-radius: var(--radius-md);
+  transition: background-color 150ms ease;
+}
+.lp-note p { margin: 0; }
+.lp-note-n,
+.lp-when { font-variant-numeric: lining-nums tabular-nums; }
+.lp-note-n { font-weight: 700; color: var(--color-pencil); }
+.lp-verdict { font-weight: 650; color: var(--color-pencil); }
+.lp-src { font-weight: 550; color: var(--color-text); }
+.lp-when { color: var(--color-graphite); }
+.lp-note[data-kind="infer"] :is(.lp-note-n, .lp-verdict) { color: var(--color-graphite); }
+.lp-note[data-kind="cut"] :is(.lp-note-n, .lp-verdict) { color: var(--color-cut); }
+.lp-note[data-kind="signal"] .lp-note-n { color: var(--color-text); }
+.lp-note[data-kind="signal"] .lp-verdict {
+  color: var(--color-text);
+  background: var(--color-highlight);
+  padding: 1px 4px;
+  margin-left: -4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.lp-note.is-lit { background: var(--color-pencil-wash); }
+.lp-note[data-kind="cut"].is-lit { background: var(--color-cut-wash); }
+.lp-note[data-kind="infer"].is-lit { background: rgba(84, 113, 107, 0.12); }
+.lp-note[data-kind="signal"].is-lit { background: rgba(255, 227, 87, 0.28); }
+.lp-glyph {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin: -0.12em 0.25em 0 0;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+.lp-glyph path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.lp-note[data-kind="check"] .lp-glyph { color: var(--color-pencil); }
+.lp-note[data-kind="infer"] .lp-glyph { color: var(--color-graphite); }
+.lp-note[data-kind="cut"] .lp-glyph { color: var(--color-cut); }
+
+/* The source lens: a claim's source, set larger, beside the claim. Narrow widths. */
+.lp-lens {
+  position: absolute;
+  z-index: 6;
+  width: min(360px, calc(100% - 16px));
+  padding: 14px 16px 12px;
+  background: var(--color-bg);
+  border-radius: 18px;
+  box-shadow: 0 0 0 5px var(--color-bg), 0 0 0 6px rgba(17, 40, 36, 0.28), 0 24px 44px -18px rgba(17, 40, 36, 0.42);
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-ink-2);
+}
+.lp-lens[hidden] { display: none; }
+.lp-lens p { margin: 0; }
+.lp-lens-verdict { font-weight: 650; color: var(--color-pencil); }
+.lp-lens[data-kind="infer"] .lp-lens-verdict { color: var(--color-graphite); }
+.lp-lens[data-kind="cut"] .lp-lens-verdict { color: var(--color-cut); }
+.lp-lens[data-kind="signal"] .lp-lens-verdict { color: var(--color-text); }
+.lp-lens-src { margin-top: 2px; font-weight: 550; color: var(--color-text); }
+.lp-lens-quote {
+  margin-top: 10px;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 430;
+  line-height: 1.5;
+  color: var(--color-text);
+  text-wrap: pretty;
+}
+.lp-lens-quote mark { background: var(--color-pencil-wash); color: var(--color-pencil-deep); padding: 0 2px; }
+.lp-lens[data-kind="signal"] .lp-lens-quote mark { background: var(--color-highlight); color: var(--color-text); }
+.lp-lens-meta { margin-top: 8px; font-size: var(--text-micro); color: var(--color-graphite); }
+
+@keyframes lp-draw { from { background-size: 0% var(--mk-h); } to { background-size: 100% var(--mk-h); } }
+@keyframes lp-dim { from { color: var(--color-text); } to { color: var(--color-graphite); } }
+@keyframes lp-write { from { clip-path: inset(0 100% 0 0); opacity: 0.2; } to { clip-path: inset(0); opacity: 1; } }
+@keyframes lp-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes lp-stamp {
+  0% { opacity: 0; transform: rotate(-6deg) scale(1.35); }
+  60% { opacity: 0.95; transform: rotate(-6deg) scale(0.97); }
+  100% { opacity: 0.92; transform: rotate(-6deg) scale(1); }
+}
+@keyframes lp-infer { from { text-decoration-color: transparent; } to { text-decoration-color: var(--color-graphite); } }
+
+.lp[data-state="wait"] :is(.lp-claim[data-kind="check"], .lp-claim[data-kind="signal"], .lp-claim[data-kind="cut"]) { background-size: 0% var(--mk-h); }
+.lp[data-state="wait"] .lp-claim[data-kind="cut"] { color: var(--color-text); }
+.lp[data-state="wait"] .lp-claim[data-kind="infer"] { text-decoration-color: transparent; }
+.lp[data-state="wait"] :is(.lp-note, .lp-stamp, .lp-ref) { opacity: 0; }
+.lp[data-state="wait"] .lp-glyph path { stroke-dashoffset: 1; }
+.lp[data-state="play"] :is(.lp-claim[data-kind="check"], .lp-claim[data-kind="signal"]) { animation: lp-draw var(--dur-mark) var(--ease-pencil) var(--d, 0ms) both; }
+.lp[data-state="play"] .lp-claim[data-kind="cut"] {
+  animation: lp-draw var(--dur-mark) var(--ease-pencil) var(--d, 0ms) both, lp-dim 420ms ease calc(var(--d, 0ms) + 360ms) both;
+}
+.lp[data-state="play"] .lp-claim[data-kind="infer"] { animation: lp-infer 420ms ease var(--d, 0ms) both; }
+.lp[data-state="play"] .lp-ref { animation: lp-write 300ms var(--ease-out) calc(var(--d, 0ms) + 240ms) both; }
+.lp[data-state="play"] .lp-note { animation: lp-write 520ms var(--ease-out) calc(var(--d, 0ms) + 260ms) both; }
+.lp[data-state="play"] .lp-glyph path { animation: lp-stroke 420ms var(--ease-pencil) calc(var(--d, 0ms) + 420ms) both; }
+.lp[data-state="play"] .lp-stamp { animation: lp-stamp 380ms var(--ease-out) 4150ms both; }
+
+/* The seal: when a run completes (and when the hero's pass ends) the stamp catches the light once.
+   A bar of paper colour crosses the ink and lifts it for an instant, like glare on foil. No gradient,
+   no canvas, one sweep, then nothing moves. Only where the stamp lands as news (data-proof="play"). */
+.seal {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  padding: 10px 12px;
+  margin: -10px -12px;
+  isolation: isolate;
+}
+.seal::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
   left: 0;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.032;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  transform: translateZ(0);
-}
-
-/* Border-beam traveling kinetic light loop */
-.border-beam-box {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.border-beam-box::before {
-  content: "";
-  position: absolute;
-  inset: -150%;
-  background: conic-gradient(
-    from 0deg at 50% 50%,
-    transparent 0deg,
-    transparent 70deg,
-    rgba(96, 192, 171, 0.45) 88deg,
-    rgba(232, 223, 200, 0.95) 100deg,
-    rgba(96, 192, 171, 0.45) 112deg,
-    transparent 130deg,
-    transparent 360deg
-  );
-  animation: border-beam-spin 6.5s linear infinite;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.border-beam-box::after {
-  content: "";
-  position: absolute;
-  inset: 1px;
-  background: var(--color-surface);
-  border-radius: calc(var(--radius-lg) - 1px);
-  z-index: 1;
+  width: 14px;
+  background: var(--color-bg);
+  opacity: 0;
+  transform: translateX(-30px) skewX(-20deg);
   pointer-events: none;
 }
-
-.border-beam-content {
-  position: relative;
-  z-index: 2;
+.seal[data-proof="play"]::after,
+.lp[data-state="play"] .lp-stamp-cell::after {
+  animation: seal-glint 760ms var(--ease-out) 560ms both;
 }
-
-@keyframes border-beam-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Spotlight card with refined border illumination */
-.spotlight-card {
+.lp-stamp-cell {
   position: relative;
-  background: rgba(255, 255, 255, 0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(26, 80, 72, 0.12);
-  border-radius: var(--radius-lg);
-  transition: border-color 0.28s ease, box-shadow 0.28s ease, transform 0.22s ease;
+}
+.lp[data-state="play"] .lp-stamp-cell {
   overflow: hidden;
 }
-
-.spotlight-card:hover {
-  border-color: rgba(96, 192, 171, 0.45);
-  box-shadow: 0 12px 32px -8px rgba(26, 80, 72, 0.12), 0 0 0 1px rgba(96, 192, 171, 0.25);
-  transform: translateY(-2px);
+.lp-stamp-cell::after {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 14px;
+  background: var(--color-bg);
+  opacity: 0;
+  transform: translateX(-30px) skewX(-20deg);
+  pointer-events: none;
+}
+.lp[data-state="play"] .lp-stamp-cell::after {
+  animation-delay: 4600ms;
+}
+@keyframes seal-glint {
+  0% { opacity: 0; transform: translateX(-30px) skewX(-20deg); }
+  25% { opacity: 0.8; }
+  100% { opacity: 0; transform: translateX(170px) skewX(-20deg); }
 }
 
-/* Liquid glass card container with dynamic refraction variable hooks */
-.liquid-glass-card {
-  --refract-angle: 135deg;
-  --refract-intensity: 0;
-  will-change: transform;
+/* The live run's beam: a short ink segment travels the rule of the source the scout is reading now.
+   Event-driven: it is set only on a lane whose counts just grew (recentLanes), runs twice, then stops;
+   no idle loop. Needs offset-path (Chrome 116, Firefox 122, Safari 18); elsewhere there is no beam and
+   the row keeps its ink rule. */
+.lane-row {
+  position: relative;
 }
-
-/* Magnetic spring interaction for primary actions */
-.btn-magnetic {
-  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease;
+.lane-row[data-reading="true"] {
+  border-bottom-color: var(--color-ink-2);
 }
-
-.btn-magnetic:hover {
-  transform: translateY(-2px) scale(1.018);
+@supports (offset-path: inset(0)) {
+  .lane-row[data-reading="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 36px;
+    height: 2px;
+    background: var(--color-text);
+    offset-path: inset(0);
+    offset-rotate: auto;
+    animation: lane-beam 1700ms linear 2 backwards;
+    pointer-events: none;
+  }
 }
-
-.btn-magnetic:active {
-  transform: translateY(1px) scale(0.985);
+@keyframes lane-beam {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1634,11 +1837,683 @@ html[data-handoff] .nav-in {
     animation: none !important;
     text-decoration-color: var(--color-graphite) !important;
   }
+  .lp * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .seal::after,
+  .lp-stamp-cell::after,
+  .lane-row::after {
+    animation: none !important;
+    display: none !important;
+  }
   *,
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+}
+
+/* Text for screen readers only, e.g. "(opens in a new tab)" after an external link. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── the scout app (Operate) ──────────────────────────────────────────────
+   /scout, /scout/run and the sample run. Calm paper, a few hairlines, one
+   dense table. The board's grid and the card shadow are not used here: a
+   sheet is raised only where one thing really lies on another (the dossier
+   on its desk). Ink says "this step is reported"; pencil blue stays
+   "checked against a public source". Classes, because hover, focus and
+   press cannot be written inline.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* A text button inside a table or a sentence: no browser button chrome. */
+button.btn-quiet:not(.btn) {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* The stage rail: Brief, Plan, Run, Leads. Where this scout is, drawn as a rule under the current stage. */
+.op-rail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--color-hairline);
+}
+.op-rail > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 8px 12px 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 550;
+  line-height: 1.3;
+  color: var(--color-graphite);
+}
+.op-rail > li[data-state="done"] {
+  color: var(--color-ink-2);
+}
+.op-rail > li[data-state="current"] {
+  color: var(--color-text);
+  font-weight: 650;
+}
+.op-rail > li[data-state="current"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--color-text);
+  transform-origin: left;
+  animation: op-rule 420ms var(--ease-pencil) both;
+}
+.op-rail-n {
+  font-size: var(--text-micro);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes op-rule {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* The run's head: who, how it stands, where it is. */
+.op-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+/* The one status block for every state that is not a result: closed, refused, stopped, gone, unreachable.
+   What is happening, why, what you can do: said once, in one ruled block. */
+.op-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: 64ch;
+  padding: var(--space-3) 0 var(--space-3) var(--space-4);
+  border-left: 2px solid var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 1.5;
+  color: var(--color-text);
+}
+.op-status[data-tone="fault"] {
+  border-left-color: var(--color-cut);
+}
+.op-status > p {
+  margin: 0;
+}
+.op-status-do {
+  font-size: var(--text-note);
+  color: var(--color-graphite);
+}
+
+/* The run's page: sections on paper, ruled apart. */
+.op-board {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+.op-sheet {
+  min-width: 0;
+  padding: clamp(20px, 2.6vw, 32px) 0;
+  border-top: 1px solid var(--color-hairline);
+}
+
+/* The run strip: what the scout is doing and has found, as ruled steps. */
+.op-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0 0 var(--space-4);
+}
+.op-run .btn {
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+.op-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-6);
+}
+.op-run-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 1.8vw, 22px);
+  font-weight: 520;
+  line-height: 1.25;
+}
+.op-run-count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  color: var(--color-graphite);
+}
+.op-run-count strong {
+  color: var(--color-text);
+  font-weight: 650;
+}
+.op-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+.op-step {
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: 2px solid var(--color-divider);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  line-height: 1.35;
+  color: var(--color-graphite);
+}
+.op-step[data-state="done"],
+.op-step[data-state="current"] {
+  border-top-color: var(--color-text);
+}
+.op-step[data-state="current"] strong {
+  color: var(--color-text);
+}
+.op-step strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--color-ink-2);
+}
+.op-step p {
+  margin: 2px 0 0;
+}
+
+/* A row of figures: leads, fit, timing, screened. A ruled strip, not three cards. */
+.op-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) 0;
+  border-block: 1px solid var(--color-hairline);
+}
+.op-stat {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.op-stat-n {
+  font-family: var(--font-sans);
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 600;
+  line-height: 1.15;
+}
+.op-stat-n small {
+  margin-left: 6px;
+  font-size: var(--text-ui);
+  font-weight: 450;
+  color: var(--color-graphite);
+}
+.op-stat-l {
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 650;
+  color: var(--color-graphite);
+}
+.op-stat p {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.4;
+  color: var(--color-ink-2);
+}
+
+/* A source row's link is a 44px target. It borrows the row's 4px padding above and below, so the row is no taller. */
+.op-src-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: calc(-1 * var(--space-1));
+}
+
+/* The leads table, dense. */
+.op .proof-table {
+  font-size: 14px;
+}
+.op .proof-table th {
+  padding: 8px 12px;
+}
+.op .proof-table td {
+  padding: 10px 12px;
+}
+.op .proof-table tbody th {
+  padding: 10px 12px;
+}
+.op-name {
+  min-height: 28px;
+}
+/* The evidence column: the signature at table size. Tick checked against a page, caret inferred, cross not verified. */
+.op-ev {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.op-ev > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.op-ev svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+.op-ev [data-kind="check"] {
+  color: var(--color-pencil);
+}
+.op-ev [data-kind="infer"] {
+  color: var(--color-graphite);
+}
+.op-ev [data-kind="cut"] {
+  color: var(--color-cut);
+}
+
+/* Filter row and tools above the table. */
+.op-filter {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) 0;
+  border-block: 1px solid var(--color-hairline);
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  color: var(--color-graphite);
+}
+.op-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.op-filter .input {
+  flex: 1 1 240px;
+  min-width: min(100%, 240px);
+  width: auto;
+}
+.op-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.op-chips .chip {
+  font-size: 13.5px;
+}
+.op-chips-rule {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--color-divider);
+}
+.op-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+.op-tool {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+@media (pointer: coarse) {
+  .op-tool {
+    min-height: 44px;
+  }
+}
+.op-link {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+
+/* Row triage: star, queue, done, drop. Quiet until pressed. */
+.op-dispo {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.op-dispo button {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-graphite);
+  cursor: pointer;
+}
+.op-dispo[data-roomy] button {
+  width: auto;
+  min-width: 36px;
+  height: 36px;
+  grid-auto-flow: column;
+  gap: 6px;
+  padding: 0 10px;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  font-weight: 600;
+}
+.op-dispo button[aria-pressed="true"] {
+  background: var(--color-text);
+  border-color: var(--color-text);
+  color: var(--color-bg);
+}
+.op-dispo svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (pointer: coarse) {
+  .op-dispo button,
+  .op-dispo[data-roomy] button {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+/* The best match, set above the table: a ruled line, the angle highlighted. */
+.op-spot {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.op-spot-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 650;
+  color: var(--color-graphite);
+}
+.op-spot-body {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+.op-spot-body h3 {
+  margin: 0 0 4px;
+  font-size: clamp(20px, 2vw, 24px);
+  font-weight: 540;
+}
+.op-spot-body p {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  color: var(--color-ink-2);
+}
+
+/* "Start here": the strongest three, as a ruled list. */
+.op-start {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 0 var(--space-6);
+}
+.op-start > article {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-hairline);
+}
+
+/* A dossier lies on its desk: the one sheet that is lifted off the paper. */
+.op-desk {
+  padding: clamp(10px, 2.2vw, 28px);
+}
+.op-desk > .sheet {
+  max-width: 960px;
+}
+
+/* The list and the dossier. Below 1280px the dossier is a tab; from 1280px, while one is open, it is a sheet
+   beside the list that sticks under the header and scrolls on its own (keep the width in step with WIDE_QUERY
+   in LeadViews.tsx). */
+.op-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.op-split-list {
+  min-width: 0;
+}
+.op-split-sheet {
+  min-width: 0;
+}
+.op-split[data-wide] {
+  column-gap: var(--space-6);
+}
+.op-split[data-wide][data-open] {
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 33vw, 480px);
+}
+.op-split[data-wide] .op-split-sheet {
+  position: sticky;
+  top: calc(var(--nav-h) + var(--space-4));
+  max-height: calc(100vh - var(--nav-h) - var(--space-8));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.op-split[data-wide] .op-desk {
+  padding: var(--space-3);
+}
+/* In the sheet the galley has no room for a margin column (its width is the sheet's, not the viewport's): fold
+   the notes under the text, as the galley does below 1024px. */
+.op-split[data-wide] .op-split-sheet .galley {
+  padding-right: 0;
+}
+.op-split[data-wide] .op-split-sheet .galley::after,
+.op-split[data-wide] .op-split-sheet .sidenote,
+.op-split[data-wide] .op-split-sheet .sidenote--plain {
+  display: none;
+}
+.op-split[data-wide] .op-split-sheet .proof-endnotes {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-hairline);
+}
+/* The open company's row in the table. */
+.op .proof-table tr[data-open] > th:first-child {
+  box-shadow: inset 2px 0 0 var(--color-text);
+}
+
+/* The dossier's text links sit in running text, where an inline box is only as tall as its font
+   (19-21px). Vertical padding on an inline box grows the target without moving a line: 24px or more
+   (WCAG 2.5.8). Buttons already clear 44px. */
+.op-dossier a:not(.btn) {
+  padding-block: 4px;
+}
+/* Workflow panels inside a dossier: ruled, not boxed. */
+.op-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--color-hairline);
+}
+.op-panel-title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: 650;
+}
+.op-panel-note {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.45;
+  color: var(--color-ink-2);
+}
+.op-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.op-letter {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-hairline);
+  border-left: 2px solid var(--color-divider);
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The scout's front door: the form beside what happens when it is pressed. */
+.op-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8) clamp(32px, 5vw, 72px);
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .op-entry {
+    grid-template-columns: minmax(0, 680px) minmax(0, 1fr);
+  }
+}
+.op-steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 560px;
+  border-top: 1px solid var(--color-divider);
+}
+.op-steps-list > li {
+  display: grid;
+  grid-template-columns: 2.25em minmax(0, 1fr);
+  align-items: baseline;
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+/* The sample seller's picker: a ruled list, one choice pressed. */
+.op-choice {
+  appearance: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.op-choice[aria-pressed="true"] {
+  border-color: var(--color-text);
+  box-shadow: inset 2px 0 0 var(--color-text);
+}
+.op-choice small {
+  display: block;
+  color: var(--color-graphite);
+  font-size: var(--text-note);
+}
+.op-choice-state {
+  flex: none;
+  font-size: var(--text-note);
+  font-weight: 600;
+  color: var(--color-graphite);
+}
+.op-choice[aria-pressed="true"] .op-choice-state {
+  color: var(--color-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .op-choice:hover {
+    background: var(--wash-ink-1);
+  }
+}
+
+/* Where the pointer is a finger, the table's name buttons and the disclosure summaries clear 44px too. */
+@media (pointer: coarse) {
+  .op-name {
+    min-height: 44px;
+  }
+  .op summary {
+    padding: 10px 0;
   }
 }

@@ -2,26 +2,27 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { routes } from "@/lib/site";
+import { routes, scoutActionLabel } from "@/lib/site";
+import { SCOUT_OPEN } from "@/app/scout/live";
 import { DemoNav } from "./DemoNav";
-import { DEEP_SEAGLASS, GRAPHITE, INK, SEAGLASS } from "@/lib/tokens";
+import { GRAPHITE, INK, INK_2 } from "@/lib/tokens";
 
 const DEMOS = [
   {
     href: routes.demoScout,
-    label: "Scout",
-    title: "Watch a territory become a shortlist.",
-    body: "Give the scout a company website and follow discovery, verification, evidence, and handoff in one run.",
-    status: "Interactive run",
-    accent: SEAGLASS,
+    label: "Sample run",
+    title: "Watch a brief become a shortlist.",
+    body: "Pick one of three fictional sellers and follow a prepared run from brief to checked shortlist. It takes a few seconds and sends nothing anywhere.",
+    status: "Sample",
+    accent: INK,
   },
   {
     href: routes.leadEngineDemo,
-    label: "Lead Engine",
-    title: "Explore the operating system behind the scout.",
-    body: "Move through leads, conversations, sequences, pipeline, territory whitespace, and account intelligence using prepared sandbox data.",
-    status: "Workspace preview",
-    accent: DEEP_SEAGLASS,
+    label: "Workspace preview",
+    title: "See the workspace around the scout.",
+    body: "Step through leads, conversations, sequences, pipeline, territory and account intelligence on prepared, fictional data. It is a preview of where the product is going.",
+    status: "Sample",
+    accent: INK_2,
   },
 ];
 
@@ -29,15 +30,14 @@ export function DemoHub() {
   const [running, setRunning] = useState<string | null>(null);
 
   return (
-    <div style={{ display: "grid", gap: "clamp(48px, 7vw, 88px)" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "clamp(48px, 7vw, 88px)" }}>
       <DemoNav active="hub" />
-      <div style={{ display: "grid", gap: 18, maxWidth: 760 }}>
-        <span className="stamp">Phiuto demos</span>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18, maxWidth: 760 }}>
         <h1 style={{ margin: 0, maxWidth: "13ch", fontSize: "clamp(44px, 7vw, 88px)", lineHeight: 0.98, letterSpacing: "-0.045em", fontWeight: 540 }}>
-          See the system think in public.
+          See how it works before you try it.
         </h1>
         <p style={{ margin: 0, maxWidth: "58ch", fontFamily: "var(--font-serif)", fontSize: "clamp(19px, 2vw, 25px)", lineHeight: 1.5, color: "var(--color-ink-2)" }}>
-          These are prepared environments, not screenshots. Start a run, wait for the evidence to gather, and inspect the decisions the system makes along the way.
+          Both examples run on fictional data, so nothing here is a result. {SCOUT_OPEN ? "When you are ready, the scout does the same on your own website, with real sources you can open." : "When the scout opens, it will do the same on your own website, with real sources you can open."}
         </p>
       </div>
 
@@ -45,7 +45,7 @@ export function DemoHub() {
         {DEMOS.map((demo) => (
           <article key={demo.href} className="sheet" style={{ display: "grid", gap: 24, padding: "clamp(24px, 4vw, 44px)", minHeight: 360, borderTop: `4px solid ${demo.accent}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "start" }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: demo.accent, textTransform: "uppercase", letterSpacing: "0.08em" }}>{demo.label}</span>
+              <span style={{ fontSize: 14, fontWeight: 650, color: demo.accent }}>{demo.label}</span>
               <span className="chip">{demo.status}</span>
             </div>
             <div style={{ display: "grid", gap: 12 }}>
@@ -54,24 +54,25 @@ export function DemoHub() {
             </div>
             <div style={{ alignSelf: "end", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
               <Link href={demo.href} className="btn btn-ink" onClick={() => setRunning(demo.href)}>
-                {running === demo.href ? "Opening demo…" : "Open demo"}
+                {running === demo.href ? "Opening…" : `Open the ${demo.label.toLowerCase()}`}
               </Link>
-              <span style={{ fontSize: 13, color: GRAPHITE }}>Mock data · no account required</span>
+              <span style={{ fontSize: 13, color: GRAPHITE }}>Fictional data. No account needed.</span>
             </div>
           </article>
         ))}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(240px, 0.8fr)", gap: 24, padding: "24px 0", borderTop: `1px solid ${INK}`, borderBottom: "1px solid var(--color-hairline)" }}>
+      <div data-cols style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 0.8fr)", gap: 24, padding: "24px 0", borderTop: `1px solid ${INK}`, borderBottom: "1px solid var(--color-hairline)" }}>
         <div>
-          <h2 style={{ margin: "0 0 10px", fontSize: "clamp(25px, 3vw, 36px)", fontWeight: 540 }}>Designed to feel like a run, not a slideshow.</h2>
-          <p style={{ margin: 0, maxWidth: "60ch", color: "var(--color-ink-2)", lineHeight: 1.6 }}>Every demo starts with a calm loading state, reveals work in stages, and keeps uncertain or rejected evidence visible. The data is fictional; the workflow is the product.</p>
+          <h2 style={{ margin: "0 0 10px", fontSize: "clamp(25px, 3vw, 36px)", fontWeight: 540 }}>{SCOUT_OPEN ? "Ready to see it on your own site?" : "The scout opens soon."}</h2>
+          <p style={{ margin: 0, maxWidth: "60ch", color: "var(--color-ink-2)", lineHeight: 1.6 }}>{SCOUT_OPEN ? "The live scout needs no account. Paste your company's website and watch it search, with every source it used kept on the page." : "The live scout will need no account. You will paste your company's website and watch it search, with every source it used kept on the page."}</p>
+          <p style={{ margin: "16px 0 0" }}><Link href={routes.scout} className="btn btn-ink">{scoutActionLabel(SCOUT_OPEN)}</Link></p>
         </div>
         <div style={{ display: "grid", gap: 10, alignContent: "start", fontSize: 14, color: GRAPHITE }}>
-          <span>01 · Brief accepted</span>
-          <span>02 · Sources searched</span>
-          <span>03 · Evidence checked</span>
-          <span>04 · Shortlist ready</span>
+          <span>1. Brief accepted</span>
+          <span>2. Sources searched</span>
+          <span>3. Evidence checked</span>
+          <span>4. Shortlist ready</span>
         </div>
       </div>
     </div>

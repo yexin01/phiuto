@@ -66,7 +66,7 @@ const sampleLeads = [
     confidence: { headline: 0.88, company_fit: 0.90, timing: 0.85 },
     action: { role: "VP Engineering", reason: "Expanding robotics engineering team" },
     signals: [{ type: "hiring", category: "expansion", detail: "Hiring 10 backend engineers", strength: 0.85 }],
-    routes: { switchboard: "+46 21 000 000" },
+    company_route: { kind: "phone", value: "+46 21 000 000" },
     status: "verified",
   },
   {
@@ -75,7 +75,7 @@ const sampleLeads = [
     confidence: { headline: 0.65, company_fit: 0.70, timing: 0.60 },
     action: { role: "Head of Infrastructure", reason: "Migration from on-prem datacenter" },
     signals: [],
-    routes: {},
+    company_route: null,
     status: "verified",
   },
   {
@@ -84,7 +84,7 @@ const sampleLeads = [
     confidence: { headline: 0.80, company_fit: 0.82, timing: 0.78 },
     action: { role: "VP Sales", reason: "Series A funding expansion" },
     signals: [{ type: "funding", category: "capital", detail: "Raised €5M Series A", strength: 0.9 }],
-    routes: { switchboard: "+45 30 00 00 00" },
+    company_route: { kind: "phone", value: "+45 30 00 00 00" },
     status: "verified",
   },
 ];
@@ -245,10 +245,13 @@ for (let i = 1; i < csvLines.length; i++) {
 }
 
 // 3.4 Markdown territory brief verification
-const mdBrief = generateMarkdownTerritoryBrief(sampleLeads, "Stockholm Tech");
-assert(mdBrief.includes("# Territory Intelligence Brief: Stockholm Tech"));
-assert(mdBrief.includes("VP Engineering"));
-assert(mdBrief.includes("Ruling 15"));
+const mdBrief = generateMarkdownTerritoryBrief(sampleLeads, {
+  statement: "Stockholm Tech",
+  persona: [{ titles: ["VP Engineering"], function: "Engineering" }],
+});
+assert(mdBrief.includes("# Lead brief: Stockholm Tech"));
+assert(mdBrief.includes("**Role to reach:** VP Engineering"));
+assert(mdBrief.includes("No named people"));
 // Ruling 15 check: verify no email formats
 assert(!/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(mdBrief));
 

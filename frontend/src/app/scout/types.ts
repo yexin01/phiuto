@@ -157,6 +157,8 @@ export type SignalType =
   | "news_mention"
   | "competitor_footprint";
 export type PublicBrief = {
+  /** Up to five places, comma separated, in the engine's own names (the engine refuses any it does not know). */
+  market?: string;
   offer?: string;
   personas?: string[];
   signals?: SignalType[];

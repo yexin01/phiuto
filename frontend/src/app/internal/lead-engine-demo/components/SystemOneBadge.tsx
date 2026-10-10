@@ -117,7 +117,6 @@ export function SystemOneBadge({
               borderRadius: 2,
               background: meetsThreshold ? OK : CUT,
               color: "#ffffff",
-              textTransform: "uppercase",
             }}
           >
             {decision.verdict}

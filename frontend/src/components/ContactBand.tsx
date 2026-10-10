@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Section } from "@/components/Section";
 import { BG, INK, PENCIL_ON_INK, bg } from "@/lib/tokens";
 import { SCOUT_OPEN } from "@/app/scout/live";
-import { CONTACT_LABEL, LINKEDIN_URL, routes } from "@/lib/site";
+import { CONTACT_LABEL, LINKEDIN_URL, routes, scoutActionLabel } from "@/lib/site";
 
 /**
  * The page's one dense ink band, and the site's one call to action.
@@ -59,42 +59,26 @@ export function ContactBand({ children }: { children?: ReactNode }) {
           color: bg(0.8),
         }}
       >
-        We are early, and working with a small number of teams first — B2B sales, GTM and revenue
+        We are early, and will start with a small number of teams — B2B sales, GTM and revenue
         teams, agencies, founder-led sales.
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "14px 20px" }}>
+        <Link
+          href={routes.scout}
+          className="btn btn-paper"
+          style={{ minHeight: 48, padding: "0 28px", fontSize: 15 }}
+        >
+          {scoutActionLabel(SCOUT_OPEN)}
+        </Link>
         <a
           href={LINKEDIN_URL}
           target="_blank"
           rel="noopener"
-          className="btn-warm-chrome"
-          style={{ minHeight: 48, padding: "0 28px", fontSize: 15 }}
+          className="btn btn-quiet"
+          style={{ minHeight: 48, color: BG }}
         >
           {CONTACT_LABEL}
         </a>
-        <Link
-          href={routes.scout}
-          style={{
-            minHeight: 48,
-            padding: "0 24px",
-            fontSize: 15,
-            fontWeight: 600,
-            fontFamily: "var(--font-sans)",
-            color: "#ffffff",
-            borderRadius: 9999,
-            border: "1px solid rgba(96, 192, 171, 0.35)",
-            background: "rgba(58, 136, 120, 0.25)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            textDecoration: "none",
-            transition: "all 200ms ease",
-          }}
-        >
-          {SCOUT_OPEN ? "Try the scout" : "The scout: opening soon"}
-        </Link>
         <span
           style={{
             fontFamily: "var(--font-sans)",
@@ -104,8 +88,8 @@ export function ContactBand({ children }: { children?: ReactNode }) {
             maxWidth: "44ch",
           }}
         >
-          Message the founder on LinkedIn. We build the first search with you. That search can go
-          further than a public scout.
+          Prefer to talk first? Message the founder on LinkedIn. We build the first search with you. That
+          search can go further than a public scout.
         </span>
       </div>
       {children}

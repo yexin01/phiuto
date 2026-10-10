@@ -1,8 +1,8 @@
 import { Claim, Endnotes, Galley, Ref, SideNote, type Note } from "./Proof";
-import { CUT, DEEP_SEAGLASS, GRAPHITE, INK, SEAGLASS } from "@/lib/tokens";
+import { CUT, PENCIL_DEEP, GRAPHITE, INK, PENCIL } from "@/lib/tokens";
 
 /**
- * The figures a finished €0 demo run reports, including the ones it could not
+ * The figures a finished demo run reports, including the ones it could not
  * close. Illustrative: they are the demo run's, not a measured result.
  */
 const RUN = { qualified: 41, claims: 268, undecidable: 9, asked: 50 } as const;
@@ -12,7 +12,7 @@ const NOTES: Note[] = [
     n: 1,
     kind: "check",
     verdict: "Checked.",
-    src: "A lead qualifies only when the company fits your criteria and carries a dated signal.",
+    src: "A lead is delivered when the company fits your criteria; a dated signal ranks it first.",
   },
   {
     n: 2,
@@ -71,60 +71,60 @@ export function ResultStats() {
       >
         The demo run returned{" "}
         <Claim note={n1} delay={T.c1}>
-          {RUN.qualified} qualifying leads
+          {RUN.qualified} companies that fit
         </Claim>
-        , each a company and the role to reach there, resting on{" "}
+        , each with the role to reach there, resting on{" "}
         <Claim note={n2} delay={T.c2}>
           {RUN.claims} material claims verified with provenance
         </Claim>
         . Another {RUN.undecidable} could not be tested from public pages
         <Ref n={3} kind="cut" />
-        <SideNote note={n3} delay={T.c3} />. It spent €0, delivered {RUN.qualified} of the{" "}
-        {RUN.asked} it was asked for, and reported the gap.
+        <SideNote note={n3} delay={T.c3} />. It delivered {RUN.qualified} of the {RUN.asked} it was asked
+        for, and reported the gap.
       </p>
       {/* Visual Tabular Metrics Rollup */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))",
           gap: 16,
           marginTop: "clamp(28px, 3.5vw, 40px)",
         }}
       >
         <div
-          className="spotlight-card"
+          
           style={{
             padding: "18px 20px",
             background: "rgba(255, 255, 255, 0.75)",
           }}
         >
-          <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: GRAPHITE }}>
-            Qualified Lead Yield
+          <span style={{ fontSize: 11, fontWeight: 700, color: GRAPHITE }}>
+            Companies that fit
           </span>
           <div
             style={{
               fontSize: "clamp(26px, 2.5vw, 32px)",
               fontWeight: 800,
               fontFamily: "var(--font-mono)",
-              color: DEEP_SEAGLASS,
+              color: INK,
               marginTop: 4,
             }}
           >
             41 <span style={{ fontSize: 16, fontWeight: 500, color: GRAPHITE }}>/ 50</span>
           </div>
-          <div style={{ fontSize: 12, color: SEAGLASS, fontWeight: 600, marginTop: 4 }}>
-            82% target completion rate
+          <div style={{ fontSize: 12, color: GRAPHITE, fontWeight: 600, marginTop: 4 }}>
+            Of the 50 asked for
           </div>
         </div>
 
         <div
-          className="spotlight-card"
+          
           style={{
             padding: "18px 20px",
             background: "rgba(255, 255, 255, 0.75)",
           }}
         >
-          <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: GRAPHITE }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: GRAPHITE }}>
             Verified Claims
           </span>
           <div
@@ -132,25 +132,25 @@ export function ResultStats() {
               fontSize: "clamp(26px, 2.5vw, 32px)",
               fontWeight: 800,
               fontFamily: "var(--font-mono)",
-              color: DEEP_SEAGLASS,
+              color: PENCIL_DEEP,
               marginTop: 4,
             }}
           >
             268
           </div>
-          <div style={{ fontSize: 12, color: SEAGLASS, fontWeight: 600, marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: PENCIL, fontWeight: 600, marginTop: 4 }}>
             All public citations attached
           </div>
         </div>
 
         <div
-          className="spotlight-card"
+          
           style={{
             padding: "18px 20px",
             background: "rgba(255, 255, 255, 0.75)",
           }}
         >
-          <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: GRAPHITE }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: GRAPHITE }}>
             Unverified Gaps
           </span>
           <div
@@ -166,32 +166,6 @@ export function ResultStats() {
           </div>
           <div style={{ fontSize: 12, color: GRAPHITE, fontWeight: 500, marginTop: 4 }}>
             Reported as gaps, never guessed
-          </div>
-        </div>
-
-        <div
-          className="spotlight-card"
-          style={{
-            padding: "18px 20px",
-            background: "rgba(255, 255, 255, 0.75)",
-          }}
-        >
-          <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: GRAPHITE }}>
-            Client Data Cost
-          </span>
-          <div
-            style={{
-              fontSize: "clamp(26px, 2.5vw, 32px)",
-              fontWeight: 800,
-              fontFamily: "var(--font-mono)",
-              color: DEEP_SEAGLASS,
-              marginTop: 4,
-            }}
-          >
-            €0
-          </div>
-          <div style={{ fontSize: 12, color: SEAGLASS, fontWeight: 600, marginTop: 4 }}>
-            Zero credits or subscriptions
           </div>
         </div>
       </div>

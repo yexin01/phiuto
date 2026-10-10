@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, type CSSProperties } from "react";
-import { DEEP_SEAGLASS, ink } from "@/lib/tokens";
+import { useEffect, useRef } from "react";
 
 interface DossierQueueNavProps {
   currentIndex: number;
@@ -17,70 +16,59 @@ export function DossierQueueNav({
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < totalCount - 1;
 
-  // Keyboard navigation accelerators: Alt+ArrowLeft and Alt+ArrowRight
+  // Keyboard accelerators: Alt+ArrowLeft and Alt+ArrowRight, only while focus is inside this dossier,
+  // never in a field, and only claimed (preventDefault) when they do something. Alt+Left is the
+  // browser's Back on Windows and Linux, so a handler that swallowed it everywhere would trap visitors.
+  const nav = useRef<HTMLElement>(null);
   useEffect(() => {
+    const dossier = nav.current?.closest("article") ?? nav.current?.parentElement;
+    if (!dossier) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === "ArrowLeft") {
-        if (hasPrev) onNavigate(currentIndex - 1);
-      } else if (e.altKey && e.key === "ArrowRight") {
-        if (hasNext) onNavigate(currentIndex + 1);
-      }
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const to = e.key === "ArrowLeft" ? (hasPrev ? currentIndex - 1 : -1) : hasNext ? currentIndex + 1 : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      onNavigate(to);
+      // The next company's dossier is a new element, so focus would fall to the page and the next
+      // Alt+Arrow would no longer be inside a dossier: put it on the new dossier's heading.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("article.op-dossier h3[tabindex='-1']")?.focus()),
+      );
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    dossier.addEventListener("keydown", handleKeyDown as EventListener);
+    return () => dossier.removeEventListener("keydown", handleKeyDown as EventListener);
   }, [hasPrev, hasNext, currentIndex, onNavigate]);
 
-  const navBtnStyle = (disabled: boolean): CSSProperties => ({
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "3px 8px",
-    fontSize: 12,
-    fontFamily: "var(--font-sans)",
-    fontWeight: 500,
-    borderRadius: 4,
-    border: `1px solid ${ink(0.14)}`,
-    background: disabled ? "transparent" : "var(--color-bg)",
-    color: disabled ? "var(--color-graphite)" : DEEP_SEAGLASS,
-    cursor: disabled ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.45 : 1,
-    transition: "all 0.15s ease",
-  });
-
   return (
-    <nav aria-label="Lead queue traversal" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <nav ref={nav} aria-label="Lead queue traversal" style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <button
         type="button"
-        style={navBtnStyle(!hasPrev)}
+        className="btn btn-outline op-tool"
         disabled={!hasPrev}
         onClick={() => onNavigate(currentIndex - 1)}
         title="Previous lead (Alt + Left Arrow)"
         aria-label="Previous lead"
       >
-        ← Prev
+        Prev
       </button>
 
-      <span
-        style={{
-          fontSize: 12,
-          fontFamily: "var(--font-mono)",
-          color: "var(--color-graphite)",
-          whiteSpace: "nowrap",
-        }}
-      >
-        <strong style={{ color: "var(--color-text)" }}>{currentIndex + 1}</strong> of {totalCount}
+      <span style={{ fontSize: "var(--text-note)", fontFamily: "var(--font-sans)", color: "var(--color-graphite)", whiteSpace: "nowrap" }}>
+        <strong data-num style={{ color: "var(--color-text)" }}>{currentIndex + 1}</strong> of <span data-num>{totalCount}</span>
       </span>
 
       <button
         type="button"
-        style={navBtnStyle(!hasNext)}
+        className="btn btn-outline op-tool"
         disabled={!hasNext}
         onClick={() => onNavigate(currentIndex + 1)}
         title="Next lead (Alt + Right Arrow)"
         aria-label="Next lead"
       >
-        Next →
+        Next
       </button>
     </nav>
   );

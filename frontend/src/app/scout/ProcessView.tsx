@@ -163,9 +163,9 @@ export function ProcessView({ state: engine, rows = null }: { state: ScoutState;
 
   return (
     <section
-      className="sheet"
+      className="op-sheet"
       aria-labelledby={headingId}
-      style={{ padding: "clamp(16px, 3vw, 32px)", minWidth: 0, display: "grid", gap: "var(--space-8)" }}
+      style={{ display: "grid", gap: "var(--space-8)" }}
     >
       <div style={{ display: "grid", gap: "var(--space-6)", minWidth: 0 }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--space-2) var(--space-6)" }}>
@@ -193,7 +193,7 @@ export function ProcessView({ state: engine, rows = null }: { state: ScoutState;
             ) : null}
           </div>
           {done ? (
-            <span data-proof={drawIn(stampLive)} style={{ display: "inline-flex", flex: "none" }}>
+            <span className="seal" data-proof={drawIn(stampLive)}>
               <Stamp date={finishedOn(shown)} style={{ color: "var(--color-text)" }}>
                 Scouted
               </Stamp>
@@ -219,7 +219,7 @@ export function ProcessView({ state: engine, rows = null }: { state: ScoutState;
           <RunFeed lines={shown.ticker} startedAt={shown.run?.created_at ?? ""} paused={paused} live={live} settled={settled} />
         </Part>
         <Part title="Source by source">
-          <LaneMarks state={shown} drawing={drawing} settled={settled} />
+          <LaneMarks state={shown} drawing={drawing} settled={settled} recent={recent} />
         </Part>
         <Part title="Counts by source">
           <LaneMeters state={shown} settled={settled} />

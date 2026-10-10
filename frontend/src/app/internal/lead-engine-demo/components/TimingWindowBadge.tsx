@@ -77,8 +77,8 @@ export function TimingWindowBadge({ timing, compact = false }: TimingWindowBadge
               boxShadow: isFresh ? `0 0 0 2px ${ink(0.1)}` : undefined,
             }}
           />
-          <span style={{ ...CAPS, fontSize: 11, color: INK, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-            Signal Timing Clock · {timing.decayStatus}
+          <span style={{ ...CAPS, fontSize: 11, color: INK, letterSpacing: "0.06em" }}>
+            Signal timing clock: {timing.decayStatus}
           </span>
         </div>
         <span

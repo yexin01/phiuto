@@ -29,7 +29,7 @@ import { SequencePanel } from "./SequencePanel";
 import { TeamDetail } from "./TeamDetail";
 import { ToolsPanel } from "./ToolsPanel";
 import { TrackingPanel } from "./TrackingPanel";
-import { CAPS, CARD, DIVIDER, FieldLabel, HAIRLINE, Illustrative, MONO, SR_ONLY, StateMark, StatTile, type StepState } from "./ui";
+import { CAPS, CARD, DIVIDER, FieldLabel, HAIRLINE, Illustrative, SR_ONLY, StateMark, StatTile, type StepState } from "./ui";
 import { RUN_DURATION_MS, useRunTerritory } from "./useRunTerritory";
 
 const LEAD_COUNT = 18;
@@ -43,7 +43,13 @@ const FEED_MAX = 7;
 /** An explicit `behavior` beats the CSS reduced-motion override, so read the preference here. */
 function scrollTo(ref: RefObject<HTMLDivElement | null>) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  ref.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  const el = ref.current;
+  if (!el) return;
+  // Vertical only. `scrollIntoView` also scrolls sideways when the document is momentarily wider than the
+  // screen (a stage being swapped), and at 320px that left the page 9px off to the left with the first
+  // letters of every line cropped.
+  const top = el.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+  window.scrollTo({ top: Math.max(0, top), left: 0, behavior: calm ? "auto" : "smooth" });
 }
 
 /* ── the page's type ──────────────────────────────────────────────────── */
@@ -831,9 +837,10 @@ export function LeadEngineDemo() {
             color: GRAPHITE,
           }}
         >
-          <span style={{ color: INK, fontWeight: 650 }}>Internal preview.</span> Not linked from the site, not indexed. This
-          walks through the Lead Engine concept with scripted animation and mocked data; nothing here runs a real search or
-          sends a real message.
+          <span style={{ color: INK, fontWeight: 650 }}>Workspace preview.</span> A preview of the workspace around the
+          scout. Fictional data. No search runs here, and nothing is sent anywhere: the webhook test in the settings is a
+          simulation. The sequence and named-contact screens show a concept, not the public scout: it returns companies and
+          the roles to reach, and Phiuto sends no messages.
         </p>
       </div>
 
@@ -861,7 +868,7 @@ export function LeadEngineDemo() {
                 maxWidth: "20ch",
               }}
             >
-              I&#39;m Phiuto. Your GTM team, already staffed.
+              A preview of where the workspace is heading.
             </h1>
             <p
               style={{
@@ -873,9 +880,9 @@ export function LeadEngineDemo() {
                 maxWidth: "60ch",
               }}
             >
-              Behind me: a hundred agents in six functions — the GTM team you would hire if hiring were instant. Research,
-              SDR, sales engineering, RevOps, AE support, customer success. Tell me your situation. We find the leads, and
-              we show you the page every claim came from.
+              In this preview: a hundred sample agents in six functions. Research, SDR, sales engineering, RevOps, AE
+              support, customer success. Fictional data throughout. The public scout finds the companies and shows you
+              the page every claim came from.
             </p>
             {!briefStarted && (
               <div style={{ display: "flex", alignItems: "center", gap: "12px 20px", flexWrap: "wrap", marginTop: "clamp(28px, 3vw, 40px)" }}>
@@ -1211,11 +1218,8 @@ export function LeadEngineDemo() {
               maxWidth: "76ch",
             }}
           >
-            End of the internal preview. Every screen above ports the prototype at{" "}
-            <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>repo-example/phiuto-pitch-deck</code> into
-            this site&#39;s design system. <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>identity/12–14</code>{" "}
-            describe the real backend plan; <code style={{ fontFamily: MONO, fontSize: "0.92em", color: INK_2 }}>backend/</code>{" "}
-            holds a reduced version of it, and this preview does not call it.
+            End of the workspace preview. Everything above is scripted, on fictional data: it does not call the
+            scout or any backend. To see a real result, run the scout on your own website.
           </p>
         </Stage>
       )}

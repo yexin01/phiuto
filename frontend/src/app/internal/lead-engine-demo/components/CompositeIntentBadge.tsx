@@ -49,7 +49,7 @@ export function CompositeIntentBadge({ intent, compact = false }: CompositeInten
           }}
         />
         <span>{intent.score}</span>
-        <span style={{ fontSize: 10, color: GRAPHITE, textTransform: "uppercase", letterSpacing: 0.3 }}>
+        <span style={{ fontSize: 10, color: GRAPHITE, letterSpacing: 0.3 }}>
           {intent.tier === "Prime In-Market" ? "Prime" : intent.tier === "Elevated Intent" ? "Elevated" : "Passive"}
         </span>
       </span>

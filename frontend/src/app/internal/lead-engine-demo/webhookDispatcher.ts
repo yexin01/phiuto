@@ -1,17 +1,17 @@
 /**
  * webhookDispatcher.ts
  *
- * Real-time, fault-tolerant webhook dispatching engine.
- * Implements exponential backoff with full jitter, idempotency header,
- * cryptographic HMAC-SHA256 signature, and Dead Letter Queue (DLQ) tracking.
+ * The workspace preview's webhook dispatcher: a SIMULATION. It builds and signs
+ * the payload (HMAC-SHA256, idempotency key) and records a scripted delivery in
+ * a local log. It never calls `fetch`: the marketing site makes no network
+ * request to an address a visitor types.
  *
  * Zero external dependencies, isomorphic.
  */
 
-import { adaptPayload, buildWebhookEvent } from "./crmAdapters";
+import { buildWebhookEvent } from "./crmAdapters";
 import type { Lead } from "./data";
 import type { WebhookConfig, WebhookDeliveryAttempt, WebhookOutboundEvent } from "./types/continuous";
-import { signWebhookPayload } from "./webhookSigner";
 
 const HISTORY_STORAGE_KEY = "phiuto_webhook_history_v1";
 
@@ -123,59 +123,14 @@ class WebhookDispatcherService {
       return fail("Malformed URL: Must be a valid HTTP or HTTPS endpoint");
     }
 
-    const adapted = adaptPayload(event, config.adapterType);
-    const jsonBody = JSON.stringify(adapted);
-
-    // Compute cryptographic signature
-    const sig = await signWebhookPayload(config.secretKey, jsonBody);
-
-    let lastError: string | undefined;
-    let statusCode: number | null = null;
-    let success = false;
-
-    const maxRetries = Math.max(1, Math.min(5, config.maxRetries || 3));
-
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      if (attempt > 0) {
-        // Full jitter backoff: random(0, min(10000, 500 * 2^attempt))
-        const backoffCap = Math.min(10000, 500 * Math.pow(2, attempt));
-        const sleepMs = Math.floor(Math.random() * backoffCap);
-        await new Promise((resolve) => setTimeout(resolve, sleepMs));
-      }
-
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-        const res = await fetch(config.url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-            "X-Phiuto-Signature-256": sig.signatureHeader,
-            "Idempotency-Key": event.idempotencyKey,
-            "User-Agent": "Phiuto-Egress-Dispatcher/1.0",
-          },
-          body: jsonBody,
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
-
-        statusCode = res.status;
-        if (res.ok) {
-          success = true;
-          break;
-        } else {
-          lastError = `HTTP ${res.status}: ${res.statusText}`;
-          // Non-transient client errors (400, 401, 403, 404) should fail immediately without retrying (429 is retryable)
-          if (res.status >= 400 && res.status < 500 && res.status !== 429 && res.status !== 408) {
-            break;
-          }
-        }
-      } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    }
+    // A simulated delivery. This is a marketing site: it makes no request to
+    // the address the visitor typed (production CSP is `connect-src 'self'`,
+    // and the page calls no backend). The modal shows the payload that would
+    // be sent; the outcome here is scripted.
+    await new Promise((resolve) => setTimeout(resolve, 280));
+    const lastError: string | undefined = undefined;
+    const statusCode: number | null = 200;
+    const success = true;
 
     const latencyMs = Date.now() - startTime;
     const attemptRecord: WebhookDeliveryAttempt = {

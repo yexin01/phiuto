@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Tick } from "@/components/Proof";
 
 import { REFUSAL_CODES, type RefusalCode } from "./types";
@@ -46,7 +48,7 @@ function sentence(reason: BannerReason, counting: boolean): string {
     case "visitor_share":
       return "You have used your share of today's scouts. You can start another tomorrow.";
     case "closing":
-      return "We're restarting. Try again in a minute.";
+      return "We are not starting new scouts right now. Try again in a few minutes.";
     case "not_configured":
       return "The scout isn't connected here yet.";
     case "network":
@@ -54,9 +56,12 @@ function sentence(reason: BannerReason, counting: boolean): string {
   }
 }
 
-/** Red is for what could not happen; a full day, a busy hour or a limit is simply said in ink. */
+/**
+ * Red is for what broke: a scout we cannot reach. A full day, a busy hour, a limit, or a scout that is
+ * simply not open yet is a closed door, said calmly in ink.
+ */
 function isFault(reason: BannerReason): boolean {
-  return reason === "not_configured" || reason === "network";
+  return reason === "network";
 }
 
 /**
@@ -66,44 +71,40 @@ function isFault(reason: BannerReason): boolean {
  * second inside it would be re-announced every second, so the ticking time is shown aria-hidden
  * beside it and assistive tech hears a steady "Try again later" once.
  */
-export function RunStatusBanner({ reason, secondsLeft = null }: { reason: BannerReason | null; secondsLeft?: number | null }) {
+export function RunStatusBanner({
+  reason,
+  secondsLeft = null,
+  children,
+}: {
+  reason: BannerReason | null;
+  secondsLeft?: number | null;
+  /** What the visitor can do meanwhile: said inside the same block, never as a second message. */
+  children?: ReactNode;
+}) {
   const fault = reason !== null && isFault(reason);
   const counting = reason === "rate_limited" && secondsLeft !== null && secondsLeft > 0;
   return (
-    <div
-      style={
-        reason === null
-          ? undefined
-          : {
-              display: "flex",
-              alignItems: "baseline",
-              gap: "var(--space-2)",
-              padding: "var(--space-3) 0 var(--space-3) var(--space-4)",
-              borderLeft: `2px solid ${fault ? "var(--color-cut)" : "var(--color-text)"}`,
-              fontFamily: "var(--font-sans)",
-              fontSize: "var(--text-ui)",
-              lineHeight: 1.45,
-              color: "var(--color-text)",
-            }
-      }
-    >
-      {fault ? (
-        <span style={{ alignSelf: "center" }}>
-          <Tick kind="cut" size={14} />
-        </span>
-      ) : null}
-      <p style={{ margin: 0 }}>
-        <span role="status">
-          {reason === null ? null : sentence(reason, counting)}
-          {counting ? <span style={VISUALLY_HIDDEN}> Try again later.</span> : null}
-        </span>
-        {counting ? (
-          <span aria-hidden="true">
-            {" "}
-            Try again in <Digits text={formatDuration(secondsLeft)} />.
+    <div className={reason !== null || children ? "op-status" : undefined} data-tone={fault ? "fault" : undefined}>
+      <p style={{ display: "flex", alignItems: "baseline", gap: "var(--space-2)", margin: 0 }}>
+        {fault ? (
+          <span style={{ alignSelf: "center" }}>
+            <Tick kind="cut" size={14} />
           </span>
         ) : null}
+        <span>
+          <span role="status">
+            {reason === null ? null : sentence(reason, counting)}
+            {counting ? <span style={VISUALLY_HIDDEN}> Try again later.</span> : null}
+          </span>
+          {counting ? (
+            <span aria-hidden="true">
+              {" "}
+              Try again in <Digits text={formatDuration(secondsLeft)} />.
+            </span>
+          ) : null}
+        </span>
       </p>
+      {children}
     </div>
   );
 }

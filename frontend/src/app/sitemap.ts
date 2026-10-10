@@ -1,23 +1,24 @@
 import type { MetadataRoute } from "next";
-import { routes, siteUrl } from "@/lib/site";
-import { SCOUT_LIVE } from "./scout/live";
+import { routes, routeTable, siteUrl } from "@/lib/site";
+import { SCOUT_OPEN } from "./scout/live";
 
 /**
- * Derived from `routes` alone — which is how an unlisted route stays unlisted:
- * `/internal/lead-engine-demo` is deliberately absent from that object, so it can never
- * reach the sitemap by accident. Every page emitted here is static and public.
+ * Derived from `routeTable`. Sample pages under /demos/* are noindex and so are
+ * absent; /scout is listed only once it is actually open (engine and privacy
+ * notice both set), the same condition its own robots tag uses. The retired
+ * `/internal/lead-engine-demo` and the folded product sub-pages redirect, so
+ * they can never appear here.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   const priority: Record<string, number> = {
     [routes.home]: 1,
     [routes.product]: 0.9,
   };
-  // /scout is noindex without an engine (scout/page.tsx), so it stays out of the sitemap too.
-  return Object.values(routes)
-    .filter((path) => path !== routes.scout || SCOUT_LIVE)
-    .map((path) => ({
-    url: `${siteUrl}${path === "/" ? "" : path}`,
-    changeFrequency: "monthly" as const,
-    priority: priority[path] ?? 0.5,
-  }));
+  return routeTable
+    .filter((r) => r.path !== routes.scout || SCOUT_OPEN)
+    .map((r) => ({
+      url: `${siteUrl}${r.path === "/" ? "" : r.path}`,
+      changeFrequency: "monthly" as const,
+      priority: priority[r.path] ?? 0.5,
+    }));
 }

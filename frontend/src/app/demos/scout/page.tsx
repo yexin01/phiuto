@@ -4,8 +4,8 @@ import { pageMetadata, routes } from "@/lib/site";
 
 export const metadata: Metadata = {
   ...pageMetadata({
-    title: "Scout demo",
-    description: "Explore a prepared Phiuto Scout run with fictional data and staged evidence gathering.",
+    title: "Sample run",
+    description: "A prepared sample scout run on fictional data. Pick a seller and watch a brief become a checked shortlist.",
     path: routes.demoScout,
   }),
   robots: { index: false, follow: false },

@@ -13,6 +13,8 @@
  *   NEXT_PUBLIC_SCOUT_RETENTION_DAYS  how many days the engine keeps a scout: set it to the engine's
  *                                     `PHIUTO_ANON_RETENTION_DAYS` when that is not the default. A
  *                                     positive whole number; anything else means the default, 30.
+ *   NEXT_PUBLIC_AGENT                "on" builds the Ask Phiuto dock into /scout (`agent/flags.ts`); anything
+ *                                     else, the default, builds none. Set it only once the privacy notice has its chat section.
  *
  * No "use client": the server page reads `SCOUT_LIVE` for its robots tag, and the client modules
  * read the same constants.
@@ -126,3 +128,11 @@ if (typeof window === "undefined" && PRODUCTION) {
  * marketing copy reads this so it never says "open" while /scout is a dead end.
  */
 export const SCOUT_OPEN = SCOUT_LIVE && PRIVACY_URL !== "";
+
+/**
+ * Ask Phiuto, the dock in `app/scout/agent/`, is built into this deploy: `NEXT_PUBLIC_AGENT=on` at
+ * build time. Off by default. The dock mounts only when the scout is open as well
+ * (`AGENT_OPEN` in `agent/flags.ts`), so this flag alone opens nothing. No `agent/` module reads
+ * the environment; this is the one read.
+ */
+export const AGENT_FLAG = process.env.NEXT_PUBLIC_AGENT === "on";

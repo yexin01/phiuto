@@ -1,28 +1,30 @@
 import Link from "next/link";
 import { Claim, Endnotes, Galley, Stamp, Tick, type Note } from "@/components/Proof";
 import { Section } from "@/components/Section";
-import { routes } from "@/lib/site";
+import { LINKEDIN_URL, CONTACT_LABEL, routeTable } from "@/lib/site";
 
 // Next emits its own `noindex` for a not-found render, so this deliberately
 // does not add a second robots tag.
 export const metadata = {
   title: "Page not found",
-  description: "This page does not exist. Every page the site does have is listed here.",
+  description: "This page does not exist. The pages the site does have are listed here.",
 };
 
 const CUT: Note = { n: 1, kind: "cut", verdict: "Can't verify.", src: "No page at this address." };
 
-const DESTINATIONS: { label: string; href: string; gloss: string }[] = [
-  { label: "Home", href: routes.home, gloss: "What Phiuto does, and a run you can watch." },
-  {
-    label: "Product",
-    href: routes.product,
-    gloss: "The pipeline, the system behind it, and where the data comes from.",
-  },
+const DESTINATIONS: { label: string; href: string; gloss: string; external?: boolean }[] = [
+  ...routeTable.map((r) => ({ label: r.label, href: r.path, gloss: r.gloss })),
+  { label: CONTACT_LABEL, href: LINKEDIN_URL, gloss: "Ask a question or hear when something opens. A person answers.", external: true },
 ];
 
 /** When each mark lands, in ms after first paint: cut the address, tick what exists, stamp it. */
-const T = { cut: 380, tick: [1150, 1330], stamp: 1720 };
+const T = {
+  cut: 380,
+  tick0: 1150,
+  tickStep: 130,
+  // after the last tick, however many destinations there are
+  stamp: 1150 + (routeTable.length + 1) * 130 + 300,
+};
 
 const ADDRESS_ID = "not-found-address";
 
@@ -38,7 +40,7 @@ const FILL_ADDRESS = `(function(){try{var e=document.getElementById("${ADDRESS_I
 
 /**
  * 404 as a small proof. The address that was asked for is set as a claim and
- * cut, because nothing is served there; the two pages that do exist are
+ * cut, because nothing is served there; the pages that do exist are
  * ticked beneath it. Someone lands here from a stale link, so the useful
  * thing is the map of what exists, not an apology.
  */
@@ -102,11 +104,11 @@ export default function NotFound() {
             margin: "clamp(24px, 2.6vw, 36px) 0 clamp(32px, 3.6vw, 52px)",
           }}
         >
-          Nothing is served at this address — the link is either stale or mistyped. The site is two
-          pages, and both are listed here.
+          Nothing is served at this address. The link is either stale or mistyped. The pages that do
+          exist are listed here.
         </p>
 
-        <nav aria-label="Every page">
+        <nav aria-label="Pages on this site">
           <ul style={{ listStyle: "none", margin: 0, padding: 0, borderBottom: "1px solid var(--color-hairline)" }}>
             {DESTINATIONS.map((d, i) => (
               <li
@@ -122,7 +124,7 @@ export default function NotFound() {
               >
                 {/* Optical: the tick sits on the label's cap height, not its line box. */}
                 <span style={{ display: "flex", alignSelf: "start", paddingTop: 17 }}>
-                  <Tick size={18} kind="ink" delay={T.tick[i]} />
+                  <Tick size={18} kind="ink" delay={T.tick0 + i * T.tickStep} />
                 </span>
                 <div
                   data-stack-sm
@@ -135,6 +137,7 @@ export default function NotFound() {
                 >
                   <Link
                     href={d.href}
+                    {...(d.external ? { target: "_blank", rel: "noopener" } : {})}
                     className="btn-quiet"
                     style={{
                       display: "inline-flex",

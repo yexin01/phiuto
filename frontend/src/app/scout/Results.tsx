@@ -34,7 +34,7 @@ import { plural } from "./ui";
  */
 const AI_DISCLOSURE = "Written by an AI language model from public pages. It can be wrong.";
 
-type Section = "model" | "studies" | "leads" | "rejected" | "gap";
+type Section = "leads" | "model" | "studies" | "rejected" | "gap";
 
 const H2: CSSProperties = {
   fontSize: "var(--text-h3)",
@@ -64,7 +64,7 @@ const DISCLOSURE: CSSProperties = {
 function Sheet({ title, lede, disclose, children }: { title: string; lede?: ReactNode; disclose: boolean; children: ReactNode }) {
   const headingId = useId();
   return (
-    <section className="sheet" aria-labelledby={headingId} style={{ padding: "clamp(16px, 3vw, 32px)", minWidth: 0 }}>
+    <section className="op-sheet" aria-labelledby={headingId}>
       <h2 id={headingId} style={lede || disclose ? H2 : { ...H2, marginBottom: "var(--space-6)" }}>
         {title}
       </h2>
@@ -92,33 +92,20 @@ export function Results({ run }: { run: PublicRun }) {
   const finished = TERMINAL_STATUSES.includes(run.status);
   const studies = result?.studies;
 
-  // each section appears once its data exists; the first one on the screen carries the disclosure
+  // each section appears once its data exists
+  // in the order they are laid out: the first one shown carries the disclosure
   const shown: Record<Section, boolean> = {
+    leads: leads.length > 0 || (finished && Boolean(result)),
     model: Boolean(model),
     studies: hasStudies(studies),
-    leads: leads.length > 0 || (finished && Boolean(result)),
     rejected: rejected.length > 0,
     gap: finished && Boolean(result?.gap_report),
   };
   const first = (Object.keys(shown) as Section[]).find((section) => shown[section]) ?? null;
 
   return (
-    <div style={{ display: "grid", gap: "clamp(10px, 2.2vw, 28px)", minWidth: 0 }}>
+    <div style={{ display: "grid", minWidth: 0 }}>
       {(leads.length > 0 || (finished && Boolean(result))) ? <ResultSummary leads={leads} rejected={rejected} /> : null}
-
-      {model ? (
-        <Sheet title="What we understood" disclose={first === "model"}>
-          <StillProof still={finished}>
-            {(still) => <InsightsNarrative model={model} goal={run.goal} strategy={run.strategy} website={run.website} still={still} />}
-          </StillProof>
-        </Sheet>
-      ) : null}
-
-      {shown.studies ? (
-        <Sheet title={studyShown(studies, "reddit") ? "What buyers say" : "What the scout found on LinkedIn"} disclose={first === "studies"}>
-          <StudiesPanel studies={studies} />
-        </Sheet>
-      ) : null}
 
       {shown.leads ? (
         <Sheet
@@ -139,11 +126,25 @@ export function Results({ run }: { run: PublicRun }) {
         </Sheet>
       ) : null}
 
+      {model ? (
+        <Sheet title="What we understood" disclose={first === "model"}>
+          <StillProof still={finished}>
+            {(still) => <InsightsNarrative model={model} goal={run.goal} strategy={run.strategy} website={run.website} still={still} />}
+          </StillProof>
+        </Sheet>
+      ) : null}
+
+      {shown.studies ? (
+        <Sheet title={studyShown(studies, "reddit") ? "What buyers say" : "A company's LinkedIn page, from search results"} disclose={first === "studies"}>
+          <StudiesPanel studies={studies} />
+        </Sheet>
+      ) : null}
+
       {shown.rejected ? (
         <Sheet
           title="Set aside"
           disclose={first === "rejected"}
-          lede={`${plural(rejected.length, "company", "companies")} the scout checked and did not take further, by why.`}
+          lede={`${plural(rejected.length, "company", "companies")} that came up and were not taken further, by reason.`}
         >
           <RejectedSet rejected={rejected} />
         </Sheet>

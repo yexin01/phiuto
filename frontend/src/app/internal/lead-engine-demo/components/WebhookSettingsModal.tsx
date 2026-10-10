@@ -1,5 +1,6 @@
 "use client";
 
+import { useDialogFocus } from "@/lib/useDialogFocus";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { BG, CUT, GRAPHITE, INK, OK, PENCIL, PENCIL_WASH, ink } from "@/lib/tokens";
 
@@ -29,6 +30,7 @@ export function WebhookSettingsModal({
   isOpen,
   onClose,
 }: WebhookSettingsModalProps) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const modalTitleId = useId();
 
   const [url, setUrl] = useState("");
@@ -91,6 +93,7 @@ export function WebhookSettingsModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={modalTitleId}
@@ -99,7 +102,6 @@ export function WebhookSettingsModal({
         inset: 0,
         zIndex: 9999,
         background: "rgba(0, 0, 0, 0.45)",
-        backdropFilter: "blur(4px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -131,9 +133,10 @@ export function WebhookSettingsModal({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            gap: 12,
           }}
         >
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h2
               id={modalTitleId}
               style={{
@@ -168,6 +171,7 @@ export function WebhookSettingsModal({
         <div
           style={{
             display: "flex",
+            flexWrap: "wrap",
             borderBottom: `1px solid ${HAIRLINE}`,
             background: PENCIL_WASH,
           }}
@@ -208,7 +212,7 @@ export function WebhookSettingsModal({
                 <label style={{ ...CAPS, color: PENCIL, display: "block", marginBottom: 6 }}>
                   Target CRM / Destination System
                 </label>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))", gap: 8 }}>
                   {(
                     [
                       { id: "attio", label: "Attio CRM v2" },
@@ -318,7 +322,7 @@ export function WebhookSettingsModal({
                     cursor: isDispatching ? "wait" : "pointer",
                   }}
                 >
-                  {isDispatching ? "Dispatching Signed Payload..." : "Send Test Webhook"}
+                  {isDispatching ? "Simulating delivery..." : "Simulate a test delivery"}
                 </button>
               </div>
 
@@ -343,7 +347,7 @@ export function WebhookSettingsModal({
                         color: testResult.success ? OK : CUT,
                       }}
                     >
-                      {testResult.success ? "✓ Delivery Successful (HTTP 200 OK)" : `✕ Delivery Failed (${testResult.error || "Unknown Error"})`}
+                      {testResult.success ? "✓ Simulated delivery (HTTP 200 OK). Nothing was sent." : `✕ Delivery Failed (${testResult.error || "Unknown Error"})`}
                     </span>
                     <span style={{ fontSize: 11.5, fontFamily: MONO, color: GRAPHITE }}>
                       Latency: {testResult.latencyMs}ms
@@ -390,7 +394,7 @@ export function WebhookSettingsModal({
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {history.length === 0 ? (
                 <div style={{ padding: "30px 20px", textAlign: "center", color: GRAPHITE, fontSize: 13 }}>
-                  No webhook delivery attempts recorded yet. Click <strong>Send Test Webhook</strong> to test.
+                  No webhook delivery attempts recorded yet. Click <strong>Simulate a test delivery</strong> to see one. Nothing leaves this page.
                 </div>
               ) : (
                 history.map((item) => (

@@ -9,27 +9,27 @@ export const PERSONA_DEFINITIONS: {
 }[] = [
   {
     id: "sales_cro",
-    label: "VP Sales / CRO",
-    department: "Commercial & Revenue",
-    desc: "Speed to lead, conversion rate, timing signals",
+    label: "Head of sales",
+    department: "Sales and revenue",
+    desc: "Timing, conversion, how fast a lead is followed up",
   },
   {
     id: "cs_revops",
-    label: "Head of CS / RevOps",
-    department: "Customer Operations",
-    desc: "Retention, time-to-value, pipeline hygiene",
+    label: "Head of customer success or revenue operations",
+    department: "Customer operations",
+    desc: "Retention, time to value, clean account data",
   },
   {
     id: "engineering_cto",
-    label: "CTO / VP Engineering",
-    department: "Engineering & Infra",
-    desc: "Architecture coexistence, developer overhead, zero lock-in",
+    label: "Head of engineering",
+    department: "Engineering",
+    desc: "How it fits the existing stack, developer time",
   },
   {
     id: "operations_coo",
-    label: "VP Operations / COO",
-    department: "Executive & Compliance",
-    desc: "Cross-border regulatory filings, audit trail, operational scale",
+    label: "Head of operations",
+    department: "Operations and compliance",
+    desc: "Regulatory filings, audit trail, scale",
   },
 ];
 
@@ -44,57 +44,48 @@ export function getAvailablePersonas() {
   return PERSONA_DEFINITIONS;
 }
 
+/**
+ * The one line that says what was seen, for an opening message: the company's first signal, as the
+ * scout read it, else a bracketed prompt for the seller to fill. The scout's pitch angle is never put here: it is
+ * the seller's angle, not something seen in a source.
+ */
+export function openerObservation(lead: Lead): string {
+  const comp = lead.company?.name || "the company";
+  const signal = lead.signals?.find((s) => typeof s.summary === "string" && s.summary.trim() !== "");
+  return signal ? `I saw this in public sources: ${signal.summary.trim().replace(/[.\s]+$/, "")}.` : `[Something specific you saw about ${comp}.]`;
+}
+
 export function generatePersonaOpener(lead: Lead, personaId: TargetPersonaRole): PersonaOpener {
   const comp = lead.company?.name || "Company";
-  const hook = lead.approach?.angle || lead.signals?.[0]?.summary || `your expansion at ${comp}`;
+  const seen = openerObservation(lead);
   const def = PERSONA_DEFINITIONS.find((p) => p.id === personaId) || PERSONA_DEFINITIONS[0];
 
   let subject = "";
   let body = "";
 
+  // Written for the seller to send. It says only what the public record says about the company; the line about
+  // the seller's own offer is theirs to write (the scout does not put numbers or claims about any product in it).
+  const close = "[One line on what you sell and why it matters here.]\n\nWould a short call this week make sense?";
+
   switch (personaId) {
     case "sales_cro":
-      subject = `Question on ${comp}'s commercial timing around ${hook.slice(0, 30)}`;
-      body = `Hi — reaching out to the commercial lead at ${comp}.
-
-Noticed from public records that ${hook}.
-
-Usually when this happens, commercial teams are looking to cut down the cycle from discovery to deal. We help teams prioritize verified outbound triggers without relying on stale bought contact lists.
-
-Open to a brief 10-minute exchange on how you're steering this?`;
+      subject = `${comp}: a question about timing`;
+      body = `Hi, I'm writing to the head of sales at ${comp}.\n\n${seen}\n\n${close}`;
       break;
 
     case "cs_revops":
-      subject = `RevOps telemetry & verified account data for ${comp}`;
-      body = `Hi — reaching out to RevOps at ${comp}.
-
-Saw that ${comp} is scaling: ${hook}.
-
-We built Phiuto so revenue operations don't waste 40% of their reps' time scrubbing duplicate registrations and hallucinated contacts. Every account delivered includes verified registry provenance.
-
-Worth a brief look at your current outbound data hygiene?`;
+      subject = `${comp}: a question about your customer data`;
+      body = `Hi, I'm writing to customer success or revenue operations at ${comp}.\n\n${seen}\n\n${close}`;
       break;
 
     case "engineering_cto":
-      subject = `Architecture & verified feeds at ${comp}`;
-      body = `Hi — contacting the engineering leadership at ${comp}.
-
-Noticed your public tech footprints regarding ${hook}.
-
-Rather than another black-box SaaS asking for admin credentials, Phiuto operates strictly on public ledger data and verified HTTP traces with clean REST/CSV exports. Zero lock-in.
-
-Open to an engineer-to-engineer review of the telemetry?`;
+      subject = `${comp}: a question about your stack`;
+      body = `Hi, I'm writing to engineering leadership at ${comp}.\n\n${seen}\n\n${close}`;
       break;
 
     case "operations_coo":
-      subject = `Operational provenance & Nordic register verification at ${comp}`;
-      body = `Hi — reaching out to operations at ${comp}.
-
-Reviewing ${comp}'s verified filings: ${hook}.
-
-Our engine cross-references national company registries (Bolagsverket, Brønnøysund, CVR) to ensure all partner and target intelligence is 100% verified before outreach commences.
-
-Open to a brief conversation on automating your account verification?`;
+      subject = `${comp}: a question about operations`;
+      body = `Hi, I'm writing to operations at ${comp}.\n\n${seen}\n\n${close}`;
       break;
   }
 

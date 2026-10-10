@@ -31,87 +31,77 @@
  * Blue is never decoration and never a plain call to action.
  */
 
-/** Paper: warm cream ground. `--color-bg`. */
-export const BG = "#fbfbf9";
-/** The layout board behind product figures: pale seafoam. `--color-surface`. */
-export const SURFACE = "#f2f7f5";
+/** Paper: white. `--color-bg`. */
+export const BG = "#ffffff";
+/** The layout board behind product figures. `--color-surface`. */
+export const SURFACE = "#f3f6f9";
 /** The barely-there panel for a framed figure. `--color-surface-soft`. */
-export const SURFACE_SOFT = "#f7faf9";
-/** Deep Seaglass ink / pine ink. 16.4:1 on BG. `--color-text`. */
+export const SURFACE_SOFT = "#f9fafb";
+/** Pine ink: set type and the primary button. 15.5:1 on BG. `--color-text`. */
 export const INK = "#112824";
-/** Secondary text: deep forest sage. 9.8:1 on BG. `--color-ink-2`. */
+/** Secondary text. 9.9:1 on BG. `--color-ink-2`. */
 export const INK_2 = "#2d4842";
-/** Inferred claims and metadata: muted sea-pine. 5.6:1 on BG. `--color-graphite`. */
+/** Inferred claims and metadata. 5.3:1 on BG. `--color-graphite`. */
 export const GRAPHITE = "#54716b";
 
-/** Deep Seaglass: checked against a source. `--color-pencil`. */
-export const PENCIL = "#1a5048";
-/** Deep Seaglass pressed hard. `--color-pencil-deep`. */
-export const PENCIL_DEEP = "#10342e";
-/** Seafoam wash behind a verified row or claim. `--color-pencil-wash`. */
-export const PENCIL_WASH = "#e8f5f2";
-/** Stronger seafoam wash for selected rows. `--color-pencil-wash-strong`. */
-export const PENCIL_WASH_STRONG = "#d0ece6";
-/** Pale mint that reads on dark ink. `--color-pencil-on-ink`. */
-export const PENCIL_ON_INK = "#a0d8cc";
-/** Seaglass: verified state. `--color-ok`. */
-export const OK = "#3a8878";
-/** Could not be verified / gap / error: warm vermilion. `--color-cut`. */
-export const CUT = "#c83b2d";
-/** Pale wash behind a gap. `--color-cut-wash`. */
-export const CUT_WASH = "#fdf0ee";
-/** Aqua Green: luminous highlight. `--color-highlight`. */
-export const HIGHLIGHT = "#60c0ab";
-/** Pale Mint: layout grid. `--color-nonphoto`. */
-export const NONPHOTO = "#a0d8cc";
-/** Brand primary: Deep Seaglass. `--color-brand`. */
+/** Pencil blue: checked against a public source. 6.7:1 on BG. `--color-pencil`. */
+export const PENCIL = "#2152cc";
+/** Pencil pressed hard: verified text on a wash. `--color-pencil-deep`. */
+export const PENCIL_DEEP = "#173c9c";
+/** Wash behind a verified row or claim. `--color-pencil-wash`. */
+export const PENCIL_WASH = "#e8effb";
+/** Stronger wash for selected rows. `--color-pencil-wash-strong`. Set INK or INK_2 on it: GRAPHITE is 4.0:1 here. */
+export const PENCIL_WASH_STRONG = "#d3e1f8";
+/** The only pencil that reads on the ink field. `--color-pencil-on-ink`. */
+export const PENCIL_ON_INK = "#9fbef5";
+/** A verified state. Same blue as PENCIL. `--color-ok`. */
+export const OK = "#2152cc";
+/** Could not be verified / a gap / an error. 6.2:1 on BG. `--color-cut`. */
+export const CUT = "#b8291a";
+/** Pale wash behind a gap. `--color-cut-wash`. The darkest fill GRAPHITE may sit on (4.6:1); CUT is 5.4:1. */
+export const CUT_WASH = "#fbeae7";
+/** The one reason to call now: a fill, never text. `--color-highlight`. Words on it are INK: GRAPHITE is 4.1:1. */
+export const HIGHLIGHT = "#ffe357";
+/** The layout board's grid lines: decoration only. `--color-nonphoto`. */
+export const NONPHOTO = "#9fcdef";
+/** The logo tile, and nothing else: deep seaglass. `--color-brand`. */
 export const BRAND = "#1a5048";
 
-/** Direct palette names */
-export const DEEP_SEAGLASS = "#1a5048";
-export const SEAGLASS = "#3a8878";
-export const AQUA_GREEN = "#60c0ab";
-export const PALE_MINT = "#a0d8cc";
-export const SEAFOAM = "#d8f0ec";
-export const CREAM = "#fbfbf9";
-export const CHROME_WARM = "#e8dfc8";
-export const CHROME_HIGHLIGHT = "#fff9ee";
-
 /**
- * Legacy aliases kept so older call sites resolve.
+ * Legacy aliases kept so older call sites resolve. New code uses the names above.
  */
-/** `--color-accent`. Same as SEAGLASS. */
-export const ACCENT = "#3a8878";
+/** `--color-accent`. Same as PENCIL. */
+export const ACCENT = "#2152cc";
 /** `--color-pencil-deep`. */
-export const ACCENT_DEEP = "#10342e";
+export const ACCENT_DEEP = "#173c9c";
 /** `--color-pencil-wash`. */
-export const ACCENT_TINT = "#e8f5f2";
+export const ACCENT_TINT = "#e8effb";
 /** `--color-pencil-wash-strong`. */
-export const ACCENT_TINT_STRONG = "#d0ece6";
+export const ACCENT_TINT_STRONG = "#d3e1f8";
 /** `--color-pencil-on-ink`. */
-export const ACCENT_ON_INK = "#a0d8cc";
+export const ACCENT_ON_INK = "#9fbef5";
 
 /**
- * Ink at partial opacity — rules, hairlines and quiet marks.
+ * Ink at partial opacity: rules, hairlines and quiet marks.
  */
 export function ink(alpha: number): string {
   return `rgba(17, 40, 36, ${alpha})`;
 }
 
-/** Paper at partial opacity — type and rules ON an ink field. */
+/** Paper at partial opacity: type and rules ON an ink field. */
 export function bg(alpha: number): string {
-  return `rgba(251, 251, 249, ${alpha})`;
+  return `rgba(255, 255, 255, ${alpha})`;
 }
 
-/** Seaglass accent at partial opacity. */
+/** Pencil blue at partial opacity. */
 export function accent(alpha: number): string {
-  return `rgba(58, 136, 120, ${alpha})`;
+  return `rgba(33, 82, 204, ${alpha})`;
 }
 
 /** Same as accent(). */
 export const pencil = accent;
 
-/** The warm vermilion cut pencil at partial opacity. */
+/** The cut pencil at partial opacity. */
 export function cut(alpha: number): string {
-  return `rgba(200, 59, 45, ${alpha})`;
+  return `rgba(184, 41, 26, ${alpha})`;
 }

@@ -8,13 +8,16 @@ import { RiseText } from "@/components/RiseText";
 import { Section } from "@/components/Section";
 import { ProductSourceGraph } from "@/components/SourceGraph";
 import { SystemArchitecture } from "@/components/SystemArchitecture";
-import { pageMetadata } from "@/lib/site";
-import { AQUA_GREEN, GRAPHITE, SEAGLASS, ink } from "@/lib/tokens";
+import Link from "next/link";
+import { ScoutExample } from "@/components/ScoutExample";
+import { pageMetadata, routes, scoutActionLabel } from "@/lib/site";
+import { SCOUT_OPEN } from "@/app/scout/live";
+import { GRAPHITE, INK, ink } from "@/lib/tokens";
 
 export const metadata: Metadata = pageMetadata({
   title: "Product",
   description:
-    "The pipeline a search hands back, the system that produces it, and the source territory it navigates, with the evidence behind every claim.",
+    "The pipeline a search hands back, the system that produces it, the source territory it navigates, the scout and the workspace, with the evidence behind every claim.",
   path: "/product",
 });
 
@@ -192,6 +195,8 @@ const CONTENTS = [
   { href: "#pipeline", label: "The pipeline" },
   { href: "#system", label: "The system" },
   { href: "#graph", label: "The source graph" },
+  { href: "#scout", label: "The scout" },
+  { href: "#workspace", label: "The workspace" },
 ];
 
 /* ── Pieces ────────────────────────────────────────────────────────────────── */
@@ -392,8 +397,8 @@ function TrendChart() {
           width: 7,
           height: 7,
           borderRadius: "50%",
-          background: strong ? SEAGLASS : "var(--color-graphite)",
-          boxShadow: strong ? `0 0 0 2px var(--color-bg), 0 0 8px ${AQUA_GREEN}` : "0 0 0 2px var(--color-bg)",
+          background: strong ? INK : "var(--color-graphite)",
+          boxShadow: strong ? `0 0 0 2px var(--color-bg), 0 0 8px ${ink(0.3)}` : "0 0 0 2px var(--color-bg)",
           transform: "translate(-50%, -50%)",
         }}
       />
@@ -459,7 +464,7 @@ function TrendChart() {
         <polyline
           points={polyline(MEETINGS)}
           fill="none"
-          stroke={SEAGLASS}
+          stroke={INK}
           strokeWidth={2.4}
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -543,7 +548,7 @@ function CostRuns() {
                 top: 0,
                 bottom: 0,
                 width: c.width,
-                background: c.latest ? "var(--color-seaglass)" : "var(--color-graphite)",
+                background: c.latest ? "var(--color-text)" : "var(--color-graphite)",
               }}
             />
           </span>
@@ -601,7 +606,8 @@ function Analytics() {
             }}
           >
             <span>
-              Meetings <b style={{ fontWeight: 650, color: "var(--color-text)", ...TABULAR }}>8× in 12 weeks</b>
+              <b style={{ fontWeight: 650 }}>Illustrative.</b> Meetings{" "}
+              <b style={{ fontWeight: 650, color: "var(--color-text)", ...TABULAR }}>8× in 12 weeks</b>
             </span>
             <span>
               Research time <b style={{ fontWeight: 650, color: "var(--color-text)", ...TABULAR }}>−11 h/week</b>{" "}
@@ -717,7 +723,7 @@ function Working() {
                   top: 0,
                   bottom: 0,
                   width: w.width,
-                  background: i === 0 ? "var(--color-seaglass)" : "var(--color-text)",
+                  background: i === 0 ? "var(--color-text)" : "var(--color-graphite)",
                 }}
               />
             </span>
@@ -876,7 +882,7 @@ function Timeline() {
 function Board({ children, style }: { children: ReactNode; style?: CSSProperties }) {
   return (
     <div
-      className="board spotlight-card"
+      className="board"
       style={{
         padding: "clamp(14px, 3.4vw, 48px) clamp(10px, 3vw, 48px)",
         ...style,
@@ -936,11 +942,19 @@ export default function ProductPage() {
             </ol>
           </nav>
           <p style={{ ...LEDE, maxWidth: "60ch" }}>
-            Three things, in order: the pipeline a search hands back, the system that produces it,
-            and the source territory it navigates. Every material claim carries the evidence behind
+            Five things: the pipeline a search hands back, the system that produces it, the source
+            territory it navigates, the scout itself, and the workspace around it. Every material claim carries the evidence behind
             it.
           </p>
         </Galley>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 20px", marginTop: "clamp(28px, 3vw, 40px)" }}>
+          <Link href={routes.scout} className="btn btn-ink">
+            {scoutActionLabel(SCOUT_OPEN)}
+          </Link>
+          <Link href={routes.demoScout} className="btn btn-quiet">
+            See a sample run
+          </Link>
+        </div>
       </Section>
 
       {/* ── The pipeline ───────────────────────────────────────────────── */}
@@ -984,7 +998,7 @@ export default function ProductPage() {
         <SectionHead title="A qualified lead is not one API call.">
           Between “this is what I sell” and a company worth calling sits a coordinated system of
           specialised components — each one a real engineering problem. The agents are not the
-          product; the system that drives them toward a sales objective, learns your business along
+          product; the system that drives them toward a sales goal, learns your business along
           the way, and can prove how it got there, is.
         </SectionHead>
 
@@ -1037,7 +1051,8 @@ export default function ProductPage() {
 
         <p style={CODA}>
           The models are rented. The seller models, the source intelligence and the company graph
-          are ours — and they compound with every run.
+          are the part we are building to keep. Reusing them from one run to the next is planned,
+          not built.
         </p>
       </Section>
 
@@ -1065,11 +1080,46 @@ export default function ProductPage() {
               margin: "20px 0 0",
             }}
           >
-            Every traversal leaves the graph smarter: which sources carry the evidence for which kind
-            of company, what they cost, where they fail. It holds companies and sources, never people:
-            that is the part built to last.
+            The graph is meant to record which sources carry the evidence for which kind of company,
+            what they cost, where they fail. It holds companies and sources, never people: that is the
+            part built to last. Carrying it from one run to the next is planned, not built.
           </figcaption>
         </figure>
+      </Section>
+
+      {/* ── The scout (was /product/scout) ─────────────────────────────── */}
+      <Section id="scout" label="The scout">
+        <SectionHead title="A scout that shows its work.">
+          The scout turns a seller&#39;s brief into a checked shortlist: discovery, verification,
+          the evidence behind each lead, and the reason to reach out. Below is the shape of one
+          result; the live scout produces it from your own website.
+        </SectionHead>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "0 0 clamp(32px, 4vw, 52px)" }}>
+          <Link href={routes.scout} className="btn btn-ink">
+            {scoutActionLabel(SCOUT_OPEN)}
+          </Link>
+          <Link href={routes.demoScout} className="btn btn-quiet">
+            See a sample run
+          </Link>
+        </div>
+        <ScoutExample />
+      </Section>
+
+      {/* ── The workspace (was /product/lead-engine) ───────────────────── */}
+      <Section id="workspace" label="The workspace">
+        <SectionHead title="The workspace around the scout.">
+          Lead Engine is where the scout is heading: account intelligence, buying committees,
+          territory whitespace, sequences, pipeline and exports prepared around evidence. Today it
+          is a preview on fictional data, not a live feature.
+        </SectionHead>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+          <Link href={routes.leadEngineDemo} className="btn btn-quiet">
+            Open the workspace preview
+          </Link>
+          <Link href={routes.demos} className="btn btn-quiet">
+            All examples
+          </Link>
+        </div>
       </Section>
 
       <BetaBand />

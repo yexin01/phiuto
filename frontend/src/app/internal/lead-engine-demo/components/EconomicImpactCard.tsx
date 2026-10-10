@@ -16,7 +16,7 @@ export function EconomicImpactCard({ impact, company }: EconomicImpactCardProps)
       {/* Header */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
         <div>
-          <span style={{ ...CAPS, color: PENCIL, textTransform: "uppercase", letterSpacing: "0.06em", display: "block" }}>
+          <span style={{ ...CAPS, color: PENCIL, letterSpacing: "0.06em", display: "block" }}>
             Financial ROI & Cost-of-Inaction Quantification
           </span>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: GRAPHITE, lineHeight: 1.4 }}>
@@ -43,7 +43,7 @@ export function EconomicImpactCard({ impact, company }: EconomicImpactCardProps)
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))",
           gap: 12,
         }}
       >
@@ -72,7 +72,7 @@ export function EconomicImpactCard({ impact, company }: EconomicImpactCardProps)
             €{(impact.baselineAnnualApmSpendEur / 1000).toFixed(0)}k<span style={{ fontSize: 13, color: GRAPHITE }}>/yr</span>
           </span>
           <span style={{ fontSize: 11.5, color: INK_2 }}>
-            ~{impact.engineeringHeadcount} engs · ~{impact.estimatedMicroserviceCount} svcs
+            ~{impact.engineeringHeadcount} engs, ~{impact.estimatedMicroserviceCount} svcs
           </span>
         </div>
 

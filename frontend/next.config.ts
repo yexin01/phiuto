@@ -65,7 +65,7 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "X-Frame-Options", value: "DENY" },
   { key: "X-DNS-Prefetch-Control", value: "off" },
   {
     key: "Permissions-Policy",
@@ -79,12 +79,19 @@ const securityHeaders = [
 
 /**
  * A scout's link carries its token in the fragment, which no browser puts in
- * a Referer, and the page moves a legacy `?id=` token out of the query at
- * once. no-referrer on the run page (on top of its own metadata) makes sure
+ * a Referer (a legacy `?id=` token is deliberately not read at all, see
+ * ScoutRun). no-referrer on the run page (on top of its own metadata) makes sure
  * nothing of its address leaves with a click on a prospect's link, not even
  * that it was a scout. Listed after the site-wide entry, so it wins here.
  */
 const scoutRunHeaders = [{ key: "Referrer-Policy", value: "no-referrer" }];
+
+/**
+ * `noindex` as a header too, for the pages a crawler must not keep: a scout's page (its address is a secret link) and the
+ * fictional demos. The robots meta tag in each page's metadata is the first line; a header is read before any HTML and
+ * cannot be lost to a template change (security plan fe-07).
+ */
+const noindexHeaders = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
 
 /**
  * The site was five pages plus a waitlist; retired routes
@@ -99,17 +106,31 @@ const removedRoutes = [
   { source: "/waitlist", destination: "/", permanent: true },
 ];
 
+/**
+ * Pages folded into /product, and the unlisted preview that became the public
+ * workspace preview. Temporary (307) on purpose: browsers cache a permanent
+ * redirect for good, so switch these to `permanent: true` only after a pass
+ * over the live site confirms every destination (ADR-0020).
+ */
+const foldedRoutes = [
+  { source: "/product/scout", destination: "/product#scout", permanent: false },
+  { source: "/product/lead-engine", destination: "/product#workspace", permanent: false },
+  { source: "/internal/lead-engine-demo", destination: "/demos/lead-engine", permanent: false },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      { source: "/scout/run", headers: scoutRunHeaders },
+      { source: "/scout/run", headers: [...scoutRunHeaders, ...noindexHeaders] },
+      // `:path+`, not `:path*`: the hub `/demos` is indexable and in the sitemap; only the samples under it are noindex.
+      { source: "/demos/:path+", headers: noindexHeaders },
     ];
   },
   async redirects() {
-    return removedRoutes;
+    return [...removedRoutes, ...foldedRoutes];
   },
 };
 

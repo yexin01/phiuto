@@ -1,3 +1,5 @@
+import { SCOUT_OPEN } from "@/app/scout/live";
+
 /**
  * Site-wide content and routing constants.
  *
@@ -22,7 +24,11 @@ const siteUrlFromEnv =
 // robots.txt, sitemap.xml and every canonical/og:url — a broken deploy that
 // looks green. Say so loudly; do not throw, because a local `npm run build`
 // legitimately has neither and that build is the repo's only gate.
-if (process.env.NODE_ENV === "production" && siteUrlFromEnv === undefined) {
+//
+// Server only: a client bundle inlines NEXT_PUBLIC_SITE_URL but cannot see
+// VERCEL_PROJECT_PRODUCTION_URL, so in a visitor's browser the guard would fire
+// on every page load even on a correctly configured deploy.
+if (typeof window === "undefined" && process.env.NODE_ENV === "production" && siteUrlFromEnv === undefined) {
   console.warn(
     "[phiuto] Neither NEXT_PUBLIC_SITE_URL nor VERCEL_PROJECT_PRODUCTION_URL is set. " +
       "This production build will ship http://localhost:3000 in robots.txt, sitemap.xml " +
@@ -36,32 +42,84 @@ export const routes = {
   home: "/",
   product: "/product",
   scout: "/scout",
-  demoScout: "/demos/scout",
-  productScout: "/product/scout",
-  productLeadEngine: "/product/lead-engine",
   demos: "/demos",
+  demoScout: "/demos/scout",
   leadEngineDemo: "/demos/lead-engine",
 } as const;
 
-export type NavItem = { label: string; href: string };
+/**
+ * What a page is, in one word, so a visitor can always tell a sample from the
+ * real thing: `marketing` explains, `sample` shows fictional data, `live` runs
+ * the real scout. Nav, footer, sitemap and the 404 all read this table, so a
+ * route cannot be in one and forgotten in another.
+ */
+export type RouteMode = "marketing" | "sample" | "live";
 
-export const navItems: NavItem[] = [
-  { label: "Home", href: routes.home },
-  { label: "Product", href: routes.product },
-  { label: "Demos", href: routes.demos },
+export type RouteEntry = {
+  path: string;
+  /** The one name a visitor sees for this destination, everywhere. */
+  label: string;
+  /** What the 404 says it is. */
+  gloss: string;
+  mode: RouteMode;
+};
+
+export const routeTable: RouteEntry[] = [
+  {
+    path: routes.home,
+    label: "Home",
+    gloss: "What Phiuto does, and one lead checked in front of you.",
+    mode: "marketing",
+  },
+  {
+    path: routes.product,
+    label: "Product",
+    gloss: "The pipeline, the system behind it, the scout and the workspace, and where the data comes from.",
+    mode: "marketing",
+  },
+  {
+    path: routes.demos,
+    label: "Examples",
+    gloss: "A sample run and a workspace preview, both on fictional data.",
+    mode: "sample",
+  },
+  {
+    path: routes.scout,
+    label: "Scout",
+    gloss: SCOUT_OPEN
+      ? "The scout. Paste your company's website and watch it work."
+      : "The scout, opening soon as a public beta. See how it works.",
+    mode: "live",
+  },
 ];
 
-/** The founder's LinkedIn — the only place the site asks anyone to go. */
+export type NavItem = { label: string; href: string };
+
+/** Header and phone-menu links. The scout is the button beside them, not an item. */
+export const navItems: NavItem[] = [
+  { label: "Product", href: routes.product },
+  { label: "Examples", href: routes.demos },
+];
+
+/** The founder's LinkedIn. A quiet link in the header, never the primary button. */
 export const LINKEDIN_URL = "https://www.linkedin.com/in/yexin01";
-export const CONTACT_LABEL = "Get in touch";
+export const CONTACT_LABEL = "Talk to the founder";
 
 export const TAGLINE_A = "Every seller deserves a scout.";
-export const TAGLINE_B = "Stop building lists. Start booking meetings.";
+
+/** The header button and every scout call to action: honest about whether the scout is open. */
+export function scoutActionLabel(open: boolean): string {
+  return open ? "Try the scout" : "See how the scout works";
+}
+
+/** The same action where the header has no room for the long label (phones). */
+export function scoutActionLabelShort(open: boolean): string {
+  return open ? "Try the scout" : "See the scout";
+}
 
 /**
- * Two pages means the old five-column sitemap footer was mostly pointing at
- * itself. What is left is the two routes, the section anchors worth deep-
- * linking, and the one way to reach us.
+ * The footer: the real destinations, the section anchors worth deep-linking,
+ * and the one way to reach a person.
  */
 export const footerColumns: { title: string; links: (NavItem & { external?: boolean })[] }[] = [
   {
@@ -69,7 +127,8 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
     links: [
       { label: "Home", href: routes.home },
       { label: "Product", href: routes.product },
-      { label: "Demos", href: routes.demos },
+      { label: "Examples", href: routes.demos },
+      { label: "Scout", href: routes.scout },
     ],
   },
   {
@@ -78,14 +137,14 @@ export const footerColumns: { title: string; links: (NavItem & { external?: bool
       { label: "How it works", href: `${routes.home}#how` },
       { label: "The pipeline", href: `${routes.product}#pipeline` },
       { label: "The system", href: `${routes.product}#system` },
-      { label: "Scout", href: routes.productScout },
-      { label: "Lead Engine", href: routes.productLeadEngine },
-      { label: "The source graph", href: `#graph` },
+      { label: "The scout", href: `${routes.product}#scout` },
+      { label: "The workspace", href: `${routes.product}#workspace` },
+      { label: "The source graph", href: `${routes.product}#graph` },
     ],
   },
   {
     title: "Contact",
-    links: [{ label: "LinkedIn", href: LINKEDIN_URL, external: true }],
+    links: [{ label: CONTACT_LABEL, href: LINKEDIN_URL, external: true }],
   },
 ];
 

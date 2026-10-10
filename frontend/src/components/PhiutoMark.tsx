@@ -4,8 +4,8 @@
  * 7px grid, so every cell is a multiple of it and the shape stays crisp at any
  * size. Coordinates are the design's own, in a 4 4 112 112 viewBox.
  *
- * This is THE Phiuto logo, unchanged. The tile is the brand red (`BRAND`), the
- * one place that red appears; the intro (`components/Intro.tsx`) assembles
+ * This is THE Phiuto logo, unchanged. The tile is deep seaglass (`BRAND`), the
+ * one place that colour appears; the intro (`components/Intro.tsx`) assembles
  * exactly these cells, so `SOLID` / `MID` / `FAR` are exported.
  */
 

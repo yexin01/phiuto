@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { useId, useState } from "react";
 
 import { BG, GRAPHITE, INK, OK, PENCIL, PENCIL_WASH, ink } from "@/lib/tokens";
 
@@ -18,18 +19,9 @@ export function TerritoryWhitespaceDrawer({
   isOpen,
   onClose,
 }: TerritoryWhitespaceDrawerProps) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const titleId = useId();
   const [selectedVendor, setSelectedVendor] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -37,6 +29,7 @@ export function TerritoryWhitespaceDrawer({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -45,7 +38,6 @@ export function TerritoryWhitespaceDrawer({
         inset: 0,
         zIndex: 9999,
         background: "rgba(0, 0, 0, 0.45)",
-        backdropFilter: "blur(2px)",
         display: "flex",
         justifyContent: "flex-end",
       }}
@@ -115,7 +107,7 @@ export function TerritoryWhitespaceDrawer({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(112px, 100%), 1fr))",
             gap: 12,
           }}
         >

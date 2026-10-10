@@ -411,7 +411,7 @@ function ExportFiles() {
 {`{
   "goal_id": "g_2481",
   "status": "delivered",            `}<span style={{ color: GRAPHITE }}>{"// stops on criteria, not on steps"}</span>{`
-  "qualifying": 41, "undecidable": 9, "spend_eur": 0,
+  "qualifying": 41, "undecidable": 9,
   "lead": {
     "company":       { "name": "Nordpump Industri AB", "org_nr": "556610-2314" },
     "role_to_reach": { "title": "Hållbarhetschef", "from": "playbook" },
@@ -504,7 +504,7 @@ function GapSheet() {
           textWrap: "balance",
         }}
       >
-        The goal was 50. The run delivered 41 at €0, and 9 more that could not be tested.
+        The goal was 50. The run delivered 41, and 9 more that could not be tested.
       </p>
 
       <Galley play="scroll">

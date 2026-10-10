@@ -321,7 +321,8 @@ for (const record of disqualifications) {
   assert.ok(record.companyName.length > 2);
   assert.ok(record.failedCriterionId.startsWith("C-"));
   assert.ok(record.verbatimEvidence.length > 20);
-  assert.ok(record.sourceUrl.startsWith("http"));
+  // a real register is a full https address; a fictional company's source is a bare `.example` host that can never be linked
+  assert.ok(/^https:\/\//.test(record.sourceUrl) || /^[a-z0-9.-]+\.example(\/|$)/.test(record.sourceUrl), record.sourceUrl);
 }
 
 console.log("  ✔ Markdown CRM briefing and transparent rejection audit trail verified.\n");
@@ -346,7 +347,7 @@ assert.ok(
 );
 assert.equal(intent.activeSignalsCount, 2, "Active signals count must match input");
 assert.ok(intent.confidenceRetention >= 0.1 && intent.confidenceRetention <= 1.0);
-assert.ok(intent.correlationRationale.includes("corroborating signals"), "Should note corroborating signals");
+assert.ok(intent.correlationRationale.includes("signals still inside their half-life"), "Should note the signals still inside their half-life");
 assert.ok(intent.correlationRationale.includes("Kafka"), "Should note tech stack alignment");
 
 // Monotonicity test: More signals + fresher dates = higher composite score
@@ -387,10 +388,16 @@ console.log("  ✔ 2nd-degree warm-path graph traversals and intro requests veri
 // -----------------------------------------------------------------------------
 console.log("• [9/12] Testing Multi-Threaded Account Swarm Cadences...");
 
+// the cadence builds a touch only for a role the committee actually has, so the fixture names all four
+const swarmCommittee = [
+  ...committeeMembers,
+  { id: "cm-3", name: "Jonas Ek", title: "Platform Lead", roleCategory: "evaluator" },
+  { id: "cm-4", name: "Lena Ahl", title: "Security Officer", roleCategory: "governance_gate" },
+];
 const swarm = buildSwarmCadence(
   "Acme Nordic",
   "acme.se",
-  committeeMembers,
+  swarmCommittee,
   { projectedSavingsEur: 125000 },
   { incumbentVendor: "Datadog" }
 );
@@ -422,18 +429,23 @@ console.log("  ✔ 7-day 4-persona synchronized swarm sequences verified.\n");
 // -----------------------------------------------------------------------------
 console.log("• [10/12] Testing Waterfall Deliverability & MX Verification Bridge...");
 
+// The audit checks address syntax and whether the mailbox domain matches the company's. It looks up no MX record,
+// so it never clears an address for sending and never scores one.
 const validAudit = auditDeliverability("cto@klarna.com", "klarna.com");
-assert.ok(validAudit.deliverabilityScore >= 90.0, "Valid corporate inbox must score >= 90%");
-assert.equal(validAudit.isClearedForOutbound, true, "Valid corporate inbox must be cleared");
-assert.ok(validAudit.mxDomain.length > 0, "MX domain must be resolved");
+assert.equal(validAudit.bounceRiskCategory, "Unverified", "A well-formed address on the company's domain is unverified, not clean");
+assert.equal(validAudit.isClearedForOutbound, false, "No address is ever cleared for outbound");
+assert.equal(validAudit.deliverabilityScore, 0, "No score is invented without an MX lookup");
+assert.equal(validAudit.mxDomain, "klarna.com");
 
 const invalidAudit = auditDeliverability("bad..email@@invalid", "invalid");
 assert.equal(invalidAudit.isClearedForOutbound, false, "Malformed address must be rejected");
 assert.equal(invalidAudit.bounceRiskCategory, "High Risk", "Malformed address must be High Risk");
 
-// Free provider check (e.g. gmail.com)
+// A free provider is a medium risk; a mailbox on another company's domain is a high one
 const freeAudit = auditDeliverability("test@gmail.com", "gmail.com");
-assert.ok(freeAudit.deliverabilityScore < validAudit.deliverabilityScore, "Free provider should score lower than enterprise corporate inbox");
+assert.equal(freeAudit.bounceRiskCategory, "Medium Risk", "Free provider must be Medium Risk");
+const strangerAudit = auditDeliverability("cto@other.com", "klarna.com");
+assert.equal(strangerAudit.bounceRiskCategory, "High Risk", "A mailbox off the company's domain must be High Risk");
 
 console.log("  ✔ Waterfall deliverability, RFC 5322 regex and bounce risk categories verified.\n");
 

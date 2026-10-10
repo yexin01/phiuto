@@ -70,7 +70,7 @@ export function ExportPanel({ id, finished, onDeleted }: { id: ScoutId; finished
 
   const confirming = step === "confirm" || step === "deleting";
   return (
-    <section className="sheet" aria-labelledby={headingId} style={{ padding: "clamp(16px, 3vw, 32px)", minWidth: 0 }}>
+    <section className="op-sheet" aria-labelledby={headingId}>
       <h2 id={headingId} style={H2}>
         Take it with you
       </h2>

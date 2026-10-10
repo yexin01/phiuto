@@ -403,6 +403,12 @@ export function buildSwarmCadence(
     });
   }
 
+  // The touches are written role by role, so put them in the order they happen and number them to match.
+  steps.sort((a, b) => a.dayOffset - b.dayOffset);
+  steps.forEach((step, i) => {
+    step.stepNumber = i + 1;
+  });
+
   const named = [econBuyer, champion, evaluator, governance].filter((m): m is NonNullable<typeof m> => m !== null);
   return {
     accountId: `acc-${domain}`,

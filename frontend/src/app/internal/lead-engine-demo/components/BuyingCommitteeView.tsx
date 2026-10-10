@@ -23,7 +23,7 @@ export function BuyingCommitteeView({ members, onDraftOutreach }: BuyingCommitte
       {/* Header & Explanation */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
         <div>
-          <span style={{ ...CAPS, color: PENCIL, textTransform: "uppercase", letterSpacing: "0.06em", display: "block" }}>
+          <span style={{ ...CAPS, color: PENCIL, letterSpacing: "0.06em", display: "block" }}>
             Multi-Threaded Decision Unit ({members.length} Stakeholders)
           </span>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: GRAPHITE, lineHeight: 1.4 }}>
@@ -88,7 +88,7 @@ export function BuyingCommitteeView({ members, onDraftOutreach }: BuyingCommitte
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
           gap: "16px 24px",
           background: ink(0.02),
           border: `1px solid ${HAIRLINE}`,
@@ -132,7 +132,7 @@ export function BuyingCommitteeView({ members, onDraftOutreach }: BuyingCommitte
                 className="chip row-hover"
                 style={{ fontSize: 11.5, textDecoration: "none", color: INK }}
               >
-                LinkedIn ↗
+                LinkedIn
               </a>
             )}
             {active.githubUrl && (
@@ -143,7 +143,7 @@ export function BuyingCommitteeView({ members, onDraftOutreach }: BuyingCommitte
                 className="chip row-hover"
                 style={{ fontSize: 11.5, textDecoration: "none", color: INK }}
               >
-                GitHub ↗
+                GitHub
               </a>
             )}
           </div>
@@ -190,6 +190,10 @@ export function BuyingCommitteeView({ members, onDraftOutreach }: BuyingCommitte
               onClick={() => onDraftOutreach(active)}
               style={{
                 alignSelf: "flex-start",
+                maxWidth: "100%",
+                whiteSpace: "normal",
+                textAlign: "left",
+                lineHeight: 1.3,
                 padding: "6px 14px",
                 fontSize: 12.5,
                 fontWeight: 600,

@@ -31,7 +31,7 @@ export function TeamDetail({ onClose }: { onClose: () => void }) {
             maxWidth: "30ch",
           }}
         >
-          One hundred agents in six functions — each with its speciality, its tools and one rule it will not break.
+          In this preview, a hundred sample agents in six functions, each with a speciality, its tools and one rule.
         </h2>
         <button type="button" className="btn btn-outline" onClick={onClose}>
           Back to work

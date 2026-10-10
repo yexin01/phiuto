@@ -201,7 +201,9 @@ const CONTENT: CSSProperties = {
   flexWrap: "wrap",
   alignItems: "center",
   gap: "var(--space-1) var(--space-3)",
-  padding: "var(--space-3) var(--space-2)",
+  // 44px rows: the source link inside is a 44px target and borrows the row's padding (`.op-src-link`)
+  padding: "var(--space-1) var(--space-2)",
+  minHeight: 44,
   minWidth: 0,
 };
 
@@ -223,14 +225,14 @@ const LINK_THROUGH: CSSProperties = { ...DATA_TEXT, pointerEvents: "auto" };
 // ── pieces ───────────────────────────────────────────────────────────────────
 
 /** The site as its hostname, linked through ExternalLink (Ruling 34); an address that is not http(s) is plain text. */
-export function Site({ url, style }: { url: string; style?: CSSProperties }) {
+export function Site({ url, style, row = false }: { url: string; style?: CSSProperties; /** In a source row: the link is a 44px target (`.op-src-link`). */ row?: boolean }) {
   const safe = safeHttpUrl(url);
   if (!safe) {
     const host = hostOf(url);
     if (host) return <span style={{ ...DATA_TEXT, ...style }}>{host}</span>;
     return <span style={{ ...NOTE_TEXT, ...style }}>{url.trim() ? "Not a web address" : "No address"}</span>;
   }
-  return <ExternalLink href={safe} style={{ ...LINK_THROUGH, ...style }} />;
+  return <ExternalLink href={safe} style={{ ...LINK_THROUGH, ...style }} {...(row ? { className: "op-src-link" } : {})} />;
 }
 
 function Time({ ts }: { ts: string }) {
@@ -376,7 +378,7 @@ export const SourceLane = memo(function SourceLane({
                   onClick={open({ item: row.item, query: row.group.query, results: [] })}
                 />
                 <div style={{ ...CONTENT, paddingLeft: INDENT }}>
-                  <Site url={row.item.url} style={{ flex: "0 1 auto" }} />
+                  <Site row url={row.item.url} style={{ flex: "0 1 auto" }} />
                   <Title item={row.item} now={now} />
                 </div>
               </li>
@@ -397,7 +399,7 @@ export const SourceLane = memo(function SourceLane({
                 <span style={MARK_SLOT}>
                   <SourceMark kind={outcome.bucket} delay={markDelay(row.item.seq)} />
                 </span>
-                <Site url={row.item.url} style={{ flex: "1 1 12em" }} />
+                <Site row url={row.item.url} style={{ flex: "1 1 12em" }} />
                 <span style={{ ...NOTE_TEXT, color: toneColor(bucketTone(outcome.bucket)) }}>{outcome.words}</span>
                 <Time ts={row.item.ts} />
               </div>

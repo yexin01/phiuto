@@ -107,7 +107,7 @@ Any count of `0` is 🛑, named. Unequal comment counts are 🛑 even if every r
 
 Compare against **`window.innerWidth`, not `clientWidth`** — headless Chrome renders a classic 15px scrollbar, so `scrollWidth - clientWidth` inflates every number by 15 and turns the accepted overflow into a false 🛑.
 
-**Baseline: zero.** The site is 320px-clean on `/`, `/product` and `/internal/lead-engine-demo` (also after walking the demo through every stage, since later stages mount on click). Any overflow at 320, 768 or 1280 on any of them is ⚠️ — a regression, not a known state. Below 320px is out of scope (320px is the supported floor). Cause is usually a bare `minmax(Npx, 1fr)` where `minmax(min(Npx, 100%), 1fr)` was required, or a hard `minWidth` outside an `overflow-x: auto` region. Skill: `phiuto-site-patterns`.
+**Baseline: zero.** The site is 320px-clean on `/`, `/product`, `/demos`, `/scout` and `/demos/lead-engine` (also after walking the demo through every stage, since later stages mount on click). Any overflow at 320, 768 or 1280 on any of them is ⚠️ — a regression, not a known state. Below 320px is out of scope (320px is the supported floor). Cause is usually a bare `minmax(Npx, 1fr)` where `minmax(min(Npx, 100%), 1fr)` was required, or a hard `minWidth` outside an `overflow-x: auto` region. Skill: `phiuto-site-patterns`.
 
 ## Step 5 — reduced motion
 

@@ -1,11 +1,10 @@
 # CLAUDE.md — phiuto
 
-A **static Next.js marketing site** in `frontend/` with **two public pages**: `/` is the pitch,
-`/product` the detail. There is also **one unlisted internal route**,
-`/internal/lead-engine-demo` — committed, prerendered and publicly reachable at its URL, but
-`robots: {index:false, follow:false}`, absent from `lib/site.ts`'s `routes` (so absent from
-`sitemap.ts`), and in neither the nav nor the footer. Treat "two-page site" as *two public pages
-plus that preview*: nothing links to it, and nothing may. The *site* has no backend, database,
+A **static Next.js marketing site** in `frontend/` with a **small public route table** (`routeTable` in `lib/site.ts`, ADR-0020): `/` the pitch,
+`/product` the detail, `/demos` (Examples), `/scout` the live scout, `/scout/run` a run (by link only).
+`/demos/*` samples are `noindex` and carry a "Sample data" strip; `/internal/lead-engine-demo` and the
+old `/product/*` pages now redirect. The primary call to action is the scout; LinkedIn is a quiet text
+link. The *site* has no backend, database,
 auth, API route, i18n or test suite — never write site code or docs that imply one. Beside it, `backend/` is a separate **lead engine** (Python, `uv`,
 SQLite, OpenAI) that the site never calls: a local single-key demo by default (ADR-0009) and, in
 `PHIUTO_MODE=hosted`, a product for external clients who bring their own OpenAI key (ADR-0011,

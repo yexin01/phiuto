@@ -6,7 +6,7 @@ description: 'Coordinating concurrent Claude Code sessions on this repo: one wor
 # Concurrent sessions on one working tree
 
 The realistic case here is one person with two or three Claude sessions open on the same
-checkout of a two-page site. There is one branch and one working tree — branching is
+checkout of a small marketing site. There is one branch and one working tree — branching is
 forbidden, so worktree isolation is not on the table and every session is editing the same
 files on disk. All coordination is advisory. Nothing is locked and nothing is blocked; the
 only thing standing between two sessions and a silently clobbered edit is noticing.

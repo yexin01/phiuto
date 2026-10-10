@@ -54,9 +54,10 @@ sh ../tools/guard/verify-build-output.sh
 
 That `npm ci` is character-for-character the `installCommand` in `frontend/vercel.json` —
 the point is to reproduce the builder, not to approximate it. The whole pass costs about 15
-seconds. A healthy build prints six routes, every one of them marked `○ (Static)` — `/`,
-`/product`, `/_not-found`, `/opengraph-image`, `/robots.txt`, `/sitemap.xml` — and the host
-check then prints `verify-build-output: ok - 5 host(s), all in the baseline`. Anything marked
+seconds. A healthy build prints every route marked `○ (Static)` — `/`, `/product`, `/demos`,
+`/demos/lead-engine`, `/demos/scout`, `/demos/scout/run`, `/scout`, `/scout/run`, `/_not-found`,
+`/opengraph-image`, `/robots.txt`, `/sitemap.xml` (the route table is `routeTable` in `lib/site.ts`) — and the host
+check then prints `verify-build-output: ok - 6 host(s), all in the baseline`. Anything marked
 `ƒ (Dynamic)` means something reached for a request at prerender time.
 
 There is **no test script** in `frontend/package.json` — only `dev`, `build`, `start`, `lint`,
@@ -82,10 +83,10 @@ changing a dependency: go to **pipeline-dependency-freeze** first.
 `tools/guard/verify-build-output.sh` runs from `frontend/` after `next build`. It greps
 hostname literals out of `.next/static/**/*.{js,css}` (what browsers download) and
 `.next/server/**/*.html` (what they are served, inline flight-data scripts included), then
-diffs them against `tools/guard/build-output-hosts.txt`. That baseline is five entries
-today: `github.com`, `nextjs.org`, `react.dev`, `www.linkedin.com`, `www.w3.org`.
+diffs them against `tools/guard/build-output-hosts.txt`. That baseline is six entries
+today: `datacvr.virk.dk` (the Danish register link the scout shows), `github.com`, `nextjs.org`, `react.dev`, `www.linkedin.com`, `www.w3.org`. The file is hashed in `SHA256SUMS`, so re-baselining it also means regenerating the manifest in the same commit.
 
-A two-page marketing site with no forms and no analytics has no business phoning anywhere, so
+A small marketing site with no forms and no analytics has no business phoning anywhere, so
 any *new* destination needs an answer — a tracker someone added, a public env var pointing
 somewhere unexpected, or an exfiltration endpoint. A raw IP is a stop-and-investigate. If you
 changed this on purpose, re-baseline deliberately and read the diff:

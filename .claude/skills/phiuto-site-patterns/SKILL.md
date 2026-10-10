@@ -1,13 +1,12 @@
 ---
 name: phiuto-site-patterns
-description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind), app/ vs components/ vs lib/, the lib/tokens.ts + globals.css colour convention and the Checked Proof design system (DESIGN.md), where copy lives, and the two-page rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
+description: 'Repo orientation for phiuto — load at the START of any coding task, before reading or editing anything under frontend/. Covers the stack (Next 15 App Router, React 19, three runtime deps, no Tailwind), app/ vs components/ vs lib/, the lib/tokens.ts + globals.css colour convention and the Checked Proof design system (DESIGN.md), where copy lives, and the route table rule. Triggers: "add a section to the home page", "where does X live", "how does this repo do Y", "add a component", "change the copy", "add a page". Not guard mechanics (pipeline-supply-chain-guard), dependency decisions (pipeline-dependency-freeze), or deploys (pipeline-deploy-vercel).'
 ---
 
 # phiuto — repo orientation
 
-phiuto's product surface today is a **static marketing site with two public pages**. `/` is the
-pitch, `/product` is the detail; one further route is committed but unlisted — see *The two-page
-rule*. The site has no backend, no database, no auth, no API routes, no test
+phiuto's product surface today is a **static marketing site with a small public route table**. `/` is the
+pitch, `/product` the detail, then `/demos`, `/scout` and `/scout/run` — see *The route table rule*. The site has no backend, no database, no auth, no API routes, no test
 suite. If you are looking for one of those *in the site*, it is not here — see *Where authority
 lives*. (`backend/` is the separate lead engine — a local demo by default, a hosted product for
 external clients in `PHIUTO_MODE=hosted`; this skill does not cover it — read `backend/README.md`,
@@ -78,9 +77,9 @@ frontend/src/
   app/         routes + Next conventions only: layout.tsx, page.tsx, product/page.tsx,
                globals.css, error.tsx, global-error.tsx, not-found.tsx,
                robots.ts, sitemap.ts, opengraph-image.tsx
-               internal/lead-engine-demo/  ← the UNLISTED, noindexed preview (see
-               *The two-page rule*) — the one route that keeps its own components
-               and data files beside its page.tsx instead of in components/
+               internal/lead-engine-demo/  ← components and data for the workspace preview, now
+               served at /demos/lead-engine (the old route redirects); this folder keeps its own
+               components and data files beside it instead of in components/
   components/  FLAT — no subdirectories. PascalCase.tsx, named exports.
   lib/         site.ts (routes, nav, footer, LinkedIn, per-page metadata), content.ts
 ```
@@ -112,26 +111,27 @@ One standing content rule: the site publishes **no first-party performance numbe
 the page are illustrative demo data inside the visual components. If a real metric is proposed,
 it ships with its source or it does not ship (`content.ts` records why).
 
-## The two-page rule
+## The route table rule
 
-**The site's entire public surface is `/` and `/product`.** One more route exists and is
-committed: `/internal/lead-engine-demo`, an internal preview of the lead engine. It is prerendered
-like the other two and **publicly reachable at its URL** — `robots.txt` allows it. What keeps it
-unlisted is three things, none of them access control: a page-level
-`robots: {index: false, follow: false}`, its absence from `routes` in `lib/site.ts` (so
-`sitemap.ts`, which derives from that object alone, never emits it), and its absence from the nav
-and the footer. **Nothing links to it, and nothing may.** Unlisted is not private: do not cite it
-as a public page, and do not put anything on it that the public site may not say.
+**The public surface is the route table** (`routeTable` in `lib/site.ts`, ADR-0020): `/` (pitch),
+`/product` (detail, with the scout and workspace sections), `/demos` (labelled Examples), `/scout`
+(the live scout) and `/scout/run` (a run, by its link only). Sample pages under `/demos/*` are
+`noindex`, absent from the sitemap and carry a "Sample data" strip. `/internal/lead-engine-demo`,
+`/product/scout` and `/product/lead-engine` are retired and redirect (307) in
+`frontend/next.config.ts`. Indexing of `/scout` follows `SCOUT_OPEN` (engine URL and privacy URL both
+set). A new route goes into `routeTable` so the sitemap and the 404 derive from it.
 
-`/company`, `/investors`, `/identity` and `/waitlist` were deleted and permanently redirect to `/`
-in `frontend/next.config.ts`. The waitlist form and its API route are gone. **LinkedIn is the only
-call to action anywhere, and there are no forms.**
+`/company`, `/investors`, `/identity` and `/waitlist` were deleted and permanently redirect to `/`.
+The waitlist form and its API route are gone. **The primary call to action is the scout; LinkedIn is
+a quiet "Talk to the founder" text link. There are no forms on the marketing pages, no accounts and
+no email capture** (the scout entry on `/scout` is the one input surface, and it posts only to the
+engine).
 
 "Add a signup form", "add a pricing page", "add an email capture", "put a contact form in the
 footer" — these are **product decisions for the user, not coding tasks to just do**. Say what it
 would cost (a new route, a form, likely a dependency, a server surface where there is none) and
 ask. The same goes for moving depth onto the home page: home stays hero → problem → how →
-what you get → red CTA; product stays pipeline → system → source graph → red CTA.
+what you get → CTA; product stays pipeline → system → source graph → CTA.
 
 ## Where authority lives
 
@@ -166,8 +166,7 @@ what you get → red CTA; product stays pipeline → system → source graph →
   means updating `routes` in `lib/site.ts` (the sitemap derives from it) and giving the page its
   own `pageMetadata()` — a page that declares `openGraph` replaces the parent's wholesale, so
   without it the link preview silently degrades. Nothing fails the build when you forget.
-  `/internal/lead-engine-demo` is the deliberate exception: it is absent from `routes` *on
-  purpose*, and adding it there would publish it in the sitemap.
+  Sample pages under `/demos/*` are absent from the sitemap on purpose.
 - `siteUrl` derives from `NEXT_PUBLIC_SITE_URL`, else `VERCEL_PROJECT_PRODUCTION_URL`, else
   localhost. Add the *name* of any new env var to `.env.example`.
 

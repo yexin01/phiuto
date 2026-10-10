@@ -22,18 +22,16 @@ explicitly, or search with system `grep -r`, or miss it.
 ## 1. What this is
 
 A static marketing site in `frontend/` — Next.js App Router, TypeScript, fully prerendered. `/` is
-the pitch, `/product` is the detail. **Those two are the entire public product surface.** One more
-route exists and is committed: `/internal/lead-engine-demo`, an internal preview of the lead
-engine. It is prerendered and **publicly reachable at its URL** — `robots.txt` allows it — and it
-is kept out of search results by a page-level `robots: {index:false, follow:false}`, out of the
-sitemap by being absent from `routes` in `frontend/src/lib/site.ts`, and out of the nav and the
-footer. Unlisted is not private: do not link it, do not cite it as a public page, and do not put
-anything on it that the site may not say.
+the pitch, `/product` the detail, `/demos` (Examples) the samples, `/scout` the live scout and
+`/scout/run` a run (reachable only by its link). The route table is `routeTable` in
+`frontend/src/lib/site.ts` (ADR-0020). Sample pages under `/demos/*` are noindexed and carry a
+"Sample data" strip. `/internal/lead-engine-demo`, `/product/scout` and `/product/lead-engine`
+are retired and redirect. Nothing on a public route may say what the site may not say.
 
 What **the site** is not — and what you must not write site code, docs or copy implying: no backend, no
 database, no auth, no API route, no i18n, no test suite, no form. (`backend/` is a separate service
-with its own rules — section 7. Nothing in `frontend/` may call it.) The founder's LinkedIn
-(`LINKEDIN_URL` in `frontend/src/lib/site.ts`) is the only call to action; the site collects nothing
+with its own rules — section 7. Nothing in `frontend/` may call it.) The primary call to action is the scout (ADR-0020); the founder's LinkedIn
+(`LINKEDIN_URL` in `frontend/src/lib/site.ts`) stays as a quiet "Talk to the founder" link; the site collects nothing
 from anyone, and publishes no first-party performance numbers — the header comment in
 `frontend/src/lib/content.ts` says why, and that rule still stands.
 
@@ -46,9 +44,9 @@ from anyone, and publishes no first-party performance numbers — the header com
    disagree, one of them is wrong; do not let both versions live.
 3. [`docs/SUPPLY-CHAIN.md`](docs/SUPPLY-CHAIN.md) — the guard's design, threat model and escape
    hatches. Read its "What it does NOT stop — residual risk" section before trusting any of it.
-4. `frontend/src/app/page.tsx` and `frontend/src/app/product/page.tsx` — the two public pages
-   themselves (`frontend/src/app/internal/lead-engine-demo/page.tsx` is the unlisted preview of
-   section 1; its header comment states how it stays unlisted).
+4. `frontend/src/app/page.tsx` and `frontend/src/app/product/page.tsx` — the public pages
+   themselves (`frontend/src/lib/site.ts`'s `routeTable` lists every public route; the
+   workspace preview now lives at `/demos/lead-engine`, see ADR-0020).
 
 ## 3. Stop rules
 

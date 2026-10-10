@@ -118,7 +118,7 @@ Banned vocabulary and lowercase `phiuto` are both **0 today** — if either is n
 
 ## Check 6 — copy that survived a deleted page
 
-Two pages, LinkedIn as the only CTA, no forms. `/company`, `/investors`, `/identity` and `/waitlist` were removed and now only redirect.
+The public routes are the table in `lib/site.ts` (ADR-0020); the scout is the primary CTA, LinkedIn a quiet text link; no forms on marketing pages (the `/scout` entry is the one input surface). `/company`, `/investors`, `/identity` and `/waitlist` were removed and now only redirect.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"

@@ -26,18 +26,18 @@ Filter tools hand the seller a list that matched. Phiuto measures its list again
 
 The claim a neighbour cannot copy: **it shows its work.** Every material claim about a lead traces to a source and a retrieval time, every field is marked stated, inferred or unknown, and the gaps are reported rather than padded.
 
-Canonical lines (identity/01; do not invent variants): "Every seller deserves a scout." · "A scouting team for every seller." · "You focus on the conversation. We focus on finding the right people to have it with."
+Canonical lines (the headline is decided here, D5 2026-10-06; the other two are identity/01; do not invent variants): "Every seller deserves a scout." · "A scouting team for every seller." · "You focus on the conversation. We focus on finding the right people to have it with."
 
 ## Operating Context
 
-- **The marketing site** (`frontend/`, Next.js): two public pages. `/` is the pitch (hero → problem → how → what you get → CTA) and `/product` the detail (pipeline → system → source graph → CTA). There is also one unlisted, noindexed internal preview at `/internal/lead-engine-demo`.
+- **The marketing site** (`frontend/`, Next.js): a small public route table (`routeTable` in `frontend/src/lib/site.ts`, ADR-0020). `/` is the pitch, `/product` the detail (it also holds the scout and workspace sections), `/demos` (labelled Examples) lists the samples, `/scout` is the live scout and `/scout/run` a run, reachable only by its link. Sample pages under `/demos/*` are noindexed, absent from the sitemap and carry a "Sample data" strip. The old `/internal/lead-engine-demo`, `/product/scout` and `/product/lead-engine` redirect (ADR-0020).
 - **The lead engine** (`backend/`, Python): the client only enters their company website (Phiuto runs the search on its own OpenAI key and carries the cost; the client needs nothing else), reviews a drafted go-to-market playbook, then watches a run deliver leads one at a time. It serves a vanilla HTML/JS UI (`backend/phiuto/ui/`), local single-key by default and hosted for invited clients in `PHIUTO_MODE=hosted`.
 - **Planned (not built):** the v1.0 client UI moves into the Next.js site at a new route (working name `/scout`) that calls the backend as an API. When public, the vanilla engine UI is likely to be retired. A peer session owns that work.
 - The seller is at a desk, on a laptop, between calls. Output leaves the product as a pipeline view, a CSV sheet, JSON or an HTML report (a connected CRM is Phase 2, not built).
 
 ## Capabilities and Constraints
 
-- **The only call to action anywhere is LinkedIn** (the founder's profile). No forms, no signup, no email capture, no pricing page. Adding one is a product decision, not a design task.
+- **The primary call to action is the scout** ("Try the scout"; "See how the scout works" until the scout is open, ADR-0020). LinkedIn stays as a quiet "Talk to the founder" text link in the header, phone menu, 404, footer and the closing block of a finished run. No forms, no signup, no email capture, no pricing page. Adding one is a product decision, not a design task.
 - **No new npm dependencies** (frozen since 2026-09-09). The site's runtime deps are exactly `next`, `react` and `react-dom`: no Tailwind, no CSS-in-JS, no component or animation library. Web fonts come through `next/font/google`, which ships inside `next`.
 - The site has no backend, database, auth, API route, i18n or test suite. A green production build is its gate.
 - The engine UI is served under a strict CSP: no inline script, scripts are files.
@@ -49,12 +49,12 @@ Canonical lines (identity/01; do not invent variants): "Every seller deserves a 
 - Name: **Phiuto**. Location line: Stockholm, Sweden. Stage: pre-seed.
 - Voice (identity/01): plain, specific, honest about limits. "Failing honestly beats succeeding vaguely." No hype. Never "AI SDR", never an outreach cannon.
 - The site publishes **no first-party performance numbers.** Figures on the page are illustrative demo data inside visual components and must read as such. A real metric ships with its source or does not ship.
-- **The logo is binding and unchanged**: the pixel "gather" glyph on its red tile (`PhiutoMark`, brand red `#ec3013`). Scattered sources converging into one stream is the product's own story, and the intro assembles exactly this glyph. Nothing may redraw, recolour or replace it. (A tick mark was briefly used as the logo on 2026-09-28 by mistake and reverted the same day.)
-- The rest of the old poster look (Archivo, poster-red as an accent, zero radius) is **not** binding: on 2026-09-28 the founder chose a new visual world across the site, the engine UI and the internal demo, keeping the logo, the name, copy, product truth and the LinkedIn-only CTA.
+- **The logo is binding and unchanged**: the pixel "gather" glyph on its deep-seaglass tile (`PhiutoMark`, `#1a5048`, the one place seaglass appears; decision D4, 2026-10-05). Scattered sources converging into one stream is the product's own story, and the intro assembles exactly this glyph. Nothing may redraw, recolour or replace it, and it is always flat: no gradient, glass or liquid effect (D1). (A tick mark was briefly used as the logo on 2026-09-28 by mistake and reverted the same day.)
+- The rest of the old poster look (Archivo, poster-red as an accent, zero radius) is **not** binding: on 2026-09-28 the founder chose a new visual world across the site, the engine UI and the internal demo, keeping the logo, the name, copy and product truth, and what was then a LinkedIn-only CTA (since replaced by the scout-first pair, ADR-0020).
 
 ## Evidence on Hand
 
-- Illustrative demo leads, sources and run data already authored in the site's visual components (`LeadInspector`, `OutputViews`, `PlanModeDemo`, `SourceGraph`) and in `app/internal/lead-engine-demo/*Data.ts`.
+- Illustrative demo leads, sources and run data already authored in the site's visual components (`LeadInspector`, `OutputViews`, `SourceGraph`) and in `app/internal/lead-engine-demo/*Data.ts`.
 - The engine's offline fixture corpus (`backend/tests/fixtures/`): invented Swedish companies such as Nordlys, Hallsta Verkstad and Östgöta Gjuteri.
 - **Absent, never to be fabricated:** customers, logos, testimonials, case studies, press, benchmarks, pricing, live measured yields or costs. Nothing has run against the live internet with a real client key.
 

@@ -55,29 +55,24 @@ npm run lint         # eslint
 
 ## Routes
 
-| Route                        | Prototype it implements  | Listed? |
-| ---------------------------- | ------------------------ | ------- |
-| `/`                          | `phiuto-home.dc.html`    | yes     |
-| `/product`                   | `phiuto-product.dc.html` | yes     |
-| `/internal/lead-engine-demo` | —                        | **no**  |
+| Route                | What it is                                      | Listed?                         |
+| -------------------- | ----------------------------------------------- | ------------------------------- |
+| `/`                  | The pitch                                       | yes                             |
+| `/product`           | The detail, with the scout and workspace sections | yes                           |
+| `/demos`             | Examples: a sample run and a workspace preview, on fictional data | yes (the sub-pages are `noindex`) |
+| `/scout`, `/scout/run` | The live scout and a run (reachable by its link) | `/scout` only when `SCOUT_OPEN` |
 
-Two public pages: the home page is the pitch, the product page is the detail
-for whoever wants it. `/company`, `/investors`, `/waitlist` and `/identity`
+The home page is the pitch, the product page is the detail for whoever wants
+it, Examples shows the product on fictional data, and the scout is the real
+thing (a no-login public beta). See `docs/adr/0020-public-route-table-and-call-to-action-pair.md`.
+`routeTable` in `src/lib/site.ts` is the single source for the nav, the footer,
+the sitemap and the 404. `/company`, `/investors`, `/waitlist` and `/identity`
 were removed and are permanently redirected to `/` in `next.config.ts`; their
 content is in git history if it is ever wanted back.
 
-`/internal/lead-engine-demo` is an internal preview of the Lead Engine concept.
-It is committed and prerendered like the other two and is **reachable by anyone
-who knows the URL** — `robots.txt` allows it. What keeps it unlisted is three
-things, none of them access control: a page-level `robots: {index: false,
-follow: false}`, its absence from `routes` in `src/lib/site.ts` (so
-`sitemap.ts`, which derives from that object alone, never emits it), and its
-absence from the nav and the footer. Do not link to it, and do not put anything
-on it the public site may not say.
-
-Contact is the founder's LinkedIn (`LINKEDIN_URL` in `src/lib/site.ts`) — the
-only call to action on the site, in the nav, the mobile menu, the ink contact band,
-the footer and the 404.
+The primary call to action is the scout ("Try the scout"). Contact is the founder's
+LinkedIn (`LINKEDIN_URL` in `src/lib/site.ts`), a quiet "Talk to the founder" link in
+the nav, the mobile menu, the contact band, the footer and the 404.
 
 ## The design system
 

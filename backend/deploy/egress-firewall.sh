@@ -25,7 +25,11 @@
 #                    169.254.0.0/16                               (link-local: cloud metadata)
 #                    127.0.0.0/8                                  (loopback)
 #                    100.64.0.0/10                                (carrier-grade NAT / some VPC ranges)
-#                                                  -> DROP
+#                    0.0.0.0/8                                    ("this network")
+#                    192.0.0.0/24                                 (IETF protocol assignments)
+#                    198.18.0.0/15                                (benchmarking)
+#                    224.0.0.0/3                                  (multicast and reserved, broadcast included)
+#                    — every range of BLOCK4 below, in its order  -> DROP
 #     5. anything else (the public internet)       -> falls off the end, back to Docker's own rules
 #
 #   PHIUTO-EGRESS-PORTS — only the subnets in PHIUTO_HTTPS_ONLY_SUBNETS (default: `sync`, where
@@ -38,23 +42,31 @@
 #   pinning an address that host is free to change. That the sidecar fetches one fixed https URL
 #   and follows no redirect is a property of phiuto/registers_se.py, not of this script.
 #
-#   With PHIUTO_SUBNETS6 set it does the same in ip6tables for fc00::/7 (unique local),
-#   fe80::/10 (link-local) and ::1. The compose file switches IPv6 off on every network, so by
-#   default there is no IPv6 path and nothing to install; the script checks that and says so.
+#   With PHIUTO_SUBNETS6 set it does the same in ip6tables for every range of BLOCK6 below:
+#   fc00::/7 (unique local), fe80::/10 (link-local), ::1/128 (loopback), ::/128 (unspecified),
+#   ::ffff:0:0/96 (IPv4-mapped), 64:ff9b::/96 and 64:ff9b:1::/48 (NAT64, RFC 6052 and 8215),
+#   2002::/16 (6to4) and ff00::/8 (multicast) — the last five can carry a packet to an IPv4
+#   address. The compose file switches IPv6 off on every network, so by default there is no
+#   IPv6 path and nothing to install; the script checks that and says so.
 #
 #   It only ever SUBTRACTS reachability: every verdict is RETURN or DROP, never ACCEPT, so it
 #   cannot open anything Docker or your host firewall closed.
 #
 # DNS — why rule 3 exists
-#   A container asks Docker's embedded resolver at 127.0.0.11. That resolver forwards the query
-#   to the host's upstream resolvers FROM INSIDE THE CONTAINER'S NETWORK NAMESPACE, with the
-#   container's address as source (moby daemon/libnetwork/resolver.go, dialExtDNS — read
-#   2026-09-21; measured the same day: the forwarder's sockets in /proc/net/udp had the
-#   container's address as local and <upstream>:53 as remote). Such a query is forwarded
-#   traffic and goes through DOCKER-USER. Only an upstream on the HOST's loopback is dialled
-#   from the host instead. So where the host's resolver is a private or link-local address —
-#   a VPC resolver, a LAN router, a metadata address that also answers DNS — rule 4 would cut
-#   name resolution for every container, and with it every run and every certificate renewal.
+#   A container asks Docker's embedded resolver at 127.0.0.11. Where that resolver forwards the
+#   query FROM depends on how the upstream was chosen. With an EXPLICIT dns server (a container
+#   started with --dns, which is what a compose `dns:` does) the query leaves from the
+#   CONTAINER's address (moby daemon/libnetwork/resolver.go, dialExtDNS — read 2026-09-21;
+#   measured the same day in /proc/net/udp, and again 2026-10-06: resolution failed after 8 s
+#   without rule 3 and answered at once with it). Such a query is forwarded traffic and goes
+#   through DOCKER-USER. With the host's OWN resolvers (the default: docker-compose.yml sets no
+#   `dns:`) Docker 29.8.2 on Ubuntu 24.04 and Debian 13 forwarded from the HOST's address, which
+#   never passes DOCKER-USER (measured 2026-10-06 with tcpdump, the host's resolver a private,
+#   non-loopback address: deleting rule 3 changed nothing). So where a service has its own `dns:`
+#   that is a private or link-local address — a VPC resolver, a LAN router, a metadata address
+#   that also answers DNS — rule 4 would cut name resolution for it, and with it every run and
+#   every certificate renewal that depends on it. Other Docker versions were not tested, so the
+#   rule stays for the default case too: it opens port 53 to one address the host already uses.
 #   The script therefore reads the resolvers this host uses:
 #       /etc/resolv.conf; /run/systemd/resolve/resolv.conf as well when the first names the
 #       systemd-resolved stub 127.0.0.53 (Docker reads that file instead of the stub);
@@ -87,13 +99,14 @@
 #     it at every Docker start; after a network change run it by hand. A DNS exception for an
 #     address that is no longer a resolver is reported as a WARNING, never removed silently.
 #
-# NOT VERIFIED — read before relying on it
-#   Written 2026-09-21. It was exercised in a privileged throwaway container whose network
-#   namespaces stood in for the host, the containers, a private resolver, a metadata address and
-#   the internet (DEPLOY.md "Verified and not verified" lists what was seen). It has NOT been run
-#   on a real Docker host against real container traffic. After installing it, run the three
-#   proofs of DEPLOY.md step 9: names still resolve, the DROP counter for 169.254.0.0/16 rises
-#   when the app tries the metadata address, and the public internet still answers.
+# WHAT IS AND IS NOT VERIFIED
+#   Exercised in a privileged throwaway container whose network namespaces stood in for the host,
+#   the containers, a private resolver, a metadata address and the internet; and, on 2026-10-06, on
+#   two real hosts (Ubuntu 24.04.4 and Debian 13, arm64 virtual machines, Docker 29.8.2): the three
+#   proofs of DEPLOY.md step 9, ufw together with the unit, a Docker restart and a real reboot all
+#   passed (DEPLOY.md "Verified and not verified"). NOT seen: your provider's real resolver and
+#   metadata service, x86-64, other Docker versions, IPv6 traffic. After installing it on the
+#   server, run ./prove-egress.sh (or the three proofs of step 9 by hand).
 #
 # USAGE (as root)
 #   ./egress-firewall.sh              apply (idempotent) and print the resulting chains
@@ -126,8 +139,15 @@ HTTPS_ONLY4="${PHIUTO_HTTPS_ONLY_SUBNETS-172.28.2.0/24}"
 HTTPS_ONLY6="${PHIUTO_HTTPS_ONLY_SUBNETS6-}"
 PROJECT="${PHIUTO_COMPOSE_PROJECT:-phiuto}"
 
-BLOCK4=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 127.0.0.0/8 100.64.0.0/10)
-BLOCK6=(fc00::/7 fe80::/10 ::1/128)
+# the six the host's own networks use, plus the ranges that are not the public internet either and that a stranger's name
+# can point at (security plan egress-07): "this network" 0.0.0.0/8, IETF protocol assignments 192.0.0.0/24, the benchmark
+# range 198.18.0.0/15, and multicast plus reserved space 224.0.0.0/3 (which holds the broadcast address)
+BLOCK4=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 127.0.0.0/8 100.64.0.0/10
+        0.0.0.0/8 192.0.0.0/24 198.18.0.0/15 224.0.0.0/3)
+# and the IPv6 counterparts of the same ideas: the unspecified address ::/128, IPv4-mapped ::ffff:0:0/96, the NAT64
+# prefixes — the well-known 64:ff9b::/96 and the local-use 64:ff9b:1::/48 of RFC 8215 — and 6to4 2002::/16 (each can
+# carry a packet to an IPv4 address inside the ranges above), and multicast ff00::/8
+BLOCK6=(fc00::/7 fe80::/10 ::1/128 ::/128 ::ffff:0:0/96 64:ff9b::/96 64:ff9b:1::/48 2002::/16 ff00::/8)
 
 MODE="apply"
 DRY=0

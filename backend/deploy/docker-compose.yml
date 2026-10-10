@@ -36,7 +36,7 @@ services:
         # with no dependency at all. The way to bring the site up without it is
         #     docker compose up -d --no-deps app caddy register-sync
     user: "10001:10001"
-    read_only: true                       # the root filesystem; /data, /tmp and $HOME are the only writable paths
+    read_only: true                       # the root filesystem; /data, /backups, /tmp and $HOME are the only writable paths
     tmpfs:
       # Chromium's profile AND its shared memory live in /tmp (Playwright passes
       # --disable-dev-shm-usage), so this is sized for browsers, not for temp files.
@@ -45,6 +45,13 @@ services:
       - /home/phiuto:uid=10001,gid=10001,mode=0700,size=256m
     volumes:
       - phiuto_data:/data                 # named volume: inherits uid 10001 from the image's /data. PERSONAL DATA.
+      # Where `admin backup` writes (DEPLOY.md "Backups"): it refuses any directory inside /data, since a copy in the
+      # volume it protects dies with that volume and outlives the retention promised there. A HOST directory the operator
+      # creates ONCE before the first `up` (DEPLOY.md step 6), owned by the `user:` above and mode 0700, ideally on another
+      # disk:   install -d -m 0700 -o 10001 -g 10001 /var/backups/phiuto
+      # Left to Docker it would be created root-owned and every backup would fail. PHIUTO_BACKUP_DIR in deploy/.env moves
+      # it. PERSONAL DATA, like the volume.
+      - ${PHIUTO_BACKUP_DIR:-/var/backups/phiuto}:/backups
     env_file: &env_file
       # Operator settings, PHIUTO_SECRET and OPENAI_API_KEY. Hosted mode now refuses to boot
       # WITHOUT the key — every run spends Phiuto's own key (docs/adr/0013) — checked once at
@@ -59,7 +66,11 @@ services:
       # mode 600.
       - ${PHIUTO_ENV_FILE:?set PHIUTO_ENV_FILE in deploy/.env to a path OUTSIDE the checkout, e.g. /etc/phiuto/hosted.env - see compose.env.example}
     environment:                          # wins over env_file: these are properties of THIS stack
-      PHIUTO_MODE: hosted
+      # hosted (the bring-your-own-key product, dormant) is the default; the public no-login scout is the
+      # product the founder deploys (2026-09-29), so it is chosen by PHIUTO_MODE=public in deploy/.env —
+      # public.env.example lists what that mode then refuses to boot without. `:-hosted` keeps every
+      # existing deployment as it was; the boot checks of the chosen mode run either way.
+      PHIUTO_MODE: ${PHIUTO_MODE:-hosted}
       PHIUTO_PUBLIC_URL: "https://${PHIUTO_DOMAIN:?set PHIUTO_DOMAIN in deploy/.env - see compose.env.example}"
       PHIUTO_DATA_DIR: /data
       # The shared register index (docs/adr/0012) sits at the top of the volume, ONE copy however
@@ -179,17 +190,35 @@ services:
       - /home/phiuto:uid=10001,gid=10001,mode=0700,size=1m
     volumes:
       - phiuto_data:/data                 # the SAME volume as `app`
-    # The same settings file as `app`, for PHIUTO_CONTACT (the User-Agent sent to the dataset host)
-    # and PHIUTO_REGISTERS (0 = this service idles). That puts PHIUTO_SECRET into this container's
-    # environment, and register-sync.py passes it on to the sync child: nothing here USES its
-    # value, but where the file also sets PHIUTO_MODE=hosted the child's `load_hosting()` refuses
-    # an environment without it, and the sync would end in a configuration error. It runs the same
-    # image as the same user on the same volume, so it could already read every database there;
-    # what the secret adds is the pepper of the erasure index.
+    # The same settings file as `app`, for PHIUTO_CONTACT_URL / PHIUTO_CONTACT (the User-Agent sent
+    # to the dataset host) and PHIUTO_REGISTERS (0 = this service idles). That file also holds the
+    # app's secrets, and none of them is used here: they are blanked below.
     env_file: *env_file
     environment:
       PHIUTO_DATA_DIR: /data
       PHIUTO_REGISTER_DIR: /data          # must equal the app's
+      # Every secret the app reads from the same file is BLANKED here (an `environment:` entry wins over
+      # `env_file`): the sync downloads one public file and uses none of them, so a compromise of this container's
+      # dependencies or a log of its environment does not hold them (security plan ops-08). That includes
+      # OPENAI_API_KEY and the PHIUTO_SECRETs: the sync's User-Agent comes from registers_se.sync_user_agent(), whose
+      # load_hosting() is refused here whatever they hold — PHIUTO_PUBLIC_URL is set for `app` alone — and which
+      # catches that refusal and falls back to a User-Agent that needs neither. The list is not kept by hand alone:
+      # tests/test_deploy.py collects every *KEY / *TOKEN / *SECRET / *PASSWORD variable the code reads and fails on one
+      # missing here (PHIUTO_JEV_API_KEY was, 2026-10-07).
+      OPENAI_API_KEY: ""
+      OPENAI_ADMIN_KEY: ""
+      OPENAI_WEBHOOK_SECRET: ""
+      AZURE_OPENAI_API_KEY: ""
+      AZURE_OPENAI_AD_TOKEN: ""
+      PHIUTO_SECRET: ""
+      PHIUTO_SECRET_PREVIOUS: ""
+      TYPESAFE_API_KEY: ""
+      PHIUTO_JEV_API_KEY: ""
+      TREG_TOKEN: ""
+      REDDIT_CLIENT_SECRET: ""
+      REDDIT_CLIENT_ID: ""
+      BRAVE_API_KEY: ""
+      SEARXNG_SECRET: ""
     cap_drop: [ALL]                       # and nothing added back: no browser runs here
     security_opt:
       - no-new-privileges:true            # Docker's default seccomp profile applies

@@ -60,6 +60,8 @@ else
   LISTZ="$2"; OLDREF="${3:-}"; NEWREF="${4:-}"
   while IFS= read -r -d '' -u 3 f; do
     [ -n "$f" ] || continue
+    # a tracked file deleted from the work tree has nothing to scan
+    [ "$MODE" != tracked ] || [ -f "$f" ] || continue
     case "$MODE" in
       staged)  git diff --cached -U0 --diff-filter=ACMR -- "$f" 2>/dev/null ;;
       range)   git diff -U0 --diff-filter=ACMR "$OLDREF" "$NEWREF" -- "$f" 2>/dev/null ;;

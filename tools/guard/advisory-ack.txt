@@ -1,0 +1,17 @@
+# Known vulnerabilities in pinned PyPI packages that are accepted for now.
+# Format, one per line:   <ADVISORY-ID>  <YYYY-MM-DD expiry>  <reason you could say out loud>
+#
+# An entry stops counting on its expiry date, so an accepted risk is revisited, not forgotten.
+# This file is in SHA256SUMS: acknowledging a vulnerability is a reviewed change, shown by
+#   git log -p tools/guard/advisory-ack.txt
+#
+# Typical honest reason: the fix is only in a release newer than the lockfile freeze
+# (backend/pyproject.toml exclude-newer) AND the vulnerable code path is not reachable here.
+# "CI was red and I wanted to ship" is not a reason.
+
+# CVE-2025-71176, reported under two ids: pytest through 9.0.2 trusts /tmp/pytest-of-<user> (local user DoS / privilege
+# gain on a SHARED unix host). Dev-only: the production image installs --no-dev, CI runners and laptops are single-user.
+# Fixed in pytest 9.0.3, which backend/pyproject.toml forbids (pytest>=8,<9): the bump is a hard-stop edit (founder).
+# Reviewed 2026-09-29.
+GHSA-6w46-j5rx-g56g 2026-12-31 dev-only pytest tmpdir issue, single-user hosts only; bump to 9.0.3 needs a pyproject change
+PYSEC-2026-1845 2026-12-31 same advisory as GHSA-6w46-j5rx-g56g (CVE-2025-71176)

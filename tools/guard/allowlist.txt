@@ -11,3 +11,6 @@
 # file entirely; they are never exempt.
 # (2026-09-29) CI and hook files are no longer listed here: an allowlisted workflow skipped the secret scan, and
 # guard.sh now scans .github/* and .githooks/* whatever this file says.
+
+# (2026-10-10) shared wire-contract golden file: its "hex-token" case is a digest of a test string, not a credential.
+backend/tests/fixtures/agent/wire_golden.json

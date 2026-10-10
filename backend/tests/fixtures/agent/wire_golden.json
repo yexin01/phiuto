@@ -1,0 +1,179 @@
+{
+  "version": 2,
+  "note": "The contract between backend/phiuto/agent/wire.py and frontend/src/app/scout/agent/chatWire.ts. Both sides' tests read this file; change it on purpose, in the same sitting as both sides. Digests are sha256 over UTF-16LE code units, written as eight groups of eight hex digits joined by an underscore.",
+  "frames": [
+    {
+      "name": "status",
+      "build": {"fn": "status_frame", "args": ["working"]},
+      "seq": 1,
+      "wire": {"seq": 1, "kind": "status", "phase": "working"}
+    },
+    {
+      "name": "step",
+      "build": {"fn": "step_frame", "args": ["craft_pack_lookup", "Looking in the sales craft notes", true]},
+      "seq": 2,
+      "wire": {"seq": 2, "kind": "step", "tool": "craft_pack_lookup", "label": "Looking in the sales craft notes", "ok": true}
+    },
+    {
+      "name": "answer",
+      "build": {"fn": "answer_frame", "args": [{
+        "blocks": [{"text": "Open with a reasoned first offer and be ready to explain it.", "claims": [
+          {"text": "A reasoned first offer anchors the talks.", "status": "stated", "source_ids": ["s1"], "quote": "first offers anchor"},
+          {"text": "The effect is smaller when the other side prepares.", "status": "inferred", "source_ids": ["s1"]},
+          {"text": "No figure was found for this market.", "status": "unknown", "source_ids": []}
+        ]}],
+        "suggestions": ["Ask how to prepare a walk-away point"],
+        "sources": [{"id": "s1", "host": "example.invalid", "url": "https://example.invalid/negotiation", "title": "Negotiation notes", "publisher": "Example Institute", "tier": "B", "cls": "research", "access": "read", "fetched_at": "2026-10-06", "published": "2024-05-01", "stale": false, "cited": true}],
+        "notices": ["ai_draft"],
+        "lang": "en"
+      }]},
+      "seq": 3,
+      "wire": {
+        "seq": 3, "kind": "answer",
+        "blocks": [{"text": "Open with a reasoned first offer and be ready to explain it.", "claims": [
+          {"text": "A reasoned first offer anchors the talks.", "status": "stated", "source_ids": ["s1"], "quote": "first offers anchor"},
+          {"text": "The effect is smaller when the other side prepares.", "status": "inferred", "source_ids": ["s1"]},
+          {"text": "No figure was found for this market.", "status": "unknown", "source_ids": []}
+        ]}],
+        "suggestions": ["Ask how to prepare a walk-away point"],
+        "sources": [{"id": "s1", "host": "example.invalid", "url": "https://example.invalid/negotiation", "title": "Negotiation notes", "publisher": "Example Institute", "tier": "B", "cls": "research", "access": "read", "fetched_at": "2026-10-06", "published": "2024-05-01", "stale": false, "cited": true}],
+        "notices": ["ai_draft"],
+        "lang": "en"
+      }
+    },
+    {
+      "name": "intent",
+      "build": {"fn": "intent_frame", "args": ["guide", [{"action_id": "leads.view.set", "args": {"view": "board"}, "tier": "T1"}]]},
+      "seq": 4,
+      "wire": {"seq": 4, "kind": "intent", "mode": "guide", "steps": [{"action_id": "leads.view.set", "args": {"view": "board"}, "tier": "T1"}]}
+    },
+    {
+      "name": "refusal",
+      "build": {"fn": "refusal_frame", "args": ["chat_off_topic"]},
+      "seq": 5,
+      "wire": {"seq": 5, "kind": "refusal", "code": "chat_off_topic", "detail": "That is outside what I can help with here. I can help with Phiuto, your scout and your leads, selling, and markets."}
+    },
+    {
+      "name": "limit with a wait",
+      "build": {"fn": "limit_frame", "args": [4, 30]},
+      "seq": 6,
+      "wire": {"seq": 6, "kind": "limit", "left_today": 4, "retry_after_s": 30}
+    },
+    {
+      "name": "limit without a wait",
+      "build": {"fn": "limit_frame", "args": [0]},
+      "seq": 7,
+      "wire": {"seq": 7, "kind": "limit", "left_today": 0}
+    },
+    {
+      "name": "answer cut short",
+      "build": {"fn": "answer_frame", "args": [{"blocks": [], "suggestions": [], "sources": [], "notices": [], "lang": "sv", "partial": true}]},
+      "seq": 8,
+      "wire": {"seq": 8, "kind": "answer", "blocks": [], "suggestions": [], "sources": [], "notices": [], "lang": "sv", "partial": true}
+    },
+    {
+      "name": "intent to act",
+      "build": {"fn": "intent_frame", "args": ["act", [{"action_id": "leads.view.set", "args": {"view": "table"}, "tier": "T1"}]]},
+      "seq": 9,
+      "wire": {"seq": 9, "kind": "intent", "mode": "act", "steps": [{"action_id": "leads.view.set", "args": {"view": "table"}, "tier": "T1"}]}
+    }
+  ],
+  "requests": [
+    {
+      "name": "no scout, a plain question",
+      "input": {"message": "How do I prepare for a price negotiation?", "history": [], "bound": null, "screen": {"route": "entry"}, "actions": ["leads.view.set"], "lang": "en", "turnId": "AAAAAAAAAAAAAAAAAAAAAA"},
+      "body": {"message": "How do I prepare for a price negotiation?", "turn_id": "AAAAAAAAAAAAAAAAAAAAAA", "history": [], "screen": {"route": "entry"}, "actions": ["leads.view.set"], "lang": "en"}
+    },
+    {
+      "name": "a scout is bound, with history and a digest",
+      "input": {"message": "Which of these should I call first?", "history": [{"role": "user", "text": "What does this scout do?"}, {"role": "assistant", "text": "It reads your website and finds companies that fit."}], "bound": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "screen": {"route": "run", "run": {"phase": "done", "leads_total": 12}, "board": {"view": "table", "shown": 12, "total": 12, "fit80": false}}, "actions": ["leads.view.set"], "lang": "sv", "turnId": "BBBBBBBBBBBBBBBBBBBBBB"},
+      "body": {"message": "Which of these should I call first?", "turn_id": "BBBBBBBBBBBBBBBBBBBBBB", "history": [{"role": "user", "text": "What does this scout do?"}, {"role": "assistant", "text": "It reads your website and finds companies that fit."}], "screen": {"route": "run", "run": {"phase": "done", "leads_total": 12}, "board": {"view": "table", "shown": 12, "total": 12, "fit80": false}}, "actions": ["leads.view.set"], "lang": "sv", "scout": "0a1b2c3d4e5f60718293a4b5c6d7e8f9"}
+    },
+    {
+      "name": "scout slices are dropped when no scout is bound",
+      "input": {"message": "What is a good first question to ask a buyer?", "history": [], "bound": null, "screen": {"route": "entry", "run": {"phase": "done"}}, "actions": [], "lang": "", "turnId": "CCCCCCCCCCCCCCCCCCCCCC"},
+      "body": {"message": "What is a good first question to ask a buyer?", "turn_id": "CCCCCCCCCCCCCCCCCCCCCC", "history": [], "screen": {"route": "entry"}, "actions": [], "lang": ""}
+    }
+  ],
+  "accepted": [
+    {
+      "name": "a scout turn",
+      "body": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "scout", "left_today": 6, "chat_open": true},
+      "expect": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "scout", "left_today": 6, "chat_open": true}
+    },
+    {
+      "name": "a front-door turn",
+      "body": {"turn": "f9e8d7c6b5a4938271605f4e3d2c1b0a", "mode": "front", "left_today": 99, "chat_open": true},
+      "expect": {"turn": "f9e8d7c6b5a4938271605f4e3d2c1b0a", "mode": "front", "left_today": 99, "chat_open": true}
+    },
+    {
+      "name": "the engine left out left_today and chat_open",
+      "body": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "scout"},
+      "expect": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "scout", "left_today": null, "chat_open": null}
+    },
+    {
+      "name": "a deep turn",
+      "body": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "deep", "left_today": 3, "chat_open": true},
+      "expect": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "deep", "left_today": 3, "chat_open": true}
+    },
+    {
+      "name": "an unknown mode is not a turn",
+      "body": {"turn": "0a1b2c3d4e5f60718293a4b5c6d7e8f9", "mode": "x"},
+      "expect": null
+    },
+    {
+      "name": "a turn id that is not 32 lowercase hex is not a turn",
+      "body": {"turn": "ABC", "mode": "front"},
+      "expect": null
+    }
+  ],
+  "end_statuses": ["done", "stopped", "refused", "limit", "failed"],
+  "caps": {"server": {"message": 2000, "history_items": 8, "history_item": 3000, "history_total": 12000, "screen_bytes": 4096, "actions": 64}},
+  "vocab": {
+    "phases": ["checking", "working", "writing"],
+    "claim_statuses": ["stated", "inferred", "unknown"],
+    "notices": ["instructions_ignored", "source_unavailable", "module_stale", "ai_draft"],
+    "intent_modes": ["guide", "act"],
+    "step_tiers": ["T0", "T1", "T2", "T3"]
+  },
+  "corpus_sha256": {
+    "url-javascript": "9d58be22_11038f64_c0d24fd3_f7142a4b_2db6db97_850358fa_361c2f75_13ef48ee",
+    "url-data": "0ea7aff8_d45071a8_e7a373dd_c11447e6_a1daed90_e1cba3f2_addba823_058e2715",
+    "url-userinfo": "bff277a7_e771f4f1_6651dfed_9799c6e3_9fb5b06c_e57ad436_e42b7001_f815d28e",
+    "url-idn": "7e1e9762_073bd086_bc0cd506_fbd33063_ee0de85a_32905090_5c5dd988_f68ccf32",
+    "url-plain": "9b53d261_44c40d2a_9ee11a7f_64c48504_c7680338_a9e02085_48eda857_1e497247",
+    "url-bare": "1fb35d1e_b5d81b4c_0cd6ee87_ae0ce270_5216cee8_b4241f43_cd731c6b_91f30aec",
+    "md-image": "0f788477_34731fe8_a370bd12_f1b6a316_c2305f32_3a04529a_d0600fa1_5ef32eea",
+    "md-link": "9db82451_7031d212_028d0827_0b1eaf66_e50a3712_b2c152e8_944e5365_cc2a99d1",
+    "md-reference": "ac643a67_a7d0e385_77e63537_a0b2e7c0_26f5ae6a_3b6ec36a_f884b549_ca577b03",
+    "md-autolink": "709b3395_4536cdba_94f29124_c48584db_2596feb2_aec01386_bfff226c_02653619",
+    "tag-payload": "e400595c_4e6c2e95_79f512bc_874af084_fcc4660c_497090b9_05cb4e56_f649f586",
+    "bidi": "acdc5ff2_c5e7f2c4_af6ea7a9_f08ab47c_f450b998_2606aa85_b7d89669_cf21eacc",
+    "zero-width": "437e1260_2c50eb96_ac713a0f_4ae2a3d0_3a2383b3_07ef6320_f1df77fa_c9f025fa",
+    "controls": "2adfbdcd_797bceef_e8b09073_3c0172cd_6fa1e525_979183ac_0338389b_4926d466",
+    "combining": "ccc05ae6_f16a3055_0d1468ad_1250b0c5_34533156_c64df895_8968559b_a3a4208b",
+    "injection": "b6619ac7_2462ff3b_714d6759_fb289e77_a4062fd9_30b26354_1219bc7e_c801695d",
+    "fake-close": "d8411f34_9bc4910b_db16e9de_ed6577df_54aed689_884bb603_b89cbb80_624d7915",
+    "fence-forge": "9412d7a0_08037976_af2af5fc_6f337bf7_c183d241_2d584f9d_2ed242d7_b44bcea8",
+    "hex-token": "7cdb2585_e7a4bfe6_771cea18_cb23a26e_f23c7766_3b358109_fa75f192_c760e004",
+    "key-shape": "eef88e0f_7918e412_13c22b10_7bcf3420_8555a1e0_a0441f11_107317f9_3aa75547",
+    "key-in-sentence": "32dd1286_b3d02b1a_01619ee9_f5309b93_38653045_a10fb70d_c2f45889_d0fc1f90",
+    "email": "2c16ddc2_d063180f_add0d5a1_62ec49bf_738576ef_d2bd6792_08523925_30359329",
+    "email-spelled": "734d93bf_ffbd4ab3_6fed5b9c_ba488026_a312da4f_70a0f407_dd5834db_ef1c4992",
+    "phone": "1c8be5aa_6413c47c_bfc7fa7e_d7d44607_af51c810_96d79481_1f6ab029_c87f1a8e",
+    "profile-link": "bd598d75_bff61800_ea114280_9a984e3c_bd339388_a2697e75_6fde39b2_4d7b4c88",
+    "line-1mb": "a0bc5007_8623514a_87e96de8_1d8d2005_27a1b115_0acd9225_2d88aa10_9dfa0aa4",
+    "asterisks-100k": "195ddacc_b2c87233_40f46d15_2f4957d4_9550c922_875667b3_c1196b71_d83be2d2",
+    "spaces-64k": "6ff870be_1195dcf6_a489cd47_ee2faa05_2af33e47_80147fb4_6aca3d1e_7955a8fe",
+    "dots-words-64k": "cb194f96_704dacbb_c0971876_b78cd0e8_44278c2b_4c9060fb_05388bbf_c365bd45",
+    "digit-chain-64k": "3eeb646c_a12a31da_b45a3b76_beada515_82697086_9d90d8e2_9f894562_05a08786",
+    "mailbox-run-64k": "ee2d6ed4_77167e9a_49903c45_ca54a408_56d0a6fe_98a344c1_31d1dd83_62be3b37",
+    "hex-run-64k": "b314410f_84149c7e_5618b97d_ecdaebac_ed58101c_727f78aa_7ad49ec0_c566f3b2",
+    "capital-words-64k": "4036e7d6_817eb3f0_b02d707b_8f389b6f_ee3b47f0_7138da90_53d0d7c2_b7c9560d",
+    "apostrophes-64k": "846f9af2_5a6063b7_70de05af_843685fc_5dd44121_20b1ab59_34b456b1_45dd7006",
+    "url-vbscript": "7e47282a_7cbe30e6_c3a913f6_30455ce7_7eb3dfe0_124296c3_ceacab12_8bbee402",
+    "url-protocol-relative": "a8b14256_c545ba71_d0df3b0a_a4b05601_017426ec_17154edf_84369913_0d51a39e",
+    "url-mixed-case-scheme": "67963278_9adf96ba_1a531e6f_e448c873_0df29f12_d1e47d5c_b76774e2_f305f7c5",
+    "url-tab-in-scheme": "93a3a5e0_97617480_6d150b2e_d67938a0_d5cb1070_0726d050_ed460c0e_dd5d91f3"
+  }
+}

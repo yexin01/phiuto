@@ -6,7 +6,7 @@
 
 | # | Purpose | Data subjects | Categories | Recipients | Transfers | Retention | Security (Art. 32) |
 |---|---|---|---|---|---|---|---|
-| 1 | Running a scout a visitor asked for | Visitors | Website typed, optional place names | OpenAI, hosting | OpenAI US `[TO FILL]` | 30 days or visitor deletes | `SECURITY-OVERVIEW.md` §2–§4 |
+| 1 | Running a scout a visitor asked for | Visitors | Website typed, optional place names, and (since 2026-10-03) an optional **offer** (500 chars), up to five **persona roles** (80 chars each, roles only: the route refuses names, contact details, links and instructions) and up to five signal types | OpenAI, TypeSafe (Jev; terms unread, see `SUBPROCESSORS.md`), hosting | OpenAI US `[TO FILL]`; TypeSafe `[TO FILL]` | 30 days or visitor deletes | `SECURITY-OVERVIEW.md` §2–§4 |
 | 2 | Abuse limits and cost control | Visitors | IP address (memory only); keyed pseudonym sent to OpenAI | OpenAI (pseudonym only) | OpenAI US | IP: until restart or limiter clean-up, never written | same |
 | 3 | Reading public sources for a scout | People who appear incidentally on fetched pages | Page text (may contain names) | OpenAI | OpenAI US | Page cache 2 days; names removed from results *(being built)* | same |
 | 4 | Erasure and objection handling | Requesters | Keyed hash of name and domain (never the name) | — | — | Until withdrawn | same |

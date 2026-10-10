@@ -9,7 +9,7 @@
 | | |
 |---|---|
 | Controller | Phiuto `[TO FILL: legal entity]` |
-| What a client gives | Their website (and, optionally, where to look) |
+| What a client gives | Their website, optionally where to look, and optionally a short offer and up to five roles to sell to (free text, roles and offers only: the service refuses names, contact details, links and instructions) |
 | What a client gets | Companies, dated signals, the role to contact, sources for every claim — **no person names, profile links or personal quotes** |
 | What Phiuto reads | Public company websites, official registers, job adverts, public search results. It does not log in anywhere, does not fetch LinkedIn and does not buy data |
 | Where results live | Behind an unguessable link, for 30 days or until the client deletes them |
@@ -67,7 +67,7 @@ The founder's chosen hosting (2026-09-29) is **Vercel for the site and the API**
 
 ## 7. Sub-processors and transfers
 
-See `SUBPROCESSORS.md`. Data goes to **OpenAI (US)** for every model call and web search, on Phiuto's own account; `[TO FILL — founder action: OpenAI's DPA for Phiuto's organisation, EU data residency, zero data retention if offered]`.
+See `SUBPROCESSORS.md`. Data goes to **OpenAI (US)** for every model call and web search, on Phiuto's own account, and, in local mode only and while its key is set, excerpts of company pages go to **TypeSafe ("Jev")** for yes/no classification, under terms the founder has not yet read (§8, item 8). Hosted and public mode refuse to boot with `TYPESAFE_API_KEY` set (`hosting.py`); `[TO FILL — founder action: OpenAI's DPA for Phiuto's organisation, EU data residency, zero data retention if offered]`.
 
 ## 8. What is **not** true yet — read this before relying on §2–§7
 
@@ -77,12 +77,13 @@ See `SUBPROCESSORS.md`. Data goes to **OpenAI (US)** for every model call and we
 4. **Being built:** the public routes; the serializer that returns roles only; removal of names inside quoted page text (signal summaries, evidence quotes, reasons) and of sole traders as companies; the site's full content-security policy.
 5. **Account mode is in the code but not deployed.** Its sign-in UI still asks for a client OpenAI key and cannot start a run; it must not be switched on without a fix and its own review.
 6. **Provider-error fallback**: one class of OpenAI error can switch the rest of a run to stored state at OpenAI (30-day retention); the fix is planned.
-7. **The daily ceiling is an estimate** from token counts; retries and some search pricing are under-counted until a fix lands. **The only hard cap is the OpenAI account setting: prepaid credit with auto-recharge off.**
-8. **Chromium and Python dependencies are not patched on a schedule.** An advisory feed and a CI run of the backend suite are approved and staged (`staged-hardstop/`), not applied.
-9. **Encryption at rest, backups (encrypted, off-host, pruned) and a rehearsed restore** are not in place; they depend on the Vercel design.
-10. **Availability**: no monitoring, no on-call, no SLA — best effort, business hours (CET); see `SLO.DRAFT.md`.
-11. **Chromium's renderer sandbox is a deployment option, not a boot requirement.** The reference compose turns it on; a host that cannot supply the profile it needs (the untested Fly alternative) renders hostile pages without it, and the allowlisted environment (§4) then protects less than it seems to. Do not claim the sandbox for a deployment that has not been checked to run it.
-12. **A hostile page's own scripts keep running in the render tab until the scout ends**, and a Worker it starts can open a WebSocket to a public host. Neither can reach a private address (the pinning proxy refuses those); both are bounded by the scout's render cap, its lifetime and the connection and byte limits of the proxy.
+7. **The daily ceiling is an estimate** from token counts. Retries, timeouts and the search fee are now metered at their worst case, but nothing has run live, so the estimate has never been checked against a bill. **The only hard cap is the OpenAI account setting: prepaid credit with auto-recharge off.**
+8. **TypeSafe (Jev) has no signed agreement.** It runs in local mode only (founder decision D5, 2026-10-06, superseding D3 of 2026-10-05); hosted and public mode refuse to boot with its key set. There is no signed agreement and no zero-retention confirmation, so it must be read and signed, or stay off, before any outside visitor. See `SUBPROCESSORS.md`.
+9. **Chromium and Python dependencies are not patched automatically.** The Python advisory feed (OSV) and a CI run of the backend suite were applied to the working tree on 2026-10-07 (`staged-hardstop/`); they are not committed or pushed, so no CI run has proved them yet. Chromium itself still comes from a digest-pinned image and is checked by hand (`PATCH-LANE.md`).
+10. **Encryption at rest, backups (encrypted, off-host, pruned) and a rehearsed restore** are not in place; they depend on the Vercel design.
+11. **Availability**: no monitoring, no on-call, no SLA — best effort, business hours (CET); see `SLO.DRAFT.md`.
+12. **Chromium's renderer sandbox is proven only on the reference compose.** Boot now forces an answer (`hosting._sandbox_answer`): `PHIUTO_CHROMIUM_SANDBOX=1`, or `PHIUTO_RENDER=0`; hosted mode also accepts `=0` with `PHIUTO_ACK_UNSANDBOXED_CHROMIUM=1`, public mode does not. A host that cannot supply the profile the sandbox needs (the untested Fly alternative) can only serve without rendering. Do not claim the sandbox for a deployment that has not been checked to run it.
+13. **A hostile page's own scripts keep running in the render tab until the scout ends**, and a Worker it starts can open a WebSocket to a public host. Neither can reach a private address (the pinning proxy refuses those); both are bounded by the scout's render cap, its lifetime and the connection and byte limits of the proxy.
 
 ## 9. Reporting a vulnerability
 

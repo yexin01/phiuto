@@ -377,9 +377,10 @@ the first question in E6 §16. Until it is answered this notice cannot be called
 ### C.1 What we collect when you scout
 
 - **The website address you type**, and, if you use it, the **place names** you type into "where to look" (a short list of countries or regions, checked before use). Both are kept with your scout's results.
+- **What you tell the plan**: the form's own fields "What do you sell?", "Roles to reach", "Where should it look?" and the signals you choose, including any edit you make to them before you confirm. They are sent to the engine (and, as model input, to OpenAI) and kept with your scout's results. Do not type personal data into them. `[COUNSEL: added 2026-10-07 from the review's B5; the form sends these fields (backend/phiuto/api/bodies.py, PublicStartBody), the draft listed only the first two.]`
 - **Your IP address**, only in the server's memory, to limit how many scouts one address may start (`[TO FILL: final numbers; design default 5 an hour and 20 a day]`). An IPv6 address is cut to its /64 network. It is never written to disk and is lost when the service restarts.
 - **A pseudonym derived from that address** (a keyed hash, so nobody can recover the address from it) is sent to OpenAI with each model request your scouts make, so OpenAI can act on abuse without learning who you are. Your scouts share one pseudonym.
-- We set **no cookie** and use **no local or session storage**; there is no analytics and no third-party script on these pages.
+- We set **no cookie**; there is no analytics and no third-party script on these pages. The only thing kept in your browser is **one local-storage entry per scout you start**: the secret that lets this browser delete that scout later, stored under a hashed key together with the time it was saved. It is not sent anywhere except to the engine when you delete the scout, is removed when you delete the scout, and is pruned once the scout has been swept after its retention period. Clear your site data and this browser can no longer delete the scout (the link and the 30-day deletion still work). `[COUNSEL: replaces "no local or session storage", which the code contradicts (frontend/src/app/scout/engineClient.ts, DELETE_TOKEN_KEY). A storage entry strictly needed for a function you asked for is normally outside cookie consent, but that is a legal call.]`
 
 ### C.2 What you get
 

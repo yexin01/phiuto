@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Phiuto hero comp v1</title>
+<!--
+  Phiuto hero comp v1. A design comp, not site code: nothing under frontend/ reads this file.
+  Plan: docs/PRODUCT-DESIGN-REBUILD-PLAN.md (v0.2). Decisions applied: D1 a, D2 P3, D3 B, D4 seaglass.
+  Copy for the lead, its notes and the standfirst is the shipped HeroGalley's own wording.
+  Fonts: Literata and Schibsted Grotesk, both SIL Open Font License, latin subset, copied from Google Fonts.
+-->
+<style>
+@font-face{font-family:"Literata";src:url("fonts/literata-latin.woff2") format("woff2");font-weight:200 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Schibsted Grotesk";src:url("fonts/schibsted-grotesk-latin.woff2") format("woff2");font-weight:400 900;font-style:normal;font-display:swap}
+
+:root{
+  /* Palette P3 (plan 7.2). One colour, one meaning. */
+  --paper:#ffffff;
+  --board:#f3f6f9;
+  --ink:#112824;          /* pine ink: set type, the primary button */
+  --ink-2:#2d4842;
+  --graphite:#54716b;     /* inferred, captions */
+  --pencil:#2152cc;       /* checked against a public source */
+  --pencil-deep:#173c9c;
+  --pencil-wash:#e8effb;
+  --pencil-wash-strong:#d3e1f8;
+  --cut:#b8291a;          /* could not verify */
+  --cut-wash:#fbeae7;
+  --highlight:#ffe357;    /* the one reason to call: a fill, never text */
+  --brand:#1a5048;        /* the logo tile only (D4) */
+  --hairline:rgba(17,40,36,.12);
+  --divider:rgba(17,40,36,.28);
+
+  --font-serif:"Literata",Georgia,"Times New Roman",serif;
+  --font-sans:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+
+  --ease-out:cubic-bezier(.16,1,.3,1);
+  --ease-pencil:cubic-bezier(.55,.05,.25,1);
+  --dur-mark:640ms;
+
+  --r:2px;
+  --page-max:1320px;
+  --page-pad:clamp(20px,4.5vw,40px);
+  --shadow-md:0 1px 2px rgba(17,40,36,.05),0 10px 28px -10px rgba(17,40,36,.16);
+
+  /* Pencil strokes: three hand-drawn variants of the "checked" underline. */
+  --brush-check-1:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%232152cc'/%3E%3C/svg%3E");
+  --brush-check-2:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.4C46 5.2 90 4.9 140 5.1S188 4.4 199 5.2L199 7.4C176 8.3 138 7.9 96 8.2S28 9.1 1 8.9Z' fill='%232152cc'/%3E%3C/svg%3E");
+  --brush-check-3:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 4.9C30 4.1 70 4.6 116 4.4S178 3.8 199 4.7L199 7.1C170 7.9 126 7.6 84 7.9S24 8.4 1 8.1Z' fill='%232152cc'/%3E%3C/svg%3E");
+  --brush-cut:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6.2C44 4.6 96 4.2 150 4.4S190 5 199 3.8L199 5.6C186 6.8 150 6.6 100 6.6S36 7.8 1 7.8Z' fill='%23b8291a'/%3E%3C/svg%3E");
+  --brush-signal:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 20' preserveAspectRatio='none'%3E%3Cpath d='M2 4.5C50 2.6 120 2 198 3.4L197 17C130 18.4 60 18.6 3 17.2C1.6 13 1.4 8.6 2 4.5Z' fill='%23ffe357'/%3E%3C/svg%3E");
+  --brush-ink:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 5.8C38 4.6 82 3.9 128 4.2S184 5 199 3.9L199 6.3C182 7.4 148 7.2 104 7.5S32 8.8 1 8.6Z' fill='%23112824'/%3E%3C/svg%3E");
+  --grid:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Cpath d='M28 0H0V28' fill='none' stroke='%239fcdef' stroke-opacity='.42'/%3E%3C/svg%3E");
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;color-scheme:only light;scrollbar-color:rgba(17,40,36,.3) transparent}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;caret-color:var(--pencil)}
+::selection{background:var(--pencil-wash-strong);color:var(--ink)}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--pencil);outline-offset:3px}
+.wrap{max-width:var(--page-max);margin:0 auto;padding:0 var(--page-pad)}
+.skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:var(--r);z-index:30}
+.skip:focus{left:12px}
+
+/* ── buttons ─────────────────────────────────────────────── */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:var(--r);border:1px solid transparent;font:600 15px/1 var(--font-sans);text-decoration:none;cursor:pointer;transition:background-color .15s ease}
+.btn-ink{background:var(--ink);color:#fff}
+.btn-lg{min-height:50px;padding:0 26px;font-size:16px}
+.btn-quiet{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--ink);font:600 15px/1 var(--font-sans);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em;cursor:pointer}
+@media (hover:hover){.btn-ink:hover{background:#25433c}.btn-quiet:hover{text-decoration-thickness:2.5px}}
+.btn-ink:active{background:#0a1b18}
+
+/* ── slug line (the nav) ─────────────────────────────────── */
+.slug{height:64px;border-bottom:1px solid var(--hairline);background:var(--paper)}
+.slug-in{height:100%;display:flex;align-items:center;gap:28px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font:600 22px/1 var(--font-serif);letter-spacing:-.01em}
+.brand svg{display:block}
+.slug nav{margin-left:auto;display:flex;gap:28px}
+.slug nav a{position:relative;padding:8px 0;font:550 15px/1 var(--font-sans);color:var(--ink-2);text-decoration:none}
+.slug nav a[aria-current]{color:var(--ink)}
+.slug nav a[aria-current]::after{content:"";position:absolute;left:-2px;right:-2px;bottom:1px;height:.32em;min-height:4px;background:var(--brush-ink) 0 100%/100% 100% no-repeat}
+.menu{display:none;width:44px;height:44px;margin-right:-10px;align-items:center;justify-content:center;border:0;background:none;color:var(--ink)}
+@media (max-width:1023px){.slug nav{display:none}.slug .btn{margin-left:auto}.menu{display:inline-flex}}
+
+/* ── hero text ───────────────────────────────────────────── */
+.hero{padding:clamp(28px,3.2vw,44px) 0 clamp(22px,2.2vw,30px)}
+.display{margin:0 0 clamp(16px,1.7vw,24px);max-width:11.5em;font:540 clamp(2.75rem,5.9vw,5.25rem)/.98 var(--font-serif);letter-spacing:-.03em;text-wrap:balance}
+.lede{margin:0 0 clamp(22px,2.2vw,30px);max-width:66ch;font:400 clamp(1.1875rem,1.5vw,1.375rem)/1.55 var(--font-serif);color:var(--ink-2);text-wrap:pretty}
+.cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 26px}
+@media (max-width:520px){.cta-row .btn{width:100%}}
+
+/* ── the board and the sheet on it ───────────────────────── */
+.board{background-color:var(--board);background-image:var(--grid);border-top:1px solid var(--hairline);padding:clamp(36px,3.6vw,48px) 0 clamp(48px,5.4vw,72px)}
+.frame{position:relative;container-type:inline-size}
+.sheet{position:relative;background:var(--paper);border-radius:var(--r);box-shadow:var(--shadow-md);padding:clamp(20px,2.4vw,34px)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);--margin:clamp(260px,31cqw,400px)}
+.sheet[data-mode="galley"] .grid{grid-template-columns:minmax(0,1fr) var(--margin);grid-template-areas:"cap stamp" "text notes"}
+.sheet[data-mode="narrow"] .grid{grid-template-areas:"cap" "text" "notes"}
+.cap{grid-area:cap;margin:0 0 clamp(14px,1.6vw,22px);padding-right:clamp(0px,3cqw,44px);font:400 13.5px/1.45 var(--font-sans);color:var(--graphite);max-width:68ch}
+.sheet[data-mode="narrow"] .cap{padding-right:96px}
+.cap strong{font-weight:650;color:var(--ink-2)}
+.replay{margin-left:6px;min-height:0;padding:0;font:600 13.5px/1.45 var(--font-sans);text-decoration-thickness:1px}
+.stamp-cell{grid-area:stamp}
+.sheet[data-mode="galley"] .stamp-cell{padding:2px 0 0 28px;border-left:1px solid var(--divider)}
+.sheet[data-mode="narrow"] .stamp-cell{position:absolute;top:18px;right:16px}
+.stamp{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:7px 14px 6px;border:2px solid currentColor;border-radius:4px;box-shadow:inset 0 0 0 2px var(--paper),inset 0 0 0 3px currentColor;color:var(--pencil);font:800 13px/1.15 var(--font-sans);letter-spacing:.1em;text-transform:uppercase;transform:rotate(-6deg);opacity:.92;mix-blend-mode:multiply;user-select:none}
+.stamp small{font-size:10px;font-weight:700;letter-spacing:.06em;font-variant-numeric:lining-nums tabular-nums}
+.sheet[data-mode="narrow"] .stamp{font-size:11px;padding:6px 10px 5px}
+
+/* crop marks: they say "this is the extent of the proof" */
+.crop{position:absolute;width:14px;height:14px;pointer-events:none;--c:rgba(17,40,36,.55)}
+.crop::before,.crop::after{content:"";position:absolute;background:var(--c)}
+.crop::before{width:14px;height:1px}
+.crop::after{width:1px;height:14px}
+.crop--tl{left:-26px;top:-26px}.crop--tl::before{left:0;bottom:-12px}.crop--tl::after{right:-12px;top:0}
+.crop--tr{right:-26px;top:-26px}.crop--tr::before{right:0;bottom:-12px}.crop--tr::after{left:-12px;top:0}
+.crop--bl{left:-26px;bottom:-26px}.crop--bl::before{left:0;top:-12px}.crop--bl::after{right:-12px;bottom:0}
+.crop--br{right:-26px;bottom:-26px}.crop--br::before{right:0;top:-12px}.crop--br::after{left:-12px;bottom:0}
+@container (max-width:640px){.crop{display:none}}
+
+/* ── the lead, set as a proof ────────────────────────────── */
+.lead{grid-area:text;margin:0;padding-top:clamp(2px,.4vw,6px);font:430 clamp(1.1875rem,1.85vw,1.6rem)/1.64 var(--font-serif);letter-spacing:-.005em;text-wrap:pretty}
+.sheet[data-mode="galley"] .lead{padding-right:clamp(24px,3cqw,44px)}
+.claim{-webkit-box-decoration-break:clone;box-decoration-break:clone;background-repeat:no-repeat;border-radius:1px}
+.claim[tabindex]{cursor:pointer}
+.claim[data-kind="check"]{--mk-h:.34em;background-image:var(--brush-check-1);background-position:0 100%;background-size:100% var(--mk-h);padding-bottom:.06em;transition:background-size .18s var(--ease-out)}
+.claim[data-kind="signal"]{--mk-h:.72em;background-image:var(--brush-signal);background-position:0 72%;background-size:100% var(--mk-h)}
+.claim[data-kind="cut"]{--mk-h:.3em;background-image:var(--brush-cut);background-position:0 58%;background-size:100% var(--mk-h);color:var(--graphite)}
+.claim[data-kind="infer"]{text-decoration:underline dotted var(--graphite);text-decoration-thickness:1.5px;text-underline-offset:.24em}
+.claim.is-lit{background-color:var(--pencil-wash)}
+.claim[data-kind="cut"].is-lit{background-color:var(--cut-wash)}
+.claim[data-kind="infer"].is-lit{background-color:rgba(84,113,107,.12)}
+.claim[data-kind="signal"].is-lit{background-color:transparent}
+.ref{font:700 .5em/0 var(--font-sans);font-variant-numeric:lining-nums tabular-nums;vertical-align:.95em;margin-left:.14em;color:var(--pencil);letter-spacing:0}
+.ref[data-kind="infer"]{color:var(--graphite)}.ref[data-kind="cut"]{color:var(--cut)}.ref[data-kind="signal"]{color:var(--ink)}
+
+/* ── the checker's margin ────────────────────────────────── */
+.notes{grid-area:notes;position:relative;margin:0;padding:0;list-style:none;font:400 13.5px/1.45 var(--font-sans);color:var(--ink-2)}
+.note-n,.note-when{font-variant-numeric:lining-nums tabular-nums}
+.sheet[data-mode="galley"] .notes{padding-left:28px;border-left:1px solid var(--divider)}
+.sheet[data-mode="galley"] .note{position:absolute;left:28px;right:0}
+.sheet[data-mode="narrow"] .notes{margin-top:clamp(18px,2.4vw,26px);padding-top:6px;border-top:1px solid var(--hairline)}
+.note{display:grid;grid-template-columns:1.5em minmax(0,1fr);padding:6px 8px 6px 6px;margin-left:-6px;border-radius:var(--r);transition:background-color .15s ease}
+.note-n{font-weight:700;color:var(--pencil)}
+.note-verdict{font-weight:650;color:var(--pencil)}
+.note-src{font-weight:550;color:var(--ink)}
+.note-when{color:var(--graphite)}
+.note[data-kind="infer"] .note-n,.note[data-kind="infer"] .note-verdict{color:var(--graphite)}
+.note[data-kind="cut"] .note-n,.note[data-kind="cut"] .note-verdict{color:var(--cut)}
+.note[data-kind="signal"] .note-n{color:var(--ink)}
+.note[data-kind="signal"] .note-verdict{color:var(--ink);background:var(--highlight);padding:1px 4px;margin-left:-4px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.note.is-lit{background:var(--pencil-wash)}
+.note[data-kind="cut"].is-lit{background:var(--cut-wash)}
+.note[data-kind="infer"].is-lit{background:rgba(84,113,107,.12)}
+.note[data-kind="signal"].is-lit{background:rgba(255,227,87,.28)}
+.glyph{display:inline-block;width:1.15em;height:1.15em;margin:-.12em .25em 0 0;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.glyph path{stroke-dasharray:1;stroke-dashoffset:0}
+.note[data-kind="check"] .glyph{color:var(--pencil)}
+.note[data-kind="infer"] .glyph{color:var(--graphite)}
+.note[data-kind="cut"] .glyph{color:var(--cut)}
+
+/* ── the source lens (narrow widths): tap a claim ─────────── */
+.lens{position:absolute;z-index:6;width:min(360px,calc(100% - 16px));padding:14px 16px 12px;background:var(--paper);border-radius:18px;box-shadow:0 0 0 5px var(--paper),0 0 0 6px rgba(17,40,36,.28),0 24px 44px -18px rgba(17,40,36,.42);font:400 13.5px/1.45 var(--font-sans);color:var(--ink-2)}
+.lens[hidden]{display:none}
+.lens-verdict{margin:0 0 2px;font:650 13.5px/1.4 var(--font-sans);color:var(--pencil)}
+.lens[data-kind="infer"] .lens-verdict{color:var(--graphite)}
+.lens[data-kind="cut"] .lens-verdict{color:var(--cut)}
+.lens[data-kind="signal"] .lens-verdict{color:var(--ink)}
+.lens-src{margin:0;font-weight:550;color:var(--ink)}
+.lens-quote{margin:10px 0 0;padding:0;font:430 17px/1.5 var(--font-serif);color:var(--ink);text-wrap:pretty}
+.lens-quote mark{background:var(--pencil-wash);color:var(--pencil-deep);padding:0 2px}
+.lens[data-kind="signal"] .lens-quote mark{background:var(--highlight);color:var(--ink)}
+.lens-meta{margin:8px 0 0;color:var(--graphite);font-size:12.5px}
+
+/* ── the check pass: sequencing (marks draw once; text is visible from frame one) ── */
+@keyframes mk-draw{from{background-size:0% var(--mk-h)}to{background-size:100% var(--mk-h)}}
+@keyframes mk-dim{from{color:var(--ink)}to{color:var(--graphite)}}
+@keyframes mk-write{from{clip-path:inset(0 100% 0 0);opacity:.2}to{clip-path:inset(0);opacity:1}}
+@keyframes mk-stroke{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes mk-stamp{0%{opacity:0;transform:rotate(-6deg) scale(1.35)}60%{opacity:.95;transform:rotate(-6deg) scale(.97)}100%{opacity:.92;transform:rotate(-6deg) scale(1)}}
+@keyframes mk-infer-in{from{text-decoration-color:transparent}to{text-decoration-color:var(--graphite)}}
+.sheet[data-state="wait"] :is(.claim[data-kind="check"],.claim[data-kind="signal"],.claim[data-kind="cut"]){background-size:0% var(--mk-h)}
+.sheet[data-state="wait"] .claim[data-kind="cut"]{color:var(--ink)}
+.sheet[data-state="wait"] .claim[data-kind="infer"]{text-decoration-color:transparent}
+.sheet[data-state="wait"] :is(.note,.stamp,.ref){opacity:0}
+.sheet[data-state="wait"] .glyph path{stroke-dashoffset:1}
+.sheet[data-state="play"] :is(.claim[data-kind="check"],.claim[data-kind="signal"]){animation:mk-draw var(--dur-mark) var(--ease-pencil) var(--d,0ms) both}
+.sheet[data-state="play"] .claim[data-kind="cut"]{animation:mk-draw var(--dur-mark) var(--ease-pencil) var(--d,0ms) both,mk-dim 420ms ease calc(var(--d,0ms) + 360ms) both}
+.sheet[data-state="play"] .claim[data-kind="infer"]{animation:mk-infer-in 420ms ease var(--d,0ms) both}
+.sheet[data-state="play"] .ref{animation:mk-write 300ms var(--ease-out) calc(var(--d,0ms) + 240ms) both}
+.sheet[data-state="play"] .note{animation:mk-write 520ms var(--ease-out) calc(var(--d,0ms) + 260ms) both}
+.sheet[data-state="play"] .note .glyph path{animation:mk-stroke 420ms var(--ease-pencil) calc(var(--d,0ms) + 420ms) both}
+.sheet[data-state="play"] .stamp{animation:mk-stamp 380ms var(--ease-out) 4150ms both}
+@media (prefers-reduced-motion:reduce){
+  .sheet *{animation:none!important;transition:none!important}
+  .sheet[data-state] :is(.claim[data-kind="check"],.claim[data-kind="signal"],.claim[data-kind="cut"]){background-size:100% var(--mk-h)}
+  .sheet[data-state] .claim[data-kind="cut"]{color:var(--graphite)}
+  .sheet[data-state] .claim[data-kind="infer"]{text-decoration-color:var(--graphite)}
+  .sheet[data-state] :is(.note,.stamp,.ref){opacity:1}
+  .sheet[data-state] .glyph path{stroke-dashoffset:0}
+}
+
+/* hover and focus: a claim lights its note, a note lights its claim */
+.claim[data-kind="check"].is-lit{--mk-h:.46em}
+
+/* ── review chrome (not part of the design) ──────────────── */
+.bar{position:fixed;right:14px;bottom:14px;z-index:40;display:flex;gap:6px;padding:6px;background:var(--ink);border-radius:var(--r);box-shadow:0 10px 30px -10px rgba(17,40,36,.5)}
+.bar button,.bar a{min-height:36px;padding:0 12px;border:0;border-radius:var(--r);background:transparent;color:#fff;font:600 13px/1 var(--font-sans);text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+.bar button:hover,.bar a:hover{background:rgba(255,255,255,.14)}
+.bar :focus-visible{outline-color:#fff}
+.phone{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;gap:16px;flex-direction:column;background:rgba(17,40,36,.62)}
+.phone[hidden]{display:none}
+.phone iframe{width:390px;height:min(780px,calc(100vh - 90px));border:0;border-radius:30px;background:#fff;box-shadow:0 0 0 10px #0d1f1c,0 30px 80px -20px rgba(0,0,0,.6)}
+.phone .btn{background:#fff;color:var(--ink)}
+html[data-embed] .bar,html[data-embed] .review{display:none}
+
+.review{padding:clamp(48px,6vw,88px) 0 clamp(88px,10vw,140px);border-top:1px solid var(--hairline)}
+.review h2{margin:0 0 6px;font:540 clamp(1.9375rem,3.5vw,3rem)/1.06 var(--font-serif);letter-spacing:-.022em}
+.review .sub{margin:0 0 clamp(28px,3.4vw,44px);color:var(--graphite);font-size:14.5px}
+.review h3{margin:clamp(28px,3.2vw,40px) 0 10px;font:540 clamp(1.3125rem,1.8vw,1.625rem)/1.2 var(--font-serif);letter-spacing:-.012em}
+.review ul,.review ol{margin:0;padding-left:1.2em;max-width:72ch}
+.review li{margin:0 0 .5em}
+.review p{max-width:72ch;margin:0 0 .8em}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}
+.sw{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;padding:8px;border:1px solid var(--hairline);border-radius:var(--r);font-size:13.5px;line-height:1.4}
+.sw i{display:block;width:44px;height:44px;border-radius:var(--r);border:1px solid rgba(17,40,36,.12)}
+.sw b{display:block;font-weight:650}
+.sw span{color:var(--graphite)}
+.spec-row{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:flex-start}
+.spec-text{font:430 22px/1.7 var(--font-serif)}
+.glyph-set{display:flex;flex-wrap:wrap;gap:14px 28px;margin-top:6px}
+.glyph-set figure{margin:0;display:grid;justify-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
+.glyph-set .glyph{width:30px;height:30px;margin:0}
+.glyph-set .glyph path{stroke-dashoffset:0}
+.mini-board{padding:34px;background-color:var(--board);background-image:var(--grid);border:1px solid var(--hairline)}
+.mini-sheet{position:relative;width:180px;height:92px;background:var(--paper);box-shadow:var(--shadow-md)}
+</style>
+<noscript><style>
+.sheet .claim[data-kind="check"],.sheet .claim[data-kind="signal"],.sheet .claim[data-kind="cut"]{background-size:100% var(--mk-h)!important}
+.sheet .claim[data-kind="cut"]{color:var(--graphite)!important}
+.sheet .claim[data-kind="infer"]{text-decoration-color:var(--graphite)!important}
+.sheet .note,.sheet .stamp,.sheet .ref{opacity:1!important}
+.sheet .glyph path{stroke-dashoffset:0!important}
+.sheet .note{position:static!important}
+</style></noscript>
+</head>
+<body>
+<a class="skip" href="#top">Skip to the lead</a>
+
+<!-- slug line: the nav. The logo is the shipped PhiutoMark, geometry unchanged, on the seaglass tile (D4). -->
+<header class="slug">
+  <div class="wrap slug-in">
+    <a class="brand" href="#top" aria-label="Phiuto home">
+      <svg width="34" height="34" viewBox="4 4 112 112" aria-hidden="true" focusable="false">
+        <rect x="4" y="4" width="112" height="112" fill="#1a5048"/>
+        <g fill="#ffffff">
+          <rect x="42" y="30" width="6" height="6"/><rect x="49" y="30" width="6" height="6"/><rect x="56" y="30" width="6" height="6"/><rect x="63" y="30" width="6" height="6"/><rect x="70" y="30" width="6" height="6"/>
+          <rect x="35" y="37" width="6" height="6"/><rect x="42" y="37" width="6" height="6"/><rect x="49" y="37" width="6" height="6"/><rect x="56" y="37" width="6" height="6"/><rect x="63" y="37" width="6" height="6"/><rect x="70" y="37" width="6" height="6"/><rect x="77" y="37" width="6" height="6"/>
+          <rect x="35" y="44" width="6" height="6"/><rect x="42" y="44" width="6" height="6"/><rect x="49" y="44" width="6" height="6"/><rect x="56" y="44" width="6" height="6"/><rect x="63" y="44" width="6" height="6"/><rect x="70" y="44" width="6" height="6"/><rect x="77" y="44" width="6" height="6"/>
+          <rect x="28" y="51" width="6" height="6"/><rect x="35" y="51" width="6" height="6"/><rect x="42" y="51" width="6" height="6"/><rect x="56" y="51" width="6" height="6"/><rect x="70" y="51" width="6" height="6"/><rect x="77" y="51" width="6" height="6"/><rect x="84" y="51" width="6" height="6"/>
+          <rect x="28" y="58" width="6" height="6"/><rect x="35" y="58" width="6" height="6"/><rect x="56" y="58" width="6" height="6"/><rect x="77" y="58" width="6" height="6"/><rect x="84" y="58" width="6" height="6"/>
+          <rect x="56" y="65" width="6" height="6"/><rect x="56" y="72" width="6" height="6"/><rect x="56" y="79" width="6" height="6"/>
+        </g>
+        <g fill="#ffffff" opacity=".6">
+          <rect x="21" y="47" width="4" height="4"/><rect x="93" y="42" width="4" height="4"/><rect x="24" y="62" width="4" height="4"/><rect x="90" y="60" width="4" height="4"/><rect x="49" y="68" width="4" height="4"/><rect x="65" y="70" width="4" height="4"/>
+        </g>
+        <g fill="#ffffff" opacity=".3">
+          <rect x="16" y="54" width="3" height="3"/><rect x="99" y="50" width="3" height="3"/><rect x="30" y="70" width="3" height="3"/><rect x="86" y="68" width="3" height="3"/><rect x="50" y="86" width="3" height="3"/><rect x="64" y="84" width="3" height="3"/>
+        </g>
+      </svg>
+      <span>Phiuto</span>
+    </a>
+    <nav aria-label="Primary">
+      <a href="#top" aria-current="page">Home</a>
+      <a href="#top">Product</a>
+      <a href="#top">Demos</a>
+    </nav>
+    <a class="btn btn-ink" href="#top">Get in touch</a>
+    <button class="menu" type="button" aria-label="Open menu">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M3 7h14"/><path d="M3 13h14"/></g></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero" aria-label="Hero">
+    <div class="wrap">
+      <h1 class="display">Every seller deserves a scout.</h1>
+      <p class="lede">Phiuto finds the companies that need what you sell, then gives you the right role, the reason to call, and the public evidence behind both.</p>
+      <div class="cta-row">
+        <a class="btn btn-ink btn-lg" href="#top">Talk through your territory</a>
+        <a class="btn-quiet" href="#top">See the Scout demo</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- the board, and on it the proof -->
+  <section class="board" aria-label="An illustrative lead, checked">
+    <div class="wrap">
+      <div class="frame">
+        <span class="crop crop--tl" aria-hidden="true"></span><span class="crop crop--tr" aria-hidden="true"></span>
+        <span class="crop crop--bl" aria-hidden="true"></span><span class="crop crop--br" aria-hidden="true"></span>
+
+        <article class="sheet" data-state="wait" data-mode="narrow">
+          <div class="grid">
+            <p class="cap"><strong>Illustrative lead.</strong> Invented company. A public scout names the role to reach, never the person.<button class="btn-quiet replay" type="button">Replay the check</button></p>
+            <div class="stamp-cell" aria-hidden="true"><span class="stamp">Checked <small>14 Jun 2026</small></span></div>
+
+            <p class="lead" id="lead">
+              At Nordpump Industri AB, the role to reach is the
+              <span class="claim" data-n="1" data-kind="infer" style="--d:800ms">head of sustainability</span><sup class="ref" data-kind="infer" style="--d:800ms">1</sup>,
+              and the company falls
+              <span class="claim" data-n="2" data-kind="check" style="--d:1450ms">inside CSRD scope from its 2026 financial year</span><sup class="ref" data-kind="check" style="--d:1450ms">2</sup>.
+              Eleven days ago it
+              <span class="claim" data-n="3" data-kind="signal" style="--d:2100ms">advertised for an ESG analyst</span><sup class="ref" data-kind="signal" style="--d:2100ms">3</sup>.
+              <span class="claim" data-n="4" data-kind="infer" style="--d:2750ms">No reporting tool is visible</span><sup class="ref" data-kind="infer" style="--d:2750ms">4</sup>
+              anywhere on its site.
+              <span class="claim" data-n="5" data-kind="cut" style="--d:3300ms">It already works with a reporting consultancy.</span><sup class="ref" data-kind="cut" style="--d:3300ms">5</sup>
+            </p>
+
+            <ol class="notes" aria-label="The checker's notes">
+              <li class="note" id="n1" data-n="1" data-kind="infer" style="--d:800ms"
+                  data-src="No source. This is your playbook's reading, not a finding." data-quote="">
+                <span class="note-n">1</span>
+                <p style="margin:0"><svg class="glyph" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="M3.5 15.5 L10 5 L16.5 15.5"/></svg><span class="note-verdict">From your playbook.</span> <span class="note-src">The role that owns CSRD reporting at a company like this.</span></p>
+              </li>
+              <li class="note" id="n2" data-n="2" data-kind="check" style="--d:1450ms"
+                  data-quote="… will report under the Corporate Sustainability Reporting Directive from <mark>the financial year 2026</mark> …">
+                <span class="note-n">2</span>
+                <p style="margin:0"><svg class="glyph" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="M3.5 10.8 L8 15.2 L16.5 5"/></svg><span class="note-verdict">Checked.</span> <span class="note-src">Bolagsverket register and the annual filing.</span> <span class="note-when">Retrieved 14 Jun 2026</span></p>
+              </li>
+              <li class="note" id="n3" data-n="3" data-kind="signal" style="--d:2100ms"
+                  data-quote="<mark>ESG analyst</mark>, Nordpump Industri AB. Published eleven days ago.">
+                <span class="note-n">3</span>
+                <p style="margin:0"><span class="note-verdict">Reason to call.</span> <span class="note-src">Job post, eleven days old.</span> <span class="note-when">Retrieved 14 Jun 2026</span></p>
+              </li>
+              <li class="note" id="n4" data-n="4" data-kind="infer" style="--d:2750ms"
+                  data-src="Four pages checked. None names a reporting tool. Confidence 0.71." data-quote="">
+                <span class="note-n">4</span>
+                <p style="margin:0"><svg class="glyph" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="M3.5 15.5 L10 5 L16.5 15.5"/></svg><span class="note-verdict">Inferred.</span> <span class="note-src">Absence recorded on four sources. Confidence 0.71.</span></p>
+              </li>
+              <li class="note" id="n5" data-n="5" data-kind="cut" style="--d:3300ms"
+                  data-src="Nothing dated backs this claim. Cut before delivery." data-quote="">
+                <span class="note-n">5</span>
+                <p style="margin:0"><svg class="glyph" viewBox="0 0 20 20" aria-hidden="true"><path pathLength="1" d="M4 6.5 C7 2.5 14 3 13.6 7.2 C13.2 11.4 6.2 10.6 7.6 7 C8.6 4.4 13.4 5.4 16.4 15"/></svg><span class="note-verdict">Can't verify.</span> <span class="note-src">No dated source for it. Cut before delivery.</span></p>
+              </li>
+            </ol>
+          </div>
+
+          <div class="lens" id="lens" role="region" aria-live="polite" aria-label="Source for this claim" hidden>
+            <p class="lens-verdict"></p>
+            <p class="lens-src"></p>
+            <p class="lens-quote"></p>
+            <p class="lens-meta"></p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap review" id="review">
+    <h2>Review notes</h2>
+    <p class="sub">Not part of the design. Plan: docs/PRODUCT-DESIGN-REBUILD-PLAN.md, version 0.2.</p>
+
+    <h3>What this comp shows</h3>
+    <ul>
+      <li>Palette P3 (D2): pine ink, white paper, pencil blue for "checked", red for "cut", highlighter yellow for the one reason to call. The logo tile is deep seaglass (D4) and the logo is flat (D1 a).</li>
+      <li>The shipped hero's pill badge, tick strip, arrow button, liquid logo, mesh gradient and sandbox are gone. The check pass is the hero: text first, then marks drawn on it, one claim struck in red, a stamp last.</li>
+      <li>The lead, its five notes and the standfirst are the shipped hero's own words. Nothing new is claimed, and the caption still says "Illustrative lead".</li>
+      <li>New: a board band with crop marks around the sheet, three hand-drawn variants of the "checked" stroke (specimen below), small proofreader's glyphs in the margin, and the source lens. Make the window narrow, or use Phone preview, and tap a claim.</li>
+      <li>Headline is the canonical line, as a stand-in for D5. Buttons use the shipped home's own strings.</li>
+    </ul>
+
+    <h3>Things for you to judge</h3>
+    <ol>
+      <li>Corners: 2px (<code>DESIGN.md</code>) or 10px (as shipped). The bar at the bottom right switches them.</li>
+      <li>Board band under the headline, or the proof on bare paper as the shipped hero does?</li>
+      <li>Margin glyphs (tick, caret, delete sign): do they read, or add noise?</li>
+      <li>Source lens on a phone: does tapping a claim feel like looking through to the source?</li>
+      <li>Is the red strike enough of a moment, or should the cut land harder?</li>
+    </ol>
+
+    <h3>Palette</h3>
+    <div class="swatches">
+      <div class="sw"><i style="background:#ffffff"></i><div><b>Paper #ffffff</b><span>Page ground</span></div></div>
+      <div class="sw"><i style="background:#f3f6f9"></i><div><b>Board #f3f6f9</b><span>Where figures sit</span></div></div>
+      <div class="sw"><i style="background:#112824"></i><div><b>Pine ink #112824</b><span>Type, primary button. 15.5:1</span></div></div>
+      <div class="sw"><i style="background:#2d4842"></i><div><b>Ink 2 #2d4842</b><span>Secondary prose. 9.9:1</span></div></div>
+      <div class="sw"><i style="background:#54716b"></i><div><b>Graphite #54716b</b><span>Inferred, captions. 5.3:1</span></div></div>
+      <div class="sw"><i style="background:#2152cc"></i><div><b>Pencil #2152cc</b><span>Checked against a source. 6.7:1</span></div></div>
+      <div class="sw"><i style="background:#e8effb"></i><div><b>Pencil wash #e8effb</b><span>Verified rows</span></div></div>
+      <div class="sw"><i style="background:#b8291a"></i><div><b>Cut #b8291a</b><span>Could not verify. 6.2:1</span></div></div>
+      <div class="sw"><i style="background:#ffe357"></i><div><b>Highlight #ffe357</b><span>Fill only. 12.1:1 under ink</span></div></div>
+      <div class="sw"><i style="background:#1a5048"></i><div><b>Seaglass #1a5048</b><span>The logo tile, nothing else</span></div></div>
+    </div>
+
+    <h3>Marks: three hand-drawn variants of "checked"</h3>
+    <div class="spec-row">
+      <p class="spec-text">
+        <span class="claim" data-kind="check" style="background-image:var(--brush-check-1)">inside CSRD scope</span>,
+        <span class="claim" data-kind="check" style="background-image:var(--brush-check-2)">advertised for an analyst</span>,
+        <span class="claim" data-kind="check" style="background-image:var(--brush-check-3)">Bolagsverket register</span>
+      </p>
+    </div>
+
+    <h3>Margin glyphs</h3>
+    <div class="glyph-set">
+      <figure><svg class="glyph" viewBox="0 0 20 20" style="color:var(--pencil)" aria-hidden="true"><path pathLength="1" d="M3.5 10.8 L8 15.2 L16.5 5"/></svg>Checked: tick</figure>
+      <figure><svg class="glyph" viewBox="0 0 20 20" style="color:var(--graphite)" aria-hidden="true"><path pathLength="1" d="M3.5 15.5 L10 5 L16.5 15.5"/></svg>Inferred: caret</figure>
+      <figure><svg class="glyph" viewBox="0 0 20 20" style="color:var(--cut)" aria-hidden="true"><path pathLength="1" d="M4 6.5 C7 2.5 14 3 13.6 7.2 C13.2 11.4 6.2 10.6 7.6 7 C8.6 4.4 13.4 5.4 16.4 15"/></svg>Cut: delete sign</figure>
+      <figure><svg class="glyph" viewBox="0 0 20 20" style="color:var(--graphite)" aria-hidden="true"><path pathLength="1" d="M7 7.4 C7 3.6 13 3.6 13 7.4 C13 10.2 10 10.2 10 13.2 M10 16.6 L10 16.7"/></svg>Unknown: query</figure>
+    </div>
+
+    <h3>Crop marks on the board</h3>
+    <div class="mini-board" style="display:inline-block">
+      <div class="mini-sheet">
+        <span class="crop crop--tl"></span><span class="crop crop--tr"></span><span class="crop crop--bl"></span><span class="crop crop--br"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="bar" data-chrome role="toolbar" aria-label="Comp controls">
+  <button type="button" id="phone-open">Phone preview</button>
+  <button type="button" id="corners" aria-pressed="false">Corners: 2px</button>
+  <a href="#review">Review notes</a>
+</div>
+
+<div class="phone" id="phone" hidden>
+  <iframe title="Phone preview, 390 pixels wide" src="hero-v1.html"></iframe>
+  <button class="btn" type="button" id="phone-close">Close preview</button>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  if (window.self !== window.top) document.documentElement.setAttribute("data-embed","");
+
+  var sheet = document.querySelector(".sheet");
+  var lead = sheet.querySelector(".lead");
+  var notesEl = sheet.querySelector(".notes");
+  var notes = Array.prototype.slice.call(notesEl.querySelectorAll(".note"));
+  var claims = Array.prototype.slice.call(lead.querySelectorAll(".claim"));
+  var lens = document.getElementById("lens");
+  var stamp = sheet.querySelector(".stamp");
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var mode = "";
+  var openIndex = -1;
+
+  function setMode(){
+    var w = sheet.getBoundingClientRect().width;
+    var next = w >= 900 ? "galley" : "narrow";
+    if (next !== mode){
+      mode = next;
+      sheet.setAttribute("data-mode", mode);
+      closeLens();
+      claims.forEach(function(c, i){
+        c.setAttribute("tabindex", "0");
+        if (mode === "narrow"){
+          c.setAttribute("role", "button");
+          c.setAttribute("aria-expanded", "false");
+          c.setAttribute("aria-controls", "lens");
+          c.removeAttribute("aria-describedby");
+        } else {
+          c.removeAttribute("role");
+          c.removeAttribute("aria-expanded");
+          c.removeAttribute("aria-controls");
+          c.setAttribute("aria-describedby", notes[i].id);
+        }
+      });
+    }
+    layout();
+  }
+
+  /* Galley: each note sits beside the line its claim starts on; a note that would overlap the one above moves down. */
+  function layout(){
+    if (mode !== "galley"){
+      notes.forEach(function(n){ n.style.top = ""; });
+      notesEl.style.minHeight = "";
+      return;
+    }
+    var base = notesEl.getBoundingClientRect().top;
+    var cursor = 0;
+    notes.forEach(function(n, i){
+      var rect = claims[i].getClientRects()[0];
+      var top = Math.max(rect.top - base - 8, cursor);
+      n.style.top = top + "px";
+      cursor = top + n.offsetHeight + 8;
+    });
+    notesEl.style.minHeight = Math.max(lead.offsetHeight, cursor - 8) + "px";
+  }
+
+  function light(i, on){
+    claims[i].classList.toggle("is-lit", on);
+    notes[i].classList.toggle("is-lit", on);
+  }
+  claims.forEach(function(c, i){
+    c.addEventListener("mouseenter", function(){ if (mode === "galley") light(i, true); });
+    c.addEventListener("mouseleave", function(){ light(i, false); });
+    c.addEventListener("focus", function(){ if (mode === "galley") light(i, true); });
+    c.addEventListener("blur", function(){ light(i, false); });
+    c.addEventListener("click", function(){ if (mode === "narrow") toggleLens(i); });
+    c.addEventListener("keydown", function(e){
+      if (mode === "narrow" && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); toggleLens(i); }
+    });
+  });
+  notes.forEach(function(n, i){
+    n.addEventListener("mouseenter", function(){ if (mode === "galley") light(i, true); });
+    n.addEventListener("mouseleave", function(){ light(i, false); });
+  });
+
+  /* The source lens: the note's source, set larger, beside the claim it belongs to. */
+  function fillLens(i){
+    var n = notes[i];
+    lens.setAttribute("data-kind", n.getAttribute("data-kind"));
+    var verdict = n.querySelector(".note-verdict").textContent;
+    var src = n.getAttribute("data-src") || (n.querySelector(".note-src") ? n.querySelector(".note-src").textContent : "");
+    var when = n.querySelector(".note-when");
+    var quote = n.getAttribute("data-quote");
+    lens.querySelector(".lens-verdict").textContent = verdict;
+    lens.querySelector(".lens-src").textContent = quote ? (n.querySelector(".note-src") ? n.querySelector(".note-src").textContent : "") : src;
+    var q = lens.querySelector(".lens-quote");
+    q.innerHTML = quote ? "“" + quote + "”" : "";
+    q.style.display = quote ? "" : "none";
+    lens.querySelector(".lens-meta").textContent = quote ? (when ? when.textContent + ". " : "") + "Illustrative excerpt." : (when ? when.textContent : "");
+  }
+  function placeLens(i){
+    var rects = claims[i].getClientRects();
+    var last = rects[rects.length - 1];
+    var sr = sheet.getBoundingClientRect();
+    var lw = lens.offsetWidth;
+    var left = Math.min(Math.max(last.left - sr.left - 10, 8), sr.width - lw - 8);
+    lens.style.left = left + "px";
+    lens.style.top = (last.bottom - sr.top + 12) + "px";
+  }
+  function toggleLens(i){
+    if (openIndex === i){ closeLens(); return; }
+    closeLens();
+    openIndex = i;
+    fillLens(i);
+    lens.hidden = false;
+    placeLens(i);
+    claims[i].setAttribute("aria-expanded", "true");
+  }
+  function closeLens(){
+    if (openIndex > -1) claims[openIndex].setAttribute("aria-expanded", "false");
+    openIndex = -1;
+    lens.hidden = true;
+  }
+  document.addEventListener("keydown", function(e){ if (e.key === "Escape"){ closeLens(); closePhone(); } });
+  document.addEventListener("click", function(e){
+    if (openIndex > -1 && !lens.contains(e.target) && !e.target.closest(".claim")) closeLens();
+  });
+
+  /* The check pass. Marks draw once, in order; then everything is left static so hover can work. */
+  function play(){
+    if (reduce){ sheet.setAttribute("data-state", "done"); return; }
+    sheet.setAttribute("data-state", "wait");
+    closeLens();
+    void sheet.offsetWidth;
+    requestAnimationFrame(function(){ sheet.setAttribute("data-state", "play"); });
+  }
+  stamp.addEventListener("animationend", function(){ sheet.setAttribute("data-state", "done"); });
+  sheet.querySelector(".replay").addEventListener("click", play);
+
+  /* Comp chrome */
+  var phone = document.getElementById("phone");
+  function closePhone(){ phone.hidden = true; }
+  document.getElementById("phone-open").addEventListener("click", function(){ phone.hidden = false; });
+  document.getElementById("phone-close").addEventListener("click", closePhone);
+  var cornersBtn = document.getElementById("corners");
+  cornersBtn.addEventListener("click", function(){
+    var round = cornersBtn.getAttribute("aria-pressed") !== "true";
+    cornersBtn.setAttribute("aria-pressed", String(round));
+    cornersBtn.textContent = "Corners: " + (round ? "10px" : "2px");
+    document.documentElement.style.setProperty("--r", round ? "10px" : "2px");
+  });
+
+  var ro = typeof ResizeObserver === "function" ? new ResizeObserver(setMode) : null;
+  if (ro) ro.observe(sheet); else window.addEventListener("resize", setMode);
+  setMode();
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){
+    setMode();
+    layout();
+    if (openIndex > -1) placeLens(openIndex);
+    play();
+  });
+})();
+</script>
+</body>
+</html>

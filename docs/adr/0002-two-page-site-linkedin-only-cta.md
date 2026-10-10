@@ -117,6 +117,8 @@ a careful human read.
 - [`../superpowers/specs/2026-09-07-waitlist-capture-design.md`](../superpowers/specs/2026-09-07-waitlist-capture-design.md) — the withdrawn waitlist design (history)
 - `identity/01-identity.md`, `identity/02-product.md` — what the two pages are allowed to claim
 
+> **Superseded for decisions 1 and 3 by [ADR-0020](0020-public-route-table-and-call-to-action-pair.md) (2026-10-05).** The amendment below said `/scout` was in the nav and footer; the code did not do that until ADR-0020.
+
 ## Amendment 2026-09-30 — a third public route, `/scout`
 
 The founder asked for the public scout (a no-login beta, ADR-0013's design) to be reachable from

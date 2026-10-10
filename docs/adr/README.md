@@ -16,7 +16,7 @@ are written when the decision is taken.
 | # | Title | Status | Date |
 |---|---|---|---|
 | [0001](0001-no-new-npm-dependencies.md) | No new npm dependencies; the runtime tree is frozen at `next`, `react`, `react-dom` | Accepted | 2026-09-10 (decided 2026-09-09) |
-| [0002](0002-two-page-site-linkedin-only-cta.md) | Two pages, one CTA — LinkedIn — and no forms | Accepted, amended 2026-09-30 (adds `/scout`) | 2026-09-10 (decided 2026-09-09) |
+| [0002](0002-two-page-site-linkedin-only-cta.md) | Two pages, one CTA — LinkedIn — and no forms | Accepted, amended 2026-09-30 (adds `/scout`); decisions 1 and 3 superseded by 0020 | 2026-09-10 (decided 2026-09-09) |
 | [0003](0003-no-test-suite-the-build-is-the-gate.md) | No test suite: the green production build is the gate, and it has been wrong three times | Accepted | 2026-09-10 (decided pre-dating this ADR) |
 | [0004](0004-supply-chain-guard-in-the-repo.md) | The supply-chain guard lives in this repo, runs in three places, and hashes itself | Accepted | 2026-09-10 (decided 2026-09-09) |
 | [0005](0005-claude-harness-gitignored.md) | `.claude/` is gitignored in full; the agent harness is machine-local | **Superseded by 0007** | 2026-09-10 (decided pre-dating this ADR) |
@@ -31,8 +31,9 @@ are written when the decision is taken.
 | [0018](0018-jev-system-one-wire-contract-and-how-an-answer-is-read.md) | Jev (TypeSafe System One) is asked by its published contract, and a probability is read as yes, no or unsure — Jev confirms, it does not refute | Accepted — corrects the 2026-10-03 integration; thresholds not yet calibrated | 2026-10-04 |
 | [0019](0019-discovery-learns-from-what-it-finds.md) | Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit | Accepted — built on fixtures, never run live | 2026-10-04 |
 | [0014](0014-pixelrag-optional-wikipedia-leads.md) | PixelRAG adds Wikipedia article leads to the free search tier — operator opt-in, local demo only, never a person or news query | Accepted — extends 0010 | 2026-10-04 |
+| [0020](0020-public-route-table-and-call-to-action-pair.md) | The public route table, and the scout as the primary call to action | Accepted for implementation — supersedes 0002 decisions 1 and 3 | 2026-10-05 |
 
-**Next free number: 0020** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
+**Next free number: 0021** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
 
 ## When an ADR is warranted
 

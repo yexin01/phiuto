@@ -1,3 +1,5 @@
+> **SUPERSEDED 2026-10-06** by `docs/PRODUCT-DESIGN-REBUILD-PLAN.md`. The seaglass/liquid-glass/WebGL scope here was not built and its components were removed.
+
 # Phiuto Frontend Engineering Specification: Visual Craft, Micro-Interactions & WebGL Innovations
 
 **Document Reference:** `docs/FRONTEND-DESIGN-INNOVATIONS-AND-ITERATION-PLAN.md`  
@@ -442,7 +444,7 @@ frontend/src/
 
 ## 5. Comprehensive Verification, Stress-Testing & Edge-Case Suite
 
-To ensure these features maintain zero regressions and production-grade stability, we author a standalone verification script: `tools/checks/check-frontend-innovations.mjs`.
+To ensure these features maintain zero regressions and production-grade stability, we author a standalone verification script: the removed innovations check script.
 
 ### 5.1 Stress-Testing Test Cases
 

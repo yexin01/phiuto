@@ -2,12 +2,12 @@
 name: Phiuto
 description: A fact-checked galley proof for a goal-driven lead-generation product
 colors:
-  ink: "#1b1b1b"
-  ink-2: "#454542"
+  ink: "#112824"
+  ink-2: "#2d4842"
   paper: "#ffffff"
   board: "#f3f6f9"
   board-soft: "#f9fafb"
-  graphite: "#66665f"
+  graphite: "#54716b"
   pencil: "#2152cc"
   pencil-deep: "#173c9c"
   pencil-wash: "#e8effb"
@@ -17,7 +17,7 @@ colors:
   cut-wash: "#fbeae7"
   highlight: "#ffe357"
   nonphoto: "#9fcdef"
-  brand: "#ec3013"
+  brand: "#1a5048"
 typography:
   display:
     fontFamily: "Literata, Georgia, 'Times New Roman', serif"
@@ -139,7 +139,7 @@ White paper, board-blue behind product figures, and one meaningful colour: the c
 ### Primary
 - **Pencil** (`#2152cc`, `--color-pencil` / `PENCIL`): the one saturated colour in the system. Means, and only ever means, "checked against a public source" — underlines, ticks, verified states, a note's number. 6.68:1 on paper. Never used for a plain call-to-action or as unearned decoration.
 - **Pencil Deep** (`#173c9c`, `PENCIL_DEEP`): pencil pressed hard — verified text set directly on a wash. 9.71:1 on paper.
-- **Pencil On Ink** (`#9fbef5`, `PENCIL_ON_INK`): the only variant of pencil allowed on the ink field (the contact band, error stamps on dark). 9.15:1 on ink. Ordinary pencil on ink is ~2.5:1 and must not be used there.
+- **Pencil On Ink** (`#9fbef5`, `PENCIL_ON_INK`): the only variant of pencil allowed on the ink field (the contact band, error stamps on dark). 8.25:1 on ink. Ordinary pencil on ink is ~2.5:1 and must not be used there.
 - **Pencil Wash** / **Pencil Wash Strong** (`#e8effb` / `#d3e1f8`): the pale fill behind a verified row or a focused input.
 
 ### Secondary
@@ -147,18 +147,18 @@ White paper, board-blue behind product figures, and one meaningful colour: the c
 - **Highlight** (`#ffe357`, `HIGHLIGHT`): the single reason to call right now. A fill only, laid behind ink text — never itself the text colour. At most one highlighted fact per lead; more than one and it stops meaning anything.
 
 ### Neutral
-- **Ink** (`#1b1b1b`, `INK`): set type and the primary button. 17.2:1 on paper.
-- **Ink 2** (`#454542`, `INK_2`): secondary prose. 9.6:1 on paper.
-- **Graphite** (`#66665f`, `GRAPHITE`): inferred claims, captions, metadata, table headers. 5.78:1 on paper — the muted colour that still clears body-text AA, which is why nothing muted ever drops to a bare `ink()` alpha for text.
+- **Ink** (`#112824`, `INK`, pine): set type and the primary button. 15.5:1 on paper.
+- **Ink 2** (`#2d4842`, `INK_2`): secondary prose. 9.9:1 on paper.
+- **Graphite** (`#54716b`, `GRAPHITE`): inferred claims, captions, metadata, table headers. 5.31:1 on paper — the muted colour that still clears body-text AA, which is why nothing muted ever drops to a bare `ink()` alpha for text.
 - **Paper** (`#ffffff`, `BG`): the page ground.
 - **Board** (`#f3f6f9`, `SURFACE`, class `.board`): the pale non-photo-blue grid a paste-up artist worked on. Every interactive product figure (the plan, the lead inspector, the source graph, the run panel) sits on it, never directly on bare paper.
 - **Non-photo Blue** (`#9fcdef`, `NONPHOTO`): the board's grid lines. Decoration only: it carries no meaning, and at 1.7:1 on paper it fails non-text contrast, so nothing a reader has to see (a node, a legend glyph, a line) is ever drawn in it. A mark that must be seen but is not a verdict, such as an unvisited source or a path taken, is ink at half strength (`ink(0.5)`, 3.3:1).
 
 ### Brand
-- **Brand Red** (`#ec3013`, `--color-brand` / `BRAND`): the tile behind the logo, and only that: the favicon, the intro, the OG card. It is a logo colour, not a verdict. Red as a verdict is Cut (`#b8291a`); the two are never mixed and nothing but the mark is drawn in brand red.
+- **Brand Seaglass** (`#1a5048`, `--color-brand` / `BRAND`): the tile behind the logo, and only that: the favicon, the intro, the OG card. It is a logo colour, not a verdict. Red as a verdict is Cut (`#b8291a`); the two are never mixed and nothing but the mark is drawn in seaglass.
 
 ### Named Rules
-**The Logo Rule.** The logo is the pixel "gather" glyph on its red tile (`components/PhiutoMark.tsx`), unchanged: scattered sources converging into one stream. It is never redrawn, recoloured, restyled or replaced by another mark, and the wordmark next to it is the only thing set in the site's type.
+**The Logo Rule.** The logo is the pixel "gather" glyph on its deep-seaglass tile (`#1a5048`, `--color-brand` / `BRAND`, the only place seaglass appears; `components/PhiutoMark.tsx`), unchanged. The logo is flat: no gradient, glass or liquid effect, ever: scattered sources converging into one stream. It is never redrawn, recoloured, restyled or replaced by another mark, and the wordmark next to it is the only thing set in the site's type.
 
 **The One Meaning Rule.** Pencil blue means "checked against a public source" everywhere it appears, on every surface — the marketing site, the product page, the internal demo, the client-facing engine app. It is never a generic brand colour, never a plain button fill, never spent on decoration. If something is blue, it has been checked.
 
@@ -262,3 +262,8 @@ The system's one true signature: `Mark` / `Claim` / `SideNote` / `Endnotes` / `S
 - **Don't** let the live scout's motion leak: no looping idle animation while waiting for an event (a single quiet "waiting for the engine" line instead), no motion on the results once the run is done, and no borrowed "futuristic" styling — dark panels, glow, neon, gradients or glassmorphism — to stand in for liveness. The liveness is the evidence drawing itself.
 - **Don't** append a "→" or other glyph to a link or button, join a caption with middle dots ("A · B · C"), or write a "WORD — fragment" label.
 - **Don't** use `ink(alpha)` below about 0.62 as a text colour — it fails AA. Muted text is `INK_2` or `GRAPHITE`, never a low ink alpha.
+
+
+## Proofing-room furniture (2026-10-06)
+
+The hero proof (`components/LeadProof.tsx`) adds: crop marks at the proof's corners (`.crop`, hidden in narrow containers), the board's SVG grid, proofreader's glyphs (tick = checked, caret = inferred, delete sign = cut), galley margin notes aligned to the claim line, and a CSS-only source lens at narrow widths. One authored check pass plays once; reduced motion renders it drawn. No WebGL on the site until an optional completion seal is approved, and then at most one canvas. Contrast and ink values above are the shipped ones; see `docs/PRODUCT-DESIGN-REBUILD-PLAN.md`.

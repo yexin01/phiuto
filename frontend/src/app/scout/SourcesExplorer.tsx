@@ -41,7 +41,7 @@ export function SourcesExplorer({ sources, live, paused }: { sources: Sources; l
   return paused === undefined ? <Explorer sources={sources} live={live} /> : <Explorer sources={sources} live={live} paused={paused} />;
 }
 
-const SHEET: CSSProperties = { padding: "clamp(16px, 3vw, 32px)", minWidth: 0 };
+const SHEET: CSSProperties = { minWidth: 0 };
 /** A sheet's heading: a real h2, set at the h3 role — a figure's title, not a section's (as ScoutRun's). */
 const H2: CSSProperties = { fontSize: "var(--text-h3)", fontWeight: 520, lineHeight: 1.18, margin: "0 0 var(--space-3)" };
 const NOTE: CSSProperties = { fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", lineHeight: 1.45, color: "var(--color-graphite)", margin: 0 };
@@ -250,14 +250,14 @@ function Explorer({ sources, live, paused }: { sources: Sources; live: boolean; 
   const settledLoad = !sources.loading;
 
   return (
-    <section className="sheet" aria-labelledby={headingId} style={SHEET}>
+    <section className="op-sheet" aria-labelledby={headingId} style={SHEET}>
       <h2 id={headingId} style={H2}>
-        Every source the scout touched
+        The sources the scout used
       </h2>
       <div style={{ display: "grid", gap: "var(--space-4)", minWidth: 0 }}>
         {/* one grid item: the status region stays mounted without adding a gap while it is empty */}
         <div style={{ minWidth: 0 }}>
-          <p style={{ ...NOTE, maxWidth: "70ch" }}>Every search, result and page, in the order it happened. Open a row to see its details.</p>
+          <p style={{ ...NOTE, maxWidth: "70ch" }}>The searches, results and pages the scout recorded, in the order they happened. Open a row to see its details.</p>
           <Status sources={sources} live={live} empty={settledLoad && sources.items.length === 0} onRetry={onRetry} />
         </div>
 

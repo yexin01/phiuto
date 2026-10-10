@@ -293,7 +293,6 @@ export function LeadsPanel({
                   background: "var(--color-surface-soft)",
                   border: HAIR,
                   borderRadius: 2,
-                  outline: "none",
                 }}
               />
               {query && (
@@ -345,7 +344,7 @@ export function LeadsPanel({
                 style={{
                   fontSize: 11.5,
                   padding: "2px 8px",
-                  color: watchlistFilterOnly ? "var(--color-ink)" : undefined,
+                  color: watchlistFilterOnly ? "var(--color-text)" : undefined,
                   fontWeight: watchlistFilterOnly ? 650 : 400,
                 }}
               >
@@ -560,7 +559,7 @@ export function LeadsPanel({
               setSyncStatus("Syncing...");
               try {
                 const attempt = await webhookDispatcher.dispatchLead(selected, config);
-                setSyncStatus(attempt.success ? "Sent to webhook" : "Not sent");
+                setSyncStatus(attempt.success ? "Simulated: sent to webhook" : "Not sent");
                 setTimeout(() => setSyncStatus(null), 3500);
               } catch {
                 setSyncStatus("Sync failed");
@@ -665,9 +664,6 @@ function LeadProof({
               style={{ color: "inherit", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
             >
               {lead.company}
-              <span aria-hidden="true" style={{ fontSize: "0.65em", opacity: 0.6 }}>
-                ↗
-              </span>
             </a>
           </h3>
           <p
@@ -705,7 +701,7 @@ function LeadProof({
                 gap: 3,
               }}
             >
-              {lead.resources.registryName} ({lead.resources.registryOrgNr}) ↗
+              {lead.resources.registryName} ({lead.resources.registryOrgNr})
             </a>
           </p>
         </div>
@@ -744,7 +740,7 @@ function LeadProof({
                 fontSize: 12,
                 fontWeight: 650,
                 background: isWatching ? "var(--color-pencil-wash)" : "transparent",
-                color: isWatching ? "var(--color-ink)" : "var(--color-graphite)",
+                color: isWatching ? "var(--color-text)" : "var(--color-graphite)",
                 border: "1px solid var(--color-divider)",
                 padding: "4px 10px",
               }}
@@ -762,7 +758,7 @@ function LeadProof({
               }}
               title="Traverse 2nd-degree alumni, past colleague & investor syndicate warm paths"
             >
-              2nd-Degree Warm Paths ({lead.warmPath?.length ?? 0}) ↗
+              2nd-Degree Warm Paths ({lead.warmPath?.length ?? 0})
             </button>
             <button
               type="button"
@@ -806,7 +802,7 @@ function LeadProof({
       </Block>
 
       {/* Point of contact & direct resources */}
-      <Block pad={pad} title="Point of contact" aside="Decision maker & direct channels">
+      <Block pad={pad} title="Point of contact" aside="Concept: the public scout names the role, not the person">
         <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
           <EvidenceRow e={contact} n={n(contact)} delay={signals.length * 170} first />
         </ol>
@@ -827,7 +823,7 @@ function LeadProof({
                 className="btn btn-quiet"
                 style={{ fontSize: 13, padding: "5px 12px", height: "auto", textDecoration: "none" }}
               >
-                LinkedIn ↗
+                LinkedIn
               </a>
               {lead.contactResources.githubUrl && (
                 <a
@@ -837,7 +833,7 @@ function LeadProof({
                   className="btn btn-quiet"
                   style={{ fontSize: 13, padding: "5px 12px", height: "auto", textDecoration: "none" }}
                 >
-                  GitHub ↗
+                  GitHub
                 </a>
               )}
               {lead.contactResources.phone && (
@@ -884,7 +880,7 @@ function LeadProof({
               rel="noopener noreferrer"
               style={{ color: "var(--color-pencil-deep)", textDecoration: "underline" }}
             >
-              Careers page ↗
+              Careers page
             </a>
           </div>
         )}
@@ -897,7 +893,7 @@ function LeadProof({
 
       {/* Detected Stack & Architecture */}
       <Block pad={pad} title="Detected stack & architecture" aside="Public repos, job specs & subdomains">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 10 }}>
           {lead.techStack.map((tech) => (
             <div
               key={tech.name}
@@ -946,7 +942,7 @@ function LeadProof({
                       gap: 3,
                     }}
                   >
-                    Verify source finding ↗
+                    Verify source finding
                   </a>
                 </div>
               )}
@@ -1023,7 +1019,7 @@ function LeadProof({
                     rel="noopener noreferrer"
                     style={{ color: "var(--color-graphite)", textDecoration: "underline" }}
                   >
-                    {factor.source} ↗
+                    {factor.source}
                   </a>
                 ) : (
                   factor.source
@@ -1068,7 +1064,6 @@ function LeadProof({
                     fontWeight: 650,
                     padding: "1px 7px",
                     borderRadius: 2,
-                    textTransform: "uppercase",
                     letterSpacing: "0.04em",
                     ...(riskItem.severity === "high"
                       ? { background: "rgba(200, 59, 45, 0.1)", color: "var(--color-cut)" }
@@ -1101,7 +1096,7 @@ function LeadProof({
 
       {/* Verified Resources & Audit Trail */}
       <Block pad={pad} title="Verified resources & audit trail" aside="Primary public sources checked">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))", gap: 10 }}>
           <a
             href={lead.resources.websiteUrl}
             target="_blank"
@@ -1119,7 +1114,7 @@ function LeadProof({
           >
             <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>Company Website</div>
             <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-              {lead.domain} ↗
+              {lead.domain}
             </div>
           </a>
           <a
@@ -1139,7 +1134,7 @@ function LeadProof({
           >
             <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>Careers & Job Board</div>
             <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-              {lead.domain}/careers ↗
+              {lead.domain}/careers
             </div>
           </a>
           <a
@@ -1159,7 +1154,7 @@ function LeadProof({
           >
             <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>Official Corporate Registry</div>
             <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-              {lead.resources.registryOrgNr} ({lead.resources.registryName.split(" ")[0]}) ↗
+              {lead.resources.registryOrgNr} ({lead.resources.registryName.split(" ")[0]})
             </div>
           </a>
           {lead.resources.statusPageUrl && (
@@ -1180,7 +1175,7 @@ function LeadProof({
             >
               <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>Public Status Feed</div>
               <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-                status.{lead.domain} ↗
+                status.{lead.domain}
               </div>
             </a>
           )}
@@ -1202,7 +1197,7 @@ function LeadProof({
             >
               <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>Engineering Repos</div>
               <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-                GitHub telemetry ↗
+                GitHub telemetry
               </div>
             </a>
           )}
@@ -1224,7 +1219,7 @@ function LeadProof({
             >
               <div style={{ fontSize: 12, fontWeight: 650, color: "var(--color-graphite)" }}>LinkedIn Organization</div>
               <div style={{ fontSize: 13.5, fontWeight: 550, marginTop: 2, color: "var(--color-text)" }}>
-                Company page ↗
+                Company page
               </div>
             </a>
           )}
@@ -1390,7 +1385,7 @@ function EvidenceRow({
                     gap: 3,
                   }}
                 >
-                  {e.src} <span aria-hidden="true" style={{ fontSize: "0.85em", opacity: 0.85 }}>↗</span>
+                  {e.src} <span aria-hidden="true" style={{ fontSize: "0.85em", opacity: 0.85 }}></span>
                 </a>
               </span>
             ) : (

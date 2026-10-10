@@ -4,7 +4,7 @@ import { pageMetadata, routes } from "@/lib/site";
 
 export const metadata: Metadata = {
   ...pageMetadata({
-    title: "Scout demo run",
+    title: "Sample run",
     description: "Watch a prepared Scout run move from discovery to a checked shortlist.",
     path: `${routes.demoScout}/run`,
   }),
@@ -12,5 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function ScoutDemoRunPage() {
-  return <MockScoutRun />;
+  return (
+    <MockScoutRun />
+  );
 }

@@ -2,35 +2,32 @@
 
 import { useState, type Ref } from "react";
 import type { GoalSpec, Lead } from "../types";
-import { DATA_FONT, buttonClass, toneColor, type Tone } from "../ui";
+import { DATA_FONT, buttonClass, safeHttpUrl, toneColor, type Tone } from "../ui";
 import { DispositionTagger } from "../workflow/DispositionTagger";
 import { DossierQueueNav } from "../workflow/DossierQueueNav";
+import { openerObservation } from "../workflow/personaOpeners";
 import type { LeadDisposition } from "../workflow/workflowTypes";
 
+/**
+ * A button-styled link to an address the engine supplied. It goes through the same gate as `ui.tsx`'s `ExternalLink`
+ * (`safeHttpUrl`: http(s) only, credentials dropped) and carries the same `rel`, so a scraped page's address is never
+ * linked as it was written and never leaves with an endorsement.
+ */
 export function ExternalLink({ href, label }: { href: string; label?: string }) {
-  try {
-    const u = new URL(href);
-    // only http(s) is a link: a javascript:/data: address from a scraped page must never reach an href
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={buttonClass("quiet")}>
-        {label ?? u.hostname}
-      </a>
-    );
-  } catch {
-    return null;
-  }
+  const url = safeHttpUrl(href);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer nofollow ugc" className={buttonClass("quiet")}>
+      {label ?? new URL(url).hostname}
+    </a>
+  );
 }
 
-/** Generates a tailored cold outreach opener from the verified intelligence. */
+/** A short opening message from what the scout found. The seller edits it; nothing is sent from here. */
 function generateOpener(lead: Lead, goal: GoalSpec | null): string {
   const company = lead.company?.name || "Company";
   const role = goal?.persona?.[0]?.titles?.[0] || goal?.persona?.[0]?.function || "the team";
-  const angle = lead.approach?.angle;
-  const facts = lead.approach?.facts_to_mention?.[0];
-  const hook = facts || angle || `your recent growth at ${company}`;
-
-  return `Hi — reaching out to ${role} at ${company}.\n\nNoticed that ${hook}.\n\nGiven this, thought it would be relevant to connect on how we support teams tackling this. Open to a brief 10-minute exchange this week?`;
+  return `Hi, I'm writing to ${role} at ${company}.\n\n${openerObservation(lead)}\n\n[One line on what you sell and why it matters here.]\n\nWould a short call this week make sense?`;
 }
 
 export function DossierHeader({
@@ -122,23 +119,14 @@ export function DossierHeader({
           ) : null}
         </div>
 
-        {/* 1-Click Action Button: Copy Tailored Opener */}
+        {/* Copies the opening message */}
         <button
           type="button"
-          className={buttonClass("outline")}
+          className={`${buttonClass("outline")} op-tool`}
           onClick={onCopyOpener}
-          title="Copies a tailored, non-spammy outreach message drafted from verified public signals"
-          style={{
-            fontSize: "var(--text-ui)",
-            padding: "6px 14px",
-            minHeight: 36,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            cursor: "pointer",
-          }}
+          title="Copies a short opening message drafted from this company's public signals. Edit it before you use it."
         >
-          {copied ? "✓ Opener copied!" : "📋 Copy tailored opener"}
+          {copied ? "Message copied" : "Copy opening message"}
         </button>
       </div>
 

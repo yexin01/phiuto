@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { useState } from "react";
 
 import { BG, GRAPHITE, INK, INK_2, PENCIL, PENCIL_WASH, PENCIL_WASH_STRONG, ink } from "@/lib/tokens";
 
@@ -18,16 +19,9 @@ import { generateLeadsCsv, formatMarkdownDossier } from "../exportUtils";
 export { generateLeadsCsv, formatMarkdownDossier };
 
 export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModalProps) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   const [copied, setCopied] = useState(false);
   const targetLead = selectedLead ?? leads[0];
-
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
 
   function handleDownloadCsv() {
     const csvData = generateLeadsCsv(leads);
@@ -69,6 +63,7 @@ export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModa
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-dialog-title"
@@ -102,7 +97,7 @@ export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModa
         {/* Modal Header */}
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
           <div>
-            <span style={{ ...CAPS, color: PENCIL, textTransform: "uppercase", letterSpacing: "0.06em", display: "block" }}>
+            <span style={{ ...CAPS, color: PENCIL, letterSpacing: "0.06em", display: "block" }}>
               Export Intelligence & Enablement Package
             </span>
             <h3 id="export-dialog-title" style={{ margin: "4px 0 0", fontSize: 20, fontWeight: 650, color: INK }}>
@@ -136,10 +131,11 @@ export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModa
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: 16,
           }}
         >
-          <div>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h4 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, color: INK }}>RFC 4180 CSV Export</h4>
             <p style={{ margin: "3px 0 0", fontSize: 12.5, color: GRAPHITE, lineHeight: 1.4 }}>
               Includes verified corporate registry numbers, contact channels, tech stacks, and economic ROI calculations.
@@ -169,7 +165,7 @@ export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModa
               gap: 16,
             }}
           >
-            <div>
+            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
               <h4 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, color: INK }}>
                 Copy Rep Briefing for {targetLead.company}
               </h4>
@@ -208,10 +204,11 @@ export function LeadExportModal({ leads, selectedLead, onClose }: LeadExportModa
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: 16,
           }}
         >
-          <div>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h4 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, color: INK }}>Raw JSON Pipeline Feed</h4>
             <p style={{ margin: "3px 0 0", fontSize: 12.5, color: GRAPHITE, lineHeight: 1.4 }}>
               Complete typed object hierarchy for automated RevOps ingestion or programmatic webhook integration.

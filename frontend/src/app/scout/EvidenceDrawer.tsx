@@ -539,7 +539,8 @@ export function EvidenceDrawer({
   // under, which takes a post whose own engine is `reddit_api` or blank (any other id reads "search")
   const redditApi = entry !== null && namedBy(entry).engine === "reddit_api";
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onKeyDown={onKeyDown} onClick={onClick} style={narrow ? BOTTOM_SHEET : SIDE_SHEET}>
+    // the title exists only while a row is shown, so the reference is set only then (closed, the id would dangle)
+    <dialog ref={ref} aria-labelledby={entry && item ? titleId : undefined} onKeyDown={onKeyDown} onClick={onClick} style={narrow ? BOTTOM_SHEET : SIDE_SHEET}>
       {entry && item ? (
         <div style={{ padding: "clamp(16px, 3vw, 28px)", display: "grid", gap: "var(--space-6)", minWidth: 0 }}>
           <header style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: "var(--space-2) var(--space-4)" }}>

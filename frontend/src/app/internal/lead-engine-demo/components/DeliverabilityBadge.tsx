@@ -99,7 +99,7 @@ export function DeliverabilityBadge({ deliverability, compact = false }: Deliver
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))",
           gap: 6,
           fontSize: 11.5,
           color: GRAPHITE,

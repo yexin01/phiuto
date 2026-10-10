@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import { LeadEngineDemo } from "@/app/internal/lead-engine-demo/LeadEngineDemo";
+import { pageMetadata, routes } from "@/lib/site";
 import { DemoNav } from "../DemoNav";
 
 export const metadata: Metadata = {
-  title: "Lead Engine demo",
-  description: "A prepared Phiuto Lead Engine workspace with fictional pipeline, account, and territory data.",
+  ...pageMetadata({
+    title: "Workspace preview",
+    description: "A preview of the Phiuto workspace around the scout, on fictional pipeline, account and territory data.",
+    path: routes.leadEngineDemo,
+  }),
   robots: { index: false, follow: false },
 };
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, type KeyboardEvent } from "react";
-import { DATA_FONT } from "../ui";
 
 export type DossierTabId = "action" | "proof" | "tech" | "caveats";
 
@@ -30,10 +29,10 @@ export function DossierTabs({
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const tabs: readonly TabItem[] = [
-    { id: "action", label: "1. Action & Angle" },
-    { id: "proof", label: "2. Verified Proof", badge: passedCount, badgeTone: "pencil" },
-    { id: "tech", label: "3. Tech & Signals", badge: signalsCount > 0 ? signalsCount : null, badgeTone: "graphite" },
-    { id: "caveats", label: "4. Caveats & Cuts", badge: unverifiedCount > 0 ? unverifiedCount : null, badgeTone: "cut" },
+    { id: "action", label: "Action and angle" },
+    { id: "proof", label: "Evidence", badge: passedCount, badgeTone: "pencil" },
+    { id: "tech", label: "Technology and signals", badge: signalsCount > 0 ? signalsCount : null, badgeTone: "graphite" },
+    { id: "caveats", label: "Gaps", badge: unverifiedCount > 0 ? unverifiedCount : null, badgeTone: "cut" },
   ];
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -94,7 +93,7 @@ export function DossierTabs({
               <span
                 data-num
                 style={{
-                  fontFamily: DATA_FONT,
+                  fontFamily: "var(--font-sans)",
                   fontSize: "var(--text-micro)",
                   padding: "1px 5px",
                   borderRadius: "var(--radius-sm)",

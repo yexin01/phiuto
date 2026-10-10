@@ -50,7 +50,6 @@ export function CorporateHierarchyView({
             style={{
               ...CAPS,
               color: PENCIL,
-              textTransform: "uppercase",
               letterSpacing: "0.06em",
               display: "block",
             }}
@@ -143,7 +142,7 @@ export function CorporateHierarchyView({
               background: ink(0.2),
             }}
           />
-          <span style={{ fontSize: 11, color: PENCIL, fontFamily: MONO, textTransform: "uppercase" }}>
+          <span style={{ fontSize: 11, color: PENCIL, fontFamily: MONO }}>
             100% Owned Operating Subsidiaries (Dotterbolag)
           </span>
         </div>

@@ -19,7 +19,7 @@ export function DisplacementPlaybookView({ playbook, company }: DisplacementPlay
       {/* Header */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
         <div>
-          <span style={{ ...CAPS, color: PENCIL, textTransform: "uppercase", letterSpacing: "0.06em", display: "block" }}>
+          <span style={{ ...CAPS, color: PENCIL, letterSpacing: "0.06em", display: "block" }}>
             Incumbent Displacement & Wedge Playbook
           </span>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: GRAPHITE, lineHeight: 1.4 }}>
@@ -62,7 +62,7 @@ export function DisplacementPlaybookView({ playbook, company }: DisplacementPlay
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
           gap: 12,
         }}
       >
@@ -118,7 +118,7 @@ export function DisplacementPlaybookView({ playbook, company }: DisplacementPlay
           border: `1px solid ${HAIRLINE}`,
           borderRadius: 2,
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))",
           gap: "10px 20px",
         }}
       >

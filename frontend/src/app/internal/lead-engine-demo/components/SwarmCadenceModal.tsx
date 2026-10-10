@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { useId, useState } from "react";
 
 import { BG, GRAPHITE, INK, OK, PENCIL, PENCIL_WASH, ink } from "@/lib/tokens";
 
@@ -14,20 +15,11 @@ export interface SwarmCadenceModalProps {
 }
 
 export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalProps) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const modalTitleId = useId();
   const [copiedStepIndex, setCopiedStepIndex] = useState<number | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const [expandedIndex, setExpandedIndex] = useState<number>(0);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -77,6 +69,7 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={modalTitleId}
@@ -85,7 +78,6 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
         inset: 0,
         zIndex: 9999,
         background: "rgba(0, 0, 0, 0.45)",
-        backdropFilter: "blur(2px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -110,9 +102,9 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
         }}
       >
         {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", borderBottom: `1px solid ${HAIRLINE}`, paddingBottom: 14 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 10, borderBottom: `1px solid ${HAIRLINE}`, paddingBottom: 14 }}>
+          <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 4 }}>
               <span style={{ fontSize: 11, fontFamily: MONO, color: PENCIL, background: PENCIL_WASH, padding: "2px 6px", borderRadius: 2 }}>
                 CHOREOGRAPHED SWARM
               </span>
@@ -127,7 +119,7 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
               {swarm.orchestrationSummary}
             </p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <button
               type="button"
               onClick={handleCopyFullCadence}
@@ -189,6 +181,8 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
                   style={{
                     padding: "10px 14px",
                     display: "flex",
+                    flexWrap: "wrap",
+                    gap: "6px 12px",
                     alignItems: "center",
                     justifyContent: "space-between",
                     cursor: "pointer",
@@ -196,7 +190,7 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
                     borderBottom: isExpanded ? `1px solid ${HAIRLINE}` : "none",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
                     <span
                       style={{
                         fontSize: 11,
@@ -219,7 +213,6 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
                         borderRadius: 2,
                         background: roleColor,
                         color: "#ffffff",
-                        textTransform: "uppercase",
                       }}
                     >
                       {step.targetRoleId.replace("_", " ")}
@@ -238,7 +231,7 @@ export function SwarmCadenceModal({ swarm, isOpen, onClose }: SwarmCadenceModalP
                 {/* Expanded Content */}
                 {isExpanded && (
                   <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between", alignItems: "center" }}>
                       <div style={{ fontSize: 12, fontFamily: MONO, color: GRAPHITE }}>
                         Channel: <strong style={{ color: INK }}>{step.channel.toUpperCase()}</strong>
                       </div>

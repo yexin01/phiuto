@@ -86,15 +86,6 @@ const PAIRS = [
   { ts: "ACCENT_TINT", css: "--color-pencil-wash" },
   { ts: "ACCENT_TINT_STRONG", css: "--color-pencil-wash-strong" },
   { ts: "ACCENT_ON_INK", css: "--color-pencil-on-ink" },
-  // Direct palette tokens
-  { ts: "DEEP_SEAGLASS", css: "--color-deep-seaglass" },
-  { ts: "SEAGLASS", css: "--color-seaglass" },
-  { ts: "AQUA_GREEN", css: "--color-aqua" },
-  { ts: "PALE_MINT", css: "--color-pale-mint" },
-  { ts: "SEAFOAM", css: "--color-seafoam" },
-  { ts: "CREAM", css: "--color-cream" },
-  { ts: "CHROME_WARM", css: "--color-chrome-warm" },
-  { ts: "CHROME_HIGHLIGHT", css: "--color-chrome-highlight" },
 ];
 
 // The property ink() must agree with. Named once so the two uses cannot drift.

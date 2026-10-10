@@ -49,8 +49,6 @@ export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => 
   };
 
   const approvedCount = approved.size;
-  const firstSlot = (queue.find((q) => approved.has(q.leadId)) ?? queue[0])?.slot ?? "";
-  const [firstDay = "", firstTime = ""] = firstSlot.split(" ");
   const lastDay = SEQUENCE_PLAN[SEQUENCE_PLAN.length - 1]?.day.replace("Day ", "") ?? "";
   const overCap = throttle > SAFE_CAP;
 
@@ -218,7 +216,7 @@ export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => 
             <tbody>
               {queue.map((q) => {
                 const ok = approved.has(q.leadId);
-                const status = sent ? (ok ? "Sent" : "Not sent") : ok ? "Approved" : "Needs review";
+                const status = sent ? (ok ? "Approved" : "Held back") : ok ? "Approved" : "Needs review";
                 return (
                   <tr key={q.leadId} className="table-row">
                     <td style={{ verticalAlign: "middle" }}>
@@ -272,16 +270,16 @@ export function SequencePanel({ leads, onSend }: { leads: Lead[]; onSend: () => 
         <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "14px 24px", paddingTop: 20 }}>
           {!sent ? (
             <button type="button" className="btn btn-ink" onClick={send}>
-              {approvedCount ? `Send ${approvedCount} approved` : "Approve all and send"}
+              {approvedCount ? `Confirm ${approvedCount} approved` : "Approve all drafts"}
             </button>
           ) : null}
           <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>
             {sent
-              ? `${approvedCount} ${approvedCount === 1 ? "sequence" : "sequences"} live. First send ${firstDay} at ${firstTime}.`
+              ? `${approvedCount} ${approvedCount === 1 ? "draft" : "drafts"} approved in this preview. Nothing is sent.`
               : null}
           </p>
           <p className="hint" style={{ margin: 0, flex: "1 1 320px", minWidth: 0, maxWidth: "62ch" }}>
-            Every send is logged against the signal that found the lead, so results can tell you which evidence actually converts.
+            Each approval is tied to the signal that found the lead, so you can see which evidence the draft rests on.
           </p>
         </div>
       </div>

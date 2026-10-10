@@ -1,3 +1,4 @@
+import { SCOUT_OPEN } from "@/app/scout/live";
 import type { Metadata, Viewport } from "next";
 import { Literata, Schibsted_Grotesk } from "next/font/google";
 import { Nav } from "@/components/Nav";
@@ -32,7 +33,7 @@ const schibsted = Schibsted_Grotesk({
 
 const TITLE = "Phiuto — a scouting team for every seller";
 const DESCRIPTION =
-  "Every seller deserves a scout. Phiuto is goal-driven lead generation for sales teams, and the scout is open in beta for anyone to try: give it your website, and a swarm of agents searches public sources for the companies that fit — qualified companies with the role to reach, the reason to call and the evidence behind both, plus an honest account of the ones it could not complete.";
+  `Every seller deserves a scout. Phiuto is goal-driven lead generation for sales teams, and the scout ${SCOUT_OPEN ? "is open in beta for anyone to try" : "opens soon as a public beta"}: give it your website, and a swarm of agents searches public sources for the companies that fit, each with the role to reach, the reason to call and the evidence behind both, plus an honest account of the ones it could not complete.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -69,7 +70,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT }} />
       </head>
       <body>
-        <div className="film-grain" aria-hidden="true" />
         <Intro />
         <a href="#main" className="skip-link">
           Skip to content

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
+import { useId, useState } from "react";
 
 import { BG, GRAPHITE, INK, OK, PENCIL, PENCIL_WASH, ink } from "@/lib/tokens";
 
@@ -22,18 +23,9 @@ export function WarmPathModal({
   isOpen,
   onClose,
 }: WarmPathModalProps) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen, onClose);
   const modalTitleId = useId();
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -62,6 +54,7 @@ export function WarmPathModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={modalTitleId}
@@ -70,7 +63,6 @@ export function WarmPathModal({
         inset: 0,
         zIndex: 9999,
         background: "rgba(0, 0, 0, 0.45)",
-        backdropFilter: "blur(2px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -161,7 +153,6 @@ export function WarmPathModal({
                         borderRadius: 2,
                         background: badge.color,
                         color: "#ffffff",
-                        textTransform: "uppercase",
                       }}
                     >
                       {badge.label}

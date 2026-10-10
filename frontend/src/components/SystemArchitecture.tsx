@@ -28,7 +28,7 @@ const DESK: { k: Key; tier: Tier; name: string; job: ReactNode }[] = [
     k: "orchestrator",
     tier: "owner",
     name: "Orchestrator",
-    job: "Owns the sales objective, the budget and the stopping rules. The only component that can decide to stop.",
+    job: "Owns the sales goal, the budget and the stopping rules. The only component that can decide to stop.",
   },
   {
     k: "requirements",
@@ -111,7 +111,7 @@ const RUNS: Run[] = [
     sub: "Your first search",
     end: "Complete, memory updated.",
     steps: [
-      { k: "orchestrator", line: { t: "Goal accepted, ceiling €0" } },
+      { k: "orchestrator", line: { t: "Goal accepted, public sources only" } },
       { k: "requirements", line: { t: "6 criteria compiled from your website" } },
       { k: "sourceintel", line: { t: "34 candidate sources" } },
       { k: "strategy", line: { t: "Rung A: register and websites" } },
@@ -131,10 +131,10 @@ const RUNS: Run[] = [
   },
   {
     title: "Run 2",
-    sub: "Same seller, sharper model",
-    end: "Complete. Fewer steps, lower cost per qualified lead.",
+    sub: "Same seller, with reuse (planned, not built)",
+    end: "Complete. Fewer steps.",
     steps: [
-      { k: "orchestrator", line: { t: "Goal accepted, ceiling €0" } },
+      { k: "orchestrator", line: { t: "Goal accepted, public sources only" } },
       { k: "requirements", line: { t: "Seller model reused" } },
       { k: "sourceintel", line: { t: "Skipped", skip: true } },
       { k: "strategy", line: { t: "Starts at rung B, from memory" } },
@@ -142,7 +142,7 @@ const RUNS: Run[] = [
       { k: "entity", line: { t: "84% of companies reused" } },
       { k: "verification", line: { t: "Corroborated" } },
       { k: "evaluator", line: { t: "48 of 50, satisfied first attempt" } },
-      { k: "memory", line: { t: "Reuse up, cost per qualified lead down" } },
+      { k: "memory", line: { t: "Reuse up" } },
     ],
   },
 ];

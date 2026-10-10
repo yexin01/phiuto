@@ -76,7 +76,7 @@ export const FLEET: FleetFunction[] = [
     key: "sdr",
     title: "SDR",
     n: 24,
-    blurb: "Finds who started moving this week, and writes the first line.",
+    blurb: "Concept, not built. Finds who started moving this week; Phiuto sends no messages.",
     roles: [
       { role: "Job-Post Watcher", n: 7 },
       { role: "Funding Watcher", n: 4 },
@@ -85,7 +85,7 @@ export const FLEET: FleetFunction[] = [
       { role: "Sequencer", n: 3 },
     ],
     tools: ["LinkedIn Jobs", "Teamtailor", "status pages", "email", "LinkedIn"],
-    rule: "Stops the whole sequence the moment a human answers.",
+    rule: "Concept: a human stays in charge of every message.",
   },
   {
     key: "se",
@@ -958,21 +958,21 @@ export function buildDisqualificationRecords(): DisqualificationAuditRecord[] {
   return [
     {
       companyName: "Nordic DevCraft Agency AB",
-      domain: "nordicdevcraft.se",
+      domain: "nordicdevcraft.example",
       disqualifiedAt: "2026-10-03 21:58",
       failedCriterionId: "C-01",
       reasonCategory: "Non-Operating",
       verbatimEvidence: "Website and Bolagsverket filing identify company as an IT consulting agency and staff augmentation provider rather than a B2B product company.",
-      sourceUrl: "https://nordicdevcraft.se/services",
+      sourceUrl: "nordicdevcraft.example/services",
     },
     {
       companyName: "Scandic Baltic Logistics OY",
-      domain: "scandicbaltic.fi",
+      domain: "scandicbaltic.example",
       disqualifiedAt: "2026-10-03 21:59",
       failedCriterionId: "C-04",
       reasonCategory: "No Detectable Cloud Stack",
       verbatimEvidence: "Legacy monolith detected on on-premises Windows Server; zero cloud or container telemetry markers in public job specs.",
-      sourceUrl: "https://scandicbaltic.fi/rekry",
+      sourceUrl: "scandicbaltic.example/rekry",
     },
     {
       companyName: "Krone Retail Solutions ApS",
@@ -985,12 +985,12 @@ export function buildDisqualificationRecords(): DisqualificationAuditRecord[] {
     },
     {
       companyName: "Fjord Energy Holding AS",
-      domain: "fjordenergy.no",
+      domain: "fjordenergy.example",
       disqualifiedAt: "2026-10-03 22:02",
       failedCriterionId: "C-03",
       reasonCategory: "Wrong Geo",
       verbatimEvidence: "Operating headquarters and engineering team relocated to London, UK outside specified Nordic search territory.",
-      sourceUrl: "https://fjordenergy.no/about",
+      sourceUrl: "fjordenergy.example/about",
     },
   ];
 }

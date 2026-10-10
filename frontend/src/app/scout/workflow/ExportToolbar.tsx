@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { GoalSpec, Lead } from "../types";
 import type { LeadDisposition } from "./workflowTypes";
 import { exportLeadsToCsv, exportTerritoryMarkdownBrief, triggerBlobDownload } from "./clientExportUtils";
-import { DEEP_SEAGLASS, ink } from "@/lib/tokens";
 
 interface ExportToolbarProps {
   leads: Lead[];
@@ -19,9 +18,9 @@ export function ExportToolbar({ leads, goal, dispositions }: ExportToolbarProps)
   const handleDownloadCsv = () => {
     setDownloadingCsv(true);
     try {
-      const csv = exportLeadsToCsv(leads, dispositions);
+      const csv = exportLeadsToCsv(leads, dispositions, goal);
       const dateStr = new Date().toISOString().slice(0, 10);
-      triggerBlobDownload(csv, `phiuto-qualified-leads-${dateStr}.csv`, "text/csv");
+      triggerBlobDownload(csv, `phiuto-leads-${dateStr}.csv`, "text/csv");
     } finally {
       setTimeout(() => setDownloadingCsv(false), 800);
     }
@@ -38,53 +37,26 @@ export function ExportToolbar({ leads, goal, dispositions }: ExportToolbarProps)
     }
   };
 
-  const btnStyle = {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 6,
-    padding: "6px 12px",
-    fontSize: 12.5,
-    fontFamily: "var(--font-sans)",
-    fontWeight: 600,
-    borderRadius: 6,
-    border: `1px solid ${ink(0.16)}`,
-    background: "rgba(255, 255, 255, 0.7)",
-    color: DEEP_SEAGLASS,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-  };
-
   return (
-    <div
-      role="toolbar"
-      aria-label="Export actions"
-      style={{
-        display: "flex",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 8,
-      }}
-    >
+    <div role="toolbar" aria-label="Export actions" className="op-tools">
       <button
         type="button"
-        style={btnStyle}
+        className="btn btn-outline op-tool"
         onClick={handleDownloadCsv}
         disabled={leads.length === 0 || downloadingCsv}
-        title="Download CSV for CRM import (RFC 4180 compliant with DDE protection)"
+        title="Download the companies as a CSV file, for a spreadsheet or a CRM import"
       >
-        <span aria-hidden="true">📥</span>
-        <span>{downloadingCsv ? "Exporting..." : "Download CSV"}</span>
+        {downloadingCsv ? "Exporting…" : "Download CSV"}
       </button>
 
       <button
         type="button"
-        style={btnStyle}
+        className="btn btn-outline op-tool"
         onClick={handleCopyMarkdown}
         disabled={leads.length === 0}
-        title="Copy territory intelligence brief formatted for Slack/CRM"
+        title="Copy the companies as a short Markdown brief"
       >
-        <span aria-hidden="true">{copiedMd ? "✓" : "📋"}</span>
-        <span>{copiedMd ? "Brief Copied!" : "Copy Brief (MD)"}</span>
+        {copiedMd ? "Brief copied" : "Copy brief (Markdown)"}
       </button>
     </div>
   );

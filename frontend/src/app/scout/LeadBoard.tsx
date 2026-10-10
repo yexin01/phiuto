@@ -86,6 +86,7 @@ export function LeadBoard({
                     <button
                       type="button"
                       className={buttonClass("inline")}
+                      data-open-lead={lead.id}
                       onClick={() => onOpen(lead.id)}
                       style={{ fontFamily: "var(--font-serif)", fontSize: 16.5, fontWeight: 520, lineHeight: 1.3, textAlign: "left", overflowWrap: "anywhere" }}
                     >

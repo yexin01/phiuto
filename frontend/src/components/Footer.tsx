@@ -3,7 +3,8 @@ import { Wordmark } from "./Logo";
 import { footerColumns } from "@/lib/site";
 import { BG, INK, ink } from "@/lib/tokens";
 
-const LINK_STYLE = { fontSize: 15 } as const;
+/** 44px tall hit area; the column's gap is gone so the list is no taller than its targets need. */
+const LINK_STYLE = { fontSize: 15, display: "inline-flex", alignItems: "center", minHeight: 44, minWidth: 44 } as const;
 
 /**
  * The colophon: the tagline set as the last line of the galley, the site's
@@ -49,7 +50,7 @@ export function Footer() {
             <nav
               key={col.title}
               aria-label={col.title}
-              style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}
+              style={{ display: "flex", flexDirection: "column", gap: 0, alignItems: "flex-start" }}
             >
               <span style={{ fontSize: 13, fontWeight: 650, color: "var(--color-graphite)", marginBottom: 2 }}>
                 {col.title}

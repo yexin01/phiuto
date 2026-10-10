@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
-import { CONTACT_LABEL, LINKEDIN_URL, navItems, routes, TAGLINE_A, TAGLINE_B } from "@/lib/site";
-import { BG, DEEP_SEAGLASS, INK, ink } from "@/lib/tokens";
+import { CONTACT_LABEL, LINKEDIN_URL, navItems, routes, scoutActionLabel, scoutActionLabelShort, TAGLINE_A } from "@/lib/site";
+import { SCOUT_OPEN } from "@/app/scout/live";
+import { BG, INK, ink } from "@/lib/tokens";
 
 /** Two drawn strokes; a glyph would render in whatever font the OS picks. */
 function MenuIcon({ open }: { open: boolean }) {
@@ -85,18 +86,41 @@ export function Nav() {
     return () => removeEventListener("keydown", onKey);
   }, [open]);
 
+  // The sheet is modal: the page behind it is inert (no focus, no clicks, not read out).
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
+    const held: Element[] = [];
+    if (open) {
+      for (const el of Array.from(document.body.children)) {
+        if (el.tagName === "HEADER" || el.tagName === "SCRIPT" || el.hasAttribute("inert")) continue;
+        el.setAttribute("inert", "");
+        held.push(el);
+      }
+    }
     return () => {
       document.body.style.overflow = "";
+      for (const el of held) el.removeAttribute("inert");
     };
+  }, [open]);
+
+  // Widening past the breakpoint (a rotated tablet, a resized window) hides the burger; an open
+  // sheet would then cover a desktop header with no visible way to reach its close button.
+  useEffect(() => {
+    if (!open) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => {
+      if (wide.matches) setOpen(false);
+    };
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
   }, [open]);
 
   // A route change closes the sheet; the overlay would otherwise survive it.
   useEffect(() => setOpen(false), [pathname]);
 
   const isCurrent = useCallback(
-    (href: string) => (href === routes.home ? pathname === href : pathname.startsWith(href)),
+    (href: string) =>
+      href === routes.home ? pathname === href : pathname === href || pathname.startsWith(`${href}/`),
     [pathname],
   );
 
@@ -106,12 +130,9 @@ export function Nav() {
     <header style={{ position: "sticky", top: 0, zIndex: 60 }}>
       <div
         style={{
-          background: scrolled ? "rgba(251, 251, 249, 0.88)" : "rgba(251, 251, 249, 0.72)",
-          backdropFilter: "blur(20px) saturate(180%)",
-          WebkitBackdropFilter: "blur(20px) saturate(180%)",
-          borderBottom: `1px solid ${scrolled ? "rgba(26, 80, 72, 0.16)" : "rgba(26, 80, 72, 0.08)"}`,
-          boxShadow: scrolled ? "0 4px 20px -2px rgba(17, 40, 36, 0.06)" : "none",
-          transition: "box-shadow 240ms ease, border-color 240ms ease, background 240ms ease",
+          background: "var(--color-bg)",
+          borderBottom: `1px solid ${scrolled ? "rgba(17, 40, 36, 0.16)" : "rgba(17, 40, 36, 0.08)"}`,
+          transition: "border-color 240ms ease",
         }}
       >
         <div
@@ -145,31 +166,38 @@ export function Nav() {
                   style={{
                     fontSize: 14.5,
                     fontWeight: active ? 600 : 500,
-                    color: active ? DEEP_SEAGLASS : "var(--color-ink-2)",
-                    padding: "6px 14px",
-                    borderRadius: 9999,
-                    background: active ? "rgba(216, 240, 236, 0.7)" : "transparent",
-                    border: active ? "1px solid rgba(58, 136, 120, 0.22)" : "1px solid transparent",
-                    transition: "all 180ms ease",
-                    textDecoration: "none",
+                                        padding: "6px 6px",
+                    color: active ? INK : "var(--color-ink-2)",
+                    textDecoration: active ? "underline" : "none",
+                    textDecorationThickness: "2px",
+                    textUnderlineOffset: "0.4em",
                   }}
                 >
                   {item.label}
                 </Link>
               );
             })}
+            <a
+              href={LINKEDIN_URL}
+              target="_blank"
+              rel="noopener"
+              className="nav-in"
+              style={{ fontSize: 14.5, fontWeight: 500, padding: "6px 6px", color: "var(--color-ink-2)", textDecoration: "none" }}
+            >
+              {CONTACT_LABEL}
+              <span className="sr-only"> (opens LinkedIn in a new tab)</span>
+            </a>
           </nav>
 
-          <a
+          <Link
             data-nav-cta
-            href={LINKEDIN_URL}
-            target="_blank"
-            rel="noopener"
-            className="btn-premium-seaglass nav-in"
+            href={routes.scout}
+            className="btn btn-ink nav-in"
             style={{ minHeight: 38, padding: "0 18px", fontSize: 14 }}
           >
-            {CONTACT_LABEL}
-          </a>
+            <span className="nav-cta-long">{scoutActionLabel(SCOUT_OPEN)}</span>
+            <span className="nav-cta-short">{scoutActionLabelShort(SCOUT_OPEN)}</span>
+          </Link>
 
           <button
             data-nav-burger
@@ -182,6 +210,7 @@ export function Nav() {
               display: "none",
               alignItems: "center",
               justifyContent: "center",
+              flex: "none",
               width: 44,
               height: 44,
               marginRight: -10,
@@ -195,112 +224,121 @@ export function Nav() {
           </button>
         </div>
 
-        {open && (
+      </div>
+
+      {open && (
+        <div
+          ref={panel}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 80,
+            background: BG,
+            display: "flex",
+            flexDirection: "column",
+            animation: "phiuto-rise 260ms var(--ease-out) both",
+          }}
+        >
           <div
-            ref={panel}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Menu"
             style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 80,
-              background: BG,
               display: "flex",
-              flexDirection: "column",
-              animation: "phiuto-rise 260ms var(--ease-out) both",
+              alignItems: "center",
+              justifyContent: "space-between",
+              height: "var(--nav-h)",
+              padding: "0 var(--page-pad)",
+              borderBottom: `1px solid ${ink(0.1)}`,
             }}
           >
-            <div
+            <Wordmark />
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                burger.current?.focus();
+              }}
+              aria-label="Close menu"
               style={{
-                display: "flex",
+                display: "inline-flex",
                 alignItems: "center",
-                justifyContent: "space-between",
-                height: "var(--nav-h)",
-                padding: "0 var(--page-pad)",
-                borderBottom: `1px solid ${ink(0.1)}`,
+                justifyContent: "center",
+                width: 44,
+                height: 44,
+                marginRight: -10,
+                background: "transparent",
+                border: "none",
+                cursor: "pointer",
+                padding: 0,
               }}
             >
-              <Wordmark />
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  burger.current?.focus();
-                }}
-                aria-label="Close menu"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 44,
-                  height: 44,
-                  marginRight: -10,
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  padding: 0,
-                }}
-              >
-                <MenuIcon open />
-              </button>
-            </div>
-
-            <nav aria-label="Main" style={{ display: "flex", flexDirection: "column", padding: "12px var(--page-pad)" }}>
-              {navItems.map((item) => {
-                const current = isCurrent(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={current ? "page" : undefined}
-                    onClick={() => setOpen(false)}
-                    style={{
-                      fontFamily: "var(--font-serif)",
-                      fontSize: 40,
-                      fontWeight: 540,
-                      letterSpacing: "-0.02em",
-                      color: INK,
-                      textDecoration: current ? "underline" : "none",
-                      textDecorationThickness: 2,
-                      textUnderlineOffset: "0.18em",
-                      padding: "16px 0",
-                      borderBottom: `1px solid ${ink(0.1)}`,
-                    }}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
-              <a
-                href={LINKEDIN_URL}
-                target="_blank"
-                rel="noopener"
-                onClick={() => setOpen(false)}
-                className="btn btn-ink"
-                style={{ alignSelf: "flex-start", marginTop: 28, minHeight: 50, padding: "0 24px", fontSize: 16 }}
-              >
-                {CONTACT_LABEL}
-              </a>
-            </nav>
-
-            <p
-              style={{
-                marginTop: "auto",
-                marginBottom: 0,
-                padding: "20px var(--page-pad) 28px",
-                borderTop: `1px solid ${ink(0.1)}`,
-                fontFamily: "var(--font-serif)",
-                fontSize: 17,
-                lineHeight: 1.45,
-                color: "var(--color-ink-2)",
-              }}
-            >
-              {TAGLINE_A} {TAGLINE_B}
-            </p>
+              <MenuIcon open />
+            </button>
           </div>
-        )}
-      </div>
+
+          <nav aria-label="Main" style={{ display: "flex", flexDirection: "column", padding: "12px var(--page-pad)" }}>
+            {navItems.map((item) => {
+              const current = isCurrent(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={current ? "page" : undefined}
+                  onClick={() => setOpen(false)}
+                  style={{
+                    fontFamily: "var(--font-serif)",
+                    fontSize: 40,
+                    fontWeight: 540,
+                    letterSpacing: "-0.02em",
+                    color: INK,
+                    textDecoration: current ? "underline" : "none",
+                    textDecorationThickness: 2,
+                    textUnderlineOffset: "0.18em",
+                    padding: "16px 0",
+                    borderBottom: `1px solid ${ink(0.1)}`,
+                  }}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+            <Link
+              href={routes.scout}
+              onClick={() => setOpen(false)}
+              className="btn btn-ink"
+              style={{ alignSelf: "flex-start", marginTop: 28, minHeight: 50, padding: "0 24px", fontSize: 16 }}
+            >
+              {scoutActionLabel(SCOUT_OPEN)}
+            </Link>
+            <a
+              href={LINKEDIN_URL}
+              target="_blank"
+              rel="noopener"
+              onClick={() => setOpen(false)}
+              style={{ alignSelf: "flex-start", marginTop: 18, padding: "10px 0", fontSize: 16, color: "var(--color-ink-2)" }}
+            >
+              {CONTACT_LABEL}
+              <span className="sr-only"> (opens LinkedIn in a new tab)</span>
+            </a>
+          </nav>
+
+          <p
+            style={{
+              marginTop: "auto",
+              marginBottom: 0,
+              padding: "20px var(--page-pad) 28px",
+              borderTop: `1px solid ${ink(0.1)}`,
+              fontFamily: "var(--font-serif)",
+              fontSize: 17,
+              lineHeight: 1.45,
+              color: "var(--color-ink-2)",
+            }}
+          >
+            {TAGLINE_A}
+          </p>
+        </div>
+      )}
     </header>
   );
 }

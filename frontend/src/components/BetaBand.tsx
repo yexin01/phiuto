@@ -3,14 +3,14 @@ import Link from "next/link";
 
 import { Section } from "@/components/Section";
 import { SCOUT_OPEN } from "@/app/scout/live";
-import { routes } from "@/lib/site";
+import { routes, scoutActionLabel } from "@/lib/site";
 import { GRAPHITE, INK_2, ink } from "@/lib/tokens";
 
 /**
  * The open beta, stated plainly: what anyone can do today, what it does not do yet. One component
  * for both pages, so the two cannot disagree about what the beta is. The claims mirror
  * /scout's own copy and the public-scout decisions (roles only, never a named person; registers
- * and job ads in the Nordics only). No first-party numbers, no customers.
+ * in Sweden, Norway and Finland, job ads in Sweden). No first-party numbers, no customers.
  */
 
 const H2: CSSProperties = {
@@ -48,11 +48,17 @@ const GLOSS: CSSProperties = {
   margin: 0,
 };
 
+/** The first fact follows `SCOUT_OPEN` (ADR-0020): a closed build must not read as open. */
 const FACTS = [
-  {
-    term: "Open to everyone",
-    gloss: "No account and no login. Paste your company's website and press the button.",
-  },
+  SCOUT_OPEN
+    ? {
+        term: "Open to everyone",
+        gloss: "No account and no login. Paste your company's website and press the button.",
+      }
+    : {
+        term: "Open to everyone, soon",
+        gloss: "No account and no login will be needed. You will paste your company's website and press the button.",
+      },
   {
     term: "Every source visible",
     gloss:
@@ -71,7 +77,7 @@ export function BetaBand() {
       <h2 style={H2}>{SCOUT_OPEN ? "The scout is open. Try it on your own website." : "The scout opens soon as a public beta."}</h2>
       <p style={LEDE}>
         {SCOUT_OPEN ? "It is a beta, and it says so." : "Anyone will be able to try it, and it will be a beta."} Runs can be slow, and coverage is uneven: public company
-        registers and job ads are searched in Sweden, Norway and Finland today, and elsewhere the
+        registers are searched in Sweden, Norway and Finland today and job ads in Sweden. Elsewhere the
         scout works from company websites and the open web.
       </p>
 
@@ -104,8 +110,8 @@ export function BetaBand() {
       </ul>
 
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "14px 24px", marginTop: "clamp(28px, 3.4vw, 44px)" }}>
-        <Link href={routes.scout} className="btn-premium-seaglass" style={{ minHeight: 48, padding: "0 28px", fontSize: 15 }}>
-          {SCOUT_OPEN ? "Try the scout" : "See how the scout works"}
+        <Link href={routes.scout} className="btn btn-ink" style={{ minHeight: 48, padding: "0 28px", fontSize: 15 }}>
+          {scoutActionLabel(SCOUT_OPEN)}
         </Link>
         <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", lineHeight: 1.5, color: GRAPHITE, maxWidth: "44ch" }}>
           {SCOUT_OPEN ? "Open beta: expect rough edges, and tell the founder what breaks." : "Message the founder on LinkedIn to hear when it opens."}

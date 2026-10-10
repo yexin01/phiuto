@@ -6,20 +6,14 @@ import { BetaBand } from "@/components/BetaBand";
 import { ContactBand } from "@/components/ContactBand";
 import { NextPageLink } from "@/components/NextPageLink";
 import { OutputViews } from "@/components/OutputViews";
-import { HeroGalley } from "@/components/HeroGalley";
 import { RiseText } from "@/components/RiseText";
 import { ProcessFlow } from "@/components/ProcessFlow";
 import { Claim, Endnotes, Galley, type Note } from "@/components/Proof";
 import { ResultStats } from "@/components/ResultStats";
-import { SourcesMarquee } from "@/components/SourcesMarquee";
-import { InstantScoutSandbox } from "@/components/InstantScoutSandbox";
-import { ScoutEngineBento } from "@/components/ScoutEngineBento";
-import { LiquidMetalLogo } from "@/components/LiquidMetalLogo";
-import { AmbientFluidMesh } from "@/components/AmbientFluidMesh";
-import { MagneticCTAButton } from "@/components/MagneticCTAButton";
-import { VerificationTraceScrubber } from "@/components/VerificationTraceScrubber";
-import { LINKEDIN_URL, routes } from "@/lib/site";
-import { BG, GRAPHITE, INK, INK_2, SEAGLASS, bg, ink } from "@/lib/tokens";
+import { LeadProof } from "@/components/LeadProof";
+import { LINKEDIN_URL, routes, scoutActionLabel } from "@/lib/site";
+import { SCOUT_OPEN } from "@/app/scout/live";
+import { BG, GRAPHITE, INK, INK_2, bg, ink } from "@/lib/tokens";
 
 /**
  * The home page's canonical, and nothing else.
@@ -163,145 +157,71 @@ function BoughtListLine({ row, delay }: { row: (typeof BOUGHT_LIST)[number]; del
 export default function HomePage() {
   return (
     <>
-      {/* ── Hero: Modern Premium Layout with 3D Liquid Metal Centerpiece ── */}
-      <section id="top" aria-label="Hero" style={{ color: INK, position: "relative", overflow: "hidden" }}>
-        {/* Living Ambient Fluid Mesh Shader Canvas */}
-        <AmbientFluidMesh opacity={0.16} />
-
-        {/* Soft Ambient Mesh Background (ShaderGradient style) */}
-        <div
-          className="ambient-orb"
-          style={{
-            top: "-15%",
-            right: "5%",
-            width: "550px",
-            height: "550px",
-            background: "radial-gradient(circle, rgba(96, 192, 171, 0.22) 0%, rgba(216, 240, 236, 0.12) 40%, transparent 70%)",
-          }}
-        />
-        <div
-          className="ambient-orb"
-          style={{
-            bottom: "5%",
-            left: "-10%",
-            width: "600px",
-            height: "600px",
-            background: "radial-gradient(circle, rgba(26, 80, 72, 0.12) 0%, rgba(58, 136, 120, 0.08) 50%, transparent 70%)",
-          }}
-        />
-
+      {/* ── Hero: the claim, then one lead checked in front of the reader ─── */}
+      <section id="top" aria-label="Hero" style={{ color: INK }}>
         <div
           style={{
             maxWidth: "var(--page-max)",
             margin: "0 auto",
-            padding: "clamp(36px, 5vw, 68px) var(--page-pad) clamp(64px, 8vw, 112px)",
-            position: "relative",
-            zIndex: 1,
+            padding: "clamp(28px, 3.2vw, 44px) var(--page-pad) clamp(22px, 2.2vw, 30px)",
           }}
         >
-          {/* Top Pill Badge */}
-          <div style={{ marginBottom: 24 }}>
-            <div className="badge-live">
-              <span className="badge-live-pip" />
-              <span>Public beta · evidence-led prospecting</span>
-            </div>
-          </div>
-
-          {/* Dual Column Layout: Pitch & CTA on Left, Giant 3D Liquid Metal Logo on Right */}
-          <div
+          <h1
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 460px), 1fr))",
-              gap: "clamp(32px, 5vw, 64px)",
-              alignItems: "center",
+              fontSize: "clamp(2.75rem, 5.9vw, 5.25rem)",
+              fontWeight: 540,
+              lineHeight: 0.98,
+              letterSpacing: "-0.03em",
+              maxWidth: "11.5em",
+              margin: "0 0 clamp(16px, 1.7vw, 24px)",
+              textWrap: "balance",
             }}
           >
-            <div>
-              <h1
-                style={{
-                  fontSize: "var(--text-display)",
-                  fontWeight: 540,
-                  lineHeight: 0.98,
-                  letterSpacing: "-0.032em",
-                  margin: "0 0 clamp(20px, 2.4vw, 32px)",
-                }}
-              >
-                <RiseText>Find the companies and people worth calling.</RiseText>
-              </h1>
-
-              <p
-                style={{
-                  fontFamily: "var(--font-serif)",
-                  fontSize: "var(--text-lede)",
-                  lineHeight: 1.55,
-                  color: "var(--color-ink-2)",
-                  margin: "0 0 32px",
-                  maxWidth: "52ch",
-                }}
-              >
-                Phiuto finds the companies that need what you sell, then gives you the right role,
-                the reason to call, and the public evidence behind both.
-              </p>
-
-              {/* Call to action button group */}
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, marginBottom: 36 }}>
-                <MagneticCTAButton href={LINKEDIN_URL}>
-                  <span>Talk through your territory</span>
-                  <span aria-hidden="true">→</span>
-                </MagneticCTAButton>
-                <Link href={routes.demoScout} className="link-accent-hover" style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>See the Scout demo</Link>
-              </div>
-
-              {/* Verified Trust Strip */}
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: "16px 24px",
-                  paddingTop: 20,
-                  borderTop: "1px solid rgba(26, 80, 72, 0.12)",
-                  fontSize: 13.5,
-                  color: "var(--color-graphite)",
-                  fontFamily: "var(--font-sans)",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Public sources, cited
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Evidence before outreach
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ color: SEAGLASS, fontWeight: 700 }}>✓</span> Honest gaps when sources fail
-                </div>
-              </div>
-            </div>
-
-            {/* Right: 3D Molten Metal Logo Centerpiece */}
-            <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 440 }}>
-              <LiquidMetalLogo size={440} />
-            </div>
+            <RiseText>Every seller deserves a scout.</RiseText>
+          </h1>
+          <p style={{ ...LEDE, maxWidth: "66ch", margin: "0 0 clamp(22px, 2.2vw, 30px)" }}>
+            Phiuto finds the companies that need what you sell, then gives you the right role, the
+            reason to call, and the public evidence behind both.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 26px" }}>
+            <Link
+              href={routes.scout}
+              className="btn btn-ink"
+              style={{ minHeight: 50, padding: "0 26px", fontSize: 16 }}
+            >
+              {scoutActionLabel(SCOUT_OPEN)}
+            </Link>
+            <Link href={routes.demoScout} className="btn btn-quiet" style={{ fontSize: 15 }}>
+              See a sample run
+            </Link>
           </div>
+          <p style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", lineHeight: 1.5, color: GRAPHITE, maxWidth: "62ch", margin: "14px 0 0" }}>
+            {SCOUT_OPEN
+              ? "No account and no email. Paste your company's website; your link is the only way back to a run."
+              : "Opening soon as a public beta, with no account and no email."}{" "}
+            Prefer to talk first?{" "}
+            <a href={LINKEDIN_URL} target="_blank" rel="noopener" style={{ color: INK }}>
+              Message the founder<span className="sr-only"> (opens LinkedIn in a new tab)</span>
+            </a>
+            .
+          </p>
+        </div>
 
-          {/* Interactive Instant Scout Sandbox */}
-          <div style={{ marginTop: "clamp(48px, 6vw, 84px)" }}>
-            <InstantScoutSandbox />
+        <div className="board" style={{ borderRadius: 0, borderLeft: 0, borderRight: 0, padding: "clamp(36px, 3.6vw, 48px) 0 clamp(48px, 5.4vw, 72px)" }}>
+          <div style={{ maxWidth: "var(--page-max)", margin: "0 auto", padding: "0 var(--page-pad)" }}>
+            <LeadProof />
           </div>
-
         </div>
       </section>
 
-      <SourcesMarquee />
-
       {/* ── The problem: a bought list, queried ────────────────────────── */}
       <Section id="problem" label="Problem" rule={false}>
-        <h2 style={H2}>Sellers spend their week finding people instead of talking to them.</h2>
+        <h2 style={H2}>Sellers spend their week finding who to talk to instead of talking.</h2>
         <div style={{ display: "grid", gap: "0.9em", maxWidth: "62ch" }}>
           <p style={LEDE}>
             A B2B seller at a small company does the work before the conversation by hand: decide
-            who to target, build the list, find the actual person, check they are still relevant,
-            read enough to open well.
+            who to target, build the list, work out the right role at each company, check it is
+            still relevant, read enough to open well.
           </p>
           <p style={LEDE}>
             The tools that exist assume the seller already knows the answer. Databases sell a
@@ -326,18 +246,6 @@ export default function HomePage() {
           <Endnotes notes={BOUGHT_LIST.map((row) => row.note)} label="The checker's queries" />
         </Galley>
 
-        <div style={{ margin: "clamp(36px, 5vw, 64px) 0 0" }}>
-          <p style={{ ...CAPTION, margin: "0 0 16px" }}>
-            <span style={{ fontWeight: 650 }}>The contrast:</span> What a verified lead delivered by the scout looks like.
-          </p>
-          <HeroGalley />
-        </div>
-
-        {/* Live Autonomous Verification Telemetry Scrubber */}
-        <div style={{ margin: "clamp(32px, 4.5vw, 56px) 0 0" }}>
-          <VerificationTraceScrubber />
-        </div>
-
         <p style={PULL}>The list is the problem. Everyone else is selling a faster way to send to it.</p>
       </Section>
 
@@ -349,8 +257,6 @@ export default function HomePage() {
         <div style={{ margin: "clamp(32px, 4vw, 52px) 0 0" }}>
           <ProcessFlow />
         </div>
-
-        <ScoutEngineBento />
 
         <p
           style={{
@@ -375,8 +281,8 @@ export default function HomePage() {
       <Section id="results" label="What you get">
         <h2 style={H2}>One website in. A week of calls out.</h2>
         <p style={{ ...LEDE, margin: "0 0 clamp(48px, 5.5vw, 72px)" }}>
-          What the €0 demo run above hands back: qualified leads gathered over free public routes —
-          the company, the role that owns the problem, the signal that makes now the moment, and
+          What an illustrative run hands back: companies that fit, gathered over free public routes.
+          Each has the company, the role that owns the problem, the signal that makes now the moment, and
           the evidence behind each one. Plus an honest account of the ones we could not complete.
         </p>
 

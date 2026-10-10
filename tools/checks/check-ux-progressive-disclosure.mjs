@@ -45,8 +45,9 @@ assert.equal(stageIndex("understand"), 0);
 assert.equal(stageIndex("plan"), 1);
 assert.equal(stageIndex("find"), 2);
 assert.equal(stageIndex("deliver"), 3);
-assert.equal(stageIndex("unknown"), 0);
-assert.equal(stageIndex(null), 0);
+// no stage reached yet is -1, not the first milestone: the rail marks nothing as done before the run says so
+assert.equal(stageIndex("unknown"), -1);
+assert.equal(stageIndex(null), -1);
 
 for (const phase of phases) {
   for (const stage of stages) {

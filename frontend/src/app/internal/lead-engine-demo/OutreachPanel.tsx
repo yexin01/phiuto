@@ -327,7 +327,7 @@ export function OutreachPanel({ leads, initialLeadId }: { leads: Lead[]; initial
             {parsed.blocks.map((b, i) => {
               if (b.t === "heading") {
                 return (
-                  <h4
+                  <h3
                     key={i}
                     style={{
                       fontFamily: SANS,
@@ -339,7 +339,7 @@ export function OutreachPanel({ leads, initialLeadId }: { leads: Lead[]; initial
                     }}
                   >
                     {b.text}
-                  </h4>
+                  </h3>
                 );
               }
               if (b.t === "step") {
@@ -387,9 +387,9 @@ export function OutreachPanel({ leads, initialLeadId }: { leads: Lead[]; initial
 
           {parsed.notes.length > 0 && (
             <div style={{ padding: `16px ${pad} ${pad}`, borderTop: HAIR }}>
-              <h4 style={{ fontFamily: SANS, fontSize: 12.5, fontWeight: 650, letterSpacing: 0, color: "var(--color-graphite)", margin: "0 0 10px" }}>
+              <h3 style={{ fontFamily: SANS, fontSize: 12.5, fontWeight: 650, letterSpacing: 0, color: "var(--color-graphite)", margin: "0 0 10px" }}>
                 What this draft cites
-              </h4>
+              </h3>
               <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 10 }}>
                 {parsed.notes.map(({ n, cite }) => (
                   <li

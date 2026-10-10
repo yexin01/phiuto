@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
+import { ModeStrip } from "@/components/ModeStrip";
 import { Tick } from "@/components/Proof";
 import { Section } from "@/components/Section";
+import { StageRail } from "@/components/StageRail";
+import { CONTACT_LABEL, LINKEDIN_URL } from "@/lib/site";
 
 import { startedInThisTab } from "./engineClient";
+import { RETENTION_DAYS } from "./live";
 import { CalmProgressBar } from "./run/CalmProgressBar";
 import { ExportPanel } from "./ExportPanel";
 import { ProcessView } from "./ProcessView";
@@ -15,7 +19,7 @@ import { RunStatusBanner, bannerReasonFor } from "./RunStatusBanner";
 import type { ScoutState, SourceRows } from "./scoutReducer";
 import { SourcesExplorer } from "./SourcesExplorer";
 import { SCOUT_PATH, isScoutId, type PublicRun, type ScoutId } from "./types";
-import { DATA_FONT, Digits, StatusText, buttonClass, domainOf, formatDuration, useInterval, type Tone } from "./ui";
+import { DATA_FONT, VISUALLY_HIDDEN, Digits, StatusText, buttonClass, domainOf, formatDuration, plural, useInterval, type Tone } from "./ui";
 import { useScoutRun } from "./useScoutRun";
 import { heldCounts, useSources } from "./useSources";
 
@@ -26,9 +30,13 @@ function subscribeToHash(onChange: () => void): () => void {
   return () => window.removeEventListener("hashchange", onChange);
 }
 
-/** The token after `#` — or, on a link made before the token moved there, in `?id=`. */
+/**
+ * The token after `#`, and nowhere else. A query string reaches the host's request log; a fragment never leaves the
+ * browser. The `?id=` form of links made before launch is not read: nothing was ever shared that way, and honouring it
+ * would keep a token in an address the server sees (security plan fe-03).
+ */
 function readToken(): string {
-  return window.location.hash.slice(1) || new URLSearchParams(window.location.search).get("id") || "";
+  return window.location.hash.slice(1);
 }
 
 /** The server never sees a fragment: it renders the opening state, never "invalid link". */
@@ -48,13 +56,6 @@ export function ScoutRun() {
   const [settled, setSettled] = useState(false);
   useEffect(() => setSettled(true), []);
 
-  useEffect(() => {
-    const legacy = new URLSearchParams(window.location.search).get("id");
-    if (legacy === null) return;
-    // a link from before the token moved into the fragment: move it there, out of the query string
-    window.history.replaceState(null, "", `${window.location.pathname}#${window.location.hash.slice(1) || legacy}`);
-  }, []);
-
   if (token === null || !settled) return <Opening />;
   if (!isScoutId(token)) return <InvalidLink />;
   return <RunScreen key={token} id={token} />;
@@ -65,10 +66,11 @@ export function ScoutRun() {
 function Frame({ children }: { children: ReactNode }) {
   return (
     <Section
+      className="op"
       label="Your scout"
       rule={false}
-      padding="clamp(32px, 5vw, 64px) var(--page-pad) clamp(56px, 8vw, 112px)"
-      innerStyle={{ display: "grid", gap: "var(--space-8)" }}
+      padding="clamp(24px, 3.5vw, 48px) var(--page-pad) clamp(56px, 8vw, 112px)"
+      innerStyle={{ display: "grid", gap: "var(--space-6)" }}
     >
       {children}
     </Section>
@@ -76,10 +78,10 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 const H1: CSSProperties = {
-  fontSize: "var(--text-h1)",
+  fontSize: "clamp(28px, 3vw, 40px)",
   fontWeight: 540,
-  lineHeight: 1.02,
-  letterSpacing: "-0.028em",
+  lineHeight: 1.08,
+  letterSpacing: "-0.024em",
   margin: 0,
   overflowWrap: "anywhere",
 };
@@ -151,8 +153,8 @@ function Gone({ deletedHere }: { deletedHere: boolean }) {
     if (deletedHere) lede.current?.focus();
   }, [deletedHere]);
   return (
-    <div style={{ display: "grid", gap: "var(--space-4)", justifyItems: "start" }}>
-      <p ref={lede} tabIndex={-1} style={LEDE}>
+    <div className="op-status" style={{ justifyItems: "start" }}>
+      <p ref={lede} tabIndex={-1} style={{ ...UI_TEXT, fontSize: "var(--text-body)" }}>
         {deletedHere ? "Deleted. Nobody can open this scout any more." : "This scout was deleted or has expired."}
       </p>
       <Link href={SCOUT_PATH} className={buttonClass("ink")}>
@@ -173,19 +175,14 @@ function stoppedSentence(run: PublicRun | null): string {
   if (code === "interrupted" || run?.status === "interrupted")
     return "The scout was restarted before it finished. What it had found is kept below.";
   if (run?.status === "cancelled") return "This scout was stopped before it finished. What it had found is kept below.";
-  return "The scout stopped on a problem on our side. It isn't anything about your website.";
+  return "The scout stopped on a problem on our side.";
 }
 
 /** A ruled note: red only when the run genuinely failed; a restart or a stop is simply said. */
 function Stopped({ run }: { run: PublicRun | null }) {
   return (
-    <div
-      style={{
-        padding: "var(--space-3) 0 var(--space-3) var(--space-4)",
-        borderLeft: `2px solid ${run?.status === "failed" ? "var(--color-cut)" : "var(--color-text)"}`,
-      }}
-    >
-      <p style={{ ...UI_TEXT, maxWidth: "70ch" }}>{stoppedSentence(run)}</p>
+    <div className="op-status" data-tone={run?.status === "failed" ? "fault" : undefined}>
+      <p>{stoppedSentence(run)}</p>
     </div>
   );
 }
@@ -274,9 +271,23 @@ function RunScreen({ id }: { id: ScoutId }) {
   const status = statusOf(state, deletedHere);
   const site = domainOf(state.run?.website ?? state.website);
 
+  // Closing the tab is expected on a run with no fixed duration, so the tab says where it stands.
+  useEffect(() => {
+    const before = document.title;
+    const mine = `${status.done ? "Done" : status.label}${site ? `: ${site}` : ""} — Phiuto`;
+    document.title = mine;
+    return () => {
+      // after a client navigation the next page has already set its own title: leave that one alone
+      if (document.title === mine) document.title = before;
+    };
+  }, [status.label, status.done, site]);
+
   return (
+    <>
+    {/* A deleted, expired or unreachable scout is not a live run: say nothing rather than say so wrongly. */}
+    {state.phase === "gone" || state.phase === "refused" ? null : <ModeStrip mode="live" />}
     <Frame>
-      <header style={{ display: "grid", gap: "var(--space-3)", paddingBottom: "var(--space-6)", borderBottom: "1px solid var(--color-hairline)" }}>
+      <header className="op-head">
         <h1 style={H1}>{site || "Your scout"}</h1>
         {/* the tick draws when "Done" arrives; the elapsed time ticks outside the live region */}
         <div data-proof="play" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2) var(--space-6)" }}>
@@ -289,13 +300,15 @@ function RunScreen({ id }: { id: ScoutId }) {
           {live && state.connection === "retrying" ? <StatusText tone="graphite">Reconnecting…</StatusText> : null}
           <Elapsed state={state} />
         </div>
+        {state.phase === "gone" || state.phase === "refused" ? null : <StageRail current={state.phase === "done" ? "leads" : "run"} />}
         {state.phase === "gone" ? null : (
           <>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 var(--space-4)" }}>
               <p style={NOTE}>
                 {fresh
                   ? "Keep this link: there is no account, so it is the only way back to your scout. Anyone you send it to can open it."
-                  : "Anyone with this link can open this scout."}
+                  : "Anyone with this link can open this scout."}{" "}
+                It is kept for {plural(RETENTION_DAYS, "day")}, and you can delete it at the end of the page.
               </p>
               <button type="button" className={buttonClass("quiet")} onClick={copyLink}>
                 Copy link
@@ -316,7 +329,9 @@ function RunScreen({ id }: { id: ScoutId }) {
       ) : state.phase === "refused" && state.error ? (
         <RunStatusBanner reason={bannerReasonFor(state.error.code, 0) ?? "network"} />
       ) : !known ? (
-        <p style={NOTE}>Opening your scout…</p>
+        <p style={NOTE}>
+          {state.connection === "retrying" ? "We can't reach the scout right now. This page keeps trying.": "Opening your scout…"}
+        </p>
       ) : (
         <>
           {state.phase === "failed" ? <Stopped run={state.run} /> : null}
@@ -330,10 +345,36 @@ function RunScreen({ id }: { id: ScoutId }) {
               forget();
             }}
           />
+          {settled ? <NextSteps /> : null}
           {ABUSE_CONTACT ? <ReportLink /> : null}
         </>
       )}
     </Frame>
+    </>
+  );
+}
+
+/** What to do with a finished scout: another site, or a person to talk to. Never a dead end. */
+function NextSteps() {
+  return (
+    <section aria-labelledby="next-steps" style={{ display: "grid", gap: "var(--space-3)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--color-hairline)" }}>
+      <h2 id="next-steps" style={{ margin: 0, fontSize: "var(--text-h3)", fontWeight: 540 }}>
+        What next?
+      </h2>
+      <p style={{ ...UI_TEXT, maxWidth: "62ch", color: "var(--color-ink-2)" }}>
+        Keep the link above if you want to come back to this. Public scouts return companies and roles; a search built with the
+        founder can go further.
+      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
+        <Link href={SCOUT_PATH} className={buttonClass("ink")}>
+          Scout another site
+        </Link>
+        <a href={LINKEDIN_URL} target="_blank" rel="noopener" className={buttonClass("outline")}>
+          {CONTACT_LABEL}
+          <span style={VISUALLY_HIDDEN}> (opens in a new tab)</span>
+        </a>
+      </div>
+    </section>
   );
 }
 
@@ -349,9 +390,9 @@ function Board({ id, state, live, settled, onDeleted }: { id: ScoutId; state: Sc
   const rows = useMemo(() => heldCounts(sources.counts, sources.reported), [sources.counts, sources.reported]);
   return (
     // No data-proof on the board: each figure on it decides for itself what draws (DESIGN.md, "The live scout").
-    <div className="board" style={{ padding: "clamp(10px, 2.2vw, 28px)", display: "grid", gap: "clamp(10px, 2.2vw, 28px)" }}>
+    <div className="op-board">
       <Process state={state} rows={rows} />
-      {/* Results are sheets of their own, and say once that a language model wrote them. */}
+      {/* Results are ruled sections of their own, and say once that a language model wrote them. */}
       {state.run ? <Results run={state.run} /> : null}
       <SourcesExplorer sources={sources} live={live} />
       <ExportPanel id={id} finished={settled} onDeleted={onDeleted} />

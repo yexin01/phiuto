@@ -8,7 +8,6 @@ import { PersonaOpenerSelector } from "./workflow/PersonaOpenerSelector";
 import { RegistryDeepLinks } from "./workflow/RegistryDeepLinks";
 import type { LeadDisposition } from "./workflow/workflowTypes";
 import type {
-  BuyingRole,
   CompetitorView,
   ContactRoute,
   CriterionResult,
@@ -22,6 +21,7 @@ import type {
   SourceKind,
 } from "./types";
 import { HonestyLabel } from "./HonestyLabel";
+import { fitWords, items, lines, roleName, roleToReach } from "./words.ts";
 import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "./ui";
 
 /**
@@ -37,8 +37,9 @@ import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "
  *   signal  highlighter   the one reason to get in touch now, at most one per company
  *
  * People-free (ledger Ruling 15): a public scout holds companies and the ROLE to reach, never a
- * person. There is no person, buying group, profile link, personal route or opener to render, and
- * the person dial is not collected. Free text the engine or a model wrote (a description, a quote,
+ * person. There is no person, buying group, profile link or personal route to render, and the
+ * person dial is not collected. The one drafted message (`PersonaOpenerSelector`) is addressed to
+ * a role, with a bracketed line for the seller's own offer; it never names a person. Free text the engine or a model wrote (a description, a quote,
  * a signal's summary, the drafted angle) sits in a labelled frame ("Read from nordlys.se"), never
  * in Phiuto's own voice (Rulings 34 and 45); an engine address is shown as its host only
  * (Addendum 5) and linked only through `ExternalLink`.
@@ -49,6 +50,9 @@ import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "
  */
 
 // ── the shared words ─────────────────────────────────────────────────────────
+
+// The pure helpers live in words.ts (no React, so the export utilities and the node checks can load them).
+export { fitWords, items, lines, roleName, roleToReach };
 
 /** Where a company stands, in the seller's terms (frontend contract, "People-free results"). */
 export const ROUTE_LABEL: Record<Route, string> = {
@@ -101,18 +105,6 @@ export function fits(lead: Lead): boolean {
  */
 function isSegmentTest(criterion: CriterionResult): boolean {
   return typeof criterion.criterion_id === "string" && criterion.criterion_id.startsWith("C-p");
-}
-
-/**
- * The headline confidence in words. The bands are the engine's own routing bars (deliver.py:
- * 0.7 with a fresh signal is "this week", 0.6 is "the right kind of company"), so the words and the
- * route never disagree about the same number.
- */
-export function fitWords(value: number): string {
-  if (!Number.isFinite(value)) return "Fit not scored";
-  if (value >= 0.7) return "Strong fit";
-  if (value >= 0.6) return "Good fit";
-  return "Weak fit";
 }
 
 /** A 0–1 dial as a whole percentage, or "" when there is no number. */
@@ -178,21 +170,6 @@ export function signalWhen(signal: Signal): string {
   return partialDate(signal.date) || "Undated";
 }
 
-/**
- * The first role to reach, from the compiled goal: the first persona with a title or a function to
- * name it by. A nameless one is skipped, so the role the sentence names is never dropped from view.
- */
-export function roleToReach(goal: GoalSpec | null): BuyingRole | null {
-  return items<BuyingRole>(goal?.persona).find((role) => roleName(role) !== "") ?? null;
-}
-
-/** A role as a person would say it: its first title, else its function. */
-export function roleName(role: BuyingRole | null): string {
-  if (!role) return "";
-  const title = lines(role.titles)[0];
-  return title || (typeof role.function === "string" ? role.function.trim() : "");
-}
-
 /** The sentence every public result says where a name would be. */
 export function roleSentence(goal: GoalSpec | null): string {
   const role = roleName(roleToReach(goal));
@@ -221,16 +198,6 @@ function sourceKind(evidence: Evidence): string {
 }
 
 // ── data hygiene ─────────────────────────────────────────────────────────────
-
-/** The objects in a list the wire says is a list of objects; anything else is dropped. */
-export function items<T>(value: unknown): T[] {
-  return Array.isArray(value) ? (value.filter((x) => typeof x === "object" && x !== null && !Array.isArray(x)) as T[]) : [];
-}
-
-/** The non-empty strings in a list of strings, trimmed. */
-export function lines(value: unknown): string[] {
-  return Array.isArray(value) ? value.flatMap((x) => (typeof x === "string" && x.trim() ? [x.trim()] : [])) : [];
-}
 
 /** A string field, trimmed, or "". */
 export function text(value: unknown): string {
@@ -543,6 +510,17 @@ function unverifiedOf(lead: Lead): Unverified[] {
 }
 
 /**
+ * The checker's three counts for one company, for the table's evidence column: criteria confirmed on a
+ * page the scout opened itself (checked), criteria passed on weaker evidence (inferred), and what it
+ * could not verify (cut). The same readings the dossier sets out, counted.
+ */
+export function evidenceCounts(lead: Lead): { checked: number; inferred: number; cut: number } {
+  const passed = items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "pass" && !isSegmentTest(c));
+  const checked = passed.filter((c) => checkedSource(c.evidence) !== null).length;
+  return { checked, inferred: passed.length - checked, cut: unverifiedOf(lead).length };
+}
+
+/**
  * One company as a galley: who it is, the role to reach, why it fits (each criterion marked by how
  * it was checked, its source and date in the margin), what could not be verified (struck in red),
  * the timing signals (the one reason to call highlighted), the competitor view, the drafted approach
@@ -584,7 +562,7 @@ export function LeadDossier({
   const [activeTab, setActiveTab] = useState<DossierTabId>("action");
 
   return (
-    <article style={{ minWidth: 0 }}>
+    <article className="sheet op-dossier" style={{ minWidth: 0, padding: "clamp(16px, 3vw, 32px)" }}>
       <DossierHeader
         lead={lead}
         goal={goal}
@@ -624,7 +602,7 @@ export function LeadDossier({
               }}
             >
               <span style={{ ...MICRO, color: "var(--color-text)", fontWeight: 700 }}>
-                HIGH PRIORITY TRIGGER
+                Reason to call now
               </span>
               <p style={{ ...CLAIM_TEXT, marginTop: "var(--space-1)" }}>
                 <Mark kind="signal" delay={260}>
@@ -785,7 +763,7 @@ export function LeadDossier({
                 ))}
               </ul>
             ) : (
-              <p style={SUPPORT}>Nothing flagged — all evaluated criteria passed or were verified.</p>
+              <p style={SUPPORT}>Nothing is flagged as unverified for this company.</p>
             )}
           </section>
         </Galley>

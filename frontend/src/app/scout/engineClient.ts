@@ -22,6 +22,10 @@ import {
  * static and everything that talks to a backend is in one file (ADR-0013 amends "nothing in
  * frontend/ calls a backend" to exactly this). The address comes from `live.ts`.
  *
+ * One door: every engine request goes through the primitives exported below (`call`, `writeInit`,
+ * `failure`, `isRecord`). `agent/chatClient.ts` is the only other module that may import them and the
+ * only one that opens the chat stream; `tools/checks/check-engine-door.mjs` enforces it.
+ *
  * Nothing here throws into React: every call resolves to a discriminated result, and an engine that
  * is not configured is a typed `not_configured` answer the UI says in words. Requests are CORS
  * without credentials — the API sets no cookie. The share token is the credential for reading and
@@ -68,7 +72,7 @@ export type EngineResult<T> = { ok: true; data: T } | EngineError;
 
 export type Connection = "connecting" | "open" | "retrying" | "closed";
 
-function failure(status: number, code: string, message = "", retryAfter?: number): EngineError {
+export function failure(status: number, code: string, message = "", retryAfter?: number): EngineError {
   return retryAfter === undefined ? { ok: false, status, code, message } : { ok: false, status, code, message, retryAfter };
 }
 
@@ -76,7 +80,7 @@ const NOT_CONFIGURED = failure(0, "not_configured");
 
 // ── parsing ──────────────────────────────────────────────────────────────────
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -172,7 +176,7 @@ function parseSources(body: unknown): SourcesPage | null {
 export function parseLedgerEvent(raw: string): LedgerEvent | null {
   let body: unknown;
   try {
-    body = JSON.parse(raw);
+    body = cleanWire(JSON.parse(raw));
   } catch {
     return null;
   }
@@ -315,7 +319,34 @@ export function startedInThisTab(id: ScoutId): boolean {
 
 type Options = { signal?: AbortSignal };
 
-async function call<T>(path: string, init: RequestInit, parse: (body: unknown) => T | null): Promise<EngineResult<T>> {
+/**
+ * Characters a reader cannot see and a word can hide behind: control characters (the line break and tab stay), the
+ * bidirectional overrides and isolates that reorder what is shown, and the zero-width space, word joiner and byte-order
+ * mark. The joiners (ZWNJ, ZWJ) and the direction marks (LRM, RLM) stay: Persian and Indic names and emoji sequences
+ * need them to render correctly. A company name, a title or an evidence quote comes from a stranger's page, and every
+ * string of an engine answer or ledger event passes here once, before any parser reads it, so no component has to
+ * remember to (security plan fe-06). The server withholds what it can see; this is the second line for what it could not.
+ */
+const UNSEEN_IN_WIRE = /[\p{Cc}\u202a-\u202e\u2066-\u2069\u200b\u2060\ufeff]/gu;
+const KEEP = new Set(["\n", "\t"]);
+const MAX_WIRE_DEPTH = 32;
+
+export function cleanWire(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return value.replace(UNSEEN_IN_WIRE, (ch) => (KEEP.has(ch) ? ch : ""));
+  if (value === null || typeof value !== "object") return value;
+  // too deep to walk is too deep to trust: drop it rather than hand a parser an unstripped subtree
+  if (depth > MAX_WIRE_DEPTH) return null;
+  if (Array.isArray(value)) return value.map((item) => cleanWire(item, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    // JSON.parse keeps "__proto__" as an own key; assigning it here would set the prototype instead
+    if (key === "__proto__") continue;
+    out[key] = cleanWire(item, depth + 1);
+  }
+  return out;
+}
+
+export async function call<T>(path: string, init: RequestInit, parse: (body: unknown) => T | null): Promise<EngineResult<T>> {
   if (!ENGINE_URL) return NOT_CONFIGURED;
 
   // one signal for fetch and the body read: the caller's abort, or the deadline
@@ -359,6 +390,7 @@ async function call<T>(path: string, init: RequestInit, parse: (body: unknown) =
     caller?.removeEventListener("abort", forward);
   }
 
+  body = cleanWire(body);
   if (!res.ok) {
     const code = isRecord(body) && typeof body.code === "string" && body.code ? body.code : `http_${res.status}`;
     const message = isRecord(body) && typeof body.detail === "string" ? body.detail : "";
@@ -370,7 +402,7 @@ async function call<T>(path: string, init: RequestInit, parse: (body: unknown) =
   return data === null ? failure(res.status, "bad_response") : { ok: true, data };
 }
 
-function writeInit(method: "POST" | "DELETE", body?: unknown, headers: Record<string, string> = {}): RequestInit {
+export function writeInit(method: "POST" | "DELETE", body?: unknown, headers: Record<string, string> = {}): RequestInit {
   return {
     method,
     headers: { [CSRF_HEADER]: "1", "Content-Type": "application/json", ...headers },

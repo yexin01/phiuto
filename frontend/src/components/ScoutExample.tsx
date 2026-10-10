@@ -5,7 +5,7 @@ import { Claim, Endnotes, Galley, type Note } from "@/components/Proof";
 /**
  * What a scout hands back, before anyone has typed anything: one lead set as a proof. Illustrative.
  * The company is the invented one the hero already uses, and the lead names the role to reach,
- * never a person, which is what a public scout returns. Facts and marks match HeroGalley, so the
+ * never a person, which is what a public scout returns. Facts and marks match LeadProof, so the
  * two never disagree about what a result contains.
  */
 
@@ -31,14 +31,22 @@ export function ScoutExample() {
       <h2 id="scout-example" style={H2}>
         What you get back
       </h2>
-      <Galley play="scroll">
+      {/* The measure is capped on the galley, not the paragraph: a floated note anchors to the right edge of the
+          box that holds it, so a capped paragraph put the notes (and the rule beside them) in the text. 35em of
+          the serif is about 60 characters. */}
+      <Galley
+        play="scroll"
+        style={{
+          ["--ex-size" as string]: "clamp(19px, 1.6vw, 22px)",
+          maxWidth: "calc(35 * var(--ex-size) + var(--galley-margin))",
+        }}
+      >
         <p
           style={{
             fontFamily: "var(--font-serif)",
-            fontSize: "clamp(19px, 1.6vw, 22px)",
+            fontSize: "var(--ex-size)",
             lineHeight: 1.62,
             margin: 0,
-            maxWidth: "60ch",
           }}
         >
           {/* the intro remark sits in the margin beside the line it qualifies */}

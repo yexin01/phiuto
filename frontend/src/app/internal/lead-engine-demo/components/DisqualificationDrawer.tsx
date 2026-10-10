@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useDialogFocus } from "@/lib/useDialogFocus";
 
 import { BG, CUT, GRAPHITE, INK, INK_2, PENCIL, ink } from "@/lib/tokens";
 
@@ -13,16 +13,10 @@ export interface DisqualificationDrawerProps {
 }
 
 export function DisqualificationDrawer({ records, onClose }: DisqualificationDrawerProps) {
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
+  const dialogRef = useDialogFocus<HTMLDivElement>(true, onClose);
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="disqualification-drawer-title"
@@ -56,8 +50,8 @@ export function DisqualificationDrawer({ records, onClose }: DisqualificationDra
         {/* Header */}
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
           <div>
-            <span style={{ ...CAPS, color: CUT, textTransform: "uppercase", letterSpacing: "0.06em", display: "block" }}>
-              Disqualification Audit Trail · Never Enrich the Doomed
+            <span style={{ ...CAPS, color: CUT, letterSpacing: "0.06em", display: "block" }}>
+              Disqualification audit trail: never enrich the doomed
             </span>
             <h3 id="disqualification-drawer-title" style={{ margin: "4px 0 0", fontSize: 20, fontWeight: 650, color: INK }}>
               Transparent Rejections ({records.length} Accounts Filtered)
@@ -140,19 +134,23 @@ export function DisqualificationDrawer({ records, onClose }: DisqualificationDra
 
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
                 <span style={{ fontSize: 11.5, color: GRAPHITE }}>Evaluated: {rec.disqualifiedAt}</span>
-                <a
-                  href={rec.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  style={{
-                    fontSize: 12,
-                    color: PENCIL,
-                    textDecoration: "underline",
-                    textUnderlineOffset: 2,
-                  }}
-                >
-                  Verify primary source ↗
-                </a>
+                {/^https?:\/\//.test(rec.sourceUrl) ? (
+                  <a
+                    href={rec.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{
+                      fontSize: 12,
+                      color: PENCIL,
+                      textDecoration: "underline",
+                      textUnderlineOffset: 2,
+                    }}
+                  >
+                    Verify primary source
+                  </a>
+                ) : (
+                  <span style={{ fontSize: 12, color: GRAPHITE }}>Source (fictional): {rec.sourceUrl}</span>
+                )}
               </div>
             </div>
           ))}

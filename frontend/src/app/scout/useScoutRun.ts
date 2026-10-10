@@ -13,6 +13,8 @@ const DEBOUNCE_MS = 600;
  * so is an ended one until its terminal snapshot has landed.
  */
 const POLL_MS = 6_000;
+/** Failed snapshot reads in a row after which the page says it cannot reach the scout. */
+const MISSES_BEFORE_SAYING_SO = 3;
 
 export type ScoutRun = {
   state: ScoutState;
@@ -43,6 +45,9 @@ export function useScoutRun(id: ScoutId): ScoutRun {
     let again = false;
     // a 429 (public reads are rate-limited per address): no read until its Retry-After has passed
     let held = false;
+    // snapshot reads in a row that failed for a reason other than gone/refused/rate-limited: an engine that answers
+    // 200 with a body that is not a run (or a 5xx) while the stream looks fine would leave the page on "Opening…"
+    let misses = 0;
     let release: ReturnType<typeof setTimeout> | undefined;
     let debounce: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
@@ -65,7 +70,10 @@ export function useScoutRun(id: ScoutId): ScoutRun {
       const res = await getRun(id, { signal: controller.signal });
       inFlight = false;
       if (disposed) return;
-      if (res.ok) dispatch({ type: "SNAPSHOT", run: res.data });
+      if (res.ok) {
+        misses = 0;
+        dispatch({ type: "SNAPSHOT", run: res.data });
+      }
       // an engine that is not in public mode answers 404 "not_public" for every run: not connected, not deleted
       else if (res.code === "not_configured" || res.code === "not_public")
         dispatch({ type: "REFUSED", code: "not_configured", message: res.message });
@@ -78,7 +86,9 @@ export function useScoutRun(id: ScoutId): ScoutRun {
           held = false;
         }, (res.retryAfter ?? 0) * 1000);
       }
-      // anything else is transient: the next event or poll asks again (after `end`, the poll alone)
+      // anything else is transient: the next event or poll asks again (after `end`, the poll alone); three in a row
+      // say so rather than wait in silence
+      else if (++misses >= MISSES_BEFORE_SAYING_SO) dispatch({ type: "CONNECTION", state: "retrying" });
       if (again) {
         again = false;
         void load();

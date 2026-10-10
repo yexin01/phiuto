@@ -189,13 +189,13 @@ export function safeHttpUrl(value: unknown): string {
  * Never pass engine data to an `<img>`, a CSS `url()` or a `<link>`, and never auto-link a URL
  * found inside free text.
  */
-export function ExternalLink({ href, children, style }: { href: string; children?: ReactNode; style?: CSSProperties }) {
+export function ExternalLink({ href, children, style, className }: { href: string; children?: ReactNode; style?: CSSProperties; className?: string }) {
   const url = safeHttpUrl(href);
   if (!url) return <span style={{ overflowWrap: "anywhere", ...style }}>{children ?? href}</span>;
   const host = new URL(url).hostname;
   return (
     <span style={{ overflowWrap: "anywhere", ...style }}>
-      <a href={url} target="_blank" rel="noopener noreferrer nofollow ugc">
+      <a href={url} target="_blank" rel="noopener noreferrer nofollow ugc" className={className}>
         {children ?? host}
         <span style={VISUALLY_HIDDEN}> (opens in a new tab)</span>
       </a>

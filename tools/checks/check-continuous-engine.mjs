@@ -505,7 +505,7 @@ const esgResult = assessCompanySustainability({
 assert.equal(esgResult.scope, "Scope_Phase_2_Large_Enterprise");
 assert.equal(esgResult.greenHostingRegion, true, "Stockholm region must be recognized as green region");
 assert.ok(esgResult.estimatedAnnualCarbonTonnesAvoided > 0, "Avoided carbon tonnes must be strictly positive");
-assert.ok(esgResult.cloudEmissionsWedge.includes("Mandatory"), "Wedge must reference mandatory disclosure");
+assert.ok(esgResult.cloudEmissionsWedge.includes("Estimate only, not a filing"), "Wedge must say the carbon figure is an estimate, not a filing");
 console.log("  ✓ CSRD statutory 2-of-3 criteria and Scope 3 carbon computations verified");
 
 

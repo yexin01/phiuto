@@ -90,7 +90,7 @@ export function laneSaid(lane: Lane, state: ScoutState): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function Row({ lane, state, drawing, settled }: { lane: Lane; state: ScoutState; drawing: Drawing; settled: boolean }) {
+function Row({ lane, state, drawing, settled, reading }: { lane: Lane; state: ScoutState; drawing: Drawing; settled: boolean; reading: boolean }) {
   const l = state.lanes[lane];
   const track = drawing.lanes[lane];
   const note = laneNote(lane, state);
@@ -118,6 +118,8 @@ function Row({ lane, state, drawing, settled }: { lane: Lane; state: ScoutState;
     );
   return (
     <li
+      className="lane-row"
+      data-reading={reading ? "true" : undefined}
       data-stack-sm
       style={{
         display: "grid",
@@ -178,13 +180,13 @@ function Legend() {
   );
 }
 
-export function LaneMarks({ state, drawing, settled }: { state: ScoutState; drawing: Drawing; settled: boolean }) {
+export function LaneMarks({ state, drawing, settled, recent = [] }: { state: ScoutState; drawing: Drawing; settled: boolean; recent?: readonly Lane[] }) {
   return (
     <div style={{ minWidth: 0 }}>
       <Legend />
       <ul role="list" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: "1px solid var(--color-divider)" }}>
         {LANES.map((lane) => (
-          <Row key={lane} lane={lane} state={state} drawing={drawing} settled={settled} />
+          <Row key={lane} lane={lane} state={state} drawing={drawing} settled={settled} reading={!settled && recent.includes(lane)} />
         ))}
       </ul>
     </div>

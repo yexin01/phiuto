@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["./*.ts", "../corpus.ts", "../../../../frontend/src/app/scout/agent/**/*.ts", "../../../../frontend/src/app/scout/live.ts", "../../../../frontend/src/app/scout/engineClient.ts", "../../../../frontend/src/app/scout/types.ts"]
+}

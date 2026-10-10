@@ -1,6 +1,6 @@
 # phiuto agents
 
-Three agents, one lane each. phiuto is a static two-page site with no test suite, so a green production build is the only automated signal — and it has been wrong three times. Each agent owns a surface the others cannot see.
+Three agents, one lane each. phiuto is a static marketing site (small route table, ADR-0020) with no test suite, so a green production build is the only automated signal — and it has been wrong three times. Each agent owns a surface the others cannot see.
 
 | Agent | Fires when |
 |---|---|
@@ -24,7 +24,7 @@ Consolidated from the three `description` lines — the agent files remain autho
 |---|---|---|
 | The diff itself; types, lint, build | phiuto-reviewer | — |
 | HARD STOP paths, `SHA256SUMS`, the dependency freeze | phiuto-reviewer | — |
-| Two pages / LinkedIn-only CTA / no forms | phiuto-reviewer (Gate 3) **and** copy-auditor (Check 6) | render-auditor |
+| Route table / scout-first CTA / no forms | phiuto-reviewer (Gate 3) **and** copy-auditor (Check 6) | render-auditor |
 | sitemap · robots · metadata · `opengraph-image` | phiuto-reviewer | — |
 | Secrets, `NEXT_PUBLIC_*`, shipped-bundle hosts | phiuto-reviewer | — |
 | Roles, landmarks, `minmax()` **as written in the diff** | phiuto-reviewer | render-auditor |

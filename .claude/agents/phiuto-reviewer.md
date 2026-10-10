@@ -1,6 +1,6 @@
 ---
 name: phiuto-reviewer
-description: phiuto's fresh-eyes pass over a FINISHED diff. Use on "review my changes", "is this ready", "looks good?", "/review", and ALWAYS when a diff touches tools/guard/**, .githooks/**, .github/workflows/** or frontend/package.json — this repo's real blast radius, not application logic. Runs typecheck/lint/build, checks tools/guard/SHA256SUMS for staleness, and escalates two-page / LinkedIn-only-CTA / no-forms breaks to the human as product decisions. Read-only — never an edit.
+description: phiuto's fresh-eyes pass over a FINISHED diff. Use on "review my changes", "is this ready", "looks good?", "/review", and ALWAYS when a diff touches tools/guard/**, .githooks/**, .github/workflows/** or frontend/package.json — this repo's real blast radius, not application logic. Runs typecheck/lint/build, checks tools/guard/SHA256SUMS for staleness, and escalates route-table (ADR-0020) / scout-first-CTA / no-forms breaks to the human as product decisions. Read-only — never an edit.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---
@@ -55,7 +55,7 @@ Any red step → 🛑 with the first real error quoted, file:line. Never claim t
 
 ## Gate 3 — product rules (a human decision, not a nit)
 
-Two pages only (`/` and `/product`), LinkedIn is the only CTA, no forms anywhere.
+Public routes are the table in `lib/site.ts` (ADR-0020); a new route needs `routeTable` plus a decision. The scout is the primary CTA, LinkedIn a quiet text link, no forms on marketing pages (the `/scout` entry is the one input surface).
 
 ```bash
 git diff --name-only --diff-filter=A HEAD | grep -E 'src/app/.*(page|route)\.tsx?$'   # a new route

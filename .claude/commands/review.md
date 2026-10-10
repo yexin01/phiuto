@@ -40,14 +40,14 @@ never pipe it into `head` — that reports `head`'s status, not `grep`'s.
 
 | Agent | Selected when |
 |---|---|
-| `phiuto-reviewer` | **always.** It owns the build gate, HARD STOPs, the supply-chain surface, the two-page / LinkedIn-only / no-forms product rules, SEO and secrets. |
+| `phiuto-reviewer` | **always.** It owns the build gate, HARD STOPs, the supply-chain surface, the route-table (ADR-0020) / scout-first CTA / no-forms product rules, SEO and secrets. |
 | `copy-auditor` | the diff touches `frontend/src/lib/site.ts`, `lib/content.ts`, `app/page.tsx`, `app/product/page.tsx`, or a copy-heavy component — and after any positioning pivot, whether or not a path matched. |
 | `render-auditor` | the diff touches `frontend/src/app/layout.tsx`, `app/globals.css`, `components/Nav.tsx`, or adds sticky / animation / overflow / dialog behaviour anywhere (the third grep). Also before a deploy. |
 
 Two calls the greps cannot make, so make them explicitly and show your working:
 
 - **"copy-heavy component"** — added or changed *prose in JSX text*, not props or identifiers. A
-  `fontSize` tweak in `SourcesMarquee.tsx` is not copy; a changed sentence in it is.
+  `fontSize` tweak in a copy component such as `ProcessFlow.tsx` is not copy; a changed sentence in it is.
 - **"a pivot"** — the user says the positioning moved. Path matching cannot see that.
 
 **State the selection before dispatching**, one line per agent with the file or pattern that
@@ -98,7 +98,7 @@ line above them:
 - Name which agent produced the worst verdict, so the reader knows where to look.
 - Do not collapse, re-tier, dedupe or re-summarise the per-agent findings. If two agents report the
   same thing, keep both and say so. One duplicate is expected by design — phiuto-reviewer's Gate 3
-  and copy-auditor's Check 6 both police the two-page / no-forms / LinkedIn-only rules. Any *other*
+  and copy-auditor's Check 6 both police the route-table / no-forms / scout-first-CTA rules. Any *other*
   duplicate means a lane boundary drifted and is worth a line of its own.
 
 ## 5. Return

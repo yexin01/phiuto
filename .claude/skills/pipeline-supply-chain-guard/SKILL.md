@@ -108,8 +108,8 @@ structurally wrong or tampered with and have **no hatch** - regenerate with `uv 
   (`uv pip download --no-deps --no-binary :all: <name>==<version>`), then add the exact line
   `sdist:<name>@<version>` to **`tools/guard/allow-install-scripts.txt`** - the hashed file, so
   the manifest must be regenerated in the same commit - or pin a version that ships a wheel.
-  Note the deliberate split: a `COOLDOWN` ack costs a delay and lives in the unhashed
-  `cooldown-ack.txt`; an `SDIST_ONLY` ack costs code execution and lives in the hashed one.
+  Both acks live in hashed files since 2026-10-07 (`cooldown-ack.txt` and `allow-install-scripts.txt`),
+  so either edit needs the manifest regenerated; a `COOLDOWN` ack only costs a delay, an `SDIST_ONLY` ack costs code execution.
   The install-time defence is `uv sync --no-build`, the `--ignore-scripts` analogue.
 - `COOLDOWN` - a version published inside the 14-day window. Unlike the npm cooldown this runs
   **offline**, from `upload-time` inside the lockfile itself, so it fires at commit time rather
@@ -170,22 +170,28 @@ hook *and* the workflow, with a green check.
 Run from the repo root:
 
 ```bash
-shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/uvlockscan.mjs \
-  tools/guard/secretscan.sh \
+shasum -a 256 tools/guard/guard.sh tools/guard/lockscan.js tools/guard/uvlockscan.mjs tools/guard/secretscan.sh \
   tools/guard/secret-patterns.txt tools/guard/triage.js tools/guard/check-action-pins.sh \
   tools/guard/lock-cooldown.mjs tools/guard/lock-signatures.mjs tools/guard/verify-build-output.sh \
   tools/guard/allow-install-scripts.txt tools/guard/allowlist.txt \
-  .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push > tools/guard/SHA256SUMS
+  .githooks/pre-commit .githooks/pre-merge-commit .githooks/pre-push \
+  tools/guard/pyadvisories.mjs tools/guard/advisory-ack.txt tools/guard/patchage.mjs tools/guard/patch-ack.txt \
+  tools/guard/build-output-hosts.txt tools/guard/cooldown-ack.txt tools/guard/check-dead-css.mjs \
+  tools/guard/verify-installed-tree.js > tools/guard/SHA256SUMS
 ```
 
-Then run `shasum -a 256 -c tools/guard/SHA256SUMS` - exactly what CI runs. All 15 lines
-must say `OK`.
+Then run `shasum -a 256 -c tools/guard/SHA256SUMS` - exactly what CI runs. All 23 lines
+must say `OK`, and `node tools/checks/check-guard-manifest.mjs` must say every guard file is hashed.
 
-That command list *is* the manifest - 15 files, complete; keep the order so the diff stays
-readable. Three guard files sit deliberately outside it and need no regeneration when
-edited: `cooldown-ack.txt`, `build-output-hosts.txt` and `verify-installed-tree.js`. Note
-the asymmetry - acking a young version costs nothing, but **allowlisting a path or an
-install script does require regenerating the manifest.**
+That command list *is* the manifest - 23 files, complete; keep the order so the diff stays
+readable. The last eight (`pyadvisories.mjs`, `advisory-ack.txt`, `patchage.mjs`, `patch-ack.txt`,
+`build-output-hosts.txt`, `cooldown-ack.txt`, `check-dead-css.mjs`, `verify-installed-tree.js`)
+joined it on 2026-10-07 when the staged hard-stop bundle was applied; before that, three of
+them sat outside it and an appended line changed a CI gate silently. So **every** edit to a
+guard file now needs the manifest regenerated in the same commit, including acking a young
+version in `cooldown-ack.txt` and re-baselining `build-output-hosts.txt`.
+`tools/guard/SHA256SUMS` itself is the one file the check quarantines (a manifest cannot hash
+itself).
 
 A commit changing a guard file *and* its manifest together passes by design: the manifest
 catches a silent edit, not a declared one - residual-risk item 2 in `docs/SUPPLY-CHAIN.md`.

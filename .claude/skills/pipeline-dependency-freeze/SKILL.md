@@ -57,7 +57,7 @@ Tailwind, a CSS-in-JS runtime, or an animation library would otherwise occupy.
 | `frontend/src/components/Proof.tsx` | 230 | The checker's marks (underline, strike, highlighter, stamp, tick) as CSS background paths and SVG stroke-dash draw-on. This is an annotation / animation library's job. |
 | `frontend/src/components/Intro.tsx`, `ProcessFlow.tsx` | 340 / 420 | The entrance and the process stream: deterministic canvas particle systems (fixed-step sim, offscreen/hidden pause, settled frame for reduced motion) plus WAAPI for the logo flight. This is tsparticles / lottie / GSAP's job. |
 
-Number formatting is `toLocaleString("en-US")`, not a formatter package. `SourcesMarquee.tsx` is a
+Number formatting is `toLocaleString("en-US")`, not a formatter package. The sources strip is a
 static sentence — no carousel library. **The constraint is demonstrably livable; this table is the proof.**
 
 **3. Next and Node built-ins already in the tree.** `next/font/google` loads Literata and Schibsted Grotesk (no font

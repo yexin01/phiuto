@@ -68,16 +68,16 @@ specification; read them before adding a grid or an interactive element.
 
 ## 4. A route's surface is bigger than its page file
 
-Routing here is a **table**, not a filesystem scan. `frontend/src/lib/site.ts` `routes` feeds the
-nav, the footer and `sitemap.ts`. And Next inherits `openGraph` from the root layout wholesale
+Routing here is a **table**, not a filesystem scan. `frontend/src/lib/site.ts` `routeTable` (built on
+`routes`) feeds the nav, the footer, the 404 and `sitemap.ts`. And Next inherits `openGraph` from the root layout wholesale
 rather than deriving it from a child's title — which is exactly why `pageMetadata()` exists. A page
 that skips it ships the home page's card and `og:url` for itself.
 
-- New or renamed route → `routes`, then `navItems` / `footerColumns` if it belongs there, then
+- New or renamed route → `routes` and `routeTable`, then `navItems` / `footerColumns` if it belongs there, then
   `export const metadata = pageMetadata({ title, description, path })`.
 - Removed route → a permanent redirect in `next.config.ts` next to the existing four. Old links
   and the index still point at it.
-- Two pages, home and product, is a product decision. A third route is a question for the user, not
+- The public route table (ADR-0020) is a product decision. A new route is a question for the user, not
   a diff.
 
 ## 5. On a marketing site the words are the product
@@ -88,7 +88,7 @@ every reader instantly.
 - **No first-party performance number without a source.** phiuto is pre-launch with no customers;
   the header comment in `lib/content.ts` records why the cited figures were removed and the rule
   that replaced them. Illustrative figures must read as illustrative.
-- LinkedIn (`LINKEDIN_URL`) is the only call to action. No forms, no email capture, no waitlist.
+- The scout is the primary call to action; LinkedIn (`LINKEDIN_URL`) is a quiet text link (ADR-0020). No forms, no email capture, no waitlist.
 - Copy lives in the component or in `lib/site.ts`. Changing what the site *claims* is a product
   decision — surface it, don't smooth it over while doing something else.
 
@@ -139,7 +139,7 @@ Each has a reason recorded in the repo. Reopen with the user; never quietly chan
   (README, *Accessibility*).
 - No Content-Security-Policy: a real one needs per-request nonces for the inline reveal bootstrap,
   which makes every page dynamic (`next.config.ts` explains it in situ).
-- Two pages, LinkedIn-only CTA, no forms.
+- Route table per ADR-0020, scout-first CTA, no forms.
 
 ## Output, and when not to fire
 

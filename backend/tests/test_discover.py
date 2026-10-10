@@ -642,3 +642,147 @@ def test_two_companies_on_one_shared_host_do_not_collapse_into_one_in_silence(se
     assert collision.domain == "hallsta-verkstad.example"
     assert "556999-1111" in collision.reason and "556123-4567" in collision.reason
 
+
+# ── what an open register's own answers can do to the tier ───────────────────
+
+
+def _open_data(handler):
+    from phiuto.apiclient import ApiClient
+    from phiuto.registers import REGISTER_HOSTS
+    return ApiClient(REGISTER_HOSTS, user_agent="phiuto-test", min_interval_s=0.0, transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("body", [b'{"_embedded": {"enheter": []}, "page": {"totalElements": 1e400}}',
+                                  b"[" * 100_000 + b"]" * 100_000], ids=["total-1e400", "nested-100k"])
+def test_an_answer_that_overflows_or_nests_too_deep_costs_its_register_and_no_other(settings, store, body):
+    """int(1e400) is an OverflowError and a body nested past the parser a RecursionError: neither was a shape error, so
+    both escaped every ``except ApiUnavailable`` and prepare's last-resort handler dropped EVERY register of the run."""
+    from phiuto.registers import Brreg
+    brreg = Brreg(_open_data(lambda request: httpx.Response(200, content=body)), None)
+    sources = Sources(registers=[FakeRegister([_hit(*s) for s in SITES], counts={"2562": 7}), brreg], paid_search="never")
+
+    async def go() -> tuple[Discovery, list]:
+        ctx = _ctx(settings, store, sources)
+        store.create_run("t", "nordlys.example", {})
+        goal, model = _goal_and_model(["Sweden", "Norway"])
+        disc = Discovery(ctx, goal, model, {"nordlys.example"}, [])
+        await disc.prepare()
+        found = await disc.wave(1, [], need=4)
+        await ctx.gw.aclose()
+        return disc, found
+
+    disc, found = asyncio.run(go())
+    assert [(country, reg.code) for country, reg in disc.registers] == [("SE", "fixture")] and disc.codes == ["2562"]
+    assert len(found) == 4
+
+
+def _brreg(heads: list[int]):
+    """Brønnøysund's search API over limited companies with these head-counts, in class 25.62 only: filtered by the band
+    it is SENT and sorted by head-count, as the live one is — so a bound the adapter widened shows. Also returns the pages
+    of companies it was asked for (a count asks for a page of one)."""
+    from phiuto.registers import Brreg
+    pages: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        p = request.url.params
+        if "25.62" not in p.get("naeringskode", ""):
+            return httpx.Response(200, json={"_embedded": {"enheter": []}, "page": {"totalElements": 0}})
+        lo, hi = int(p.get("fraAntallAnsatte", 0)), int(p.get("tilAntallAnsatte", 10**9))
+        firms = sorted(((n, i) for i, n in enumerate(heads) if lo <= n <= hi), key=lambda firm: -firm[0])
+        size, page = int(p["size"]), int(p["page"])
+        if size > 1:
+            pages.append(page)
+        return httpx.Response(200, json={"page": {"totalElements": len(firms)}, "_embedded": {"enheter": [
+            {"organisasjonsnummer": f"9{i:08d}", "navn": f"Firma {i} AS", "hjemmeside": f"www.firma{i}.example",
+             "antallAnsatte": n, "harRegistrertAntallAnsatte": True, "organisasjonsform": {"kode": "AS"},
+             "naeringskode1": {"beskrivelse": "Bearbeiding av metaller"}, "forretningsadresse": {"poststed": "BERGEN"}}
+            for n, i in firms[page * size:(page + 1) * size]]}})
+
+    return Brreg(_open_data(handler), None), pages
+
+
+def _in(geographies: list[str], size_min: int | None = None, size_max: int | None = None) -> tuple[GoalSpec, ProductModel]:
+    goal = GoalSpec(statement="Machining firms", n_leads=10, geographies=geographies,
+                    persona=[BuyingRole(function="operations", titles=["daglig leder"])])
+    model = ProductModel(seller_name="Nordlys", seller_domain="nordlys.example", offer=ModelField(value="x"),
+                         category=ModelField(value="Software"),
+                         icp=Icp(sectors=["Manufacturing"], size_min=size_min, size_max=size_max))
+    return goal, model
+
+
+def _waves(settings, store, registers: list, goal: GoalSpec, model: ProductModel, waves: int,
+           on_wave=lambda: None) -> tuple[Discovery, list[list]]:
+    async def go() -> tuple[Discovery, list[list]]:
+        ctx = _ctx(settings, store, Sources(registers=registers, paid_search="never"))
+        if store.get_run("t") is None:                  # one test may set up several registers in turn
+            store.create_run("t", "nordlys.example", {})
+        disc = Discovery(ctx, goal, model, {"nordlys.example"}, [])
+        await disc.prepare()
+        found = []
+        for wave in range(1, waves + 1):
+            on_wave()
+            found.append(await disc.wave(wave, [], need=10))
+        await ctx.gw.aclose()
+        return disc, found
+    return asyncio.run(go())
+
+
+# one register, r2 of the 2026-10-06 intake review: sorted by head-count, the first 120 rows are four-person firms
+_HEADS = [4] * 120 + [3] * 30 + [2] * 30 + [1] * 200
+
+
+def test_a_band_brreg_is_asked_only_widened_is_never_quoted_as_that_band_s_universe(settings, store):
+    """Brreg refuses a band that narrows to 1-4 people, so 2-3 is ASKED as 1-4 and the exact band applied to the rows.
+    The count was sent the widened band too, and the plan quoted its 380 as the 60 companies of 2-3 employees — "the
+    whole universe in NO, not a sample". A count that cannot be exact is no count; the class is still searched."""
+    widened, _pages = _brreg(_HEADS)
+    disc, _found = _waves(settings, store, [widened], *_in(["Norway"], 2, 3), waves=0)
+    assert disc.universe_note() == "" and disc.register_total is None and disc.codes == ["2562"]
+    exact, _pages = _brreg(_HEADS + [12] * 7)                       # 5-50 is a band Brreg filters exactly
+    disc, _found = _waves(settings, store, [exact], *_in(["Norway"], 5, 50), waves=0)
+    assert "lists 7 active companies" in disc.universe_note() and "with 5–50 employees" in disc.universe_note()
+    # two countries, one total missing: Sweden's 17 must not be quoted as the whole universe in SE AND NO
+    widened, _pages = _brreg(_HEADS)
+    sweden = FakeRegister([_hit(*s) for s in SITES], counts={"2562": 17})
+    disc, _found = _waves(settings, store, [sweden, widened], *_in(["Sweden", "Norway"], 2, 3), waves=0)
+    assert disc.universe_note() == "" and disc.codes == ["2562"]
+
+
+def test_a_page_the_band_empties_does_not_end_the_wave_while_its_allowance_lasts(settings, store):
+    """A page every row of which the exact band drops says ``more``: the wave stopped there anyway — one page read where
+    it may read three — and handed its shortfall to search."""
+    brreg, pages = _brreg(_HEADS)
+    _disc, found = _waves(settings, store, [brreg], *_in(["Norway"], None, 3), waves=1)
+    assert pages == [0, 1, 2] and len(found[0]) == 10            # pages 0 and 1 are four-person firms; 2 has the rest
+
+
+def test_a_register_whose_every_page_the_band_empties_is_read_three_pages_a_wave_and_still_ends(settings, store):
+    brreg, pages = _brreg([4] * 400)
+    starts: list[int] = []
+    disc, found = _waves(settings, store, [brreg], *_in(["Norway"], None, 3), waves=4,
+                         on_wave=lambda: starts.append(len(pages)))
+    ends = [*starts[1:], len(pages)]
+    assert [pages[a:b] for a, b in zip(starts, ends)] == [[0, 1, 2], [3, 4, 5], [6, 7, 8], []]   # 8: past the last row
+    assert not any(found) and ("NO", "brreg") in disc._exhausted
+
+
+def test_a_finnish_page_of_dissolved_companies_does_not_end_finland_for_the_run(settings, store):
+    """r6 of the 2026-10-06 intake review: the ``more`` rule was Brreg's alone. PRH's filters (dissolved, not on the
+    trade register, not an Oy) emptied page 1, and Finland was marked spent for the run with 200 companies to go."""
+    from phiuto.registers import Prh
+    from tests.test_registers import _prh_company
+    asked: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("mainBusinessLine") != "2562":
+            return httpx.Response(200, json={"totalResults": 0, "companies": []})
+        page = int(request.url.params["page"])
+        asked.append(page)
+        return httpx.Response(200, json={"totalResults": 300, "companies": [
+            _prh_company(f"{1000000 + 100 * page + i}-{i % 10}", f"Yritys {page} {i} Oy", site=f"www.yritys{page}x{i}.example",
+                         dissolved=page == 1) for i in range(100 if page <= 3 else 0)]})
+
+    prh = Prh(_open_data(handler), None)
+    disc, found = _waves(settings, store, [prh], *_in(["Finland"]), waves=2)
+    assert ("FI", "prh") not in disc._exhausted and 2 in asked and sum(len(f) for f in found) >= 10
+

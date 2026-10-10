@@ -921,10 +921,11 @@ class ControlPlane:
         already opened nothing (``publicplane.LocalPublicPlane.revoke_booking``, K1g LOW a)."""
         return self._run("DELETE FROM booking_tokens WHERE run_id=?", (run_id,))
 
-    def public_workspace_ids(self) -> set[str]:
+    def public_workspace_ids(self) -> frozenset[str]:
         """Every workspace id a scout's handle row names — what the anonymous sweep asks before it removes a directory
-        no row points to (``tenancy.Runs.sweep_public``)."""
-        return {str(row["workspace_id"]) for row in self._all("SELECT workspace_id FROM public_runs")}
+        no row points to (``tenancy.Runs.sweep_public``), and what a backup leaves out (anonymous and disposable: kept 30
+        days, and a copy would outlive the promise)."""
+        return frozenset(str(row["workspace_id"]) for row in self._all("SELECT workspace_id FROM public_runs"))
 
     def public_workspace_of(self, run_id: str) -> str | None:
         """The workspace of the scout whose engine run id this is, or ``None`` — the operator's side only (``admin

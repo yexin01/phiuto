@@ -799,7 +799,7 @@ def test_shutdown_marks_live_runs_interrupted_and_closes_the_stores(settings):
         assert runs.active() == 0 and runs._live == {}
         with pytest.raises(RunRefused) as closing:
             runs.start(WS_A, SITE, PARKED)
-        assert closing.value.code == "at_capacity" and "restarting" in closing.value.message
+        assert closing.value.code == "at_capacity" and "not starting new scouts" in closing.value.message
         return run_id, ws.dir_for(WS_A) / "phiuto.sqlite3"
 
     run_id, path = asyncio.run(body())

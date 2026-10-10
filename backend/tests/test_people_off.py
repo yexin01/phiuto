@@ -651,7 +651,11 @@ def test_a_brand_name_without_a_legal_form_is_read_like_any_company(settings, st
     assert run["status"] == "done", run["error"]
     result = RunResult.model_validate(run["result"])
     assert result.gap_report.termination == "goal_satisfied" and len(result.leads) >= 3
-    assert "hallsta-verkstad.example" in {l.company.domain for l in result.leads}
+    # which of the brand-named candidates become the three counted leads is scheduling (a run stops once enough are counted,
+    # and under load another can finish first: this failed twice in about ten full-suite runs): what must hold is that the
+    # first one was RECEIVED as a company — a lead, or a rejection with a reason — and not dropped for its name
+    received = {l.company.domain for l in result.leads} | {r.domain for r in result.rejected}
+    assert "hallsta-verkstad.example" in received
     assert not any(e["data"].get("skipped") for e in run["events"])
 
 

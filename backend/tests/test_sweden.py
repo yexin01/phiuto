@@ -386,3 +386,21 @@ def test_the_profile_lookup_can_be_switched_off(index: Path, run_ladder, setting
     assert [(item["title"], item["url"]) for item in run["result"]["studies"]["linkedin"]["top"]] == [
         ("Hallsta Verkstad AB | LinkedIn", "https://se.linkedin.com/company/hallsta-verkstad/")]
     assert "lindqvist" not in json.dumps(run["result"]["studies"]).lower()
+
+
+def test_the_raw_bulk_file_is_created_readable_by_its_owner_only_and_replaces_a_leftover(tmp_path):
+    """data-04: the download holds every sole trader's identity number; it must never exist with the process umask's mode."""
+    import os as _os
+    import httpx as _httpx
+    from phiuto import registers_se as _registers_se
+
+    old = _os.umask(0o022)
+    try:
+        target = tmp_path / "scb_bulkfil.zip"
+        target.write_bytes(b"leftover of a killed process")
+        transport = _httpx.MockTransport(lambda request: _httpx.Response(200, content=b"PK-new"))
+        _registers_se.download(target, user_agent="phiuto-test", transport=transport)
+        assert target.read_bytes() == b"PK-new"
+        assert (target.stat().st_mode & 0o777) == 0o600
+    finally:
+        _os.umask(old)

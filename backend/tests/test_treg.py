@@ -122,6 +122,16 @@ def test_the_charge_is_what_treg_states_the_header_first_and_never_an_estimate()
     assert free.charged_eur == 0.0                    # a miss is free, and booked as free — not as the estimate
 
 
+@pytest.mark.parametrize("nonsense", ["nan", "inf", "-inf", "-5000", "99999999999"])
+def test_a_charge_that_is_not_a_price_books_the_operators_estimate_instead(nonsense):
+    """int-04: NaN booked as zero and infinity broke the meter; a negative refunded the run. Believed only as a price."""
+    found = asyncio.run(_treg(lambda r: _answer([], headers={"X-Treg-Cost-Micro": nonsense})).find("Co", DOMAIN, [], limit=5))
+    assert found.charged_eur is None
+    run = RunPeople(_treg(lambda r: _answer([{"name": "Anna Testsson", "title": "VD"}],
+                                            headers={"X-Treg-Cost-Micro": nonsense})), eur_per_hit=0.0083)
+    assert asyncio.run(run.find("Co", DOMAIN, [])).billed_eur == pytest.approx(0.0083)
+
+
 def test_the_run_books_treg_s_own_figure_over_the_operator_s_price():
     run = RunPeople(_treg(lambda r: _answer([{"name": "Anna Testsson", "title": "VD"}], charged_micro=26000)),
                     eur_per_hit=9.99)
@@ -129,6 +139,42 @@ def test_the_run_books_treg_s_own_figure_over_the_operator_s_price():
     assert answer.billed_eur == pytest.approx(26000 / 1_000_000 * 0.92) and answer.billed_eur < 1
     unstated = RunPeople(_treg(lambda r: _answer([{"name": "Anna Testsson", "title": "VD"}])), eur_per_hit=0.0083)
     assert asyncio.run(unstated.find("Co", DOMAIN, [])).billed_eur == pytest.approx(0.0083)
+
+
+@pytest.mark.parametrize("header, stated, booked", [
+    ("26,000", None, 0.0083), ("$0.08", None, 0.0083), ("26000 micro-USD", None, 0.0083),
+    ("26,000", 26000, 26000 / 1_000_000 * 0.92),             # the header is no number; the body's own figure is
+    (None, {"usd": 26000}, 0.0083), (None, [26000], 0.0083),
+    (None, 10**400, 0.0083),                                 # a JSON integer no float can hold (OverflowError)
+], ids=["comma", "currency", "unit", "body-stands-in", "object", "list", "past-a-float"])
+def test_a_charge_that_does_not_read_as_a_number_never_costs_the_people_treg_billed_for(header, stated, booked):
+    """treg answered 200, so it served and billed — but a figure that did not parse made the whole lookup unavailable:
+    the run booked nothing and dropped the people it had paid for. int-04: a figure that is no price books the estimate."""
+    run = RunPeople(_treg(lambda r: _answer([{"name": "Anna Testsson", "title": "VD"}], charged_micro=stated,
+                                            headers={"X-Treg-Cost-Micro": header} if header else None)), eur_per_hit=0.0083)
+    answer = asyncio.run(run.find("Co", DOMAIN, []))
+    assert answer.answered and [h.name for h in answer.hits] == ["Anna Testsson"] and run.failures == 0
+    assert answer.billed_eur == pytest.approx(booked)
+
+
+_BODY_FIGURE = 26000 / 1_000_000 * 0.92
+
+
+@pytest.mark.parametrize("header, stated, booked", [
+    ("8900", 26000, 8900 / 1_000_000 * 0.92),               # a price in the header: the header's
+    ("0", 26000, 0.0),                                       # a free miss is a price too
+    ("nan", 26000, _BODY_FIGURE), ("inf", 26000, _BODY_FIGURE), ("-inf", 26000, _BODY_FIGURE),
+    ("-5000", 26000, _BODY_FIGURE), ("garbage", 26000, _BODY_FIGURE), (None, 26000, _BODY_FIGURE),
+    ("nan", None, None), ("nan", "nan", None), ("garbage", -1, None), (None, "inf", None), ("-1", "-inf", None),
+    ("99999999999", 26000, None),                           # a number, so the header's — and no price: the estimate
+], ids=["header", "header-zero", "nan-header", "inf-header", "minus-inf-header", "negative-header", "garbage-header",
+        "no-header", "nan-alone", "nan-both", "negative-body", "inf-body", "negative-both", "absurd-header"])
+def test_the_header_s_figure_counts_only_as_a_finite_non_negative_number_then_the_body_s_then_none(header, stated, booked):
+    """One rule (review r2b): a header of "nan" stood in the way of the body's figure while "garbage" let it through."""
+    found = asyncio.run(_treg(lambda r: _answer([], charged_micro=stated,
+                                                headers={"X-Treg-Cost-Micro": header} if header else None))
+                        .find("Co", DOMAIN, [], limit=5))
+    assert found.charged_eur == (pytest.approx(booked) if booked is not None else None)
 
 
 # ── failure ──────────────────────────────────────────────────────────────────
@@ -224,3 +270,12 @@ def test_the_environment_names_the_provider_the_token_and_the_ceilings(tmp_path,
     assert (s.people_provider, s.treg_token, s.treg_max_cost_usd, s.people_lookup_cap) == ("treg", TOKEN, 0.2, 9)
     assert TOKEN not in repr(s)                                                    # the token never reaches a log line
     assert settings().people_provider == ""
+
+
+@pytest.mark.parametrize("note", ["routed by x", ["served_by"], 7], ids=["string", "list", "number"])
+def test_a_routing_note_that_is_no_object_does_not_cost_the_people_treg_served(note):
+    """``_treg`` is treg's side note on the route. One that is not an object used to raise inside the parsing boundary and
+    make the lookup unavailable: the people treg had served and billed were dropped (review 2026-10-07)."""
+    body = {"output": {"people": [{"name": "Anna Testsson", "title": "VD"}]}, "_treg": note}
+    found = asyncio.run(_treg(lambda r: httpx.Response(200, json=body)).find("Co", DOMAIN, ["VD"]))
+    assert [h.name for h in found.hits] == ["Anna Testsson"] and found.charged_eur is None

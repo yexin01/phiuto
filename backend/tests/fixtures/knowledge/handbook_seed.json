@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "seed-limits", "title": "Seed: starting limits",
+      "topics": ["limits", "how many scouts", "per hour"],
+      "text_en": "One address can start {starts_per_hour} scouts an hour and {starts_per_day} a day. The page tells you when to try again.",
+      "reviewed_on": "2026-10-06", "draft": false, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/auth.py#def rate_limit"],
+      "stale_if": "a test fixture, never stale", "avoid": []
+    },
+    {
+      "id": "seed-delete", "title": "Seed: deleting a scout",
+      "topics": ["delete", "erase", "remove"],
+      "text_en": "Delete this scout stops it and erases it for everyone who has the link. A scout is deleted automatically after {retention_days} days.",
+      "reviewed_on": "2026-10-06", "draft": false, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/api/public.py#The owner's delete"],
+      "stale_if": "a test fixture, never stale", "avoid": []
+    },
+    {
+      "id": "seed-privacy", "title": "Seed: privacy in short",
+      "topics": ["privacy", "data", "notice"],
+      "text_en": "The privacy notice has the full account of what is kept.",
+      "reviewed_on": "2026-10-06", "draft": false, "blocked": true, "closed": false,
+      "authority": ["PRODUCT.md#Product Purpose"],
+      "stale_if": "a test fixture, never stale", "avoid": []
+    }
+  ]
+}

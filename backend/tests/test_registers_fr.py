@@ -2703,3 +2703,43 @@ def test_a_commune_named_for_a_saint_and_a_place_costs_the_visitor_its_town_and_
         default = _out(_written("city", town), people_free=False)[0].hits
         assert [h.name for h in visitor] == ["LOGICIELS DU NORD"] and visitor[0].city == ""
         assert default[0].city == fr._commune(town) != ""
+
+
+# ── a page every row of which is filtered out ────────────────────────────────
+
+
+def _filtered_page(total: int, **fields):
+    """A full page of 25 rows, every one of them changed by ``fields``; the paging keys as the API states them."""
+    row = _fixture("search_page.json")["results"][0]
+    rows = [dict(row, siren=f"9003{i:05d}", **fields) for i in range(fr.PER_PAGE)]
+    return lambda request: httpx.Response(200, json={"results": rows, "total_results": total,
+                                                     "page": int(request.url.params["page"]), "per_page": fr.PER_PAGE,
+                                                     "total_pages": -(-total // fr.PER_PAGE)})
+
+
+def test_a_page_whose_every_row_the_filters_drop_is_not_the_end_of_the_register(store):
+    """Brreg's, PRH's and Wikidata's rule, which France lacked: an empty page read as the end of the list, and the ladder
+    marked France spent for the run after one page of sole traders. ``more`` while the answer counts rows past the page —
+    never on the last one — and nothing cached for it."""
+    api, seen = _client(_router(search=_filtered_page(271, nature_juridique="1000")))     # every row a person's business
+    reg = RechercheEntreprises(api, store, websites=False)
+    first = asyncio.run(reg.enumerate(RegisterQuery(country="FR", industry_codes=("62.01",))))
+    assert first.hits == [] and first.more and first.total == 271
+    asyncio.run(reg.enumerate(RegisterQuery(country="FR", industry_codes=("62.01",))))
+    assert len(_searches(seen)) == 2                                         # not cached: asked again
+    last = asyncio.run(reg.enumerate(RegisterQuery(country="FR", industry_codes=("62.01",), page=10)))   # rows 251-271
+    assert last.hits == [] and not last.more
+    api, _seen = _client(_router(search=_filtered_page(25, nature_juridique="1000")))
+    only = asyncio.run(RechercheEntreprises(api, store, websites=False).enumerate(
+        RegisterQuery(country="FR", industry_codes=("62.02",))))
+    assert only.hits == [] and not only.more                                 # one page in all: the end
+
+
+def test_a_page_this_run_s_own_filter_empties_says_more_too_from_the_answer_and_from_the_cache(store):
+    api, seen = _client(_router(search=_filtered_page(271, nom_raison_sociale="KARLSSON INDUSTRIE")))
+    q = RegisterQuery(country="FR", industry_codes=("62.01",))
+    fresh = asyncio.run(RechercheEntreprises(api, store, websites=False, known={"karlsson"}).enumerate(q))
+    cached = asyncio.run(RechercheEntreprises(api, store, websites=False, known={"karlsson"}).enumerate(q))
+    assert fresh.hits == cached.hits == [] and fresh.more and cached.more
+    assert len(_searches(seen)) == 1                                         # the register rows were cached; the run's filter was not
+    assert asyncio.run(RechercheEntreprises(api, store, websites=False).enumerate(q)).hits      # another run sees them

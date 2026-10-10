@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "comment": "The ONE source of truth for the chat's action ids, tiers and argument specs. The frontend's agent/actions.ts mirrors it and tools/checks/check-agent-registry.mjs compares the two. Tiers: T0 read or point, T1 local reversible view state, T2 spends Phiuto's money, T3 irreversible, shared, or leaves the browser. guideOnly: no handler exists or may exist, the server downgrades an act intent holding one to a guide intent. gesture: the browser needs a trusted click (a download, a clipboard write, a new tab). The brief's offer is cut at 380 characters so a fill with roles and signals fits the 512-byte args envelope. Argument spec: type enum (values), bool, int (min, max), lead_id, text (max), url (a website the visitor named), list (item, max); optional marks an optional key; atLeastOne: the plan needs one key. With F19 at its default the two export ids are guide-only.",
+  "actions": [
+    {"id": "scout.brief.fill", "tier": "T1", "gesture": false, "guideOnly": false, "atLeastOne": true, "args": {
+      "website": {"type": "url", "optional": true}, "offer": {"type": "text", "max": 380, "optional": true},
+      "roles": {"type": "list", "max": 5, "optional": true, "item": {"type": "text", "max": 80}},
+      "signals": {"type": "list", "max": 5, "optional": true, "item": {"type": "enum", "values": ["hiring_relevant_role", "regulatory_obligation", "funding", "leadership_change", "expansion", "product_launch", "news_mention", "competitor_footprint"]}}}},
+    {"id": "scout.brief.review", "tier": "T1", "gesture": false, "guideOnly": false, "args": {}},
+    {"id": "scout.brief.adjust", "tier": "T1", "gesture": false, "guideOnly": false, "args": {}},
+    {"id": "run.inspect.set", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"open": {"type": "bool"}}},
+    {"id": "leads.pause.set", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"paused": {"type": "bool"}}},
+    {"id": "leads.view.set", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"view": {"type": "enum", "values": ["table", "board", "dossier"]}}},
+    {"id": "leads.open", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"lead_id": {"type": "lead_id"}}},
+    {"id": "lead.queue.step", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"dir": {"type": "enum", "values": ["prev", "next"]}}},
+    {"id": "leads.filter.set", "tier": "T1", "gesture": false, "guideOnly": false, "atLeastOne": true, "args": {
+      "fit80": {"type": "bool", "optional": true}, "timing": {"type": "bool", "optional": true}, "phone": {"type": "bool", "optional": true},
+      "disposition": {"type": "enum", "values": ["all", "starred", "to_contact", "contacted"], "optional": true},
+      "search": {"type": "text", "max": 80, "optional": true}}},
+    {"id": "leads.filter.reset", "tier": "T1", "gesture": false, "guideOnly": false, "args": {}},
+    {"id": "dossier.tab.set", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"tab": {"type": "enum", "values": ["action", "proof", "tech", "caveats"]}}},
+    {"id": "sources.lane.set", "tier": "T1", "gesture": false, "guideOnly": false, "args": {"lane": {"type": "enum", "values": ["website", "registers", "job_ads", "web_search", "news", "linkedin", "reddit", "tech", "filings"]}}},
+    {"id": "sources.filter.set", "tier": "T1", "gesture": false, "guideOnly": false, "atLeastOne": true, "args": {
+      "kinds": {"type": "list", "max": 3, "optional": true, "item": {"type": "enum", "values": ["query", "hit", "fetch"]}},
+      "outcome": {"type": "enum", "values": ["all", "read", "refused", "failed"], "optional": true},
+      "text": {"type": "text", "max": 80, "optional": true}}},
+    {"id": "export.csv.download", "tier": "T1", "gesture": true, "guideOnly": true, "args": {}},
+    {"id": "export.brief.copy", "tier": "T1", "gesture": true, "guideOnly": true, "args": {}},
+    {"id": "scout.start", "tier": "T2", "gesture": false, "guideOnly": true, "args": {}},
+    {"id": "scout.link.copy", "tier": "T3", "gesture": true, "guideOnly": true, "args": {}},
+    {"id": "scout.again", "tier": "T0", "gesture": false, "guideOnly": true, "args": {}},
+    {"id": "scout.export.server", "tier": "T0", "gesture": true, "guideOnly": true, "args": {"format": {"type": "enum", "values": ["json", "csv", "html"], "optional": true}}},
+    {"id": "scout.delete", "tier": "T3", "gesture": false, "guideOnly": true, "args": {}}
+  ]
+}

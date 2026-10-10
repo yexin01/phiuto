@@ -346,6 +346,13 @@ def test_a_field_added_to_a_model_later_is_left_out_until_someone_projects_it():
     assert_nothing_personal_or_money(view)
 
 
+def test_a_signal_whose_type_is_not_a_string_is_dropped_not_raised():
+    lead = hosted_lead().model_dump()
+    lead["signals"] = [{"type": ["x"], "summary": "s"}, {"type": {"k": 1}}]
+    view = publicview.public_view(hosted_row(result={"leads": [lead]}), token=TOKEN)
+    assert view["result"]["leads"][0]["signals"] == []
+
+
 def test_a_hostile_or_malformed_row_answers_what_it_can_and_never_raises():
     row = hosted_row(result={"leads": [None, "x", 3, {"company": None}, {"company": {"name": 7}, "signals": [None]},
                                        hosted_lead().model_dump()],
@@ -576,3 +583,58 @@ def test_a_company_datas_title_is_kept_as_the_page_printed_it_unless_it_names_so
     assert team["title"] == ""
     named = publicview.public_source(source(lane="reddit", title="Olle Provsson, VD at Acme, answers questions"))
     assert named["title"] == ""
+
+
+def test_a_malformed_address_or_a_platform_page_carries_no_contact_detail_into_a_public_answer():
+    """Review 2026-10-06. Layer 3 sends a string that starts like an address through ``namesafe.safe_url`` only: a malformed
+    one came back whole, with a name, a mailbox or a phone number in it — and a search hit's address reaches the sources
+    explorer as the engine returned it. A page on a platform whose address cannot say whether it is a person's or a
+    company's (``wa.me/<number>``, ``t.me/<handle>``) is read by the contact net and keeps its host; LinkedIn, Reddit and
+    Xing say whose page it is, and a company's page or a community's post there is kept."""
+    malformed = "https://acme.se]/staff/anna.svensson@gmail.com"
+    assert publicview._contactless(malformed) == ""
+    assert publicview._contactless("https://acme.se] Kontakta Anna Svensson, 070-123 45 67") == ""
+    assert publicview.public_source(source(url=malformed, meta={"final_url": malformed}))["url"] == ""
+    for url, kept in (("https://wa.me/46701234567", "https://wa.me/"), ("https://t.me/asvensson", "https://t.me/"),
+                      ("https://calendly.com/asvensson/30min", "https://calendly.com/"), ("https://x.com/asvensson", "https://x.com/"),
+                      ("https://linkedin.com/%69n/asvensson", "https://linkedin.com/")):
+        assert publicview._contactless(url) == kept, url
+    for url in ("https://www.linkedin.com/company/acme", "https://www.reddit.com/r/esg/comments/a1/x/",
+                "https://acme.example/om-oss", "https://www.youtube.com/@fiktivia"):
+        assert publicview._contactless(url) == url, url
+
+
+# ── a sole trader's org.nr is its owner's personnummer (review 2026-10-06) ───
+
+PNR = "811218-9876"         # Skatteverket's published test personnummer: Luhn-valid, and nobody's
+
+
+def _with_pnr(value: Any) -> Any:
+    """Every string of a stored row with a sole trader's org.nr written after it."""
+    if isinstance(value, str):
+        return f"{value} Org.nr {PNR}, godkänd för F-skatt"
+    if isinstance(value, dict):
+        return {k: _with_pnr(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_with_pnr(v) for v in value]
+    return value
+
+
+def test_a_personnummer_reaches_no_anonymous_reader_whatever_column_or_door_it_was_stored_in():
+    """A sole trader's own site prints the owner's personnummer as its org.nr, and a model quotes it. The engine masks the
+    stored RESULT only; the model, goal, plan and strategy columns, the events and the sources are stored as read, and the
+    public nets had no personnummer rule (an e2e scout showed it in the run view and the JSON export). Layer 3 masks it in
+    every string of every door — an address that carries one keeps its host — and a company's org.nr, a date, an amount
+    and a number that fails the check digit are left as they are."""
+    from phiuto import redact
+    view = json.dumps(publicview.public_view(_with_pnr(hosted_row()), token=TOKEN), ensure_ascii=False)
+    assert PNR not in view and PNR.replace("-", "") not in view
+    assert view.count(redact.PERSONNUMMER_MASK) > 20                      # read and masked, not merely left out
+    said = f"Nordlys Konsult, Org.nr {PNR}"
+    event = publicview.public_event({"seq": 1, "ts": "t", "kind": "info", "message": said, "data": {"note": said}})
+    row = publicview.public_source(source(lane="registers", title=said, snippet=said, query=said,
+                                          url=f"https://register.example/foretag/{PNR}"))
+    assert PNR not in json.dumps([event, row], ensure_ascii=False) and row["url"] == "https://register.example/"
+    for kept in ("Org.nr 556123-4567", "SE556123456701", "2026-10-06", "Bokslut 2024-12-31", "12 345 678 kr",
+                 "Order 811218-9875", "https://acme.example/om-oss"):
+        assert publicview._contactless(kept) == kept, kept

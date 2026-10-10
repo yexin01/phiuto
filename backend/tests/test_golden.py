@@ -607,10 +607,13 @@ def test_the_golden_run_reaches_personal_priority_with_a_dated_signal_on_any_day
     """The expansion page prints ``@-20d`` (the gateway's fixture web writes it as a date), the model's fixture carries the
     same date, and Q1 item 1 keeps a date only when the page prints it: so Hallsta's expansion is dated and fresh, and
     the lead routes ``personal_priority`` — not ``personal_standard``, as it did while the page printed no date."""
-    from datetime import date, timedelta
+    from datetime import UTC, date, datetime, timedelta
 
     _run, result = run_engine(n_leads=4)
     hallsta = by_company(result)["Hallsta Verkstad AB"]
     expansion = next(s for s in hallsta.signals if s.type == "expansion")
-    assert expansion.date == (date.today() - timedelta(days=20)).isoformat() and expansion.age_days == 20
+    # The fixture date is stamped on the LOCAL calendar day; signal ages count from the UTC day
+    # (the two differ for a few hours either side of local midnight), so derive the age, don't hard-code it.
+    posted = date.today() - timedelta(days=20)
+    assert expansion.date == posted.isoformat() and expansion.age_days == (datetime.now(UTC).date() - posted).days
     assert hallsta.routing.route == "personal_priority"

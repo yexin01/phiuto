@@ -251,3 +251,93 @@ def test_a_count_over_a_reshaped_response_is_unavailable_too(store):
     api, _seen = _client(lambda r: httpx.Response(200, json=[]))
     with pytest.raises(ApiUnavailable, match="expected shape"):
         asyncio.run(Brreg(api, store).count(RegisterQuery(country="NO", industry_codes=("62.10",))))
+
+
+@pytest.mark.parametrize("lo, hi, sent_lo, sent_hi", [
+    (2, 20, "1", "20"), (4, None, "1", None), (5, 3, "5", "4"), (None, 1, None, "4"), (50, 250, "50", "250"), (1, 4, "1", "4")])
+def test_brreg_is_never_asked_for_a_band_that_narrows_to_one_to_four_people(store, lo, hi, sent_lo, sent_hi):
+    # live 2026-10-06: fraAntallAnsatte=2 answers HTTP 400 "kan du ikke gjøre søk mellom en og fire ansatte" — the
+    # bound is widened to one Brreg accepts (from: 0, 1 or over 4; to: 0, 4 or over 4)
+    api, seen = _client(lambda r: httpx.Response(200, json={"_embedded": {"enheter": []}, "page": {"totalElements": 0}}))
+    asyncio.run(Brreg(api, store).count(RegisterQuery(country="NO", industry_codes=("62.10",), size_min=lo, size_max=hi)))
+    params = parse_qs(urlparse(str(seen[0].url)).query)
+    assert params.get("fraAntallAnsatte", [None])[0] == sent_lo and params.get("tilAntallAnsatte", [None])[0] == sent_hi
+
+
+def test_brreg_rows_outside_the_exact_band_are_dropped_after_the_bound_was_widened(store):
+    rows = [_brreg_entity("900000001", "Tre AS", employees=3), _brreg_entity("900000002", "Sju AS", employees=7),
+            _brreg_entity("900000003", "Tjueto AS", employees=22), _brreg_entity("900000004", "Ukjent AS", employees=0)]
+    rows[3]["harRegistrertAntallAnsatte"] = False                       # no registered head-count: unknown, kept
+    api, _seen = _client(lambda r: httpx.Response(200, json={"_embedded": {"enheter": rows}, "page": {"totalElements": 4}}))
+    q = RegisterQuery(country="NO", industry_codes=("62.10",), size_min=5, size_max=20, limit=20)
+    assert [h.name for h in asyncio.run(Brreg(api, store).enumerate(q)).hits] == ["Sju AS", "Ukjent AS"]
+
+
+def test_brreg_stops_at_its_paging_ceiling_instead_of_reading_the_400_as_an_outage(store):
+    # Brreg refuses page x size over 10,000 rows (HTTP 400); 62.10 alone lists 10,628 companies
+    api, seen = _client(lambda r: httpx.Response(400, json={"feilmelding": "page * size cannot exceed 10000"}))
+    reg = Brreg(api, store)
+    last_ok = RegisterQuery(country="NO", industry_codes=("62.10",), page=99, limit=100)       # rows 9,900-9,999
+    past = RegisterQuery(country="NO", industry_codes=("62.10",), page=100, limit=100)         # rows 10,000-10,099
+    assert asyncio.run(reg.enumerate(past)).hits == [] and not seen                            # no request, an empty page
+    with pytest.raises(ApiUnavailable):
+        asyncio.run(reg.enumerate(last_ok))                                                    # still asked: it is in range
+    assert len(seen) == 1
+
+
+def test_brreg_a_page_the_band_empties_is_not_the_end_of_the_register(store):
+    # sorted by head-count descending, the widened bound (to=4 for a max of 3) puts the four-person firms FIRST: their
+    # page is wholly outside the exact band yet later pages still match — an empty page must not read as "exhausted"
+    rows = [_brreg_entity(f"90000000{i}", f"Fire{i} AS", employees=4) for i in range(3)]
+    api, _ = _client(lambda r: httpx.Response(200, json={"_embedded": {"enheter": rows}, "page": {"totalElements": 9}}))
+    page = asyncio.run(Brreg(api, store).enumerate(RegisterQuery(country="NO", industry_codes=("62.10",), size_max=3, limit=20)))
+    assert page.hits == [] and page.more is True and page.total == 9
+
+
+def test_brreg_a_page_with_no_rows_at_all_is_the_end_and_a_page_of_sole_traders_is_not(store):
+    api, _ = _client(lambda r: httpx.Response(200, json={"_embedded": {"enheter": []}, "page": {"totalElements": 0}}))
+    q = RegisterQuery(country="NO", industry_codes=("62.10",), limit=20)
+    assert asyncio.run(Brreg(api, store).enumerate(q)).more is False
+    persons = [_brreg_entity("900000001", "Ola Nordmann", form="ENK")]
+    api, _ = _client(lambda r: httpx.Response(200, json={"_embedded": {"enheter": persons}, "page": {"totalElements": 5}}))
+    assert asyncio.run(Brreg(api, store).enumerate(RegisterQuery(country="NO", industry_codes=("62.10",), limit=20, page=1))).more is True
+
+
+def test_prh_a_page_of_dissolved_companies_is_not_the_end_while_the_class_has_pages_left(store):
+    # 300 companies in the class, 100 a page: the first and the last page here are dissolved companies only
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        return httpx.Response(200, json={"totalResults": 300, "companies": [
+            _prh_company(f"10{page}{i:04d}-1", f"Lopetettu {page} {i} Oy", site=None, dissolved=True) for i in range(100)]})
+
+    api, seen = _client(handler)
+    reg = Prh(api, store)
+    first = asyncio.run(reg.enumerate(RegisterQuery(country="FI", industry_codes=("25.62",), page=0)))
+    assert first.hits == [] and first.more is True and first.total == 300
+    assert asyncio.run(reg.enumerate(RegisterQuery(country="FI", industry_codes=("25.62",), page=0))).more is True
+    assert len(seen) == 2                           # not cached: the cache holds rows, and this page has none
+    last = asyncio.run(reg.enumerate(RegisterQuery(country="FI", industry_codes=("25.62",), page=2)))
+    assert last.hits == [] and last.more is False   # nothing after it: the end of the class still ends the register
+
+
+def test_wikidata_a_full_page_of_dissolved_companies_is_not_the_end_and_a_short_one_is(store):
+    import re
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.wikidata.org":
+            return httpx.Response(200, json={"search": [{"id": "Q880371", "label": "software industry"}]})
+        query = request.url.params["query"]
+        if 'wdt:P297 "DE"' in query:
+            return httpx.Response(200, json={"results": {"bindings": [{"x": {"value": "http://www.wikidata.org/entity/Q183"}}]}})
+        limit, offset = (int(re.search(rf"{word} (\d+)", query).group(1)) for word in ("LIMIT", "OFFSET"))
+        return httpx.Response(200, json={"results": {"bindings": [
+            {"c": {"value": f"http://www.wikidata.org/entity/Q{offset + i + 1}"}, "name": {"value": f"Aufgeloest {i}"},
+             "site": {"value": f"https://aufgeloest{i}.example/"}, "end": {"value": "2019-01-01T00:00:00Z"}}
+            for i in range(limit if offset == 0 else 3)]}})
+
+    api, _seen = _client(handler)
+    reg = Wikidata(api, store)
+    full = asyncio.run(reg.enumerate(RegisterQuery(country="DE", industry_terms=("software industry",), limit=10)))
+    assert full.hits == [] and full.more is True
+    short = asyncio.run(reg.enumerate(RegisterQuery(country="DE", industry_terms=("software industry",), limit=10, page=1)))
+    assert short.hits == [] and short.more is False

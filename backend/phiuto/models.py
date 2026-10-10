@@ -489,6 +489,23 @@ class CostLine(BaseModel):
     service_tier: str = ""
 
 
+class CallStat(BaseModel):
+    """The operator's record of how one seam's attempts at the provider went: how many, how long they took, how each
+    ended. Kept apart from :class:`CostLine`, which exists only where something was (or may have been) billed — a call
+    refused before any work (a 429) is an attempt with no cost. Never in a visitor's view (the public projection names
+    the fields it carries, and this is not one of them)."""
+
+    seam: str
+    model: str = ""
+    attempts: int = 0                   # answered, refused, failed — each try; a retry is another attempt
+    seconds: float = 0.0                # their wall time at the provider (not the wait for a slot or for the meter)
+    slowest_s: float = 0.0
+    # attempts by how they ended: ``ok``, ``refused``, ``incomplete:<reason>``, ``unparsed``, ``failed``, ``timeout``,
+    # ``connection``, ``rate_limited``, ``server_error``, ``rejected``, ``abandoned`` (a background job left unfinished:
+    # :func:`phiuto.llm.answer_outcome`, :func:`phiuto.llm.failure_outcome`)
+    outcomes: dict[str, int] = {}
+
+
 class StudyTheme(BaseModel):
     """What several posts say, in a model's words — grounded: ``posts`` are indexes into the study's ``top``, the only
     list a client receives (progress Ruling 13)."""
@@ -532,6 +549,8 @@ class RunResult(BaseModel):
     rejected: list[Rejected] = []
     gap_report: GapReport | None = None
     costs: list[CostLine] = []
+    # per seam: attempts, wall time, how each ended — empty on a result stored before the field existed
+    call_stats: list[CallStat] = []
     total_cost_eur: float = 0.0
     elapsed_seconds: float = 0.0
     fetches: int = 0

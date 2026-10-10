@@ -269,9 +269,11 @@ class ExtrasApiClient(ApiClient):
 
     def __init__(self, allowed_hosts: Iterable[str], *, user_agent: str, intervals: Mapping[str, float] | None = None,
                  default_interval_s: float = 1.0, timeout_s: float = 20.0,
-                 transport: httpx.AsyncBaseTransport | None = None) -> None:
+                 transport: httpx.AsyncBaseTransport | None = None, max_calls: int | None = None,
+                 max_calls_per_host: int | None = None) -> None:
         super().__init__(set(allowed_hosts), user_agent=user_agent, min_interval_s=default_interval_s,
-                         timeout_s=timeout_s, transport=transport)
+                         timeout_s=timeout_s, transport=transport, max_calls=max_calls,
+                         max_calls_per_host=max_calls_per_host)
         self._intervals = {host.lower(): max(0.0, float(gap)) for host, gap in (intervals or {}).items()}
 
     async def _space(self, host: str) -> None:
@@ -284,6 +286,33 @@ class ExtrasApiClient(ApiClient):
             await asyncio.sleep(wait)
 
 
+# The extras client's request ceiling, in all and to one host, whatever the flags say. Above the sum of every budget below
+# at the highest value BOUNDS lets an environment set (7,340), so no setting from_env accepts is clipped; a budget built
+# past BOUNDS in code is — a hostile page steering a lookup loop still ends here.
+_EXTRAS_MAX_CALLS = 8_000
+
+
+def _extras_call_caps(flags: ExtrasFlags) -> tuple[int, int]:
+    """``(in all, to one host)`` the run's extras client may send. Each extra that is ON spends one unit of its own run
+    budget per request it sends (``dnsfacts.RunBudget``, ``ats.RunBudget``, ``gleif.GleifRun``, ``marketsize``'s
+    ``CallBudget``, ``timeline.TimelineBudget``), so the client needs their sum in all and, per host, the sum of the
+    budgets of the extras that ask it. Never below ``apiclient``'s own caps (what this client had before), never above
+    :data:`_EXTRAS_MAX_CALLS`. Under apiclient's 400 per host, ``dns`` at its default 600 lost a third of its lookups."""
+    wayback = flags.wayback_run_cap or timeline.TimelineBudget.for_run(flags.max_companies).wayback_requests
+    by_extra = hosts_by_extra()
+    budgets = [(by_extra[extra], budget) for on, extra, budget in (
+        (flags.ats, "ats", flags.ats_requests_per_run), (flags.dns, "dnsfacts", flags.dns_run_requests),
+        (flags.gleif, "gleif", flags.gleif_max_requests), (flags.marketsize, "marketsize", flags.marketsize_max_calls),
+        (flags.timeline and flags.wayback, "timeline", wayback)) if on]   # the extras_hosts conditions
+    per_host: dict[str, int] = {}
+    for hosts, budget in budgets:
+        for host in hosts:
+            per_host[host] = per_host.get(host, 0) + max(0, budget)
+    total = max(apiclient.MAX_CALLS_PER_CLIENT, sum(max(0, budget) for _hosts, budget in budgets))
+    largest = max(apiclient.MAX_CALLS_PER_HOST, max(per_host.values(), default=0))
+    return min(total, _EXTRAS_MAX_CALLS), min(largest, _EXTRAS_MAX_CALLS)
+
+
 def make_extras_client(flags: ExtrasFlags, *, user_agent: str,
                        transport: httpx.AsyncBaseTransport | None = None) -> ExtrasApiClient | None:
     """The run's extras client, or ``None`` when no extra that needs one is on. ``user_agent`` is
@@ -291,8 +320,9 @@ def make_extras_client(flags: ExtrasFlags, *, user_agent: str,
     hosts = extras_hosts(flags)
     if not hosts:
         return None
+    total, per_host = _extras_call_caps(flags)
     return ExtrasApiClient(hosts, user_agent=user_agent, intervals={host: 0.05 for host in dnsfacts.DNSFACTS_HOSTS},
-                           default_interval_s=1.0, transport=transport)
+                           default_interval_s=1.0, transport=transport, max_calls=total, max_calls_per_host=per_host)
 
 
 # ── the per-run state ────────────────────────────────────────────────────────
@@ -974,7 +1004,8 @@ def moderation_run(ctx: Any, flags: ExtrasFlags | None = None) -> moderation.Mod
     client = moderation.client_for(getattr(ctx, "llm", None))
     if client is None:
         return None
-    return moderation.ModerationRun(client, max_requests=flags.moderation_max_requests, max_chars=flags.moderation_max_chars)
+    return moderation.ModerationRun(client, max_requests=flags.moderation_max_requests, max_chars=flags.moderation_max_chars,
+                                    fail_closed=True)       # a public scout (see above): what was not checked is not shown
 
 
 def public_moderation(meta: Mapping[str, Any] | None) -> dict[str, int]:

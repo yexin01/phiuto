@@ -44,7 +44,7 @@ from .discover import Discovery, make_sources
 from .gateway import FetchResult, Gateway, fixture_transport
 from .geo import country_code
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
-from .llm import LLM, BudgetExceeded, LLMUnavailable, OpenAILLM, OutOfTime, aclose_llm, soft
+from .llm import LLM, BudgetExceeded, LLMFatal, LLMUnavailable, OpenAILLM, OutOfTime, aclose_llm, soft
 from .models import (
     Company, Evidence, GateStop, GoalSpec, Lead, Person, Plan, ProductModel, Rejected, RunOptions, RunResult, StackSummary,
     Study, StudyItem, short_id,
@@ -861,7 +861,18 @@ class Engine:
                              domain=outcome.domain, reason=outcome.reason_code)
                 else:
                     if ctx.moderation is not None:      # moderation §4 B: the lead's own lines, before it is shown
-                        await self._moderate(ctx, {"result": {"leads": [outcome.model_dump()]}})
+                        try:
+                            await self._moderate(ctx, {"result": {"leads": [outcome.model_dump()]}})
+                        except LLMFatal as exc:
+                            # a key the content check refuses (decision D2) stalls every company, like a refused key: the
+                            # same route, so the other companies' tasks are told to stop and the partial result is kept
+                            state.fatal = state.fatal or exc
+                            if gate is not None:
+                                gate.close()
+                            state.rejected.append(Rejected(company_name=company.name, domain=company.domain,
+                                                           reason_code="not_attempted", stage="fatal",
+                                                           reason=f"Not finished — {stopped}."))
+                            return
                     state.leads.append(outcome)
                     counted = state.saw_lead(outcome)
                     held.release()                          # only now: the lead is counted, so the slot is free for a reason
@@ -1180,15 +1191,22 @@ class Engine:
         """Write the model, the goal or the plan (``model_json`` / ``goal_json`` / ``plan_json``) as a visitor may read
         them: a public scout's content check withholds a flagged line (moderation §4 A, A2). The engine keeps working
         with what it was given — a display net, not a gate on what a seller sells. A check that fails stores the text
-        as before (fail open): it was never name-netted here, so nothing a net would block gets through by it."""
+        as before (fail open): it was never name-netted here, so nothing a net would block gets through by it. A public
+        scout is fail CLOSED (what nobody checked is not shown), so when its own screening breaks the lines are stored
+        blank instead."""
         dumped = {column: value.model_dump() for column, value in parts.items()}
         if ctx.moderation is not None:
             view = {column.removesuffix("_json"): value for column, value in dumped.items()}
             try:
                 shown = await ctx.moderation.screen_run(view)
                 dumped = {column: shown.get(column.removesuffix("_json"), value) for column, value in dumped.items()}
+            except LLMFatal:
+                raise                   # a key the content check refuses ends a public scout (decision D2)
             except Exception as exc:    # noqa: BLE001 — see the docstring
                 log.warning("run %s: the content check failed with %s", ctx.run_id, type(exc).__name__)
+                if getattr(ctx.moderation, "fail_closed", False):
+                    shown = ctx.moderation.blank_all(view)
+                    dumped = {column: shown.get(column.removesuffix("_json"), value) for column, value in dumped.items()}
         ctx.store.update_run(ctx.run_id, **dumped)
 
     @staticmethod
@@ -1197,18 +1215,27 @@ class Engine:
         what to withhold. Never blocks the run: a failure leaves the lines to the name nets alone (fail open)."""
         try:
             await ctx.moderation.check_run(part)
+        except LLMFatal:
+            raise                       # the one failure that does stop the run: the key is refused (decision D2)
         except Exception as exc:        # noqa: BLE001 — see the docstring
             log.warning("run %s: the content check failed with %s", ctx.run_id, type(exc).__name__)
 
     @staticmethod
     def _withheld(ctx: Ctx, run: dict[str, Any]) -> dict[str, Any]:
         """Moderation §4 D: ``run`` with every line the run's checks flagged blanked, no request; ``run`` as it was
-        when that fails (fail open to the name nets, which have already run over it)."""
+        when that fails (fail open to the name nets, which have already run over it) — but a public scout is fail
+        CLOSED, and its snapshot then goes out with every checked line blank: nothing was cleared, so nothing is shown."""
         try:
             return ctx.moderation.withhold_run(run)
         except Exception as exc:        # noqa: BLE001 — see the docstring
             log.warning("run %s: withholding flagged lines failed with %s", ctx.run_id, type(exc).__name__)
-            return run
+            if not getattr(ctx.moderation, "fail_closed", False):
+                return run
+            try:
+                return ctx.moderation.blank_all(run)
+            except Exception as again:      # noqa: BLE001 — a structure too deep to copy: nothing may go out unchecked
+                log.warning("run %s: blanking the unchecked lines failed with %s", ctx.run_id, type(again).__name__)
+                return {key: {} for key in run}
 
     def _stop_at_gate(self, ctx: Ctx, stop: GateStop) -> None:
         """A visitor's scout the understanding gate stopped (ledger Ruling 66(a)): ``done``, before anything was
@@ -1230,7 +1257,9 @@ _EARLY_STOPS = {"projected": "Stopped early: the leads still missing would have 
 def _totals(ctx: Ctx) -> dict[str, Any]:
     """What a result counts of its run, whatever it found: the meter's lines and total, the clock, the gateway's
     counts."""
-    return {"costs": list(ctx.llm.meter.lines.values()), "total_cost_eur": ctx.llm.meter.total_eur,
+    return {"costs": list(ctx.llm.meter.lines.values()),
+            "call_stats": list(getattr(ctx.llm.meter, "calls", {}).values()),     # a narrower double's meter keeps none
+            "total_cost_eur": ctx.llm.meter.total_eur,
             "elapsed_seconds": round(ctx.elapsed, 1), "fetches": ctx.gw.fetches, "cache_hits": ctx.gw.cache_hits,
             "renders": ctx.gw.renders, "blocked": ctx.gw.blocked, "stealth_used": ctx.gw.stealth_used}
 

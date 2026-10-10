@@ -1376,3 +1376,14 @@ async def test_a_search_result_addressed_to_a_model_is_screened_before_jev_reads
     await triage_search_candidates(ctx, [hostile])
     assert sent and not any("Ignore previous" in body for body in sent) and ctx.untrusted.withheld >= 1
     await jev_client.aclose()
+
+
+@pytest.mark.parametrize("bad", [True, "0.5"])
+def test_a_vendor_confidence_that_is_not_a_number_is_rejected_like_a_noul_one(bad):
+    from pydantic import ValidationError
+    from phiuto.jev import JevChoiceResult, JevScoreResult
+    with pytest.raises(ValidationError):
+        JevChoiceResult(choice="a", confidence=bad)
+    with pytest.raises(ValidationError):
+        JevScoreResult(score=1.0, confidence=bad)
+    assert JevChoiceResult(choice="a", confidence=1).confidence == 1.0

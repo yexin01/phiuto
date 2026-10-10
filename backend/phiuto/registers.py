@@ -87,6 +87,7 @@ class RegisterHit:
 class RegisterPage:
     hits: list[RegisterHit]
     total: int | None            # how many companies match in all; None when the source cannot say
+    more: bool = False           # no row of THIS page survived the filters, yet the source had rows: not the end of the list
 
 
 def nace_class(code: str) -> str:
@@ -167,6 +168,9 @@ class _Cached:
         return f"register://{self.code}?" + "&".join(f"{k}={v}" for k, v in sorted(parts.items()) if v not in (None, ""))
 
 
+_BRREG_PAGING_CEILING = 10_000     # rows the search API will page through (page x size), per its documentation
+
+
 class Brreg(_Cached):
     """Norway — Enhetsregisteret. Filters industry *and* headcount server-side, and most
     companies above a handful of employees have a website on file."""
@@ -183,17 +187,29 @@ class Brreg(_Cached):
         params: dict[str, Any] = {"naeringskode": ",".join(codes), "organisasjonsform": self._FORMS,
                                   "konkurs": "false", "underAvvikling": "false",
                                   "sort": "antallAnsatte,desc", "size": size, "page": q.page}
+        if q.size_max and q.size_max <= 3:
+            params["sort"] = "antallAnsatte,asc"      # the band was widened to 4: its 4-person firms must not queue ahead of the 1-3
+        # Brreg refuses a band that narrows to 1-4 people for privacy (HTTP 400, "kan du ikke gjøre søk mellom en og fire
+        # ansatte"; live 2026-10-06, its docs: from "must be 0, 1, or greater than 4", to "must be 0, 4, or over 4").
+        # The bound is widened to the nearest allowed one and :meth:`_enumerate` re-applies the exact band to the rows.
         if q.size_min:
-            params["fraAntallAnsatte"] = q.size_min
+            params["fraAntallAnsatte"] = 1 if 2 <= q.size_min <= 4 else q.size_min
         if q.size_max:
-            params["tilAntallAnsatte"] = q.size_max
+            params["tilAntallAnsatte"] = 4 if q.size_max <= 3 else q.size_max
         return params
 
     async def _count(self, q: RegisterQuery) -> int | None:
         if not any(nace_class(c) for c in q.industry_codes):
             return 0
-        data = await self.api.get_json(_BRREG, self._params(q, 1))
-        return int((data.get("page") or {}).get("totalElements") or 0)
+        params = self._params(q, 1)
+        data = await self.api.get_json(_BRREG, params)
+        total = int((data.get("page") or {}).get("totalElements") or 0)
+        # A bound _params widened counts companies outside the band, and this number is quoted AS the band's ("the whole
+        # universe, not a sample"). Nobody in the wider band is still nobody in it; any other total is one Brreg cannot
+        # give for this band: None, "the source cannot say".
+        widened = (params.get("fraAntallAnsatte", q.size_min) != q.size_min
+                   or params.get("tilAntallAnsatte", q.size_max) != q.size_max)
+        return None if widened and total else total
 
     async def _enumerate(self, q: RegisterQuery) -> RegisterPage:
         if not any(nace_class(c) for c in q.industry_codes):
@@ -202,25 +218,43 @@ class Brreg(_Cached):
         cached = self._cache_get(key)
         if cached:
             return cached
-        data = await self.api.get_json(_BRREG, self._params(q, min(q.limit, 100)))
+        size = max(1, min(q.limit, 100))
+        if (q.page + 1) * size > _BRREG_PAGING_CEILING:
+            # Brreg answers HTTP 400 once page x size passes 10,000 rows (its docs; 62.10 alone lists 10,628), which would
+            # read as an outage. Sorted by head-count, what lies past it is the smallest companies: this is the end of
+            # what the search API can list, so the register is spent rather than "could not be reached".
+            return RegisterPage([], None)
+        data = await self.api.get_json(_BRREG, self._params(q, size))
         hits: list[RegisterHit] = []
-        for e in (data.get("_embedded") or {}).get("enheter") or []:
+        rows = (data.get("_embedded") or {}).get("enheter") or []
+        for e in rows:
             if e.get("konkurs") or e.get("underAvvikling") or e.get("underTvangsavviklingEllerTvangsopplosning"):
                 continue
             if (e.get("organisasjonsform") or {}).get("kode") == "ENK":
                 continue
             orgnr = str(e.get("organisasjonsnummer") or "")
+            employees = e.get("antallAnsatte") if e.get("harRegistrertAntallAnsatte", True) else None
+            if employees is not None and ((q.size_min and employees < q.size_min) or (q.size_max and employees > q.size_max)):
+                continue                      # the band was widened in _params; the exact one is applied here
             hits.append(RegisterHit(
                 name=str(e.get("navn") or "").strip(), orgnr=orgnr, website=_site(e.get("hjemmeside") or ""),
-                employees=e.get("antallAnsatte") if e.get("harRegistrertAntallAnsatte", True) else None,
+                employees=employees,
                 city=str((e.get("forretningsadresse") or {}).get("poststed") or "").title(),
                 sector=str((e.get("naeringskode1") or {}).get("beskrivelse") or ""), country="NO",
                 register=self.name, licence=self.licence,
                 source_url=f"https://virksomhet.brreg.no/nb/oppslag/enheter/{orgnr}"))
-        page = RegisterPage([h for h in hits if h.name and h.orgnr],
-                            int((data.get("page") or {}).get("totalElements") or 0))
+        total = int((data.get("page") or {}).get("totalElements") or 0)
+        page = RegisterPage([h for h in hits if h.name and h.orgnr], total)
+        if rows and not page.hits:
+            # Brreg sorts by head-count, so a widened bound (see _params), a bankrupt run or sole traders can empty a whole
+            # page while later ones still match: say so, or the caller reads an empty page as the end of the register. Not
+            # cached: the cache holds rows, and this page has none.
+            return RegisterPage([], total, more=True)
         self._cache_put(key, page)
         return page
+
+
+_PRH_PAGE_ROWS = 100     # what the PRH API serves a page, per class: it takes no page-size parameter
 
 
 class Prh(_Cached):
@@ -253,12 +287,17 @@ class Prh(_Cached):
             return cached
         hits: list[RegisterHit] = []
         total = 0
+        rows = further = False             # the API answered rows; a class has pages after this one
         for code in dict.fromkeys(nace_class(c) for c in q.industry_codes):
             if not code:
                 continue
             data = await self._page(code, q.page)
-            total += int(data.get("totalResults") or 0)
-            for c in data.get("companies") or []:
+            in_class = int(data.get("totalResults") or 0)
+            total += in_class
+            companies = data.get("companies") or []
+            rows = rows or bool(companies)
+            further = further or (q.page + 1) * _PRH_PAGE_ROWS < in_class
+            for c in companies:
                 if c.get("endDate") or str(c.get("tradeRegisterStatus")) != "1":
                     continue                                    # dissolved, or not on the trade register
                 # the request asks for limited companies; check it here too, because a sole trader is a
@@ -286,6 +325,10 @@ class Prh(_Cached):
         # _resolve_website exists to recover. With two confirmed classes it dropped a whole class.
         # The caller buffers what a wave does not need (discover.Discovery._next_hit), so a page
         # longer than ``limit`` costs nothing but the rows it already paid for.
+        if rows and not hits and further:
+            # Brreg's rule: a page whose every row the filters above dropped (a run of dissolved companies) is not the end
+            # of the register while a class has pages left — the last one still ends it. Not cached: it holds no rows.
+            return RegisterPage([], total, more=True)
         page = RegisterPage(hits, total)
         self._cache_put(key, page)
         return page
@@ -335,16 +378,18 @@ class Wikidata(_Cached):
             return RegisterPage([], None)
         # No label SERVICE and no ORDER BY: measured live, either one turns a 2-second query into a
         # 40-second timeout. rdfs:label costs nothing; rows with no English label are not leads anyway.
+        window = min(q.limit * 4, 400)
         sparql = (
             "SELECT ?c ?name ?site ?emp ?end WHERE { "
             f"VALUES ?industry {{ {' '.join('wd:' + i for i in ids)} }} "
             f"?c wdt:P452 ?industry ; wdt:P17 wd:{country} ; wdt:P856 ?site ; rdfs:label ?name . "
             'FILTER(LANG(?name) = "en") OPTIONAL { ?c wdt:P1128 ?emp } OPTIONAL { ?c wdt:P576 ?end } } '
-            f"LIMIT {min(q.limit * 4, 400)} OFFSET {q.page * min(q.limit * 4, 400)}")
+            f"LIMIT {window} OFFSET {q.page * window}")
         data = await self.api.get_json(_WD_SPARQL, {"query": sparql, "format": "json"}, timeout_s=_WD_TIMEOUT_S,
                                        headers={"Accept": "application/sparql-results+json"})
         hits: dict[str, RegisterHit] = {}
-        for row in (data.get("results") or {}).get("bindings") or []:
+        bindings = (data.get("results") or {}).get("bindings") or []
+        for row in bindings:
             val = {k: str(v.get("value", "")) for k, v in row.items()}
             qid = val.get("c", "").rsplit("/", 1)[-1]
             if not re.fullmatch(r"Q\d+", qid) or not val.get("name") or val.get("end"):     # dissolved: not a lead
@@ -359,6 +404,10 @@ class Wikidata(_Cached):
                 name=val["name"], orgnr=qid, website=_site(val.get("site", "")), employees=employees,
                 country=q.country, register=self.name, licence=self.licence,
                 source_url=f"https://www.wikidata.org/wiki/{qid}"))
+        if bindings and not hits and len(bindings) >= window:
+            # Brreg's rule: a full page whose every row was dropped (dissolved, outside the band) is not the end of the
+            # list; a short one is. Not cached: it holds no rows.
+            return RegisterPage([], None, more=True)
         page = RegisterPage(list(hits.values()), None)
         self._cache_put(key, page)
         return page

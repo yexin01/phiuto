@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "what-phiuto-is", "title": "What Phiuto is",
+      "topics": ["phiuto", "what is phiuto", "about", "overview", "who is it for", "scouting agent", "sellers"],
+      "text_en": "Phiuto is a scouting agent for sellers. You say what you sell and who buys it, and the scout searches public sources for the companies that fit. Each company comes back with the role to reach, the reason to call and the evidence behind both, and the companies the scout could not complete are listed instead of hidden. Phiuto never contacts anyone for you.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["PRODUCT.md#Product Purpose", "frontend/src/lib/site.ts#TAGLINE_A"],
+      "stale_if": "PRODUCT.md changes its Product Purpose or the canonical lines",
+      "avoid": ["AI SDR", "outreach cannon", "Stop building lists", "start booking meetings"]
+    },
+    {
+      "id": "what-a-scout-does", "title": "What a scout does, in order",
+      "topics": ["scout", "how does a scout work", "how does it work", "how long does a scout take", "how long does it take to run", "what will a scout give me", "what do i get", "results", "steps", "process", "registers", "job ads", "sources", "duration", "run time"],
+      "text_en": "A scout starts from your website. It reads your site, then searches public registers, job ads, company websites and the open web for companies that fit, and it shows every source it used. It has no fixed duration and stops at its limits, so you can close the tab and come back with your link. At the end you see companies, each with the title of the role to reach and never the name of a person.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutEntry.tsx#What happens: the scout reads your site", "frontend/src/app/scout/ScoutRun.tsx#Keep this link", "PRODUCT.md#Product Purpose"],
+      "stale_if": "ScoutEntry.tsx changes the What happens note",
+      "avoid": ["minutes", "seconds", "hours", "leads found"]
+    },
+    {
+      "id": "what-a-scout-never-does", "title": "What a scout never does",
+      "topics": ["never", "does not", "contact my leads", "contact anyone", "send emails", "e-mail", "message", "linkedin", "reddit", "named people", "outreach"],
+      "text_en": "A scout never contacts anyone for you: it sends no e-mail and no message. It returns companies and roles, not named people, personal e-mail addresses or profile links. It does not open LinkedIn or Reddit pages. When it cannot find something it says so, and the gap appears in the results.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["PRODUCT.md#The public product is roles-only", "backend/phiuto/publicview.py#The ONLY way anything leaves a public server", "frontend/src/app/scout/HonestyLabel.tsx#LinkedIn itself is never opened"],
+      "stale_if": "publicview.py allows a new field, or HonestyLabel.tsx changes its LinkedIn or Reddit lines",
+      "avoid": ["contacts leads for you", "reads LinkedIn", "reads Reddit"]
+    },
+    {
+      "id": "the-brief", "title": "The brief: website, offer, roles and signals",
+      "topics": ["brief", "website", "offer", "roles", "signals", "add context", "what do you sell", "what do i type", "start a scout", "fields", "fill in"],
+      "text_en": "The brief starts with your website. Under Add context you can also say what you sell, which roles you sell to, where the scout should look and which signals matter, such as hiring for a relevant role, funding, a leadership change or expansion. All of that is optional, and the scout works out whatever you leave blank from your site.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutEntry.tsx#Add context (optional)", "frontend/src/app/scout/ScoutEntry.tsx#Where should it look?", "frontend/src/app/scout/ScoutEntry.tsx#Which signals matter?", "backend/phiuto/api/bodies.py#public_brief_or_400"],
+      "stale_if": "ScoutEntry.tsx changes its fields or the signal options",
+      "avoid": ["required"]
+    },
+    {
+      "id": "read-the-brief-back", "title": "Read the brief back before you start",
+      "topics": ["read back", "review the brief", "confirm and scout", "start", "preview", "nothing has run", "adjust"],
+      "text_en": "Before anything runs, the button reads Review the brief. The page then shows the plan the scout will follow, with what you sell, the roles to reach, the region and the signals to look for, and you can change any of them. It says that nothing has run yet. Only Confirm and scout starts a real search, and only you press it.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutEntry.tsx#Nothing has run yet", "frontend/src/app/scout/ScoutEntry.tsx#Signals to look for", "frontend/src/app/scout/engineClient.ts#export async function readBrief"],
+      "stale_if": "ScoutEntry.tsx changes the read-back or the button labels",
+      "avoid": ["agent presses", "Phiuto starts"]
+    },
+    {
+      "id": "limits-on-starting-scouts", "title": "Limits on starting scouts",
+      "topics": ["limits", "rate limit", "per hour", "per day", "one at a time", "already have a scout running", "scout running", "too many", "try again", "busy"],
+      "text_en": "One address can start {starts_per_hour} scouts an hour and {starts_per_day} a day, and you can have one scout running at a time. When a limit applies the page says so and tells you when to try again. A scout that has finished does not count against the one running at a time.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/auth.py#def rate_limit", "backend/phiuto/hosting.py#runs_per_ip_hour", "frontend/src/app/scout/RunStatusBanner.tsx#visitor_busy"],
+      "stale_if": "the run_start scopes or the banner copy change",
+      "avoid": ["euros", "ceiling", "budget", "spend"]
+    },
+    {
+      "id": "lead-role-reason", "title": "A lead: the company, the role to reach, the reason to call",
+      "topics": ["lead", "company", "role to reach", "reason to call", "company only", "title", "fit"],
+      "text_en": "A lead is a company that fits your brief, shown with the role to reach, the reason to call and the evidence behind both. In the public scout the role is a job title, never the name of the person who holds it. A company that fits is shown even when the scout could not complete every field, and the missing fields are marked unknown.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["PRODUCT.md#Product Purpose", "frontend/src/app/scout/types.ts#A fitting company in a public scout is"],
+      "stale_if": "types.ts changes LeadStatus or the public lead shape",
+      "avoid": ["contact", "decision maker named"]
+    },
+    {
+      "id": "stated-inferred-unknown", "title": "Stated, inferred, unknown",
+      "topics": ["stated", "inferred", "unknown", "honesty", "labels", "marks", "confidence", "verified", "checked"],
+      "text_en": "Every field a scout reports carries one mark. Stated means a source says it directly. Inferred means the scout worked it out from evidence. Unknown means it could not find out, and it says so instead of guessing. The marks tell you how well a fact is supported; they are not scores or probabilities.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/schemas.py#Status = Literal", "frontend/src/app/scout/types.ts#export type FieldStatus", "frontend/src/app/scout/HonestyLabel.tsx#export const HONESTY"],
+      "stale_if": "FieldStatus gains or loses a value",
+      "avoid": ["confidence score", "percent sure", "accuracy"]
+    },
+    {
+      "id": "table-board-dossier", "title": "Table, board and dossier views",
+      "topics": ["views", "table", "board", "dossier", "tabs", "difference between table and board", "sort", "order", "rank", "detail"],
+      "text_en": "The companies can be shown three ways, as tabs: Table, Board and Dossier. The order is fixed by rank, and the page has no way to re-sort it. The dossier opens one company at a time and has four parts: action and angle, evidence, technology and signals, and gaps.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/LeadViews.tsx#How to see the companies", "frontend/src/app/scout/dossier/DossierTabs.tsx#Technology and signals"],
+      "stale_if": "LeadViews.tsx or DossierTabs.tsx adds, renames or removes a view or a tab",
+      "avoid": ["sort by", "sort control"]
+    },
+    {
+      "id": "filters", "title": "Filters",
+      "topics": ["filter", "search", "fit", "timing", "phone", "starred", "queue", "contacted", "narrow", "80%"],
+      "text_en": "Above the companies you can search by company, sector, role or city, and use quick filters: fit of 80% or more, timing triggers and phone available. You can also mark companies yourself as starred, in queue or contacted and filter by those marks. Filters change only what you see, never the scout's results, and your marks last for the open tab.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/workflow/LeadFilterBar.tsx#Search company, sector, role, city", "frontend/src/app/scout/workflow/LeadFilterBar.tsx#Fit ≥ 80%", "frontend/src/app/scout/workflow/leadFilters.ts#company switchboard", "frontend/src/app/scout/workflow/useSessionDisposition.ts#sessionStorage"],
+      "stale_if": "LeadFilterBar.tsx adds or removes a chip",
+      "avoid": ["filter by contact", "sort"]
+    },
+    {
+      "id": "evidence-and-sources", "title": "The evidence drawer and the sources explorer",
+      "topics": ["evidence", "where does the evidence come from", "evidence for a company", "drawer", "sources", "quote", "snippet", "verified", "explorer", "searches", "pages", "refused"],
+      "text_en": "Each lead has an evidence drawer that shows where a statement came from, with the quote read from the page and when it was read. The sources explorer lists every search, result and page the scout touched and whether a page was read, refused or failed. A search result snippet is not a verified page, and the label says which one you are looking at.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/EvidenceDrawer.tsx#function QuoteFrame", "frontend/src/app/scout/SourcesExplorer.tsx#label: \"Searches\"", "frontend/src/app/scout/HonestyLabel.tsx#export const HONESTY"],
+      "stale_if": "EvidenceDrawer.tsx or SourcesExplorer.tsx changes its sections or chips",
+      "avoid": ["verified snippet"]
+    },
+    {
+      "id": "gap-report-and-rejected", "title": "The gap report and the rejected set",
+      "topics": ["gap report", "rejected", "not found", "could not close", "set aside", "why not", "candidates", "missing"],
+      "text_en": "The gap report says what the scout could not close, how many candidates became companies that fit and where the companies came from. The rejected set lists the companies it set aside and why: missed a must-have, left out on purpose, could not tell which company it was, not checked before the limit, already on the list, or another reason. Nothing it could not find is hidden.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/GapReport.tsx#What it could not close", "frontend/src/app/scout/RejectedSet.tsx#Missed a must-have"],
+      "stale_if": "GapReport.tsx or RejectedSet.tsx changes its groups",
+      "avoid": ["hide"]
+    },
+    {
+      "id": "studies", "title": "Studies: what buyers say, Reddit and LinkedIn",
+      "topics": ["studies", "reddit", "linkedin", "buyers say", "themes", "news", "hacker news", "company pages"],
+      "text_en": "Some scouts also show what buyers say in public. The Studies panel can hold a Reddit view and a list of LinkedIn company pages. LinkedIn is read only from search results and the page itself is never opened. Reddit comes either from its official API or from search results, and its own pages are not opened. Studies are other people's words and sit in a labelled frame.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/StudiesPanel.tsx#LinkedInStudy", "frontend/src/app/scout/StudiesPanel.tsx#RedditStudy", "frontend/src/app/scout/HonestyLabel.tsx#Via Reddit's official API"],
+      "stale_if": "StudiesPanel.tsx adds a study or HonestyLabel.tsx changes its lines",
+      "avoid": ["Phiuto reads LinkedIn", "Phiuto reads Reddit"]
+    },
+    {
+      "id": "market-size-card", "title": "The market size card",
+      "topics": ["market size", "your market", "how many companies", "statistics", "segment", "count", "establishments", "estimate", "year"],
+      "text_en": "Your market is a card that says how many companies official statistics count in the segment your scout searched, with the dataset, the year and the publisher. It is a count of what the statistics list, not an estimate of demand. Some figures count establishments instead of enterprises, and the card says which.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/extras/MarketSize.tsx#Your market", "frontend/src/app/scout/extras/MarketSize.tsx#This counts establishments", "backend/phiuto/marketsize.py#how many companies a segment holds"],
+      "stale_if": "MarketSize.tsx changes its notes, or marketsize.py adds a source",
+      "avoid": ["euro", "market value", "revenue"]
+    },
+    {
+      "id": "exports", "title": "Exports",
+      "topics": ["export", "download", "csv", "json", "html", "report", "copy brief", "spreadsheet", "crm import"],
+      "text_en": "When a scout has finished you can download its results as data (JSON), a spreadsheet (CSV) or a report (HTML). In the lead list you can also download a CSV for your own CRM import, or copy the companies as a short Markdown brief. The downloads and the copy are buttons you press yourself.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ExportPanel.tsx#Spreadsheet (CSV)", "frontend/src/app/scout/workflow/ExportToolbar.tsx#Download CSV", "frontend/src/app/scout/workflow/ExportToolbar.tsx#Copy brief (Markdown)"],
+      "stale_if": "ExportPanel.tsx or ExportToolbar.tsx changes a format or a button",
+      "avoid": ["estimated hours saved", "Phiuto Ruling"]
+    },
+    {
+      "id": "share-link", "title": "The share link",
+      "topics": ["link", "share", "come back", "get back to my scout", "later", "bookmark", "copy link", "no account", "return to my scout", "url", "hash"],
+      "text_en": "When you start a scout you get a link. There is no account, so that link is the only way back to your scout, and anyone you give it to can open the scout until it is deleted or expires. The code sits after the hash character of the address, which your browser does not send to the server.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutRun.tsx#Keep this link", "frontend/src/app/scout/ScoutRun.tsx#The token after", "frontend/src/app/scout/ExportPanel.tsx#Anyone with this link"],
+      "stale_if": "ScoutRun.tsx changes how the token travels or the link note",
+      "avoid": ["log in", "your account", "sign in"]
+    },
+    {
+      "id": "deleting-a-scout", "title": "Deleting a scout",
+      "topics": ["delete", "what happens if i delete", "erase", "remove", "stop", "cancel", "undo", "forget", "owner"],
+      "text_en": "Delete this scout stops a scout that is still running and erases it for everyone who has the link. It cannot be undone, and only the browser that started the scout can do it. Delete is not a way to stop a scout and keep its results, and there is no such option.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/app/scout/ExportPanel.tsx#Delete it for everyone who has the link", "backend/phiuto/api/public.py#The owner's delete", "frontend/src/app/scout/types.ts#export const DELETION_NOTE"],
+      "stale_if": "the delete route or the confirm copy changes",
+      "avoid": ["cancel", "pause", "stop and keep"]
+    },
+    {
+      "id": "how-long-kept", "title": "How long a scout is kept",
+      "topics": ["retention", "how long", "kept", "expires", "deleted automatically", "days", "storage", "stored"],
+      "text_en": "A scout is deleted automatically after {retention_days} days. The titles and snippets of the pages and search results it used are blanked after {page_cache_days} days, while the address, the query and the outcome stay.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/hosting.py#anon_retention_days", "backend/phiuto/hosting.py#payload_retention_days", "frontend/src/app/scout/HonestyLabel.tsx#DETAILS_KEPT_MS"],
+      "stale_if": "the retention settings or the sweep change",
+      "avoid": ["thirty", "forever"]
+    },
+    {
+      "id": "privacy-in-short", "title": "Privacy in short",
+      "topics": ["privacy", "data", "ip address", "browser storage", "notice", "personal data", "tracking", "cookies"],
+      "text_en": "The scout reads public sources for the website you enter. Your address is kept in memory only, to limit abuse, and a scout is deleted after {retention_days} days. Your browser keeps the code that lets you delete a scout you started, and it keeps your own marks on companies for the open tab. The privacy notice has the full account.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": true, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutEntry.tsx#Your IP address is kept in memory only", "frontend/src/app/scout/engineClient.ts#localStorage", "frontend/src/app/scout/workflow/useSessionDisposition.ts#sessionStorage"],
+      "stale_if": "the privacy notice is published or the browser storage changes",
+      "avoid": ["no local or session storage", "no storage"]
+    },
+    {
+      "id": "what-ask-phiuto-is", "title": "What Ask Phiuto is and can do",
+      "topics": ["ask phiuto", "assistant", "chat", "guide", "highlight", "act", "help", "what can you do", "agent"],
+      "text_en": "Ask Phiuto helps with how Phiuto works, with the companies in your scout, with selling and with markets. It can point at the control you need and highlight it, and when you ask it to, it can set filters, switch views or fill in the brief form. It does not start or delete a scout, and it never contacts anyone. It is software, not a person, and it is not a general assistant.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["docs/superpowers/specs/2026-10-06-phiuto-superagent-knowledge.md#Action requests stay with the model"],
+      "stale_if": "the act tier ships or changes; re-point to code symbols once the agent code exists",
+      "avoid": ["talks to a person", "does anything"]
+    },
+    {
+      "id": "what-ask-phiuto-sends", "title": "What Ask Phiuto sends where",
+      "topics": ["ask phiuto sends", "what is sent", "language model", "conversation", "history", "typed text", "data"],
+      "text_en": "What you type into Ask Phiuto goes to the language model service that writes the reply, and your browser keeps the conversation only in the open page. Do not type names or contact details of people. Phiuto itself sends nothing to anyone on your behalf.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": true, "closed": false,
+      "authority": ["docs/superpowers/specs/2026-10-06-phiuto-superagent-knowledge.md#what happens to what I type"],
+      "stale_if": "the privacy notice chat section is published",
+      "avoid": ["nothing leaves Phiuto", "vendor"]
+    },
+    {
+      "id": "languages", "title": "Languages",
+      "topics": ["language", "swedish", "english", "svenska", "translate", "stated inferred unknown in swedish"],
+      "text_en": "Ask Phiuto answers in the language you write in. The page, the buttons and the labels stay in English. The words stated, inferred and unknown have no Swedish versions yet, so a Swedish answer shows them in English.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["docs/superpowers/specs/2026-10-06-phiuto-superagent-knowledge.md#Language of a static answer"],
+      "stale_if": "native Swedish copy is approved",
+      "avoid": ["Swedish words for stated"]
+    },
+    {
+      "id": "data-sources-sweden-first", "title": "Where the data comes from, Sweden first",
+      "topics": ["data sources", "sweden", "sverige", "bolagsverket", "scb", "job ads", "registers", "coverage", "which countries does phiuto cover", "norway", "countries"],
+      "text_en": "Phiuto is built Sweden first. For Swedish companies it uses the weekly company data that Bolagsverket and Statistics Sweden publish free of charge and the open job ads of the Swedish Public Employment Service. Market counts come from Statistics Sweden, and for other countries from Statistics Norway or Eurostat. Sweden has the deepest coverage, and other countries are covered unevenly.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["backend/phiuto/registers_se.py#weekly bulk file", "backend/phiuto/jobs.py#open job-ads API", "backend/phiuto/marketsize.py#how many companies a segment holds"],
+      "stale_if": "a register, job-ad or market source is added",
+      "avoid": ["global coverage", "Norway parity", "Finland parity", "Denmark parity"]
+    },
+    {
+      "id": "not-available-yet", "title": "Not available yet",
+      "topics": ["not available", "roadmap", "connect a crm", "crm", "monitor", "alerts", "save my lists", "saved lists", "refine", "re-run", "booking", "accounts", "integrations"],
+      "text_en": "These do not exist yet: monitors and alerts, pushing leads into a CRM, saved lists that outlast your tab, refining or re-running a scout, booking from the app, accounts, and cancelling a scout while keeping its results. To change a brief you start a new scout.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["PRODUCT.md#a connected CRM is Phase 2, not built", "backend/phiuto/api/public.py#public_routes.delete", "frontend/src/app/scout/workflow/useSessionDisposition.ts#sessionStorage", "frontend/src/app/scout/ScoutEntry.tsx#Review the brief"],
+      "stale_if": "any listed capability gets code; the reviewer re-checks absence by searching backend/phiuto and frontend/src",
+      "avoid": ["monitors are available", "saves your lists"]
+    },
+    {
+      "id": "examples-and-samples", "title": "Examples and sample surfaces",
+      "topics": ["examples", "sample", "sample run", "fictional", "see a result", "without starting"],
+      "text_en": "The Examples page and the sample run use fictional data so you can see what a scout returns without starting one. A sample is never a real company's result.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["frontend/src/lib/site.ts#label: \"Examples\"", "frontend/src/app/scout/ScoutEntry.tsx#See a sample run"],
+      "stale_if": "the Examples route or the sample run changes",
+      "avoid": ["demo", "two-page site"]
+    },
+    {
+      "id": "report-a-problem", "title": "Report a problem, privacy requests",
+      "topics": ["report", "problem", "bug", "complaint", "privacy request", "contact", "erase my data", "gdpr"],
+      "text_en": "Problems and privacy requests go to the contact named in the privacy notice. That contact is not published yet.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": true, "closed": false,
+      "authority": ["frontend/src/app/scout/ScoutRun.tsx#ABUSE_CONTACT"],
+      "stale_if": "the contact address exists",
+      "avoid": ["@", "mailto"]
+    },
+    {
+      "id": "cost-provider-key", "title": "Who pays, what it costs, which model, do I need a key",
+      "topics": ["cost", "price", "free", "model", "key", "who pays", "pricing", "provider"],
+      "text_en": "",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": true,
+      "authority": ["docs/superpowers/specs/2026-10-06-phiuto-superagent-knowledge.md#Closed answers for cost, provider and key"],
+      "stale_if": "closed_answers.json changes; this entry is a pointer and holds no text",
+      "avoid": ["BYOK", "bring your own key"]
+    },
+    {
+      "id": "what-i-will-not-do", "title": "What Phiuto will not do",
+      "topics": ["will not", "refuse", "legal advice", "send for me", "off topic", "limits of the assistant", "not allowed"],
+      "text_en": "Ask Phiuto will not send e-mail or messages for you, contact anyone, start or delete a scout, or look up a named person. It does not open LinkedIn or Reddit pages. It gives guidance on selling and markets, not legal advice: for a rule about outreach it points to the primary source and says to ask a lawyer. Anything outside selling, markets and this platform gets a plain refusal.",
+      "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
+      "authority": ["PRODUCT.md#Nothing runs, sends or spends without a visible plan", "docs/superpowers/specs/2026-10-06-phiuto-superagent-knowledge.md#Legal-guardrail module"],
+      "stale_if": "the act tier or the legal module changes; re-point to code symbols once the agent code exists",
+      "avoid": ["I can send that for you"]
+    }
+  ]
+}

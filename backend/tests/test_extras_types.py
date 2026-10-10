@@ -511,9 +511,14 @@ def test_importing_the_shapes_module_pulls_in_neither_peer_nor_network():
 # ── bounded in time ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _seconds(fn, *args) -> float:
-    start = time.perf_counter()
-    fn(*args)
-    return time.perf_counter() - start
+    """The best of three: a ReDoS is slow on every run, a busy machine only on some (the name net takes ~0.2 s on 2,000
+    odd characters, linear in the length, so one slow run under load crossed the 0.5 s line)."""
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        fn(*args)
+        best = min(best, time.perf_counter() - start)
+    return best
 
 
 def test_a_two_hundred_thousand_character_string_is_withheld_at_once():

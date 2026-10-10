@@ -100,10 +100,10 @@ def env_int(env: Mapping[str, str], key: str, default: int, *, low: int | None =
 #   fast   = the cost-optimised tier — per-page extraction, where volume is
 # The flagship (gpt-6-astra, 5x the price) is opt-in via PHIUTO_MODEL, not a default:
 # nothing in this pipeline is bottlenecked on raw model capability.
-# gpt-6-sol and gpt-6-luna (released 2026-09-22) lead each ladder: cheaper than the gpt-5.6 pair they
+# gpt-6.1-sol (OpenAI's current Sol; same list price as gpt-6-sol, cheaper cached input — founder decision D1, 2026-10-06), gpt-6-sol and gpt-6-luna (released 2026-09-22) lead each ladder: cheaper than the gpt-5.6 pair they
 # precede, and an account without them falls through at the cost of one failed call (L1 REVISION 5).
 # o4-mini and gpt-4.1-nano shut down on 2026-10-23: priced below, never in a ladder.
-STRONG_MODELS = ["gpt-6-sol", "gpt-5.6-terra", "gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-4.1"]
+STRONG_MODELS = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra", "gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-4.1"]
 FAST_MODELS = ["gpt-6-luna", "gpt-5.6-luna", "gpt-5.4-mini", "gpt-5-mini", "gpt-4.1-mini"]
 
 # USD per 1M tokens: (input, cached input, output). developers.openai.com/api/docs/pricing,
@@ -113,7 +113,7 @@ PRICES_USD: dict[str, tuple[float, float, float]] = {
     # re-read on the pricing page 2026-09-29 (L1 REVISION 5): each of these was unknown here (gpt-6-*: priced 5x and
     # 100x too high) or matched a dearer family by prefix (gpt-4o-mini as gpt-4o, gpt-4.1-nano as gpt-4.1). An
     # embedding model bills input only, so its cached rate is its input rate and its output rate is zero.
-    "gpt-6-sol": (2.0, 0.2, 10.0), "gpt-6-luna": (0.1, 0.01, 0.5), "gpt-4o-mini": (0.15, 0.075, 0.6),
+    "gpt-6-sol": (2.0, 0.2, 10.0), "gpt-6.1-sol": (2.0, 0.1, 10.0), "gpt-6-luna": (0.1, 0.01, 0.5), "gpt-4o-mini": (0.15, 0.075, 0.6),
     "gpt-4.1-nano": (0.1, 0.025, 0.4), "o3": (2.0, 0.5, 8.0), "o4-mini": (1.1, 0.275, 4.4),
     "text-embedding-3-small": (0.02, 0.02, 0.0),
     "gpt-6-astra": (10.0, 1.0, 50.0), "gpt-5.6-sol": (4.0, 0.4, 20.0), "gpt-5.6-terra": (2.0, 0.2, 12.0),
@@ -333,7 +333,7 @@ def get_settings() -> Settings:
     s.registers = env_flag(env, "PHIUTO_REGISTERS", True)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
     s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
-    s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60)
+    s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60, low=0, high=1000)   # bounded: a typo must not lift the cap off a run
     s.paid_search = env.get("PHIUTO_PAID_SEARCH", "fallback").strip().lower() or "fallback"
     s.contact = env.get("PHIUTO_CONTACT", "").strip()
     # a deployment identifies itself honestly, under its own name — the default says "demo"

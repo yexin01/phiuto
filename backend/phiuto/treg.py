@@ -28,6 +28,7 @@ never the body or the token), the run's guard counts it, and three in a row open
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .apiclient import ApiClient, ApiUnavailable, expected_shape
@@ -97,6 +98,25 @@ def hits_from_rows(rows: Any, domain: str, limit: int, *, require_company: bool 
     return hits
 
 
+# the most one treg call may plausibly cost; a figure above it is not a price
+_MAX_CHARGE_EUR = 5.0
+
+
+def _micro_usd(figure: Any) -> float | None:
+    """A charge figure as treg states it (micro-USD), or None when it does not read as a finite, non-negative number —
+    "26,000", "$0.08", an object, a JSON integer no float can hold, NaN, infinity, a refund. Read on its own: it used to
+    raise inside the parsing boundary, which made the whole lookup unavailable, so the run booked nothing and dropped the
+    people treg had served and billed. One rule for both places treg states it: a header of "nan" used to stand in the
+    way of the body's own figure while a header of "garbage" let it through."""
+    if figure in (None, "") or isinstance(figure, bool):       # JSON true/false is not a price (float(True) is 1.0)
+        return None
+    try:
+        micro = float(figure)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return micro if math.isfinite(micro) and micro >= 0 else None
+
+
 class Treg:
     name = "treg"
     host = TREG_HOST
@@ -127,10 +147,20 @@ class Treg:
             if not isinstance(data, dict):
                 raise ApiUnavailable("treg: the response was not a JSON object")
             output = data.get("output") or {}
-            served_by = (headers_in.get("x-treg-served-by") or str((data.get("_treg") or {}).get("served_by") or "")).lower()
+            meta = data.get("_treg")
+            meta = meta if isinstance(meta, dict) else {}      # a routing note that is no object is no note, not an outage
+            served_by = (headers_in.get("x-treg-served-by") or str(meta.get("served_by") or "")).lower()
             hits = hits_from_rows(output.get("people"), domain, limit,
                                   require_company=served_by.split(".")[0] in _NOT_COMPANY_SCOPED)
-            # what treg says it charged: its header first, its routed answer's own figure second; micro-USD both
-            micro = headers_in.get("x-treg-cost-micro") or (data.get("_treg") or {}).get("charged_micro")
-            charged = round(float(micro) / 1_000_000 * USD_TO_EUR, 6) if micro not in (None, "") else None
+            # what treg says it charged: its header first, its routed answer's own figure second (also when the header
+            # is no finite, non-negative number); micro-USD both
+            micro = _micro_usd(headers_in.get("x-treg-cost-micro"))
+            if micro is None:
+                micro = _micro_usd(meta.get("charged_micro"))
+            charged = round(micro / 1_000_000 * USD_TO_EUR, 6) if micro is not None else None
+            # a vendor's own number is believed only as far as it is a price (security plan int-04): NaN, infinity and a
+            # negative are no figure at all (_micro_usd), and an absurd one books the contract's estimate instead
+            # (peoplesearch: charged None)
+            if charged is not None and not (math.isfinite(charged) and 0.0 <= charged <= _MAX_CHARGE_EUR):
+                charged = None
         return Found(hits, charged)

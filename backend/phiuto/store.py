@@ -71,7 +71,7 @@ from .booking import MAX_REPORTED_INVITEES
 from .lanes import LANE_POLICY
 from .models import now_iso
 from .outcomes import MARKS
-from .redact import mask_personnummer, scrub
+from .redact import mask_personnummer, scrub, without_personnummer
 from .urls import registrable_domain
 
 # A lead's booking page (K1; K1g LOW g — one time of change, no column nobody reads): ``invitees`` is a JSON list of
@@ -157,6 +157,11 @@ _MIGRATIONS = {"runs": _RUN_MIGRATIONS,
                # which documents a model or playbook was read from: deleting one deletes what was derived from it
                "seller_models": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"},
                "strategies": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"}}
+# The columns that hold what a page, or a visitor, said — the model, the goal, the plan, the playbook, the options — are
+# written through ``update_run`` by several callers, so a sole trader's personnummer (their site prints it as the
+# business's number) is masked HERE, at the one door, and not at whichever call site remembered to (the result's own
+# snapshot is masked by the engine, and was the only one: a public visitor's view of the model carried it)
+_PERSONNUMMER_FREE = ("model_json", "goal_json", "plan_json", "strategy_json", "options_json")
 # update_run() interpolates column names into SQL, so the set is closed
 _RUN_COLUMNS = {"status", "stage", "website", "options_json", "model_json", "goal_json", "plan_json",
                 "result_json", "error", "extras_json", "strategy_json"}
@@ -740,7 +745,7 @@ class Store:
         self._run(
             "INSERT INTO runs(id,created_at,updated_at,status,website,options_json)"
             " VALUES(?,?,?,?,?,?)",
-            (run_id, ts, ts, "queued", website, _dumps(options)),
+            (run_id, ts, ts, "queued", website, _dumps(without_personnummer(options))),
         )
 
     def update_run(self, run_id: str, **fields: Any) -> None:
@@ -753,6 +758,9 @@ class Store:
             fields["error"] = scrub(fields["error"])
         if fields.get("result_json") is not None:
             fields["result_json"] = self._without_erased(fields["result_json"])
+        for column in _PERSONNUMMER_FREE:
+            if fields.get(column) is not None:
+                fields[column] = without_personnummer(fields[column])
         cols, args = [], []
         for key, value in fields.items():
             cols.append(f"{key}=?")
@@ -1555,12 +1563,15 @@ class Store:
 
     # -- seller models and playbook versions: immutable rows, the newest one wins. Each row records the
     # documents it was read from, so deleting a document deletes what was derived from it; an erasure
-    # and the retention sweep reach into them like into a run.
+    # and the retention sweep reach into them like into a run. Both are written from a site's pages (or a seller's
+    # edit) and quote them, so both pass the personal-number mask at this door, as a run's model and playbook do in
+    # update_run: the same words must not be masked in one table and kept in the next.
     def save_seller_model(self, content_key: str, model: dict[str, Any], status: str = "derived", *,
                           document_ids: Sequence[str] = ()) -> str:
         model_id = uuid.uuid4().hex[:12]
         self._run("INSERT INTO seller_models(id,content_key,status,json,created_at,document_ids) VALUES(?,?,?,?,?,?)",
-                  (model_id, content_key, status, _dumps(model), now_iso(), json.dumps(list(dict.fromkeys(document_ids)))))
+                  (model_id, content_key, status, _dumps(without_personnummer(model)), now_iso(),
+                   json.dumps(list(dict.fromkeys(document_ids)))))
         return model_id
 
     def latest_seller_model(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:
@@ -1589,7 +1600,8 @@ class Store:
                 read_from = json.dumps(list(dict.fromkeys(document_ids)))
             db.execute(
                 "INSERT INTO strategies(id,version,content_key,status,json,created_at,document_ids) VALUES(?,?,?,?,?,?,?)",
-                (uuid.uuid4().hex[:12], version, content_key, status, _dumps(strategy), now_iso(), read_from))
+                (uuid.uuid4().hex[:12], version, content_key, status, _dumps(without_personnummer(strategy)), now_iso(),
+                 read_from))
         return version
 
     def latest_strategy(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:

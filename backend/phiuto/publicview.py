@@ -37,10 +37,11 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import date
 from typing import TYPE_CHECKING, Any, Callable, get_args
 from urllib.parse import urlsplit
 
-from . import booking, geo, keycheck, namesafe
+from . import booking, contact, geo, keycheck, namesafe, redact
 from .booking import BookingLink, BookingLinkError
 from .lanes import LANE_POLICY
 from .models import SIGNALS, GateStop, StackKind
@@ -91,7 +92,7 @@ PUBLIC_VOCAB: dict[str, str] = {
     "internal": "The scout stopped on a problem on our side.",
     "nothing_to_sell": "We could not find what this site sells to other businesses, so we stopped before searching.",
     "consumer_facing": "This site sells to consumers; the scout looks for business buyers.",
-    "closing": "The service is restarting. Try again in a minute.",
+    "closing": "Phiuto is not starting new scouts right now. Try again in a few minutes.",
     "concurrency": "The service is at capacity — every run slot is in use. Try again in a few minutes.",
     "daily_cap": "Phiuto has reached today's limit for new scouts. It opens again tomorrow.",
     "visitor_busy": "You already have a scout running. It will finish in a few minutes.",
@@ -430,7 +431,7 @@ def _lead(lead: dict[str, Any], model: dict[str, Any], goal: dict[str, Any]) -> 
         "criteria": [_criterion_result(c, s) for c in _dicts(lead.get("criteria"))],
         # only the types a scout has words for: a leadership change IS a person (Ruling 47 (a)), and a type this
         # module does not know is dropped too, whatever the engine kept (privacy-07)
-        "signals": [_signal(sig, s) for sig in _dicts(lead.get("signals")) if sig.get("type") in _PUBLIC_SIGNALS],
+        "signals": [_signal(sig, s) for sig in _dicts(lead.get("signals")) if isinstance(sig.get("type"), str) and sig["type"] in _PUBLIC_SIGNALS],
         "competitor_view": [_competitor_view(v, s) for v in _dicts(lead.get("competitor_view"))],
         "stack": _stack(lead.get("stack"), s),
         "why": s.model_lines(lead.get("why")), "why_not": s.model_lines(lead.get("why_not")),
@@ -738,11 +739,44 @@ def _contactless(text: str) -> str:
     """The contact net (layer 3, B2 review privacy-01), on EVERY string whatever wrote it: an e-mail address, a handle, a
     profile link or a phone number is a person's whoever's words it sits in, so unlike the name net it needs no vouching
     and no provenance — 186 of the 256 text fields of the projection let one through before. A URL keeps only its host
-    when its path carries one (``namesafe.safe_url``); any other string is withheld whole. A company's GENERIC route is
-    exempt (:func:`_scrubbed`): it is the one place an address is the answer."""
+    when its path carries one (``namesafe.safe_url``) — or when it is an account's page on a platform whose addresses
+    cannot say whether the account is a person's (``wa.me/<number>``, ``t.me/<handle>``: ``contact.account_page``; the
+    platform's documentation and a repository on a code host are not one); any other string is withheld whole. A
+    company's GENERIC route is exempt (:func:`_scrubbed`): it is the one place an address is the answer.
+
+    A Swedish personnummer is masked wherever it stands (``redact.mask_personnummer``: a sole trader's org.nr IS its
+    owner's, and the engine masks only the stored result — a model, a plan, an event or a source row quotes the page as
+    read), and an address that carries one keeps its host (:func:`_personnummer_in_url`)."""
     if text.startswith(("http://", "https://")):
-        return namesafe.safe_url(text)
-    return "" if namesafe.has_contact(text) else text
+        url = namesafe.safe_url(text)
+        if url:
+            parts = urlsplit(url)
+            if contact.account_page(parts.hostname or "", parts.path) or _personnummer_in_url(url):
+                return _host_only(url)
+        return url
+    return "" if namesafe.has_contact(text) else redact.mask_personnummer(text)
+
+
+# How far back a date in an address reads as a timestamp's rather than a birth date (:func:`_personnummer_in_url`).
+_TIMESTAMP_YEARS = 15
+
+
+def _personnummer_in_url(url: str) -> bool:
+    """Does ``url`` carry a personnummer (``redact.find_personnummer``) that is not a timestamp? An address is full of
+    them — "/backup-20261007-1530", "?t=2610071530" — and about one in ten whose date and time pass the check digit reads
+    as a personnummer (review 2026-10-07). Twelve digits, or ten, whose date is of the last :data:`_TIMESTAMP_YEARS`
+    years (or next year) and whose last four read as a time of day are a timestamp: the personnummer they could also be
+    is a child's, and a sole trader's org.nr — the one a scout's pages print — is an adult's. Any other is a person's
+    wherever it stands, a path segment, a query value or a slug token: a random ten-digit id that passes the checks
+    (about one in 140) costs its path, the safe side."""
+    this_year = date.today().year
+    for found in redact.find_personnummer(url):
+        digits = re.sub(r"[^0-9]", "", found)
+        year = int(digits[:4]) if len(digits) == 12 else 2000 + int(digits[:2])
+        day, hour, minute = int(digits[-6:-4]), int(digits[-4:-2]), int(digits[-2:])
+        if not (this_year - _TIMESTAMP_YEARS <= year <= this_year + 1 and day <= 31 and hour <= 23 and minute <= 59):
+            return True
+    return False
 
 
 _LABELLED = frozenset({"engine", "tier"})

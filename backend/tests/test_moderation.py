@@ -298,8 +298,8 @@ def test_the_run_cache_never_sends_a_string_twice_and_remembers_flags():
 @pytest.mark.parametrize("status,reason,error", [
     (500, "error", "InternalServerError"),
     (429, "rate_limited", "RateLimitError"),
-    (403, "error", "PermissionDeniedError"),
-    (401, "error", "AuthenticationError"),
+    (403, "auth", "PermissionDeniedError"),
+    (401, "auth", "AuthenticationError"),
     (400, "error", "BadRequestError"),
 ])
 def test_http_errors_fail_open(status, reason, error, caplog):
@@ -558,6 +558,7 @@ def _full_run_dict() -> dict:
     lead["competitor_view"] = [CompetitorView(competitor="Förpackarna AB", present=True, basis="Listed on a partner page",
                                               angle="Local service").model_dump()]
     lead["approach"]["channel"] = "Email the plant manager's office"
+    lead["signals"] = [{"type": "funding", "summary": "Raised a growth round for a new line"}]      # mod-01
     run["result"]["studies"]["reddit"]["top"] = [{"title": "Line down again", "url": "https://www.reddit.com/r/x/1"}]
     return run
 
@@ -576,7 +577,7 @@ def test_the_policy_names_the_four_groups_and_every_path_exists_in_the_models():
     # VER-1: the sentence the HTML export prints as its first paragraph, and the seller name it is built around
     for path in ("goal.statement", "model.seller_name"):
         assert path in POLICY["understanding"], path
-    assert len(CHECKED_PATHS) == 40                                     # INTEGRATION-moderation.md says 40
+    assert len(CHECKED_PATHS) == 41                                     # INTEGRATION-moderation.md said 40; + signals.*.summary (mod-01)
     got = collect(_full_run_dict())
     for path in CHECKED_PATHS:
         pattern = re.escape(path).replace(r"\*", r"[^.]+")
@@ -1419,3 +1420,89 @@ def test_ver1_the_propagation_is_bounded():
         shown = withhold_flagged({"p": paragraph, "q": f"see {paragraph} here"},
                                  Verdict(flagged=True, flagged_digests=frozenset({moderation._digest(paragraph)})))
         assert shown["p"] == "" and (shown["q"] == "") is propagates
+
+
+# ── fail closed (security plan D11): what the check could not answer for is not shown ──────────────────────────
+
+
+def test_a_public_run_withholds_the_texts_its_check_could_not_answer_for_and_lifts_the_hold_once_one_is_answered():
+    state = {"fail": True}
+
+    def handler(body):
+        return httpx.Response(500, json={}) if state["fail"] else _ok(body)
+    client, _ = _client(handler)
+    strings = {"a": "Förpackningsmaskiner", "b": "Säljer till bryggerier"}
+
+    closed = ModerationRun(client, max_retries=0, fail_closed=True)
+    assert _run(closed.screen(strings)) == {"a": "", "b": ""}              # the endpoint is down: nothing unchecked is shown
+    assert closed.withhold(strings) == {"a": "", "b": ""}                   # and the synchronous writer holds them too
+    state["fail"] = False
+    assert _run(ModerationRun(client, max_retries=0).screen(strings)) == strings     # fail open, as it always was
+    closed2 = ModerationRun(client, max_retries=0, fail_closed=True)
+    assert _run(closed2.screen(strings)) == strings                         # answered and clean: shown in full
+    assert closed2.withhold(strings) == strings
+
+
+def test_a_hold_on_an_unchecked_text_is_lifted_by_a_later_successful_check_of_the_same_text():
+    state = {"fail": True}
+
+    def handler(body):
+        return httpx.Response(500, json={}) if state["fail"] else _ok(body)
+    client, _ = _client(handler)
+    mr = ModerationRun(client, max_retries=0, fail_closed=True)
+    strings = {"a": "Förpackningsmaskiner"}
+    assert _run(mr.screen(strings)) == {"a": ""}
+    state["fail"] = False
+    mr._paused_until = 0.0                                                  # the cool-down is not what this test is about
+    assert _run(mr.screen(strings)) == strings
+
+
+def test_a_fail_closed_run_withholds_a_text_it_was_never_asked_to_check_and_a_fail_open_run_shows_it():
+    client, _ = _client(_ok)
+    checked, never = {"a": "Förpackningsmaskiner"}, {"z": "Säljer till bryggerier"}
+    closed = ModerationRun(client, max_retries=0, fail_closed=True)
+    _run(closed.check(list(checked.values())))
+    assert closed.withhold({**checked, **never}) == {"a": "Förpackningsmaskiner", "z": ""}
+    opened = ModerationRun(client, max_retries=0)
+    _run(opened.check(list(checked.values())))
+    assert opened.withhold({**checked, **never}) == {**checked, **never}                 # fail open is unchanged
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_public_scout_ends_with_the_cause_when_the_key_cannot_use_moderation(status):
+    from phiuto.llm import PROVIDER_HEALTH, LLMFatal
+    PROVIDER_HEALTH.reset()
+    client, sent = _client(lambda body: httpx.Response(status, json={"error": {"message": "Missing scopes: api.moderations"}}))
+    closed = ModerationRun(client, max_retries=0, fail_closed=True)
+    with pytest.raises(LLMFatal, match="Moderations permission"):
+        _run(closed.screen({"a": "Förpackningsmaskiner"}))
+    assert len(sent) == 1 and PROVIDER_HEALTH.faults == PROVIDER_HEALTH.FAULTS_TO_OPEN and PROVIDER_HEALTH.down()   # it trips alone
+    assert PROVIDER_HEALTH.sticky is True
+    PROVIDER_HEALTH.reset()
+
+
+def test_a_fail_open_run_does_not_stop_for_a_refused_key_and_pauses_for_ten_minutes():
+    client, sent = _client(lambda body: httpx.Response(403, json={}))
+    mr = ModerationRun(client, max_retries=0)
+    strings = {"a": "Förpackningsmaskiner"}
+    assert _run(mr.screen(strings)) == strings                  # fail open, as it always was
+    assert mr._paused_until - time.monotonic() > 500            # and no second request is made for ten minutes
+    _run(mr.screen({"b": "Another text"}))
+    assert len(sent) == 1
+
+
+def test_the_engine_lets_a_refused_moderation_key_end_the_run_and_still_swallows_other_failures():
+    from types import SimpleNamespace
+    from phiuto.engine import Engine
+    from phiuto.llm import LLMFatal
+
+    class _Mod:
+        def __init__(self, exc):
+            self.exc = exc
+
+        async def check_run(self, part):
+            raise self.exc
+
+    with pytest.raises(LLMFatal):
+        _run(Engine._moderate(SimpleNamespace(moderation=_Mod(LLMFatal("refused")), run_id="r"), {}))
+    _run(Engine._moderate(SimpleNamespace(moderation=_Mod(RuntimeError("boom")), run_id="r"), {}))     # fail open, as before

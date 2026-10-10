@@ -113,3 +113,17 @@ def test_the_settings_read_offline_and_the_other_flags_by_their_sets(monkeypatch
     s = config.get_settings()
     assert s.offline is offline and s.render is False and s.stealth is True        # "on" is a yes for everything but offline
     assert s.stealth_proxies == ["http://a:1", "http://b:2"] and s.registers is True and s.linkedin_lookup is True
+
+
+def test_gpt_6_1_sol_is_priced_as_the_pricing_page_lists_it_not_as_an_unknown_model():
+    # developers.openai.com/api/docs/pricing 2026-10-06: input 2.00, cached input 0.10, output 10.00 per 1M tokens
+    from phiuto.config import PRICES_USD, price_for
+    assert PRICES_USD["gpt-6.1-sol"] == (2.0, 0.1, 10.0) and price_for("gpt-6.1-sol") == (2.0, 0.1, 10.0)
+    assert price_for("gpt-6.1-sol-2026-10-01") == (2.0, 0.1, 10.0)       # a dated snapshot prices as its family
+
+
+@pytest.mark.parametrize("word, cap", [("5000", 1000), ("1e9", 1000), ("-5", 0), ("200", 200), ("", 60)])
+def test_the_free_search_query_cap_is_bounded_both_ways(monkeypatch, tmp_path, word, cap):
+    """A typo in the one number that bounds a run's free searches must not lift the bound off (or make it negative)."""
+    monkeypatch.setattr(config, "load_env", lambda: {"PHIUTO_SEARCH_QUERY_CAP": word, "PHIUTO_DATA_DIR": str(tmp_path)})
+    assert config.get_settings().search_query_cap == cap

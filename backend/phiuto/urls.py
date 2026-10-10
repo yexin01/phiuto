@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import stringprep
 import unicodedata
+from pathlib import Path
 from urllib.parse import urlparse, urlsplit
 
 # Public suffixes of two labels, under which companies register their names. Without them "evil.co.in" and
@@ -72,11 +74,19 @@ def hostname(url_or_host: str) -> str:
     return host.rstrip(".")
 
 
+_LABEL_MAX = 63          # a DNS label's longest (RFC 1035)
+
+
 def ascii_host(host: str) -> str:
     """Lower-case and, for an internationalised name, in its ASCII (punycode) form — so 'évil.example' in a model's
     answer and the same host in a URL compare equal, and neither hides from a lint."""
     host = unicodedata.normalize("NFKC", host).replace("。", ".").casefold().strip(".")
     if host.isascii():
+        return host
+    if any(len(label) > _LABEL_MAX for label in host.split(".")):
+        # no punycode of a label this long fits a DNS label (it is longer than the label it came from, plus "xn--"), so
+        # the codec could only refuse it — after work that grows with the square of the label (2,000 CJK characters:
+        # 0.2 to 0.8 s of the event loop, on a form that is read before any rate limit is charged)
         return host
     try:
         return host.encode("idna").decode("ascii")
@@ -104,7 +114,21 @@ def _host(host_or_url: str) -> str:
     except ValueError:                      # an address urlsplit cannot read ("[" never closed): the part before any
         rest = re.split(r"[/?#]", raw.split("//", 1)[-1])[0]    # path, query or fragment, after any credentials
         host = rest.rpartition("@")[2].split(":")[0]
-    return host.rstrip(".").removeprefix("www.")
+    return _as_resolved(host).rstrip(".").removeprefix("www.")
+
+
+def _as_resolved(host: str) -> str:
+    """``host`` with what every IDNA resolver maps before it looks a name up: the code points it deletes (RFC 3454 table
+    B.1 — a soft hyphen, a zero-width space), compatibility forms (full-width ``ｌｉｎｋｅｄｉｎ``) and the ideographic
+    full stops — so "linkedin。com", which the fetch reaches as linkedin.com, is not another site to the deny list.
+    Unlike :func:`ascii_host`, no punycode and no case-folding: an internationalised name stays as written (it is shown,
+    and kept as a key), and the IDNA 2003/2008 deviations — ß, ς and the two zero-width joiners, two different names
+    under the two standards — are left for the modules that refuse them (dnsfacts, timeline; the gateway's own check
+    reads them as the resolver does). No punycode also means no codec work on a label a stranger made long."""
+    if host.isascii():
+        return host
+    host = "".join(c for c in host if c in "\u200c\u200d" or not stringprep.in_table_b1(c))
+    return unicodedata.normalize("NFKC", host).replace("。", ".").lower()
 
 
 def registrable_domain(host_or_url: str) -> str:
@@ -125,6 +149,61 @@ def registrable_domain(host_or_url: str) -> str:
                                                          and len(labels[-2]) == 2):
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
+
+
+# Platforms that give every customer a name under ONE registered one: "attacker.herokuapp.com" and "victim.herokuapp.com"
+# are two sites that share nothing but a landlord. The Public Suffix List's PRIVATE section (a data file with its source,
+# version and the way to regenerate it in its header), because a hand-kept list of the platforms a scout meets stayed
+# incomplete through two reviews (amplifyapp.com, up.railway.app, *.run.app, s3.amazonaws.com, web.core.windows.net ...
+# each one site). An internationalised rule is kept in both spellings: Chromium hands the route guard punycode.
+TENANT_PLATFORMS_PATH = Path(__file__).parent / "data" / "tenant_platforms.txt"
+
+
+def _load_platforms(path: Path) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """The rules of ``path`` by kind, in the list's own semantics: a suffix ("vercel.app"), the parent of a wildcard
+    ("*.run.app": every name directly under run.app is a suffix) and an exception to one ("!name")."""
+    plain: set[str] = set()
+    wildcard: set[str] = set()
+    exception: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        rule = line.split()[0] if line.strip() else "//"
+        if rule.startswith("//"):
+            continue
+        kind = wildcard if rule.startswith("*.") else exception if rule.startswith("!") else plain
+        name = rule.removeprefix("*.").removeprefix("!").lower()
+        kind.update({name, ascii_host(name)})
+    return frozenset(plain), frozenset(wildcard), frozenset(exception)
+
+
+_PLATFORMS, _PLATFORM_WILDCARDS, _PLATFORM_EXCEPTIONS = _load_platforms(TENANT_PLATFORMS_PATH)
+
+
+def _platform_suffix(labels: list[str]) -> int:
+    """How many of ``labels`` (a host's, in order) are the platform's suffix under the longest matching rule — an
+    exception, when one matches, prevails — or 0 when no platform's rule matches."""
+    longest = 0
+    for i in range(len(labels)):
+        name = ".".join(labels[i:])
+        if name in _PLATFORM_EXCEPTIONS:
+            return len(labels) - i - 1                   # "!www.ck": www.ck is a name, ck its suffix
+        if not longest and (name in _PLATFORMS or ".".join(labels[i + 1:]) in _PLATFORM_WILDCARDS):
+            longest = len(labels) - i
+    return longest
+
+
+def isolated_site(host_or_url: str) -> str:
+    """:func:`registrable_domain`, except that on a multi-tenant hosting platform the TENANT's label stays part of it: two
+    customers of one platform are two sites, and the platform's own host (``vercel.app``) is itself. For what must not
+    treat them as one — the browser tier's route guard, where a hostile page on one tenant was "its own site" to every
+    other and could send a state-changing request to any of them from Phiuto's address — and the gateway's politeness
+    slots, where one slot a second for all of a platform would queue its customers behind one another. Not a replacement for
+    :func:`registrable_domain`, which the register filters and the dedupe read the platform's own name from
+    (``acme.github.io`` there is a platform host, not a company)."""
+    labels = [label for label in _host(host_or_url).split(".") if label]
+    suffix = _platform_suffix(labels)
+    if suffix:
+        return ".".join(labels[-(suffix + 1):])
+    return registrable_domain(host_or_url)
 
 
 def page_key(url: str) -> str:

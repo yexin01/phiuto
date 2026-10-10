@@ -131,6 +131,10 @@ def test_the_sandbox_on_or_off_by_a_recorded_acknowledgement_boots(probe, mode):
         hosting = load_hosting({**MODES[mode], "PHIUTO_CHROMIUM_SANDBOX": on})
         assert hosting.mode == mode and hosting.chromium_sandbox and not hosting.sandbox_off_acknowledged, on
     for off in ("0", "false", " No ", "off"):
+        if mode == "public":      # decision D2: the public service has no "unsandboxed, acknowledged" posture
+            message = refused({**MODES[mode], "PHIUTO_CHROMIUM_SANDBOX": off, "PHIUTO_ACK_UNSANDBOXED_CHROMIUM": "1"})
+            assert "Public mode requires Chromium's sandbox" in message and "PHIUTO_RENDER=0" in message, off
+            continue
         hosting = load_hosting({**MODES[mode], "PHIUTO_CHROMIUM_SANDBOX": off, "PHIUTO_ACK_UNSANDBOXED_CHROMIUM": "1"})
         assert hosting.mode == mode and not hosting.chromium_sandbox and hosting.sandbox_off_acknowledged, off
     # with the sandbox on there is nothing to acknowledge
@@ -722,7 +726,7 @@ def test_the_supervisor_runs_on_the_clock_the_server_was_given(settings, serve):
     assert not (settings.data_dir / "ws" / ws_id).exists(), "swept at boot, on the server's clock"
 
 
-@pytest.mark.parametrize("mode", ["hosted", "public"])
+@pytest.mark.parametrize("mode", ["hosted"])      # public no longer accepts the acknowledgement (decision D2)
 def test_an_unsandboxed_chromium_the_operator_acknowledged_is_said_at_every_boot(settings, caplog, mode):
     """REVISION 6: one boot line, "chromium sandbox OFF, acknowledged", on every boot of a server that
     ``load_hosting`` let through on the acknowledgement — and on no other boot."""

@@ -502,6 +502,10 @@ def _agent_handler(refusal: httpx.Response) -> Callable[[httpx.Request], httpx.R
     _error(400, "Invalid 'input[2].output': string too long.", code="string_above_max_length", param="input[2].output"),
     # no code, no param, and nothing about stored state named
     _error(400, "Invalid 'input[1]': unknown item."),
+    # llm-flip-01: a message that QUOTES the refused input carries a page's words; a page cannot put the state words in
+    # the provider's own opening sentence, so words past the first 160 characters decide nothing
+    _error(400, "Invalid 'input[1].output': contains a string the model cannot read. " + "x" * 120
+           + " ... the page said: previous_response_id `store` reasoning item"),
 ])
 def test_a_400_that_is_not_about_replayed_state_never_flips_the_run_to_stored_state(refusal: httpx.Response):
     llm, sent = _llm(_agent_handler(refusal), model_strong="gpt-5.6-terra")
@@ -824,7 +828,7 @@ def test_an_unknown_model_is_priced_at_the_dearest_row_that_is_not_pro():
 
 
 def test_the_ladders_start_at_gpt_6_and_never_fall_to_a_retiring_model():
-    assert STRONG_MODELS[0] == "gpt-6-sol" and FAST_MODELS[0] == "gpt-6-luna"
+    assert STRONG_MODELS[:2] == ["gpt-6.1-sol", "gpt-6-sol"] and FAST_MODELS[0] == "gpt-6-luna"
     assert not {"o4-mini", "gpt-4.1-nano"} & set(STRONG_MODELS + FAST_MODELS), "both shut down 2026-10-23"
     assert all(model in PRICES_USD for model in STRONG_MODELS + FAST_MODELS), "every model the ladder tries is priced"
 
@@ -1029,3 +1033,66 @@ def test_a_completed_call_meters_exactly_what_it_metered_before():
     assert (line.calls, line.input_tokens, line.output_tokens, line.searches) == (1, 1000, 200, 2)
     assert line.est_eur == round(((1000 * 2.0 + 200 * 12.0) / 1e6 + 2 * 0.010) * 0.92, 5)
     assert llm.meter.held == {}
+
+
+def test_only_the_accounts_own_refusals_feed_the_provider_breaker():
+    """C1-02: a refused key and an empty account count; a content error and a rate limit do not; an answer clears it."""
+    from phiuto.llm import PROVIDER_HEALTH
+
+    llm, _sent = _llm(lambda r: _error(401, "Incorrect API key provided", code="invalid_api_key"))
+    with pytest.raises(LLMFatal):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
+    assert PROVIDER_HEALTH.faults == 1
+    PROVIDER_HEALTH.last_fault -= PROVIDER_HEALTH.DEBOUNCE_S + 1        # the next scout, not the same incident
+    llm, _sent = _llm(lambda r: _error(429, "You exceeded your current quota.", code="insufficient_quota"))
+    with pytest.raises(LLMFatal):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
+    assert PROVIDER_HEALTH.faults == 2 and PROVIDER_HEALTH.down()
+    llm, _sent = _llm(lambda r: _error(400, "Invalid prompt: flagged.", code="invalid_prompt"))
+    with pytest.raises(openai.BadRequestError):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
+    assert PROVIDER_HEALTH.faults == 2                     # a page's content error is not the account's fault
+
+
+@pytest.mark.parametrize("body", [
+    {"type": "insufficient_quota", "code": "credit_balance_exhausted"},            # OpenAI's current wording
+    {"type": "insufficient_quota", "code": "project_spend_limit_exceeded"},
+    {"type": "insufficient_quota", "code": "organization_spend_limit_exceeded"},
+    {"type": "usage_limit", "code": "organization_usage_limit_exceeded"},
+    {"type": "insufficient_quota", "code": "something_new"},                         # the type alone still says money
+    {"type": "insufficient_quota", "code": "insufficient_quota"},                    # the legacy pair
+])
+def test_every_way_openai_says_the_account_is_out_of_money_is_one_attempt_fatal_and_the_accounts_fault(body):
+    """A peer's report (2026-10-06): only ``code == insufficient_quota`` was recognised, so the newer codes got four
+    attempts per call and a plain RateLimitError, every seam failed soft and a run ended "done" with nothing."""
+    from phiuto.keycheck import explain_openai_error
+    from phiuto.llm import PROVIDER_HEALTH
+
+    attempts: list[int] = []
+
+    def handler(request):
+        attempts.append(1)
+        return httpx.Response(429, json={"error": {"message": "You exceeded your current quota.", **body, "param": None}})
+
+    llm, _sent = _llm(handler)
+    with pytest.raises(LLMFatal) as caught:
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
+    assert len(attempts) == 1, "money is not retried"
+    assert PROVIDER_HEALTH.faults == 1
+    assert explain_openai_error(str(caught.value))[0] == "no_credit"
+
+
+def test_a_plain_rate_limit_is_still_retried_and_is_not_the_accounts_fault():
+    from phiuto.llm import PROVIDER_HEALTH
+
+    attempts: list[int] = []
+
+    def handler(request):
+        attempts.append(1)
+        return httpx.Response(429, headers={"retry-after-ms": "1"},
+                              json={"error": {"message": "Rate limit reached", "type": "requests", "code": "rate_limit_exceeded"}})
+
+    llm, _sent = _llm(handler)
+    with pytest.raises(openai.RateLimitError):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
+    assert len(attempts) > 1 and PROVIDER_HEALTH.faults == 0

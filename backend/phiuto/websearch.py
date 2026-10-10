@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Protocol
 from urllib.parse import urlparse
 
-from .apiclient import ApiClient, ApiUnavailable, expected_shape
+from .apiclient import ApiBudgetSpent, ApiClient, ApiUnavailable, expected_shape
 from .gateway import DENY_HOSTS
 from .llm import _strip_tracking
 from .urls import registrable_domain
@@ -70,7 +70,8 @@ class WebSearch(Protocol):
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
-                     keep_hosts: frozenset[str] = frozenset(), page: int = 1) -> list[WebResult]: ...
+                     keep_hosts: frozenset[str] = frozenset(), page: int = 1,
+                     applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]: ...
 
     async def aclose(self) -> None: ...
 
@@ -93,7 +94,11 @@ class Searxng:
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
-                     keep_hosts: frozenset[str] = frozenset(), page: int = 1) -> list[WebResult]:
+                     keep_hosts: frozenset[str] = frozenset(), page: int = 1,
+                     applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]:
+        """``applied``, when given, is told the time range the answer was really asked with — "" once the range was
+        dropped below — so the record of the search (``RunSearch.on_search``) does not name a range its answer never had.
+        ``keep`` (how many results the caller keeps) is not read here: a SearXNG page costs the same whatever is kept."""
         params = {"q": query, "format": "json", "safesearch": "0", "pageno": str(max(1, page)),
                   "categories": "news" if news else "general"}
         if language:
@@ -111,7 +116,20 @@ class Searxng:
         if not isinstance(data, dict):
             raise ApiUnavailable("SearXNG answered with something that is not a result object")
         with expected_shape("SearXNG"):
-            return self._parse(data, max_results, keep_profiles, keep_hosts)
+            results = self._parse(data, max_results, keep_profiles, keep_hosts)
+        if not results and time_range:
+            # SearXNG skips every engine that does not support a time range, and the open-index engines of Profile A
+            # (Wikipedia, Wikidata, Mwmbl) support none: the query is answered with nothing, not an error. Ask again
+            # without the range, free, rather than report "nothing found" for a question that was never put to an engine.
+            try:
+                unranged = await self.search(query, language=language, time_range="", news=news, max_results=max_results,
+                                             keep_profiles=keep_profiles, keep_hosts=keep_hosts, page=page)
+            except ApiUnavailable:
+                return results            # the first call WAS answered (empty): a failed second try must not read as an outage
+            if applied is not None:
+                applied["time_range"] = ""
+            return unranged
+        return results
 
     def _parse(self, data: dict[str, Any], max_results: int, keep_profiles: bool = False,
                keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]:
@@ -174,18 +192,21 @@ class RunSearch:
     _cache: dict[tuple[str, str, str, bool, bool, frozenset[str], int], list[WebResult]] = field(default_factory=dict)
     _capped_told: set[str] = field(default_factory=set)
     _cap_marked: bool = False
+    _budget_spent: bool = False         # the backend's own per-run request allowance ran out (ApiBudgetSpent)
 
     @property
     def available(self) -> bool:
-        return self._consecutive < _CIRCUIT_OPENS_AFTER and self.used < self.cap
+        return self._consecutive < _CIRCUIT_OPENS_AFTER and not self.capped
 
     @property
     def capped(self) -> bool:
         """This run has asked every free question it may. Not the same as a broken tier: the tier
         answered — the answer for the rest of the run is "nothing more", and nothing is bought instead
         (founder decision 2026-09-24, spec 2026-09-24 §1). A broken tier (the circuit breaker open) is
-        ``not available`` without being capped, and ADR-0010 still lets that fall back."""
-        return self.used >= self.cap
+        ``not available`` without being capped, and ADR-0010 still lets that fall back. The backend's own
+        request allowance (``apiclient`` RT-06) running out first is the same cap reached by another count:
+        a query asked again without its time range is two requests, so 200 such queries spend 400."""
+        return self.used >= self.cap or self._budget_spent
 
     def refused_by_cap(self, query: str) -> bool:
         """Whether ``query`` reached this run after its cap was spent, and so was never asked — for the caller that
@@ -230,22 +251,32 @@ class RunSearch:
         if not query:
             return [], True
         if not self.available:
-            if self.capped and query not in self._capped_told:
-                self._capped_told.add(query)
-                self._tell(query, [], person_scoped, {"capped": True, **({"seam": seam} if seam else {})})
-            if self.capped and on_refused is not None:
-                on_refused()
+            if self.capped:
+                self._refused(query, person_scoped, seam, on_refused)
             return [], self.capped
         self.used += 1
         self._asking += 1
+        applied = {"time_range": time_range}     # a backend asks again without a range nothing answered (Searxng.search)
         try:
             # a backend that sends a query to a further third party says so, and is told which queries name a person
             scope = {"person_scoped": person_scoped} if getattr(self.backend, "accepts_person_scope", False) else {}
-            # ``page`` is sent only beyond the first, so a backend that predates it is asked exactly what it always was
+            # ``page`` is sent only beyond the first, so a backend that predates it is asked exactly what it always was;
+            # ``applied`` likewise only with a range, the one thing a backend may drop. ``keep``: the backend is asked for
+            # at least ten (the cache serves the next caller), but only ``max_results`` are kept below — what a backend
+            # appends past them (WithPixelRag) is a third-party request for nothing
             results = await self.backend.search(query, language=language, time_range=time_range,
-                                                news=news, max_results=max(max_results, 10),
+                                                news=news, max_results=max(max_results, 10), keep=max_results,
                                                 keep_profiles=keep_profiles, keep_hosts=keep_hosts, **scope,
-                                                **({"page": page} if page > 1 else {}))
+                                                **({"page": page} if page > 1 else {}),
+                                                **({"applied": applied} if time_range else {}))
+        except ApiBudgetSpent:
+            # the backend's per-run allowance of requests, not the tier, ran out: nothing was sent, so the slot is given
+            # back and the query is refused as one past the cap is. Counted as a failure it opened the circuit, and a
+            # broken tier lets per-company work buy the client's metered search — which a spent free cap must not
+            self.used -= 1
+            self._budget_spent = True
+            self._refused(query, person_scoped, seam, on_refused)
+            return [], True
         except Exception as exc:    # "never raises" is the contract: any backend fault is a failed query
             self.failures += 1
             self._consecutive += 1
@@ -259,12 +290,20 @@ class RunSearch:
             self._consecutive = 0
             self._cache[key] = results
             engines = sorted({engine for result in results for engine in result.engines})
-            self._tell(query, results, person_scoped,
-                       {k: v for k, v in (("news", news), ("time_range", time_range), ("engines", engines)) if v})
+            self._tell(query, results, person_scoped, {k: v for k, v in (
+                ("news", news), ("time_range", applied["time_range"]), ("engines", engines)) if v})
             return results[:max_results], True
         finally:
             self._asking -= 1
             self._mark_cap_spent()
+
+    def _refused(self, query: str, person_scoped: bool, seam: str, on_refused: Callable[[], None] | None) -> None:
+        """A query the spent cap refused: its row told once per distinct query, and its caller told (``on_refused``)."""
+        if query not in self._capped_told:
+            self._capped_told.add(query)
+            self._tell(query, [], person_scoped, {"capped": True, **({"seam": seam} if seam else {})})
+        if on_refused is not None:
+            on_refused()
 
     def _mark_cap_spent(self) -> None:
         """The run's one "nothing more" marker, told once the cap is spent and the last query sent has come back —

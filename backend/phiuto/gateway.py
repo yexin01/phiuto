@@ -35,6 +35,7 @@ import ipaddress
 import logging
 import re
 import time
+import unicodedata
 import urllib.robotparser
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -54,7 +55,7 @@ from .store import Store
 
 # ``normalise_url`` and ``registrable_domain`` moved to phiuto.urls (2026-09-29); ``gateway.normalise_url`` stays importable
 # until 2026-10-13, for code another session is still editing
-from .urls import normalise_url, registrable_domain  # noqa: F401
+from .urls import ascii_host, isolated_site, normalise_url, registrable_domain  # noqa: F401
 
 log = logging.getLogger("phiuto.gateway")
 
@@ -148,6 +149,18 @@ async def parse_off_loop(result: FetchResult) -> FetchResult:
     return result
 
 
+# When the next request to a registrable domain may go, for the whole process (see ``Gateway._politeness``).
+_DOMAIN_NEXT_SLOT: dict[str, float] = {}
+# The detail of a fetch refused because its domain's queue is full: the site is BUSY, not forbidden — so it is not counted or
+# reported as a refusal by rule, and not remembered for the rest of the run (a later stage may ask again once it drains).
+_QUEUE_FULL = "this site is already queued behind other fetches; not adding to its backlog"
+
+
+def _is_busy(result: "FetchResult") -> bool:
+    return result.outcome == "gateway_refused" and result.detail == _QUEUE_FULL
+_MAX_POLITE_WAIT_S = 30.0       # the longest one fetch queues behind others on a domain; past it the backlog stops growing
+_DOMAIN_SLOTS_MAX = 5000
+
 class GatewayRefused(Exception):
     """A policy decision: this URL is one the gateway will not fetch."""
 
@@ -168,12 +181,35 @@ def check_url_shape(url: str) -> None:
         raise GatewayRefused("not a valid address") from exc
     if parsed.scheme not in {"http", "https"}:
         raise GatewayRefused(f"scheme not allowed: {parsed.scheme or '(none)'}")
-    # "localhost." and "10.0.0.1." are those hosts: a trailing dot is a root label, and the checks below compare the name
-    host = (parsed.hostname or "").lower().rstrip(".")
+    # "localhost." and "10.0.0.1." are those hosts: a trailing dot is a root label, and the checks below compare the name.
+    # Compared as the resolver and the HTTP client will read it: "linkedin．com" (a fullwidth or ideographic dot) is
+    # linkedin.com to the IDNA codec both use, so a deny-list that read it as typed was one character away from useless
+    host = ascii_host(parsed.hostname or "")
     if not host:
         raise GatewayRefused("no host")
-    if parsed.port not in _ALLOWED_PORTS:
-        raise GatewayRefused(f"port not allowed: {parsed.port}")
+    # a control character (a NUL, a tab, a line break) is no part of a host name; some resolvers and clients cut the name there
+    if any(ord(c) <= 32 or ord(c) == 127 for c in host):
+        raise GatewayRefused("not a valid address")
+    # only a TRAILING dot is the root label: ascii_host strips leading dots too, and ".internal" read as "internal" is a
+    # single-label name a resolver completes with its search domains — malformed, not a host to judge
+    if unicodedata.normalize("NFKC", parsed.hostname or "").replace("。", ".").startswith("."):
+        raise GatewayRefused("not a valid address")
+    if not host.isascii():
+        # Python's codec is IDNA2003, which cannot encode some names IDNA2008 allows (a right-to-left label ending in
+        # a digit: "موقع1.com"); the HTTP client encodes with IDNA2008, so such a name is judged as it will send it.
+        # Neither able to put it in punycode: nothing below can judge it
+        try:
+            host = ascii_host(httpx.URL(url).raw_host.decode("ascii"))
+        except (httpx.InvalidURL, UnicodeError):
+            raise GatewayRefused("not a valid address") from None
+        if not host or not host.isascii():
+            raise GatewayRefused("not a valid address")
+    try:
+        port = parsed.port
+    except ValueError:                      # "http://a.se:abc/": not a number
+        raise GatewayRefused("not a valid address") from None
+    if port not in _ALLOWED_PORTS:
+        raise GatewayRefused(f"port not allowed: {port}")
     if parsed.username or parsed.password:
         raise GatewayRefused("credentials in URL")
     if registrable_domain(host) in DENY_HOSTS:
@@ -183,6 +219,10 @@ def check_url_shape(url: str) -> None:
         raise GatewayRefused("IP-literal host")
     except ValueError:
         pass
+    # "127.1", "0x7f.1", "0177.1", "10.1" and the fullwidth forms are addresses to inet_aton and to most clients, not names;
+    # no real top-level domain is a number
+    if re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}", host):
+        raise GatewayRefused("IP-literal host")
     if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
         raise GatewayRefused("internal hostname")
 
@@ -211,8 +251,6 @@ class Gateway:
         self._pinned_lock = asyncio.Lock()
         self._robots_unsafe: dict[str, str] = {}      # origin -> why the proxy would not connect to it
         self._sem = asyncio.Semaphore(settings.fetch_concurrency)
-        self._domain_locks: dict[str, asyncio.Lock] = {}
-        self._domain_last: dict[str, float] = {}
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
         self._robots_locks: dict[str, asyncio.Lock] = {}
         self._run_cache: dict[str, FetchResult] = {}
@@ -404,13 +442,30 @@ class Gateway:
         return _robots_disallow_all(), True                  # a chain that never terminates
 
     async def _politeness(self, url: str) -> None:
-        domain = registrable_domain(url)
-        lock = self._domain_locks.setdefault(domain, asyncio.Lock())
-        async with lock:
-            wait = self._domain_last.get(domain, 0.0) + self.s.per_domain_interval_s - time.monotonic()
-            if wait > 0 and not self._skip_dns:
-                await asyncio.sleep(wait)
-            self._domain_last[domain] = time.monotonic()
+        """One request a ``per_domain_interval_s`` to one registrable domain — across every run of the process, not each
+        run on its own (security plan egress-04: three live scouts of the same prospect were three requests a second).
+        A slot is TAKEN before the wait, with no await between reading the map and writing it, so two runs arriving
+        together are spaced, not released together."""
+        if self._skip_dns:
+            # the offline fixture web: no real host is asked, so none needs sparing — and nothing sleeps there, so slots
+            # taken would only pile up (nine offline scouts in a row ended refusing their own seller's homepage)
+            return
+        # the tenant's own name on a hosting platform ("acme.vercel.app"), not the platform's: with one slot a second for
+        # all of github.io, netlify.app or herokuapp.com across every visitor, the small companies that live there would
+        # queue behind one another and the full queue would refuse their pages as "busy"
+        domain = isolated_site(url)
+        now = time.monotonic()
+        slot = max(now, _DOMAIN_NEXT_SLOT.get(domain, 0.0))
+        if slot - now > _MAX_POLITE_WAIT_S:
+            # the queue is full: clamping the wait would release EVERY later fetch at the same instant (a burst at one
+            # prospect, what this is for). Refuse it, and leave the queue as it is.
+            raise GatewayRefused(_QUEUE_FULL)
+        _DOMAIN_NEXT_SLOT[domain] = slot + self.s.per_domain_interval_s
+        if len(_DOMAIN_NEXT_SLOT) > _DOMAIN_SLOTS_MAX:           # bounded: a stranger names the domains
+            for stale in [d for d, due in _DOMAIN_NEXT_SLOT.items() if due <= now]:
+                del _DOMAIN_NEXT_SLOT[stale]
+        if slot > now and not self._skip_dns:
+            await asyncio.sleep(slot - now)
 
     # ── fetch ────────────────────────────────────────────────────────────────
 
@@ -431,7 +486,11 @@ class Gateway:
     async def _answer(self, raw_url: str, *, use_cache: bool) -> tuple[FetchResult, str]:
         """The answer, and where it came from: "live", "run" (this run's cache: every verdict is memoised, so a page
         several stages ask for costs one fetch) or "store" (a page another run fetched within ``cache_ttl_hours``)."""
-        url = normalise_url(raw_url)
+        try:
+            url = normalise_url(raw_url)
+            url.encode("utf-8")             # a lone surrogate parses and then fails at the first database write or socket
+        except (ValueError, UnicodeError):      # "http://[x/": a page can name any string in a sitemap or a link
+            return FetchResult(url=str(raw_url)[:200], outcome="gateway_refused", detail="not a valid address", tier=""), "live"
         if not url:
             return FetchResult(url=raw_url, outcome="gateway_refused", detail="empty url", tier=""), "live"
         if url in self._run_cache:
@@ -449,7 +508,8 @@ class Gateway:
                 return result, "store"
         async with self._sem:
             result = await parse_off_loop(await self._fetch_within_deadline(url))
-        self._run_cache[url] = result
+        if not _is_busy(result):            # a busy verdict is of this moment, not of the run
+            self._run_cache[url] = result
         if result.ok:
             self.store.put_payload(url, result.final_url, result.status, result.content_type, result.html)
         return result, "live"
@@ -464,6 +524,8 @@ class Gateway:
             outcome, tier = "cache_hit", "cache"
         else:
             outcome = _REPORTED_OUTCOME.get(result.outcome, result.outcome)
+            if _is_busy(result):
+                outcome = "error"           # "not read this time" in the run's words, not "not fetched by rule"
             tier = result.tier if served == "live" else ""
             if served == "run":
                 meta["repeat"] = True
@@ -629,7 +691,8 @@ class Gateway:
                 result = retry
             return result
         except GatewayRefused as exc:
-            self.refused += 1
+            if str(exc) != _QUEUE_FULL:
+                self.refused += 1
             return FetchResult(url=url, final_url=url, outcome="gateway_refused", detail=str(exc), fetched_at=fetched_at,
                                tier="")
         except DoesNotResolve as exc:

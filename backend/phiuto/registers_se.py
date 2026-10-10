@@ -31,6 +31,7 @@ silently corrupts 1.5 million names), 657,505 trading limited companies, 4,139 o
 
 from __future__ import annotations
 
+import os
 import asyncio
 import io
 import logging
@@ -193,7 +194,12 @@ def download(zip_path: Path, *, user_agent: str, transport: httpx.BaseTransport 
             if resp.url.host != _HOST or resp.status_code != 200:
                 raise ApiUnavailable(f"{_HOST}: HTTP {resp.status_code}", status=resp.status_code)
             size = 0
-            with zip_path.open("wb") as out:
+            # the raw file holds every sole trader in Sweden with their identity number: readable by its owner only, from
+            # the first byte (the process umask would make it group- or world-readable), and a leftover of a killed
+            # process is removed by the next sync before anything is written (security plan data-04)
+            zip_path.unlink(missing_ok=True)
+            fd = os.open(zip_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
                 for chunk in resp.iter_bytes(1 << 20):
                     size += len(chunk)
                     if size > _MAX_DOWNLOAD:

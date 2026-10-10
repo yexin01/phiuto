@@ -168,7 +168,11 @@ def test_a_url_path_is_not_read_for_bare_digits():
 _SHAPES = {"letters": "a", "mailbox": "a1", "dots": "a.b", "digits": "1", "dotted words": "x.", "underscores": "a_",
            "at signs": "a.b at ", "hyphens": "-", "slashes": "/a", "percent": "%41", "spaces": " ", "camel": "aB", "atat": "@a",
            "brackets": "[ ", "signal": "signal:", "phone": "0 ", "double": "(0) ", "words": "one ", "at words": "at.", "dot words": "dot ",
-           "prose at": "us at x.se ", "prose at 2": "meet us at elmia.se, ", "mailbox at": "a.b at c.d ", "spaced at": "a @ b ", "spaced dots": "a . "}
+           "prose at": "us at x.se ", "prose at 2": "meet us at elmia.se, ", "mailbox at": "a.b at c.d ", "spaced at": "a @ b ", "spaced dots": "a . ",
+           "bracketed a": "(a)", "bracketed a domain": "(a)b.", "bracketed at": "[@]", "cued": "tlf 1 ",
+           # review 2026-10-07: the labels, the braces, the bracketed dot and the Norwegian words
+           "cue nr": "tlf nr ", "cue label": "Tlf.nr.: 1 ", "letter label": "T: 22 12 ", "braced at": "{@}", "bracketed dot": "a[.]",
+           "angle a": "ab<a>", "mailbox a": "ab(a)b.", "krøllalfa": "a krøllalfa ", "punktum": "a punktum ", "spaced dot": "x . y . "}
 
 
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
@@ -210,3 +214,52 @@ def test_a_reddit_username_is_a_contact_detail(text):
 ])
 def test_a_slash_and_a_u_is_not_a_reddit_account_unless_it_names_one(text):
     assert not contact.has_contact(text), text
+
+
+def test_an_address_spelled_out_letter_by_letter_is_still_contact():
+    for text in ("a n n a @ a c m e . s e", "write to a n n a @ acme.se today", "anna @ a c m e . s e"):
+        assert contact.has_contact(text), text
+    for text in ("a b c", "I a m @ home", "Plan A and plan B", "x y z"):
+        assert not contact.has_contact(text), text
+
+
+@pytest.mark.parametrize("text", [
+    # an at-sign in brackets, and a bracketed "a" before a domain — the Finnish way of writing one
+    "matti.meikalainen(a)yritys.fi", "matti.meikalainen[a]yritys.fi", "matti.meikalainen (a) yritys.fi", "anna(@)acme.se",
+    "anna [@] acme.se", "anna (@) acme.se", "anna(a)acme(dot)se", "MATTI(A)YRITYS.FI",
+    # a Norwegian or Danish number has no trunk zero: only the word before it says it is a phone number
+    "Tlf: 22 12 34 56", "Tlf. 33 12 34 56", "tlf 912 34 567", "Tfn 22 12 34 56", "Direkte: 22 12 34 56",
+    "Direkte tlf. 33 12 34 56", "Mobiltelefon: 41 23 45 67", "Mobilnr: 41 23 45 67",
+])
+def test_a_bracketed_at_sign_and_a_cued_number_without_a_trunk_zero_are_contact_details(text):
+    """Review 2026-10-06: these passed ``safe_text`` and the public projection's own net."""
+    from phiuto import publicview
+    assert contact.has_contact(text), text
+    assert namesafe.safe_text(f"Data Engineer {text}") == "", text
+    assert publicview._contactless(f"Inköp: {text}") == "", text
+
+
+@pytest.mark.parametrize("text", [
+    "Section 3(a) of the act applies", "(a) the first option, (b) the second", "Plan (a) or plan [a]", "see note [a] below",
+    "Option (a): acme", "(a) acme.se", "Domains: (a) acme.se, (b) acme.no", "Tlf. Hemsida: www.acme.se",
+    "Tlf 08.00-17.00", "Tfn 1999-2024", "Direkte kostnader 12 %", "Direkte 2024", "Mobiltelefoner sedan 1999",
+    "Mobilnr 2026-10-01", "Org.nr 556234-5677, tlf-växel se hemsidan", "Pris 1 995 kr/mån", "Omsättning 12 345 678 kr",
+])
+def test_a_bracketed_letter_or_a_cue_word_before_a_figure_is_not_a_contact_detail(text):
+    from phiuto import publicview
+    assert not contact.has_contact(text), text
+    assert namesafe.safe_text(text) == text and publicview._contactless(text) == text, text
+
+
+@pytest.mark.parametrize("text", ["see about.me/anna", "fb.me/anna.svensson", "m.me/anna", "telegram.me/annas", "keybase.io/anna",
+                                  "hachyderm.io/@anna", "zoom.us/j/9876543210", "https://dribbble.com/anna"])
+def test_the_short_forms_and_smaller_platforms_the_extras_screen_reads_are_read_by_the_public_net_too(text):
+    """``contact.PROFILE_HOSTS`` was the shorter of the two lists: a profile link on a host only the extras screen knew went
+    through the net that stands last before a visitor."""
+    assert contact.has_contact(text)
+    assert contact.account_page(text.removeprefix("https://").split("/")[0].split()[-1], "/anna")
+
+
+def test_a_host_that_only_ends_like_a_profile_host_is_no_profile_link():
+    for text in ("see zoom.us.example/page", "visit bom.me/page", "https://dribbble.company.se/about", "a.m.me.se/x"):
+        assert not contact.has_contact(text), text

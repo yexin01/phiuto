@@ -431,8 +431,8 @@ def test_erase_sweep_and_backup_go_on_past_an_unreadable_workspace_and_exit_1_na
                                          ensure_ascii=False)
     code, out, err = cli("admin", "sweep")
     assert code == 1 and "over 1 workspace(s)" in out and broken_id in err
-    code, out, err = cli("admin", "backup", str(tmp_path / "bk"))
-    assert code == 1 and broken_id in err and (tmp_path / "bk" / "ws" / healthy_id / "phiuto.sqlite3").is_file()
+    code, out, err = cli("admin", "backup", str(tmp_path.parent / (tmp_path.name + "-bk")))
+    assert code == 1 and broken_id in err and (tmp_path.parent / (tmp_path.name + "-bk") / "ws" / healthy_id / "phiuto.sqlite3").is_file()
 
 
 def test_the_commands_work_beside_a_running_server(cli, env, tmp_path, serve):
@@ -450,7 +450,7 @@ def test_the_commands_work_beside_a_running_server(cli, env, tmp_path, serve):
 
     assert cli("admin", "erase", "--name", PERSON, "--domain", PERSON_DOMAIN)[0] == 0
     assert client.app.state.workspaces.store_for(ws_id).is_erased(PERSON, PERSON_DOMAIN), "the server sees it at once"
-    assert cli("admin", "sweep")[0] == 0 and cli("admin", "backup", str(tmp_path / "bk"))[0] == 0
+    assert cli("admin", "sweep")[0] == 0 and cli("admin", "backup", str(tmp_path.parent / (tmp_path.name + "-bk")))[0] == 0
 
     code, out, _err = cli("admin", "reset-link", KARIN)
     reset = re.search(r"/#/reset/(\S+)$", out, re.M).group(1)
@@ -519,7 +519,8 @@ def test_local_mode_serves_as_it_always_did_and_has_no_account_commands(cli, env
     assert cli("admin", "erase", "--name", PERSON, "--domain", PERSON_DOMAIN)[0] == 0
     assert Store(Path(env["PHIUTO_DATA_DIR"]) / "phiuto.sqlite3").is_erased(PERSON, PERSON_DOMAIN)
     assert cli("admin", "sweep")[0] == 0
-    code, out, _err = cli("admin", "backup", str(Path(env["PHIUTO_DATA_DIR"]) / "bk"))
+    # beside the data dir, not in it: no mode backs up into the directory it protects (review 2026-10-06)
+    code, out, _err = cli("admin", "backup", env["PHIUTO_DATA_DIR"] + "-bk")
     assert code == 0 and "Backed up 1 database(s)" in out
 
 
@@ -898,10 +899,15 @@ def test_reapply_goes_on_past_a_scout_it_cannot_remove_and_exits_1_naming_it(cli
     public_env["PHIUTO_DATA_DIR"] = str(data)
     (ta, ra, wa), (tb, rb, wb), (tc, rc, wc) = _scouts(data, public_env, 3)
     assert cli("admin", "backup", str(tmp_path / "nightly"))[0] == 0
+    # `admin backup` leaves anonymous scouts' workspaces out (decision 2026-10-07), so what brings them back after a restore
+    # is a volume snapshot or an older backup: the scouts' directories as they were are kept here and put back after it
+    snapshot = tmp_path / "volume-snapshot"
+    shutil.copytree(data / "ws", snapshot)
     for run_id in (ra, rb, rc):
         assert cli("admin", "delete-scout", run_id)[0] == 0
     assert cli("admin", "backup", str(tmp_path / "pre-restore"))[0] == 0
     _restore(tmp_path / "nightly", data)
+    shutil.copytree(snapshot, data / "ws", dirs_exist_ok=True)
     pre = str(tmp_path / "pre-restore" / "control.sqlite3")
     real = shutil.rmtree
 
@@ -996,3 +1002,505 @@ def test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name():
     disclosure = (legal / "byok-disclosure.md").read_text(encoding="utf-8")
     after = disclosure[disclosure.index("**Versioned by**"):]
     assert re.search(version, after).group(1) == TERMS_VERSION
+
+
+def test_an_internet_facing_server_refuses_a_backup_inside_the_volume_it_protects(cli, env, tmp_path):
+    """data-05: a copy in the data directory is lost with the volume and keeps erased scouts past their retention."""
+    data = tmp_path / "data"
+    env["PHIUTO_DATA_DIR"] = str(data)
+    for inside in (data, data / "backups", data / "a" / "b"):
+        code, _out, err = cli("admin", "backup", str(inside))
+        assert code == 1 and "inside the data directory" in err, (inside, err)
+    assert not (data / "backups").exists()
+
+
+def test_backup_keep_days_writes_a_dated_copy_and_removes_older_dated_ones_only(cli, env, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    data = tmp_path / "data"
+    env["PHIUTO_DATA_DIR"] = str(data)
+    root = tmp_path / "offhost"
+    old_name = (datetime.now(timezone.utc) - timedelta(days=40)).strftime("%Y%m%dT%H%M%SZ")
+    recent_name = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y%m%dT%H%M%SZ")
+    for name in (old_name, recent_name, "keep-me-not-a-stamp"):
+        (root / name).mkdir(parents=True)
+    code, out, _err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, _err
+    names = sorted(p.name for p in root.iterdir() if p.name != ".phiuto-backup.lock")   # the prune's lock file stays
+    assert old_name not in names and recent_name in names and "keep-me-not-a-stamp" in names
+    assert len(names) == 3                      # the recent one, the foreign one, and today's new dated directory
+    fresh = next(n for n in names if n not in (recent_name, "keep-me-not-a-stamp"))
+    assert (root / fresh / "control.sqlite3").is_file()
+    assert "Removed 1 dated backup(s) older than 14 days" in out
+
+
+def test_backup_keep_days_survives_a_stamp_that_is_not_a_date_and_a_symlink_named_like_one(cli, env, tmp_path):
+    data = tmp_path / "data"
+    env["PHIUTO_DATA_DIR"] = str(data)
+    root = tmp_path / "offhost"
+    (root / "20261399T000000Z").mkdir(parents=True)                 # shaped like a stamp, month 13: not a date
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (root / "20200101T000000Z").symlink_to(target, target_is_directory=True)
+    code, _out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, err
+    assert (root / "20261399T000000Z").is_dir() and target.is_dir() and (root / "20200101T000000Z").is_symlink()
+
+
+@pytest.mark.parametrize("days", ["0", "-3", "x"])
+def test_backup_keep_days_must_be_a_whole_number_of_at_least_one(cli, env, tmp_path, days):
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    with pytest.raises(SystemExit):                                  # argparse refuses it before anything runs
+        cli("admin", "backup", str(tmp_path / "offhost"), "--keep-days", days)
+    assert not (tmp_path / "offhost").exists()
+
+
+def test_a_backup_that_fails_does_not_prune_the_older_ones(cli, env, tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from phiuto import __main__ as main
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    root = tmp_path / "offhost"
+    old_name = (datetime.now(timezone.utc) - timedelta(days=40)).strftime("%Y%m%dT%H%M%SZ")
+    (root / old_name).mkdir(parents=True)
+    calls: list[int] = []
+    monkeypatch.setattr(main, "_prune_backups", lambda r, d: calls.append(d) or 0)
+    real_mkdir = main.Path.mkdir
+
+    def mkdir(self, *a, **k):
+        if self.parent == root and self.name != old_name:            # the new dated directory
+            raise OSError("disk full")
+        return real_mkdir(self, *a, **k)
+
+    monkeypatch.setattr(main.Path, "mkdir", mkdir)
+    code, _out, _err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code != 0 and calls == [] and (root / old_name).is_dir()
+
+
+# ── backups that fail half-way, overlap, or aim at the data directory (review 2026-10-06) ─────────────────────────────
+
+def _stamp(days_ago: float) -> str:
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _seed(env: dict, data: Path, mode: str) -> None:
+    """A data dir with a run in it, in the local layout (one phiuto.sqlite3) or the hosted one (control + a workspace)."""
+    env["PHIUTO_DATA_DIR"] = str(data)
+    if mode == "local":
+        env["PHIUTO_MODE"] = "local"
+        store = Store(data / "phiuto.sqlite3")
+        store.create_run("a" * 12, "https://nordlys.example/", {})
+        store.close()
+        return
+    control, workspaces = open_tenancy(Settings(offline=True, data_dir=data), load_hosting(env))
+    workspaces.store_for(control.create_workspace("Nordlys AB").id).create_run("a" * 12, "https://nordlys.example/", {})
+    workspaces.close_all()
+    control.close()
+
+
+def _files(root: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+@pytest.mark.parametrize("mode", ["local", "hosted"])
+@pytest.mark.parametrize("dated", [True, False], ids=["keep-days", "same-directory"])
+def test_a_backup_that_fails_half_way_leaves_nothing_and_the_previous_backup_whole(cli, env, tmp_path, monkeypatch,
+                                                                                  mode, dated):
+    """A copy that failed half-way (a full disk) left an empty database at the name a restore reads, and an empty database
+    passes PRAGMA integrity_check: with --keep-days its dated directory became the newest "backup", and the hosted run
+    said "Nothing further was changed". Every copy now goes through a .partial name inside the run's own .partial
+    directory, renamed into place only once checked."""
+    _seed(env, tmp_path / "data", mode)
+    dest = tmp_path / "offhost"
+    days = ["--keep-days", "14"] if dated else []
+    code, _out, err = cli("admin", "backup", str(dest), *days)
+    assert code == 0, err
+    previous, paths = _files(dest), sorted(dest.rglob("*"))
+    assert any(path.name.endswith(".sqlite3") for path in previous)
+
+    def full_disk(self, path: Path) -> Path:            # what SQLite leaves when no page can be written: an empty file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(Store, "backup", full_disk)
+    monkeypatch.setattr(ControlPlane, "backup", full_disk)
+    code, out, err = cli("admin", "backup", str(dest), *days)
+    assert code == 1 and "Backed up" not in out and "Nothing further was changed" not in err, (out, err)
+    assert _files(dest) == previous                                     # the previous backup, byte for byte
+    assert sorted(dest.rglob("*")) == paths                              # and no new dated directory, no .partial
+    assert ("left no half-written copy" in err) if mode == "hosted" else ("local (OperationalError)" in err)
+
+
+@pytest.mark.parametrize("days", ["36501", "9" * 310])
+def test_backup_keep_days_past_a_century_is_refused_before_anything_is_written(cli, env, tmp_path, days):
+    """A 310-digit --keep-days was taken: the copy was written, then the prune died on an OverflowError."""
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    with pytest.raises(SystemExit):
+        cli("admin", "backup", str(tmp_path / "offhost"), "--keep-days", days)
+    assert not (tmp_path / "offhost").exists()
+    assert cli("admin", "backup", str(tmp_path / "offhost"), "--keep-days", "36500")[0] == 0
+
+
+@pytest.mark.skipif(tenancy.fcntl is None, reason="no flock on this platform: the prune runs unlocked there")
+def test_a_prune_another_backup_run_holds_is_left_to_it_and_this_backup_still_succeeds(cli, env, tmp_path):
+    """Two runs pruning one directory removed each other's entries from under them: two of three overlapping --keep-days
+    runs exited 1 ("FileNotFoundError. Nothing further was changed") after their backups were written."""
+    import fcntl
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    root = tmp_path / "offhost"
+    old = root / _stamp(40)
+    old.mkdir(parents=True)
+    with open(root / ".phiuto-backup.lock", "a+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)                 # another run is pruning now
+        code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, err
+    assert "were left to the other backup run that is pruning" in out and "Backed up 1 database(s)" in out and old.is_dir()
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")    # it has let go
+    assert code == 0 and "Removed 1 dated backup(s) older than 14 days" in out and not old.exists(), err
+    assert len([p for p in root.iterdir() if p.is_dir()]) == 2                  # the two new ones, never one over the other
+
+
+def test_an_old_backup_already_gone_when_the_prune_reaches_it_is_not_an_error(cli, env, tmp_path, monkeypatch):
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    root = tmp_path / "offhost"
+    raced, other = root / _stamp(41), root / _stamp(40)
+    raced.mkdir(parents=True)
+    other.mkdir()
+    real_rmtree = shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if Path(path) == raced:                                       # another remover got there first
+            real_rmtree(path)
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, err
+    assert "Removed 1 dated backup(s)" in out and not raced.exists() and not other.exists()
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root removes a read-only directory anyway")
+def test_a_prune_that_fails_after_a_good_backup_says_the_backup_succeeded(cli, env, tmp_path):
+    """An old backup the prune could not remove ended the command on "The command failed: PermissionError. Nothing further
+    was changed." — after the new backup was written and another old one deleted. The backup is said first, then what
+    the prune removed, then — exit 1 — that only the pruning failed, naming what is left."""
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    root = tmp_path / "offhost"
+    stuck, removable = root / _stamp(41), root / _stamp(40)
+    for old in (stuck, removable):
+        (old / "ws").mkdir(parents=True)
+        (old / "ws" / "phiuto.sqlite3").write_text("an old copy", encoding="utf-8")
+    os.chmod(stuck / "ws", 0o500)
+    try:
+        code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    finally:
+        os.chmod(stuck / "ws", 0o700)
+    assert code == 1 and "Nothing further was changed" not in err
+    assert "Backed up 1 database(s)" in out and "Removed 1 dated backup(s) older than 14 days" in out
+    assert "The backup above succeeded; only the pruning failed" in err and f"{stuck.name} (PermissionError)" in err
+    fresh = [p for p in root.iterdir() if p.is_dir() and p not in (stuck, removable)]
+    assert len(fresh) == 1 and (fresh[0] / "control.sqlite3").is_file() and stuck.is_dir() and not removable.exists()
+
+
+def test_a_local_backup_into_the_data_directory_is_refused_and_the_live_database_left_alone(cli, env, tmp_path):
+    """Only an internet-facing server refused it: in local mode `admin backup <data dir>` copied the live database onto
+    itself and said "Backed up 1 database(s)". A symlink to the data dir, and on a case-insensitive disk another
+    spelling of it, is the data dir too."""
+    data = tmp_path / "data"
+    _seed(env, data, "local")
+    live = data / "phiuto.sqlite3"
+    before = live.read_bytes()
+    link = tmp_path / "to-data"
+    link.symlink_to(data, target_is_directory=True)
+    inside = [data, data / "backups", link, link / "nightly"]
+    upper = data.with_name(data.name.upper())
+    if upper.exists() and os.path.samefile(upper, data):                 # a case-insensitive disk (macOS's default)
+        inside.append(upper)
+    for path in inside:
+        for days in ([], ["--keep-days", "7"]):
+            code, out, err = cli("admin", "backup", str(path), *days)
+            assert code == 1 and "inside the data directory" in err and "Nothing was written" in err, (path, err)
+            assert "Backed up" not in out
+    assert live.read_bytes() == before and not (data / "backups").exists() and not list(data.rglob("*.partial"))
+
+
+# ── what a backup run killed mid-way leaves, and which later run removes it (review 2026-10-07) ───────────────────────
+
+# `admin backup` in a process SIGKILLed right before the rename of its Nth checked copy — as kill -9, the OOM killer, or a
+# timeout's SIGTERM (Python has no handler for it) end one: no `finally` runs, and the copy stays under its .partial name.
+_KILLED_MID_COPY = """
+import os, pathlib, signal, sys
+import phiuto.config as config
+config.REPO_ROOT = config.BACKEND_DIR = pathlib.Path(sys.argv[1])          # no developer's .env
+from phiuto import __main__ as cli
+real, renamed = os.replace, []
+def replace(source, target, *args, **kwargs):
+    if str(source).endswith(".partial"):
+        renamed.append(source)
+        if len(renamed) == int(sys.argv[2]):
+            os.kill(os.getpid(), signal.SIGKILL)
+    return real(source, target, *args, **kwargs)
+os.replace = replace
+sys.exit(cli.main(sys.argv[3:]))
+"""
+
+
+def _killed_backup(env: dict, tmp_path: Path, nth: int, *argv: str, sig: str = "SIGKILL") -> "subprocess.CompletedProcess[str]":
+    import signal
+    import subprocess
+    import sys
+    nowhere = tmp_path / "no-dotenv"
+    nowhere.mkdir(exist_ok=True)
+    script = _KILLED_MID_COPY.replace("signal.SIGKILL", f"signal.{sig}")
+    run = subprocess.run([sys.executable, "-c", script, str(nowhere), str(nth), "admin", "backup", *argv],
+                         env={"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), **env},
+                         cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True, timeout=120)
+    if sig == "SIGKILL":
+        assert run.returncode == -signal.SIGKILL, run.stdout + run.stderr
+    return run
+
+
+@pytest.mark.skipif(not hasattr(os, "kill") or os.name != "posix", reason="signals a process")
+@pytest.mark.parametrize("argv", [(), ("--keep-days", "14")])
+def test_a_backup_asked_to_stop_by_sigterm_cleans_up_after_itself(cli, env, tmp_path, argv):
+    """A `timeout`, systemd or an orchestrator's stop sends SIGTERM, and Python has no handler of its own: the process died
+    where it stood with a complete copy under a .partial name. The command now turns it into an exit, so the cleanup runs."""
+    import signal
+    _seed(env, tmp_path / "data", "hosted")
+    root = tmp_path / "offhost"
+    run = _killed_backup(env, tmp_path, 1, str(root), *argv, sig="SIGTERM")
+    assert run.returncode == 128 + signal.SIGTERM, run.stdout + run.stderr
+    assert not list(root.rglob("*.partial")), "nothing unfinished is left behind"
+
+
+def _days_ago(path: Path, days: float) -> None:
+    """Last written ``days`` ago — ``path`` itself, never what a symlink points at."""
+    import time
+    then = time.time() - days * 86400
+    os.utime(path, (then, then), follow_symlinks=False)
+
+
+@pytest.mark.skipif(not hasattr(os, "kill") or os.name != "posix", reason="kills a process with SIGKILL")
+def test_a_dated_backup_killed_mid_way_is_removed_by_a_later_run_once_it_is_a_day_old(cli, env, tmp_path):
+    """Its work directory, <stamp>.<8 hex>.partial, held a whole owner-only copy that no later run removed: the prune reads
+    only names that are a stamp and nothing else. A later run removes it under the prune lock once its stamp is a day
+    old; a younger one may be a run copying now, and nothing named otherwise — or a symlink — is touched."""
+    _seed(env, tmp_path / "data", "hosted")
+    root = tmp_path / "offhost"
+    _killed_backup(env, tmp_path, 1, str(root), "--keep-days", "14")
+    (leftover,) = [path for path in root.iterdir() if path.name.endswith(".partial")]
+    assert list(leftover.glob("control.sqlite3.*.partial")), "the control plane's copy, written and left under no date"
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")       # at once: a run may be copying now
+    assert code == 0 and leftover.is_dir() and "unfinished" not in out, (out, err)
+
+    old = leftover.rename(root / (_stamp(2) + leftover.name[16:]))               # its run started two days ago
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "keep.txt").write_text("not a backup", encoding="utf-8")
+    untouched = [root / f"{_stamp(2)}.partial", root / f"{_stamp(2)}.ABCDEF12.partial",
+                 root / f"{_stamp(2)}.abcdef12.partial.keep", root / f"{_stamp(2)[:9]}999999Z.abcdef12.partial"]
+    for path in untouched:
+        path.mkdir()
+    link = root / f"{_stamp(3)}.0123abcd.partial"
+    link.symlink_to(target, target_is_directory=True)
+    a_file = root / f"{_stamp(3)}.0123abce.partial"
+    a_file.write_text("not a directory", encoding="utf-8")
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, err
+    assert not old.exists() and "Removed 1 unfinished backup director(ies)" in out, out
+    assert all(path.is_dir() for path in untouched) and a_file.is_file()
+    assert link.is_symlink() and (target / "keep.txt").read_text(encoding="utf-8") == "not a backup"
+    assert len([path for path in root.iterdir() if re.fullmatch(r"\d{8}T\d{6}Z", path.name)]) == 2   # the two good runs'
+
+
+@pytest.mark.skipif(not hasattr(os, "kill") or os.name != "posix", reason="kills a process with SIGKILL")
+def test_a_copy_killed_before_its_rename_is_removed_by_a_later_run_once_it_is_a_day_old(cli, env, tmp_path):
+    """<name>.<8 hex>.partial beside a target held a COMPLETE copy, and no run removed it. Every run now sweeps the ones
+    last written more than a day ago, before it copies; a younger one, a symlink and any other name stay."""
+    _seed(env, tmp_path / "data", "hosted")
+    dest = tmp_path / "offhost"
+    _killed_backup(env, tmp_path, 1, str(dest))                     # killed at the control plane's copy
+    _killed_backup(env, tmp_path, 2, str(dest))                     # and, another time, at a workspace's
+    left = sorted(dest.rglob("*.partial"))
+    assert sorted(path.name.split(".")[0] for path in left) == ["control", "phiuto"], left
+    code, out, err = cli("admin", "backup", str(dest))              # at once: kept, they may be a run copying now
+    assert code == 0 and all(path.is_file() for path in left) and "unfinished" not in out, (out, err)
+
+    for path in left:
+        _days_ago(path, 2)
+    fresh = dest / "phiuto.sqlite3.0123abcd.partial"
+    fresh.write_bytes(b"a run copying now")
+    outside = tmp_path / "elsewhere.sqlite3"
+    outside.write_bytes(b"not a backup")
+    link = dest / "control.sqlite3.0badc0de.partial"
+    link.symlink_to(outside)
+    others = [dest / "notes.sqlite3.abcdef12.partial", dest / "control.sqlite3.abcdef12.partial.keep",
+              dest / "control.sqlite3.ABCDEF12.partial"]
+    for path in others:
+        path.write_bytes(b"not ours")
+    a_dir = dest / "control.sqlite3.abcdef13.partial"
+    a_dir.mkdir()
+    for path in (link, *others, a_dir):
+        _days_ago(path, 2)
+    code, out, err = cli("admin", "backup", str(dest))
+    assert code == 0, err
+    assert not any(path.exists() for path in left) and "Removed 2 unfinished copy(ies)" in out, out
+    assert fresh.is_file() and link.is_symlink() and outside.read_bytes() == b"not a backup"
+    assert all(path.is_file() for path in others) and a_dir.is_dir()
+
+
+def test_a_dated_backup_that_misses_a_workspace_keeps_the_old_ones_and_leaves_nothing_partial(cli, env, tmp_path,
+                                                                                            monkeypatch):
+    """One unreadable workspace and --keep-days: exit 1 naming it, every dated backup kept (a run that failed must not
+    eat the old ones), no .partial left — and the prune runs only after what failed was reported, never in its place."""
+    from phiuto import __main__ as cli_module
+    settings = Settings(offline=True, data_dir=tmp_path / "data")
+    env["PHIUTO_DATA_DIR"] = str(settings.data_dir)
+    control, workspaces = open_tenancy(settings, load_hosting(env))
+    broken_id, healthy_id = sorted(control.create_workspace(name).id for name in ("Nordlys AB", "Dalarna Mekan AB"))
+    workspaces.store_for(healthy_id).create_run("a" * 12, "https://nordlys.example/", {})
+    workspaces.close_all()
+    control.close()
+    broken = settings.data_dir / "ws" / broken_id / "phiuto.sqlite3"
+    broken.parent.mkdir(parents=True, exist_ok=True)
+    broken.write_bytes(b"this is not a database " * 200)
+    root = tmp_path / "offhost"
+    old = root / _stamp(40)
+    old.mkdir(parents=True)
+    (old / "control.sqlite3").write_text("an old copy", encoding="utf-8")
+    said: list = []
+    real_report, real_prune = cli_module._left_out, cli_module._prune_after_backup
+    monkeypatch.setattr(cli_module, "_left_out", lambda failures, what: said.append(
+        ("reported", [ws_id for ws_id, _error in failures])) or real_report(failures, what))
+    monkeypatch.setattr(cli_module, "_prune_after_backup", lambda r, d: said.append("pruned") or real_prune(r, d))
+
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 1 and f"{broken_id} (DatabaseError)" in err and "could not be backed up" in err, err
+    assert said == [("reported", [broken_id])]
+    assert (old / "control.sqlite3").read_text(encoding="utf-8") == "an old copy"
+    assert not list(root.rglob("*.partial"))
+    made = [path for path in root.iterdir() if path.is_dir() and path != old]
+    assert len(made) == 1 and (made[0] / "ws" / healthy_id / "phiuto.sqlite3").is_file()
+
+    broken.unlink()                                                    # repaired: the next run is whole, and prunes
+    said.clear()
+    code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0 and said == [("reported", []), "pruned"] and not old.exists(), (out, err)
+
+
+@pytest.mark.skipif(tenancy.fcntl is None, reason="no flock on this platform: the prune runs unlocked there")
+def test_a_backup_root_with_no_lock_daemon_is_pruned_without_the_lock_and_says_so(cli, env, tmp_path, monkeypatch, caplog):
+    """A share with no lock daemon answers flock with ENOLCK (or EOPNOTSUPP), not BlockingIOError: that is no other run
+    pruning, so the prune goes ahead unlocked, as off POSIX, with a warning — not a failed command."""
+    import errno
+
+    from phiuto import __main__ as cli_module
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    root = tmp_path / "offhost"
+    old = root / _stamp(40)
+    old.mkdir(parents=True)
+
+    def no_lock_daemon(fd, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(cli_module.fcntl, "flock", no_lock_daemon)
+    with caplog.at_level(logging.WARNING, logger="phiuto.__main__"):
+        code, out, err = cli("admin", "backup", str(root), "--keep-days", "14")
+    assert code == 0, err
+    assert "Backed up 1 database(s)" in out and "Removed 1 dated backup(s) older than 14 days" in out and not old.exists()
+    assert "does not support locks: pruning without one" in caplog.text
+
+
+NO_SUCH_USER = "~phiuto-no-such-user-9"
+
+
+def test_a_tilde_user_this_machine_does_not_have_is_a_sentence_not_a_traceback(cli, env, tmp_path, monkeypatch):
+    """``Path.expanduser`` raises RuntimeError for ``~name/`` when no user ``name`` exists: as a backup's destination it
+    was "The command failed: RuntimeError", and as PHIUTO_DATA_DIR every command but the doctor raised a traceback."""
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("serve must not start without its data directory"))
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    code, out, err = cli("admin", "backup", f"{NO_SUCH_USER}/backups")
+    assert code == 1 and "starts with ~ and a user name this machine does not have" in err, err
+    assert "Nothing was written" in err and "RuntimeError" not in err and not list(tmp_path.rglob("backups"))
+    env["PHIUTO_DATA_DIR"] = f"{NO_SUCH_USER}/data"
+    for argv in (["admin", "backup", str(tmp_path / "bk")], ["admin", "workspaces"], ["serve"], ["test-jev"]):
+        code, out, err = cli(*argv)
+        assert code == 2 and f"The data directory {NO_SUCH_USER}/data cannot be used (RuntimeError)" in err, (argv, err)
+        assert "Traceback" not in err and "~name/" in err
+    assert not (tmp_path / "bk").exists()
+
+
+def test_a_restore_file_under_a_user_this_machine_does_not_have_is_a_sentence(cli, env, tmp_path):
+    env.update({"PHIUTO_MODE": "public", "PHIUTO_CLIENT_ORIGIN": "https://phiuto.example",
+                "PHIUTO_MAX_DAILY_SPEND_EUR": "40", "FORWARDED_ALLOW_IPS": "172.28.0.0/24"})
+    code, _out, err = cli("admin", "reapply-deletions", "--since", "2026-01-01", "--from", f"{NO_SUCH_USER}/control.sqlite3")
+    assert code == 1 and "starts with ~ and a user name this machine does not have" in err and "RuntimeError" not in err
+
+
+def test_test_jev_posts_to_the_address_it_prints_with_a_key_from_the_environment_only(cli, env, monkeypatch, capsys):
+    """review 2026-10-06: it printed TYPESAFE_BASE_URL as its target and posted to TypeSafe's own address whatever that
+    said — an OpenRouter key, which its help invited, went to TypeSafe — and --key put the key in every process list for
+    as long as the run lasted. Every HTTP client the command builds answers here: nothing leaves this machine."""
+    import httpx
+
+    from phiuto.jev import TYPESAFE_API_URL
+    seen: list[str] = []
+    real_init = httpx.AsyncClient.__init__
+
+    def init(self, *args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(lambda request: seen.append(str(request.url)) or httpx.Response(401, json={}))
+        real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", init)
+    monkeypatch.delenv("PHIUTO_JEV_API_KEY", raising=False)
+    jev_key = "ts-live-" + "K3y" * 12
+    with pytest.raises(SystemExit):
+        main(["test-jev", "--help"])
+    usage = capsys.readouterr().out
+    assert "--key" not in usage and "OpenRouter" not in usage and "TYPESAFE_API_KEY" in usage
+    with pytest.raises(SystemExit):
+        main(["test-jev", "--key", jev_key])                                  # the flag is gone
+    capsys.readouterr()
+    assert seen == []
+    env["TYPESAFE_API_KEY"] = jev_key
+    code, out, err = cli("test-jev", "--iterations", "1")
+    assert code == 1 and seen and set(seen) == {TYPESAFE_API_URL}               # refused (401) at the address it printed
+    assert f"Target URL:    {TYPESAFE_API_URL}" in out and jev_key not in out + err
+    seen.clear()
+    env["TYPESAFE_BASE_URL"] = "https://openrouter.ai/api/v1/systemone"          # a key meant for another address
+    code, out, err = cli("test-jev", "--iterations", "1")
+    assert code == 2 and seen == [] and "Nothing was sent" in err and "TYPESAFE_BASE_URL" in err
+    assert jev_key not in out + err
+
+
+def test_a_backup_leaves_anonymous_scouts_out_and_keeps_the_accounts_workspaces(cli, env, tmp_path):
+    """FOUNDER-ACTIONS A7, decided 2026-10-07: anonymous scouts are disposable and kept 30 days, and a copy would hold what a
+    visitor deleted (or retention removed) long after the promise ended. An account's workspace is backed up as before."""
+    data = tmp_path / "data"
+    _seed(env, data, "hosted")
+    control, workspaces = open_tenancy(Settings(offline=True, data_dir=data), load_hosting(env))
+    scout_ws = control.create_workspace("anonymous scout").id
+    workspaces.store_for(scout_ws).create_run("b" * 12, "https://nordlys.example/", {})
+    control.add_public_run("b" * 12, scout_ws)
+    workspaces.close_all()
+    control.close()
+    dest = tmp_path / "offhost"
+    code, out, err = cli("admin", "backup", str(dest))
+    assert code == 0, err
+    copied = sorted(path.relative_to(dest).parts[1] for path in dest.glob("ws/*/phiuto.sqlite3"))
+    assert len(copied) == 1 and copied[0] != scout_ws, copied
+    assert (dest / "control.sqlite3").is_file() and "1 anonymous scout(s)" in out
+
+
+def test_a_backup_root_created_by_keep_days_is_owner_only_like_one_made_without_it(cli, env, tmp_path):
+    """Only the dated directory was made 0700: `mkdir(mode, parents=True)` gives the directories above the leaf the default
+    mode, so a root this command created was world-listable (0755) with --keep-days and 0700 without it."""
+    env["PHIUTO_DATA_DIR"] = str(tmp_path / "data")
+    for name, extra in (("dated", ("--keep-days", "14")), ("plain", ())):
+        root = tmp_path / "fresh" / name
+        code, _out, err = cli("admin", "backup", str(root), *extra)
+        assert code == 0, err
+        assert root.stat().st_mode & 0o077 == 0, (name, oct(root.stat().st_mode))

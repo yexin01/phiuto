@@ -57,8 +57,14 @@ _BLOCK = {
 # inline elements that are word boundaries in practice (menus, name/title spans, table-less grids).
 # Not strong/em/b/i: those are used mid-word (drop caps), where a space would break grounding.
 _INLINE_BREAK = {"a", "span", "button", "label", "time", "small"}
-_LOGO_SUFFIX = re.compile(r"(?i)[\s\-–—:]*\b(logo|logotype|logotyp)\s*$|^(logo|logotype|logotyp)\s+(of|for|för)\s+")
+# "Logo of Acme" and "Acme – logo". The suffix is stripped without a pattern: one that ends in "logo" after a run of
+# separators backtracks over the run from each position in it, quadratic in a string the page writes (review 2026-10-06:
+# a 2.5 MB page of 240-character alts cost seconds of parser CPU).
+_LOGO_PREFIX = re.compile(r"(?i)^(logo|logotype|logotyp)\s+(of|for|för)\s+")
+_LOGO_WORDS = ("logotype", "logotyp", "logo")
+_LOGO_SEPARATORS = " -–—:"          # and whitespace, which a squashed text holds only as single spaces
 _MIN_LOGO, _MAX_LOGO, _MAX_LOGOS, _MAX_LOGO_WORDS = 2, 60, 80, 5
+_LOGO_ATTR_MAX = _MAX_LOGO + len("logotype för ") + len(" – logotype")      # the longest name kept, decorated
 _NOT_A_NAME = re.compile(r"://|@|[:;!?]|\.\s|\.$")
 _GENERIC_ALT = {"logo", "image", "photo", "icon", "picture", "bild", "banner", "avatar", "close", "menu", "search",
                 "arrow", "hero", "placeholder"}
@@ -115,7 +121,12 @@ class _Extractor(HTMLParser):
             self.page.dates.append(value)
 
     def _logo(self, value: str) -> None:
-        name = _LOGO_SUFFIX.sub("", _squash(value))
+        squashed = _squash(value)
+        # bound the attribute before anything else reads it: a page controls this string (2.5 MB of dashes froze the
+        # shared event loop), and a real name with "logo" written before or after it is short
+        if len(squashed) > _LOGO_ATTR_MAX:
+            return
+        name = _without_logo_words(squashed)
         # a company's name, not a sentence: an alt text that runs to a line of prose is a caption (or an instruction
         # to a model, which the image controls in the untrusted-text tests keep out of every prompt) — dropped
         if (_MIN_LOGO <= len(name) <= _MAX_LOGO and len(name.split()) <= _MAX_LOGO_WORDS
@@ -228,6 +239,18 @@ def _scheme(url: str) -> str:
 
 def _squash(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
+
+
+def _without_logo_words(squashed: str) -> str:
+    """A :func:`_squash`-ed alt text without "Logo of" before the name and "logo" after it, with the separators before
+    that ("Acme AB – Logotype" is "Acme AB"). Linear: :data:`_LOGO_PREFIX` is anchored, the rest is ``endswith`` and
+    ``rstrip``."""
+    name = _LOGO_PREFIX.sub("", squashed)
+    for word in _LOGO_WORDS:
+        before = name[:-len(word)]
+        if name[-len(word):].lower() == word and not (before[-1:].isalnum() or before[-1:] == "_"):
+            return before.rstrip(_LOGO_SEPARATORS)          # a whole word only: "Acmelogo" is a name
+    return name
 
 
 def _blocks(parts: list[str]) -> str:

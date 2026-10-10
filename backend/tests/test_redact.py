@@ -79,3 +79,48 @@ def test_a_credential_split_between_the_template_and_an_argument_is_still_scrubb
     the record falls back to one scrubbed message, which is what safety costs here."""
     record = _record(factory, "Authorization: Bearer %s", ("Zm9vYmFyYmF6cXV1eHF1dXg",))
     assert "Zm9vYmFy" not in record.getMessage() and record.args == ()
+
+
+# the credentials of the 2026-10 vendors: nothing but "sk-" and Bearer used to be recognised (review int-02)
+@pytest.mark.parametrize("leak, secret", [
+    ("X-Treg-Token: " + "t" * 32, "t" * 32),
+    ("TYPESAFE_API_KEY=" + "k" * 30, "k" * 30),
+    ("Authorization: Basic " + "QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "QWxhZGRpbjpvcGVuIHNlc2FtZQ"),
+    ("Authorization: Token " + "z" * 24, "z" * 24),
+    ('{"access_token": "' + "a" * 28 + '", "expires": 3600}', "a" * 28),
+    ("client_secret=" + "c" * 26, "c" * 26),
+    ("Set-Cookie: session=" + "s" * 30 + "; Path=/; HttpOnly", "s" * 30),
+    ("Cookie: sid=" + "d" * 30, "d" * 30),
+])
+def test_the_credentials_of_the_integration_vendors_are_scrubbed(leak, secret):
+    out = scrub(f"request failed: {leak}")
+    assert secret not in out and "request failed" in out
+
+
+def test_ordinary_text_that_mentions_these_words_is_left_alone():
+    for text in ("We read the cookie policy of acme.se", "an api key is needed", "authorization of the board",
+                 "access to the register", "Basic Industries AB"):
+        assert scrub(text) == text
+
+
+def test_a_cookie_longer_than_four_hundred_characters_is_scrubbed_to_its_end():
+    secret_tail = "TAILOFTHESESSION"
+    out = scrub("Cookie: " + "a" * 390 + "=" + "b" * 300 + secret_tail)
+    assert secret_tail not in out and "bbbbbbbbbb" not in out
+
+
+@pytest.mark.parametrize("text, secret", [
+    ("proxy failed: http://admin:hunter2pass@proxy.internal:8080/", "hunter2pass"),  # guard:allow-secret (a fixture, not a credential)
+    ("Authorization: Bearer%20abcdefghijkl123456", "abcdefghijkl123456"),
+    ("GET /search?token=abcdef0123456789abcdef", "abcdef0123456789abcdef"),
+    ("body password=hunter2hunter2 sent", "hunter2hunter2"),
+    ("X-Subscription-Token: abcdef12345678", "abcdef12345678"),
+    ("Ocp-Apim-Subscription-Key: abcdef12345678", "abcdef12345678"),
+])
+def test_a_credential_in_a_url_a_query_or_a_vendor_header_is_scrubbed(text, secret):
+    assert secret not in scrub(text)
+
+
+def test_a_url_without_a_password_is_left_alone():
+    for text in ("https://acme.se/a?x=1&y=2", "http://acme.se:8080/path", "see https://user@acme.se/ and token=short"):
+        assert scrub(text) == text

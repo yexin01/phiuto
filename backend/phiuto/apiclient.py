@@ -10,7 +10,11 @@ SearXNG lives on loopback or a private network, which is exactly what the gatewa
 
 What it enforces instead:
 
-* **The allow-list**, on every request, with redirects never followed.
+* **The allow-list**, on every request, with redirects never followed. An entry ``*.vendor.example`` admits exactly ONE
+  label under the vendor's domain — a multi-tenant service's customer (``acme.vendor.example``), never a deeper host
+  (``a.b.vendor.example``) nor the domain itself — for the few services whose address is the customer's name (an applicant
+  tracking system's job board). The label is built by the caller from a token that passed its own check; it is checked
+  here again.
 * **Process-wide politeness per host.** In a hosted deployment every tenant's run shares the
   same free upstream, so the spacing is kept at module level — not per run, not per client.
 * An honest, descriptive ``User-Agent`` (Wikimedia's API policy requires one; the registers
@@ -22,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -42,6 +47,7 @@ _LAST_REQUEST: dict[str, float] = {}
 # generous: a run reads a few hundred records from its sources; these bound a loop, not a scout
 MAX_CALLS_PER_CLIENT = 600
 MAX_CALLS_PER_HOST = 400
+_TENANT_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")      # one DNS label: letters, digits, inner hyphens
 
 
 class ApiUnavailable(Exception):
@@ -81,6 +87,7 @@ class ApiClient:
                  timeout_s: float = 20.0, transport: httpx.AsyncBaseTransport | None = None,
                  max_calls: int | None = None, max_calls_per_host: int | None = None) -> None:
         self._allowed = {h.lower() for h in allowed_hosts}
+        self._tenants = tuple(h[1:] for h in self._allowed if h.startswith("*.") and "." in h[2:])   # ".vendor.example"
         self._interval = min_interval_s
         # the RT-06 caps (see _spend). The module's constants unless a client that serves larger per-run budgets says
         # otherwise (extras.make_extras_client): a cap below the budgets it carries clipped them without a word
@@ -121,7 +128,8 @@ class ApiClient:
     def _allowed_host(self, url: str) -> str:
         """The URL's host, checked against the allow-list before anything is sent."""
         host = (urlparse(url).hostname or "").lower()
-        if host not in self._allowed:
+        if host not in self._allowed and not any(
+                host.endswith(tenant) and _TENANT_LABEL.fullmatch(host[:-len(tenant)]) for tenant in self._tenants):
             raise ApiUnavailable(f"host not on this client's allow-list: {host or '(none)'}")
         return host
 

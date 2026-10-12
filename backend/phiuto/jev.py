@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any, Literal
 from pydantic import BaseModel, Field
@@ -151,6 +152,9 @@ class JevClient:
         self._refused = False
         self._requests = 0
         self._slots = asyncio.Semaphore(_MAX_IN_FLIGHT)
+        # the model version the service says answered the last request ("jev-latest" is a moving alias): written on every
+        # decision event (``Ctx.emit_jev``), so a thresholds-were-calibrated-on-X question can be answered from the ledger
+        self.model_seen = ""
 
     @property
     def available(self) -> bool:
@@ -302,6 +306,7 @@ class JevClient:
                 log.warning("Jev answer %s did not have the expected shape (%s)", q_name, type(exc).__name__)
 
         billed_in = self._book(data, sent, meter)
+        self.model_seen = re.sub(r"[^A-Za-z0-9._:\-]", "", str(data.get("model", model)))[:60]      # a vendor's string, tamed
         return JevResponse(model=data.get("model", model), answers=parsed_answers, latency_ms=elapsed_ms,
                            input_tokens=billed_in)
 
@@ -409,6 +414,51 @@ class JevClient:
         if isinstance(ans, JevScoreResult):
             return ans.score, ans.confidence
         raise ValueError("Expected score result from Jev")
+
+
+def note(ctx: Any, seam: str, target: str, started: float, verdict: str, confidence: float | None = None) -> None:
+    """One decision into the run's ledger (``Ctx.emit_jev``): the seam, a domain (``"-"`` where the question is not about
+    a company), the seconds since ``started`` (a ``time.monotonic()`` reading), the verdict and the service's own
+    confidence. Metrics only, never a name (identity/12 R6). A caller without a ledger (a test's stand-in) is skipped; and
+    it never raises: telemetry must not cost a decision."""
+    emit = getattr(ctx, "emit_jev", None)
+    if emit is None:
+        return
+    try:
+        emit(seam, target or "-", (time.monotonic() - started) * 1000.0, str(verdict)[:60],
+             confidence=None if confidence is None else round(float(confidence), 3))
+    except Exception as exc:                 # noqa: BLE001 — telemetry
+        log.debug("Jev decision not logged (%s)", type(exc).__name__)
+
+
+_TABLE_CHUNK = 12
+
+
+async def noul_table(jev: Any, label: str, rows: dict[str, dict[str, str]], question: str, *, meter: Any = None,
+                     chunk: int = _TABLE_CHUNK) -> dict[str, float]:
+    """One yes/no question asked of every row of a table, ``chunk`` rows to a request: the state is ``{label: rows}``
+    and each row's question is ``question`` with ``{ref}`` replaced by ``label.row_id`` — the pattern
+    ``adaptive.rank_list_pages`` uses, which spends one request for twelve rows where a loop spent twelve. A chunk the
+    service could not answer leaves its rows out of the result (the caller keeps what it had); chunks run together, up to
+    the client's own in-flight limit. Rows are short, structured and one kind: TypeSafe's own caution is that accuracy
+    falls with irrelevant context, which is why a table is chunked and not sent whole."""
+    if jev is None or not rows:
+        return {}
+    ids = list(rows)
+    parts = [ids[i:i + max(1, chunk)] for i in range(0, len(ids), max(1, chunk))]
+
+    async def ask(part: list[str]) -> dict[str, float]:
+        try:
+            return await jev.evaluate_nouls({label: {rid: rows[rid] for rid in part}},
+                                            {rid: question.format(ref=f"{label}.{rid}") for rid in part}, meter=meter)
+        except Exception as exc:             # noqa: BLE001 — a failed chunk is "not judged", never a failed run
+            log.warning("Jev table question not answered (%s)", type(exc).__name__)
+            return {}
+
+    out: dict[str, float] = {}
+    for answered in await asyncio.gather(*(ask(part) for part in parts)):
+        out.update({rid: p for rid, p in answered.items() if rid in rows})
+    return out
 
 
 async def run_diagnostics(api_key: str = "", *, iterations: int = 5) -> dict[str, Any]:

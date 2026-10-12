@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -35,6 +36,8 @@ from urllib.parse import unquote, urlparse, urlsplit
 from . import dom, namesafe
 from .context import Ctx
 from .gateway import FetchResult
+from .jev import YES, noul_table
+from .jev import note as jev_note
 from .htmltext import Link, clip, find_emails, grounds_claim, is_grounded, names_company, normalise
 from .llm import ToolSpec, count_refusal, soft
 from .models import BuyingRole, Company, ContactRoute, Evidence, GoalSpec, Person, short_id
@@ -264,12 +267,14 @@ async def _classify_person_jev(ctx: Ctx, title: str, persona: list[BuyingRole]) 
         return None
     try:
         options = [r.function for r in persona] + ["other"]
+        started = time.monotonic()
         choice, conf = await ctx.jev.evaluate_choice(
             title,
             options,
             instruction="Which organizational buying function best matches this person's business title?",
             meter=ctx.llm.meter,
         )
+        jev_note(ctx, "people.role_choice", "-", started, choice, conf)       # the function chosen, never the title
         if choice != "other" and conf >= 0.40:
             for idx, role in enumerate(persona):
                 if role.function == choice:
@@ -595,6 +600,72 @@ def _link_lines(ctx: Ctx, links: Iterable[Link]) -> Iterator[str]:
             yield f"- {ctx.untrusted.line(link.text, 80) or '(no text)'} → {link.url}"
 
 
+_PEOPLE_LINK_QUESTION = ("The link `{ref}` leads to a page of this company that presents its people: its management, "
+                         "leadership, board, team or employees.")
+_PEOPLE_LINKS_ASKED = 24         # homepage links put to Jev: two requests at most
+_PEOPLE_PAGES_OPENED = 2
+
+
+def _unread_site_links(ctx: Ctx, assessed: Assessed) -> list[Link]:
+    """The homepage's links to the company's own site that nothing has read: not a page the assessment holds, not one the
+    site map already named a team, about or contact page (``find_people`` read those), no address that is a line to a model."""
+    company = assessed.company
+    read = {p.final_url.rstrip("/") for p in assessed.pages} | {p.url.rstrip("/") for p in assessed.pages}
+    read |= {u.rstrip("/") for kind in ("team", "about", "contact") for u in assessed.smap.get(kind, [])}
+    out: dict[str, Link] = {}
+    for link in assessed.home.page.links:
+        key = link.url.split("#")[0].rstrip("/")
+        if (key and key not in read and key not in out and registrable_domain(link.url) == company.domain
+                and not ctx.untrusted.addressed(unquote(link.url))):
+            out[key] = link
+    return list(out.values())[:_PEOPLE_LINKS_ASKED]
+
+
+async def _owner_from_chosen_pages(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Person | None:
+    """Before the strong-tier exploration agent starts (the costliest per-company step), ask Jev which of the homepage's
+    unread links lead to a page that presents the company's people — one Noul per link, twelve to a request — and read the
+    best two (a clear yes only) with the extractor ``find_people`` uses: a person is believed only when a page WE opened
+    states the name with the title, exactly as before. A site that names its team on a page the vocabulary does not
+    know ("Vilka vi är", "Möt oss") is then read for the price of a few cents of Jev and two fetches, not an agent loop.
+    Never raises; where Jev is off, or sees nothing worth opening, it returns None and the agent starts as it always did."""
+    if not (ctx.jev and ctx.s.use_jev and ctx.s.jev_people_links):
+        return None
+    links = _unread_site_links(ctx, assessed)
+    if not links:
+        return None
+    started = time.monotonic()
+    rows = {f"l{i}": {"text": ctx.untrusted.line(link.text, 80), "path": urlsplit(link.url).path[:120] or "/"}
+            for i, link in enumerate(links)}
+    answers = await noul_table(ctx.jev, "links", rows, _PEOPLE_LINK_QUESTION, meter=getattr(ctx.llm, "meter", None))
+    chosen = sorted((i for i in range(len(links)) if answers.get(f"l{i}", 0.0) >= YES), key=lambda i: -answers[f"l{i}"])
+    chosen = chosen[:_PEOPLE_PAGES_OPENED]
+    if not chosen:
+        jev_note(ctx, "people.page_choice", assessed.company.domain, started, "none chosen")
+        return None
+    pages = [p for p in await asyncio.gather(*(ctx.gw.fetch(links[i].url) for i in chosen)) if p.ok]
+
+    async def read() -> Person | None:
+        found: dict[str, Person] = {}
+        for batch in await asyncio.gather(*(_people_on_page(ctx, goal, assessed.company, p) for p in pages)):
+            for person in batch:
+                kept = found.setdefault(person.id, person)
+                if kept is not person:
+                    kept.evidence += person.evidence
+                    kept.contact_route = kept.contact_route or person.contact_route
+        owner, _group, fallback_note = await _select(ctx, goal, list(found.values()))
+        # a fallback (no person in the role, so the CEO "likely decides") is an assumption the exploration agent exists to
+        # improve on: it is not an answer to stop at
+        return None if fallback_note else owner
+
+    # the extractor's own model call (a card grid needs none) fails softly, as the exploration it replaces does: a refused
+    # model call costs this shortcut, never the company
+    owner = await soft(ctx, "Reading the pages Jev chose for the team failed for one company: {kind}", read, None,
+                       domain=assessed.company.domain)
+    jev_note(ctx, "people.page_choice", assessed.company.domain, started, f"{len(pages)} opened, " + ("owner" if owner else "nobody"),
+             max(answers[f"l{i}"] for i in chosen))
+    return owner
+
+
 async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Person | None:
     """The bounded exploration loop (``identity/13`` seam 7) for one specific deficit: the mapped
     pages named nobody. A reasoning model navigates — but every fetch it asks for runs through
@@ -602,6 +673,11 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
     cache; an address it was not shown is refused before the gateway sees it (:class:`phiuto.shown.ShownUrls`).
     Its answer is a typed proposal; the grounding gates below decide what is believed."""
     company, role = assessed.company, goal.persona[0]
+    chosen_owner = await _owner_from_chosen_pages(ctx, goal, assessed)
+    if chosen_owner is not None:
+        ctx.emit("info", f"{company.name}: the {role.function} owner was found on a page Jev picked from the homepage links — "
+                         "no exploration needed", domain=company.domain)
+        return chosen_owner
     opened: dict[str, FetchResult] = {}
     # the ladder (docs/adr/0010), as the sources answer it for one company (Q1 REVISION 4): with a free search tier, the
     # model searches through OUR tool and the provider's metered search is not attached at all
@@ -665,7 +741,9 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
         f"(titles such as: {', '.join(role.titles[:10])})\n\nHOMEPAGE LINKS:\n{home_links}",
         PersonMentionsOut, tools=tools,
         options=search_options(goal, max_tool_calls=EXPLORE_PAID_SEARCHES_PER_ROUND) if paid else None,
-        max_rounds=ctx.s.explore_max_rounds), None)
+        max_rounds=ctx.s.explore_max_rounds,
+        # the strong tier is the default and is not named, so a run that never set this asks exactly what it always asked
+        **({"tier": "fast"} if ctx.s.explore_tier == "fast" else {})), None)
     if found is None:
         return None
     out, _hits = found

@@ -251,6 +251,9 @@ class Ctx:
         }
         if confidence is not None:
             data["confidence"] = round(confidence, 3)
+        model = getattr(self.jev, "model_seen", "")
+        if isinstance(model, str) and model:
+            data["model"] = model               # the version that answered, so a threshold's calibration can be traced
         msg = f"[System One] {seam} on {target}: {verdict} ({latency_ms:.0f}ms)"
         self.emit("system_one.decision", msg, **data)
 
@@ -525,6 +528,15 @@ PAGE_KINDS: dict[str, list[str]] = {
                   "testimonials", "kunder", "kundcase", "referenser", "kundreferenser", "asiakkaat",
                   "referenssit", "kunden", "referenzen", "klanten"],
     "pricing": ["pricing", "price", "prices", "plans", "priser", "pris", "hinnasto", "preise"],
+    # who the seller serves, by sector: the page an ICP is read from when there are no case studies. Not fetched for a
+    # candidate (its readers ask for team/contact/about/product/customers by name) — the seller's crawl and the spider only
+    "industries": ["industries", "industry", "sectors", "markets", "verticals", "who-we-serve", "who-we-help",
+                   "use-cases", "usecases", "use-case", "branscher", "bransch", "vem-vi-hjalper", "vilka-vi-hjalper",
+                   "anvandningsomraden", "branchen", "branche", "einsatzbereiche", "brancher", "bransjer", "bransje",
+                   "toimialat", "toimiala", "secteurs", "secteur", "industrias", "sectores", "sectoren", "branches"],
+    "partners": ["partners", "partner", "integrations", "integration", "ecosystem", "marketplace", "integrationer",
+                 "samarbetspartners", "partnere", "kumppanit", "integraatiot", "partenaires", "integraciones",
+                 "partnerschaft", "partnerpaket"],
     "careers": ["careers", "career", "jobs", "join", "join-us", "work-with-us", "vacancies", "open-positions",
                 "karriar", "karriär", "jobb", "jobba-hos-oss", "lediga-tjanster", "lediga-jobb",
                 "karriere", "stillinger", "ura", "tyopaikat", "avoimet-tyopaikat", "stellen"],

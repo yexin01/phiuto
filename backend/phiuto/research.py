@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING
 import re
 from collections.abc import Sequence
@@ -40,7 +41,7 @@ from .context import PROVIDER_SEARCH, Ctx, keeping, lane
 from .gateway import DENY_HOSTS
 from .geo import country_code
 from .htmltext import clip, distinctive_words, fold_letters as _fold, names_company
-from .jev import decide
+from .jev import decide, note as jev_note
 from .llm import SearchHit, SearchOptions, count_refusal, soft
 from .models import Company, Evidence, GoalSpec, Person, ProductModel
 from .provenance import in_lane, record_capped, say_capped, say_study
@@ -351,6 +352,7 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
         async def reports_an_event(p: "FetchResult") -> bool:
             if p.url in corroboration or p.final_url in corroboration:
                 return True
+            started = time.monotonic()
             try:
                 has_event = await ctx.jev.evaluate_noul(
                     {"company": company.name, "article": clip(p.page.main_text, 3000)},
@@ -361,6 +363,7 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
             except Exception as exc:
                 log.warning("Jev news article pre-screening skipped: %s", type(exc).__name__)
                 return True
+            jev_note(ctx, "research.event_screen", company.domain, started, decide(has_event), has_event)
             if decide(has_event) == "no":
                 log.info("Jev filtered out irrelevant news article: %s (p=%.2f)", p.final_url, has_event)
                 return False

@@ -145,9 +145,10 @@ def gh(*departments: tuple[int, str, list]) -> dict:
 # ── the fixed hosts ──────────────────────────────────────────────────────────
 
 
-def test_api_hosts_are_the_four_fixed_keyless_vendors():
+def test_api_hosts_are_the_four_fixed_keyless_vendors_and_the_two_tenant_feeds():
     assert ats.ATS_HOSTS == frozenset({"boards-api.greenhouse.io", "api.lever.co", "api.eu.lever.co",
-                                       "api.ashbyhq.com", "apply.workable.com"})
+                                       "api.ashbyhq.com", "apply.workable.com",
+                                       "*.teamtailor.com", "*.jobs.personio.de", "*.jobs.personio.com"})
     assert ats.LANE in LANES and ats.LANE == "job_ads"
 
 
@@ -156,7 +157,7 @@ def test_api_hosts_are_the_four_fixed_keyless_vendors():
 def test_every_api_url_is_on_the_frozen_host_set(vendor, region):
     url = ats.api_url(board(vendor, region=region))
     assert urlsplit(url).scheme == "https" and urlsplit(url).hostname in ats.ATS_HOSTS
-    for detect_only in ("recruitee", "teamtailor", "personio", "smartrecruiters"):
+    for detect_only in ("recruitee", "smartrecruiters"):
         assert not board(detect_only).fetchable and ats.api_url(board(detect_only)) == ""
     assert not board("greenhouse", region="eu").fetchable
 
@@ -194,9 +195,6 @@ def test_workable_account_in_both_spellings_is_one_board_and_job_links_and_the_a
 
 @pytest.mark.parametrize(("href", "how", "vendor", "token", "board_url"), [
     ("https://fiktivia.recruitee.com/", "link", "recruitee", "fiktivia", "https://fiktivia.recruitee.com/"),
-    ("https://fiktivia.teamtailor.com/jobs", "link", "teamtailor", "fiktivia", "https://fiktivia.teamtailor.com/jobs"),
-    ("https://fiktivia.jobs.personio.de/", "link", "personio", "fiktivia", "https://fiktivia.jobs.personio.de/"),
-    ("https://fiktivia.jobs.personio.com/job/1", "link", "personio", "fiktivia", "https://fiktivia.jobs.personio.com/"),
     ("https://jobs.smartrecruiters.com/Fiktivia1/7430", "link", "smartrecruiters", "Fiktivia1",
      "https://jobs.smartrecruiters.com/Fiktivia1"),
     ("https://job-boards.eu.greenhouse.io/fiktivia", "link", "greenhouse", "fiktivia",
@@ -934,9 +932,9 @@ def test_a_per_tenant_board_named_after_a_person_is_never_attributed(vendor, url
 
 def test_a_detect_only_board_is_a_fact_on_the_direct_path_too():
     api, seen = client(serve({}))
-    ok = asyncio.run(ats.fetch_postings(api, board("teamtailor", token="fiktivia",
-                                                    board_url="https://fiktivia.teamtailor.com/jobs"), fast()))
-    assert ok.outcome == "detect_only" and ats.hiring_facts(ok).board_url == "https://fiktivia.teamtailor.com/jobs"
+    ok = asyncio.run(ats.fetch_postings(api, board("recruitee", token="fiktivia",
+                                                    board_url="https://fiktivia.recruitee.com/"), fast()))
+    assert ok.outcome == "detect_only" and ats.hiring_facts(ok).board_url == "https://fiktivia.recruitee.com/"
 
 
 @pytest.mark.parametrize("path", ["/stories/anna-svensson", "/careers", "/"])
@@ -1555,9 +1553,9 @@ def test_a_redirect_is_read_like_a_link_and_its_sentence_is_fixed():
     assert len(seen) == 1 and res.facts.postings_read and res.signal is not None
     assert [(r.kind, r.meta.get("how")) for r in res.sources if r.outcome == "detected"] == [("hit", "redirect")]
     assert all(r.url != f"https://{SITE}/careers" for r in res.sources)      # the asked-for page is not a fact of ours
-    only = asyncio.run(ats.study(api, [redirected(f"https://{SITE}/careers", "https://fiktivia.teamtailor.com/jobs")],
+    only = asyncio.run(ats.study(api, [redirected(f"https://{SITE}/careers", "https://fiktivia.recruitee.com/")],
                                  SITE, company_name="Fiktivia AB"))
-    assert only.facts.basis == ("Their own site sends visitors to a Teamtailor job board. "
+    assert only.facts.basis == ("Their own site sends visitors to a Recruitee job board. "
                                 "Its postings are not read by this scout.")
     assert not STRICT.search(only.facts.basis) and len(seen) == 1
 

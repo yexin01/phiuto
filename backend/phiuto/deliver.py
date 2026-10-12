@@ -40,6 +40,7 @@ import io
 import json
 import logging
 import re
+import time
 from collections.abc import Mapping
 from typing import Any, Callable
 
@@ -50,6 +51,7 @@ from .config import Settings
 from .claimcheck import FILLER_RISK, has_filler, supported_text
 from .context import Ctx, UntrustedText
 from .htmltext import valid_orgnr
+from .jev import note as jev_note
 from .llm import cost_scope, count_refusal, soft
 from .models import (
     Approach, CompetitorView, Confidence, CriterionResult, Evidence, FunnelStep, GapReport, GoalSpec, Lead, ProductModel,
@@ -400,12 +402,14 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             # name one — and none of this needs a name to be judged
             f"Signals: {', '.join(f'{s.type} ({s.strength_label})' for s in lead.signals[:3]) or 'None'}"
         )
+        started = time.monotonic()
         choice, conf = await ctx.jev.evaluate_choice(
             lead_summary,
             options,
             instruction="Which sales workflow action is most appropriate for this B2B prospect?",
             meter=ctx.llm.meter,
         )
+        jev_note(ctx, "deliver.route_choice", lead.company.domain, started, choice, conf)
         # the rules in recommend_route hold the confidence floors; Jev may only be MORE careful than they are
         if (choice in options and conf >= 0.65 and choice != default_routing.route
                 and _URGENCY[choice] < _URGENCY.get(default_routing.route, 0)):

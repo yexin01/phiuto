@@ -28,12 +28,26 @@ Two steps, both deterministic, no model and no search engine:
    Lever (global / EU)        ``api.lever.co`` / ``api.eu.lever.co`` ``/v0/postings/<site>``   read
    Ashby                      ``api.ashbyhq.com/posting-api/job-board/<name>``                 read
    Workable                   ``apply.workable.com/api/v1/widget/accounts/<sub>``              read
+   Teamtailor (2026-10-11)    ``<c>.teamtailor.com/jobs.rss`` — an RSS feed, first 100 jobs    read
+   Personio (2026-10-11)      ``<c>.jobs.personio.de`` / ``.com`` ``/xml?language=en``         read
    Greenhouse EU data centre  no keyless API host found (``boards-api.eu.greenhouse.io``      detect-only
                               does not resolve)
-   Recruitee, Teamtailor,     per-tenant hosts (``<c>.recruitee.com``, ``<c>.teamtailor.com``  detect-only
-   Personio                   or the company's own domain) — not a fixed host
+   Recruitee                  ``<c>.recruitee.com/api/offers/`` answers today, but calls need  detect-only
+                              a token the company's own admin issues from 2027-02-10; its XML
+                              feed has no public address
+   Teamtailor on the          a script from ``teamtailor-cdn.com`` names no tenant             detect-only
+   company's own domain
    SmartRecruiters            its API's robots.txt disallows every agent but LinkedInBot      detect-only
    =========================  ===============================================================  ====================
+
+   A tenant vendor's board is the customer's name under the vendor's domain, so its host is built from the board's token (one
+   DNS label, checked twice — here and by ``ApiClient``'s ``*.vendor`` entries, which admit one label and nothing deeper) and a
+   customer who moved to their own domain answers a redirect that is not followed. Teamtailor's feed and Personio's list are
+   XML, read with nothing expanded or fetched (a DTD or an entity in the prolog refuses the whole body) and only the
+   allow-listed fields: never the posting's description (Teamtailor escapes it into ``<description>``; Personio puts it in
+   ``jobDescriptions``), a recruiter, a salary, a keyword or an office's street address. Shapes: Teamtailor's feed was fetched
+   live on 2026-10-11 (``tt:`` namespace ``https://teamtailor.com/locations``; ``pubDate`` is RFC 2822); Personio's from its
+   developer documentation and one live list.
 
    A detect-only board is still a fact: "their own site links a Teamtailor job board", with the board's URL.
 
@@ -107,6 +121,7 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
@@ -114,6 +129,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit
 
 import httpx
+from lxml import etree
 
 from . import extras_types as _shared      # the shared second screen (final review 2026-09-30)
 from . import namesafe
@@ -129,7 +145,10 @@ from .untrusted import instructs
 log = logging.getLogger("phiuto.ats")
 
 ATS_HOSTS: frozenset[str] = frozenset({
-    "boards-api.greenhouse.io", "api.lever.co", "api.eu.lever.co", "api.ashbyhq.com", "apply.workable.com"})
+    "boards-api.greenhouse.io", "api.lever.co", "api.eu.lever.co", "api.ashbyhq.com", "apply.workable.com",
+    # a customer's board is its name under the vendor's domain: exactly one label (``apiclient``), built from a token that
+    # passed ``_TOKEN`` and ``_TENANT``
+    "*.teamtailor.com", "*.jobs.personio.de", "*.jobs.personio.com"})
 LANE = "job_ads"
 ENGINE = "ats"
 
@@ -229,8 +248,12 @@ _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="phiuto-ats")
 VENDORS: dict[str, str] = {
     "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workable": "Workable",
     "recruitee": "Recruitee", "teamtailor": "Teamtailor", "personio": "Personio", "smartrecruiters": "SmartRecruiters"}
-_READ_VENDORS = frozenset({"greenhouse", "lever", "ashby", "workable"})
+_READ_VENDORS = frozenset({"greenhouse", "lever", "ashby", "workable", "teamtailor", "personio"})
+_TEAMTAILOR_PAGE = 100                                      # jobs in Teamtailor's feed unless ``per_page`` / ``offset`` are sent
+_XML_VENDORS = frozenset({"teamtailor", "personio"})        # an RSS feed and an XML feed, not a JSON API
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_TENANT = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")      # a token that is also one DNS label (a host is built from it)
+_TENANT_SUFFIXES = (".teamtailor.com", ".jobs.personio.de", ".jobs.personio.com")
 
 _GH_HOSTS = frozenset({"boards.greenhouse.io", "job-boards.greenhouse.io"})
 _GH_EU_HOSTS = frozenset({"boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"})
@@ -285,7 +308,8 @@ class Board:
     @property
     def fetchable(self) -> bool:
         return (self.vendor in _READ_VENDORS and _TOKEN.fullmatch(self.token) is not None
-                and not (self.vendor == "greenhouse" and self.region == "eu"))
+                and not (self.vendor == "greenhouse" and self.region == "eu")
+                and (self.vendor not in _XML_VENDORS or _TENANT.fullmatch(self.token.casefold()) is not None))
 
 
 def api_url(board: Board, caps: AtsCaps = DEFAULT_CAPS) -> str:
@@ -300,6 +324,13 @@ def api_url(board: Board, caps: AtsCaps = DEFAULT_CAPS) -> str:
         return f"https://api.ashbyhq.com/posting-api/job-board/{token}?includeCompensation=false"
     if board.vendor == "workable":
         return f"https://apply.workable.com/api/v1/widget/accounts/{token}"
+    if board.vendor in _XML_VENDORS and not board.fetchable:
+        return ""                         # no tenant (a script on their own site), or a token that is not one DNS label
+    if board.vendor == "teamtailor":      # the board's RSS feed: its first 100 jobs by default (Teamtailor's support guide)
+        return f"https://{token.casefold()}.teamtailor.com/jobs.rss"
+    if board.vendor == "personio":        # ``language`` only picks the description language, which is never read
+        family = "jobs.personio.com" if (urlsplit(board.board_url).hostname or "").endswith(".jobs.personio.com") else "jobs.personio.de"
+        return f"https://{token.casefold()}.{family}/xml?language=en"
     return ""
 
 
@@ -1088,6 +1119,13 @@ def screen_url(url: str, allow: frozenset[str] = frozenset(), known: set[str] | 
     return url if _url_ok(url, frozenset(allow), known, _BOARD_SCHEMES) else ""
 
 
+def _tenant_host(board: Board) -> str:
+    """The host a tenant vendor's postings live on, or "": the board's own (``acme.teamtailor.com``)."""
+    if board.vendor not in _XML_VENDORS or not board.fetchable:
+        return ""
+    return _ascii_host(urlsplit(api_url(board)).hostname)
+
+
 def _job_url(raw: Any, board: Board, allow: frozenset[str], known: set[str] | frozenset[str]) -> str:
     """The posting's public page, rebuilt from its host and path (plus a job id), when it is https, on the vendor's
     board host or on a host of the company's own pages the run held, not a person page, and names no one; else ""."""
@@ -1103,7 +1141,8 @@ def _job_url(raw: Any, board: Board, allow: frozenset[str], known: set[str] | fr
     if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
         return ""
     host = _ascii_host(parts.hostname)
-    if not host or not (host in _JOB_HOSTS.get(board.vendor, ()) or host.removeprefix("www.") in board.own_hosts):
+    if not host or not (host in _JOB_HOSTS.get(board.vendor, ()) or host == _tenant_host(board)
+                        or host.removeprefix("www.") in board.own_hosts):
         return ""
     ids = [(k, v) for k, v in parse_qsl(parts.query) if k in _JOB_ID_PARAMS and _TOKEN.fullmatch(v)]
     url = f"https://{host}{parts.path or '/'}" + (f"?{urlencode(ids[:1])}" if ids else "")
@@ -1295,8 +1334,73 @@ def _workable(data: Any, names: Counter[str]) -> Iterator[_Raw | _Tick | None]:
                    date=_iso_date(job.get("published_on")) or _iso_date(job.get("created_at")), url=job.get("url"))
 
 
+# The two XML boards. Both are public feeds their vendors document for exactly this reading; the same ALLOW-LIST rule holds:
+# a title, a department, the places, the day it was published and the posting's address — never ``description`` (Teamtailor
+# escapes a posting's HTML into it, Personio puts it in ``jobDescriptions``), never a recruiter, a salary or a keyword.
+
+_TT_NS = "https://teamtailor.com/locations"
+
+
+def _name(el: etree._Element) -> str:
+    """The tag without its namespace; "" for a comment, an entity or a processing instruction (whose tag is no string)."""
+    tag = el.tag
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _text_of(parent: etree._Element, name: str, ns: str = "") -> str:
+    """The text of ``parent``'s first child called ``name`` (in namespace ``ns``), clipped; "" when there is none."""
+    child = parent.find(f"{{{ns}}}{name}" if ns else name)
+    return " ".join((child.text or "").split())[:400] if child is not None and isinstance(child.text, str) else ""
+
+
+def _rfc2822_day(value: str) -> str:
+    """``YYYY-MM-DD`` from an RSS ``pubDate`` ("Fri, 24 Jul 2026 09:05:16 +0200"), through the same bounds as every other
+    board's date (``_iso_date``); "" for anything else."""
+    try:
+        return _iso_date(parsedate_to_datetime(value).isoformat())
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return ""
+
+
+def _teamtailor(root: etree._Element, names: Counter[str]) -> Iterator[_Raw | _Tick | None]:
+    if _name(root) != "rss":
+        raise TypeError("expected an RSS feed")
+    for channel in root:
+        if _name(channel) != "channel":
+            yield None
+            continue
+        yield _TICK
+        for item in channel:
+            if _name(item) != "item":
+                continue                        # the channel's own title, link and description are not postings
+            places = [_place(_text_of(loc, "city", _TT_NS), _text_of(loc, "country", _TT_NS)) or _text_of(loc, "name", _TT_NS)
+                      for loc in item.iterfind(f"{{{_TT_NS}}}locations/{{{_TT_NS}}}location")]
+            if _text_of(item, "remoteStatus") == "fully":
+                places.append("Remote")
+            yield _Raw(key=_key(_text_of(item, "guid"), _text_of(item, "link")), title=_text_of(item, "title"),
+                       department=_text_of(item, "department", _TT_NS), team="", locations=[p for p in places if p],
+                       date=_rfc2822_day(_text_of(item, "pubDate")), url=_text_of(item, "link"))
+
+
+def _personio(root: etree._Element, names: Counter[str]) -> Iterator[_Raw | _Tick | None]:
+    if _name(root) != "workzag-jobs":
+        raise TypeError("expected a Personio job feed")
+    for position in root:
+        if _name(position) != "position":
+            yield None
+            continue
+        offices = [_text_of(position, "office")] + [" ".join((o.text or "").split())[:400]
+                                                    for o in position.iterfind("additionalOffices/office")]
+        ident = _text_of(position, "id")
+        yield _Raw(key=_key(ident, ""), title=_text_of(position, "name"), department=_text_of(position, "department"),
+                   team="", locations=[o for o in offices if o], date=_iso_date(_text_of(position, "createdAt")),
+                   # the feed carries no address: the posting's page is the board's ``/job/<id>``, completed in ``_digest``
+                   url=f"/job/{ident}" if ident.isdigit() else "")
+
+
 _PARSERS: dict[str, Callable[[Any, Counter[str]], Iterator[_Raw | _Tick | None]]] = {
-    "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby, "workable": _workable}
+    "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby, "workable": _workable,
+    "teamtailor": _teamtailor, "personio": _personio}
 
 
 class _TooDeep(ValueError):
@@ -1342,6 +1446,43 @@ def _load_json(body: bytes, limit: int, deadline: float | None = None) -> Any:
     return data
 
 
+_XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, recover=False,
+                              dtd_validation=False, remove_comments=True, remove_pis=True, collect_ids=False)
+_FIRST_ELEMENT = re.compile(rb"<[A-Za-z_]")
+_DTD = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)", re.I)
+
+
+def _xml_deeper_than(root: etree._Element, limit: int, deadline: float | None = None) -> bool:
+    stack: list[tuple[etree._Element, int]] = [(root, 1)]
+    walked = 0
+    while stack:
+        walked += 1
+        if deadline is not None and walked % _WALK_CHECK_EVERY == 0 and time.monotonic() > deadline:
+            raise _Slow()
+        node, depth = stack.pop()
+        if depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in node if isinstance(child.tag, str))
+    return False
+
+
+def _load_xml(body: bytes, limit: int, deadline: float | None = None) -> etree._Element:
+    """The body as an XML tree, no deeper than ``limit``: a feed declares no DTD and no entity (a declaration before the first
+    element is refused, as ``newsroom`` and ``documents`` refuse it; the parser itself resolves none and fetches nothing, and
+    it does not recover from a malformed body). Raises
+    ``_TooDeep``, ``_Slow`` or ``ValueError``."""
+    start = _FIRST_ELEMENT.search(body)
+    if start is not None and _DTD.search(body, 0, start.start()):
+        raise ValueError("a DTD or an entity declaration")
+    try:
+        root = etree.fromstring(body, _XML_PARSER)
+    except (etree.XMLSyntaxError, etree.ParserError, ValueError, RecursionError) as exc:
+        raise ValueError("not well-formed XML") from exc
+    if _xml_deeper_than(root, limit, deadline):
+        raise _TooDeep()
+    return root
+
+
 def _failure(exc: ApiUnavailable) -> str:
     if exc.status:
         return "http_error"
@@ -1368,8 +1509,17 @@ def _owner_matches(listed: str, company_name: str, site: str) -> bool | None:
     return bool(names_company(company_name, site, listed) or names_company(listed, "", company_name))
 
 
+def _pace_key(host: str) -> str:
+    """The key a host's pace and cool-down are kept under: a vendor's tenants share one (a customer's name is not a new
+    upstream — every ``*.teamtailor.com`` is Teamtailor's servers), every other host is its own."""
+    for suffix in _TENANT_SUFFIXES:
+        if host.endswith(suffix):
+            return "*" + suffix
+    return host
+
+
 def _cooling(host: str) -> bool:
-    return _COOLING.get(host, 0.0) > time.monotonic()
+    return _COOLING.get(_pace_key(host), 0.0) > time.monotonic()
 
 
 async def _slot(host: str, caps: AtsCaps) -> bool:
@@ -1444,7 +1594,7 @@ async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_C
         return skipped("cooling")
     if budget is not None and budget.left <= 0:
         return skipped("capped")
-    if not await _slot(host, caps):
+    if not await _slot(_pace_key(host), caps):
         return skipped("busy")
     if _cooling(host):                          # another read met a 429 while this one waited
         return skipped("cooling")
@@ -1469,7 +1619,7 @@ async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_C
         return failed("timeout")
     except ApiUnavailable as exc:
         if exc.status in (429, 503):            # the host asked us to slow down: every run leaves it alone a while
-            _COOLING[host] = time.monotonic() + max(0.0, caps.cooldown_s)
+            _COOLING[_pace_key(host)] = time.monotonic() + max(0.0, caps.cooldown_s)
         return failed(_failure(exc), status=exc.status)
     # Parsing up to 4 MB and screening every string is CPU work: on this module's own threads, under a deadline
     # the worker itself keeps (a thread cannot be cancelled) and starts counting when it starts. ``known`` is
@@ -1529,7 +1679,7 @@ def _digest(body: bytes, board: Board, caps: AtsCaps, allow: frozenset[str], kno
     against ``deadline`` (``time.monotonic``, looked at every :data:`_CHECK_EVERY` steps, the depth walk included):
     a body of four million bytes of one repeated posting is cut, not read to its end. Says the count may be short."""
     try:
-        data = _load_json(body, caps.max_json_depth, deadline)
+        data = (_load_xml if board.vendor in _XML_VENDORS else _load_json)(body, caps.max_json_depth, deadline)
     except _TooDeep:
         return "depth"
     except _Slow:
@@ -1561,6 +1711,8 @@ def _digest(body: bytes, board: Board, caps: AtsCaps, allow: frozenset[str], kno
                     if item.key in seen:
                         continue
                     seen.add(item.key)
+                if board.vendor == "personio" and isinstance(item.url, str) and item.url.startswith("/job/"):
+                    item.url = board.board_url.rstrip("/") + item.url
                 if len(raws) >= caps.max_counted:
                     truncated = True
                     break
@@ -1578,6 +1730,8 @@ def _digest(body: bytes, board: Board, caps: AtsCaps, allow: frozenset[str], kno
         return "slow"
     if board.vendor == "lever" and isinstance(data, list) and len(data) >= max(1, caps.lever_limit):
         truncated = True                        # a full page: Lever may list more than it sent
+    if board.vendor == "teamtailor" and len(raws) >= _TEAMTAILOR_PAGE:
+        truncated = True                        # its feed shows the first 100 jobs unless asked for more
     newest_first = sorted(range(len(raws)), key=lambda i: raws[i].date, reverse=True)
     chosen = sorted(newest_first[: max(0, caps.max_postings)])      # the newest, in the board's own order
     postings: list[Posting] = []

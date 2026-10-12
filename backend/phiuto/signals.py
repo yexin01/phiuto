@@ -33,6 +33,7 @@ from .context import Ctx, lane
 from .gateway import DENY_HOSTS, FetchResult
 from .htmltext import Page, clip, grounds_claim, is_grounded, names_company, normalise
 from .llm import BudgetExceeded, SearchHit, count_refusal, soft
+from .jev import note as jev_note
 from .proposition import supported_sentence
 from .models import SIGNALS, Company, CompetitorView, Evidence, GoalSpec, Person, ProductModel, Signal
 from .provenance import record_job_ads, say_study
@@ -156,12 +157,14 @@ async def calibrate_signal_urgency(ctx: Ctx, sig: Signal) -> Signal:
         ]
         # a leadership change IS a person: it is sent as its kind, never its words (docs/adr/0018)
         described = "A leadership change was reported at the company." if sig.type == "leadership_change" else sig.summary
+        started = time.monotonic()
         score, confidence = await ctx.jev.evaluate_score(
             described,
             levels,
             instruction="Score the commercial buying urgency of this business event for a B2B vendor.",
             meter=ctx.llm.meter,
         )
+        jev_note(ctx, "signals.urgency", "-", started, f"score {score:.2f}", confidence)
         # Jev score is continuous 0.0 to 2.0. Scale factor ranges 0.70 to 1.30
         urgency_factor = 0.70 + (score / 2.0) * 0.60
         sig.strength = round(min(1.0, max(0.1, sig.strength * urgency_factor)), 3)

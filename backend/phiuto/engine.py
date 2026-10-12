@@ -51,6 +51,7 @@ from .models import (
 )
 from .people import BROKER_NOTE, explore_for_person, find_company_route, find_people, find_via_broker, names_on_pages
 from .websearch import PROFILE_HOST
+from .jevprior import icp_fit_priors
 from .priors import STRONG, deep_priority, prior_of, queue_key
 from .angles import propose_angles
 from .replan import bucket_counts, dedupe_angles, merge_avoid, plan_next, rejection_digest
@@ -336,7 +337,8 @@ class Engine:
             llm = make_llm(self.s, budget)
             gw = make_gateway(self.s, self.store)
             jev = None
-            if self.s.typesafe_api_key and self.s.use_jev:
+            # a fixture run reaches no third party, whatever keys the environment happens to carry: offline is hermetic
+            if self.s.typesafe_api_key and self.s.use_jev and not self.s.offline:
                 from .jev import JevClient
                 jev = JevClient(
                     api_key=self.s.typesafe_api_key,
@@ -588,7 +590,11 @@ class Engine:
         # ── find ──
         store.update_run(run_id, stage="find")
         ctx.emit("stage", "Searching — companies flow individually through the spine", stage="find")
-        if options.thorough and not ctx.llm.meter.exhausted:
+        # Thorough search IS the metered search, run longer: ``PHIUTO_PAID_SEARCH=never`` is the operator's word that
+        # nothing on the client's key may buy a search, and an option the client set cannot overrule it (it used to).
+        if options.thorough and not paid_ok:            # ``paid_ok``: Sources.paid_allowed, read for the preview above
+            ctx.emit("info", "Thorough search was skipped: paid search is switched off (PHIUTO_PAID_SEARCH=never).")
+        elif options.thorough and not ctx.llm.meter.exhausted:
             # a visitor's scout never runs it (Ruling 12), and never names a provider if it one day does (Ruling 20)
             ctx.emit("stage", "Thorough search — a long-running agentic search builds the universe (minutes)" if s.visitor
                      else "Thorough search — OpenAI's long-running agentic search builds the universe (minutes)",
@@ -767,7 +773,10 @@ class Engine:
         return rejected.domain in state.cleared or not namesafe.looks_personal(rejected.company_name, rejected.domain)
 
     async def _process_wave(self, ctx: Ctx, state: "_FindState", excl: Exclusions, queue: list[Company]) -> None:
-        # where a candidate came from first, as ever; within an origin the likelier fit first (docs/PIPELINE-STEP-3-4 D3)
+        # where a candidate came from first, as ever; within an origin the likelier fit first (docs/PIPELINE-STEP-3-4 D3).
+        # With Jev on, a register row's fit is judged from its facts first (order only: nobody is dropped by it)
+        if self.s.candidate_prior:
+            state.prior_asked += await icp_fit_priors(ctx, state.model, state.goal, queue, asked_so_far=state.prior_asked)
         queue = sorted(queue, key=(lambda c: queue_key(c, _ORIGIN_PRIORITY)) if self.s.candidate_prior
                        else (lambda c: _ORIGIN_PRIORITY[c.origin]))
         sem = asyncio.Semaphore(self.s.company_concurrency)
@@ -1306,6 +1315,7 @@ class _FindState:
     named: int = 0                  # leads whose owner was found — only ever moves when the run looks for people
     fit_count: int = 0
     fetched_ok: int = 0
+    prior_asked: int = 0            # candidates Jev has judged the ICP fit of (phiuto/jevprior.py), against its per-run cap
     # the funnel by where a candidate came from, for the supply and source feedback (docs/PIPELINE-STEP-3-4 D4, D10):
     # companies whose assessment ran, and how many of them ended as a lead the goal counts. Keyed by ``Company.origin``
     # — six values at most — so it is bounded by construction

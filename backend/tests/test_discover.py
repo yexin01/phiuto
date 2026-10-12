@@ -425,6 +425,33 @@ def test_a_register_row_with_no_website_is_resolved_only_by_its_number_printed_o
     assert any("1 more have no website on file" in e["message"] for e in events)
 
 
+def test_a_right_site_ranked_third_by_the_search_is_still_opened_and_confirmed(settings, store):
+    # two sites that load but print another company's number come first; the third prints this row's number. Reading only
+    # the first two (the old limit) left a row unresolved when its own site ranked third.
+    search = FakeSearch({"Dalarna Mekan": [WebResult(url="https://nordic-consult.example/"),
+                                           WebResult(url="https://hallsta-verkstad.example/"),
+                                           WebResult(url="https://dalarna-mekan.example/kontakt")]})
+    register = FakeRegister([_hit("Dalarna Mekan AB", "", "556678-9011", 75, site=False)], counts={"2562": 1})
+    sources = Sources(registers=[register], web=RunSearch(search), paid_search="never")
+
+    async def go() -> list:
+        ctx = _ctx(settings, store, sources)
+        store.create_run("t", "nordlys.example", {})
+        goal = GoalSpec(statement="Manufacturers in Sweden", n_leads=4, geographies=["Sweden"],
+                        persona=[BuyingRole(function="sustainability", titles=["hållbarhetschef"])])
+        model = ProductModel(seller_name="Nordlys", seller_domain="nordlys.example",
+                             offer=ModelField(value="Sustainability reporting software"),
+                             category=ModelField(value="Software"), icp=Icp(sectors=["Manufacturing"], size_min=50, size_max=500))
+        disc = Discovery(ctx, goal, model, {"nordlys.example"}, [])
+        await disc.prepare()
+        found = await disc.wave(1, [], need=5)
+        await ctx.gw.aclose()
+        return found
+
+    found = asyncio.run(go())
+    assert [(c.name, c.domain) for c in found] == [("Dalarna Mekan AB", "dalarna-mekan.example")]
+
+
 def test_rows_the_look_up_allowance_starved_are_met_first_by_the_next_wave_not_lost(settings, store, monkeypatch):
     monkeypatch.setattr("phiuto.discover._RESOLVE_PER_WAVE", 2)
     rows = [("Dalarna Mekan AB", "dalarna-mekan.example", "556678-9011"), ("Hallsta Verkstad AB", "hallsta-verkstad.example", "556123-4567"),

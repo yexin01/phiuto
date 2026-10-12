@@ -15,6 +15,7 @@ no new dependency: standard library only, and the sync itself is the app's own m
 
     python /app/deploy/register-sync.py            the loop (the service's command)
     python /app/deploy/register-sync.py --once     one sync now; exits with its result
+    python /app/deploy/register-sync.py --once-filings   one sync of the annual-report directory now (see below)
     python /app/deploy/register-sync.py --check    exit 0 if the index is fresh enough (HEALTHCHECK)
 
 What it decides, and from what:
@@ -26,6 +27,15 @@ What it decides, and from what:
             never hammered. The old index stays in use meanwhile (a failed build never replaces it).
   * off     PHIUTO_REGISTERS=0 (the operator switched tier 0 off) or PHIUTO_OFFLINE=1 (fixtures,
             no network): it idles and says so.
+
+The annual-report directory (phiuto/filings_se.py, `python -m phiuto.filings_se`) is kept by the same loop, as a second,
+independent step: Bolagsverket's digitally filed annual reports are what tells a run a Swedish company's head-count, which the
+register file does not hold. The sync reads only each weekly part's table of contents (~100 KB a part) into
+`filings_se.sqlite3` beside the register's; it never downloads a report, and the app reads one company's own report by
+byte range at run time. It is due on the same schedule, judged by the date the index itself records (a sync cut short by the
+time limit leaves a partly-filled directory, so a failed attempt is retried after its back-off whatever the date says), it
+has its own back-off, and a failure of it never touches the register's. PHIUTO_FILINGS_SE=0 switches it off. Its health is
+not part of `--check`: a directory that is missing or old only costs the app the figure, never a run.
 
 What it cleans up: the raw download (`scb_bulkfil.zip`) holds every sole trader in Sweden —
 people, with personal identity numbers. phiuto/registers_se.py deletes it in a `finally`, which a
@@ -45,14 +55,18 @@ from __future__ import annotations
 import fcntl
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent.parent      # /app in the image, backend/ in a checkout
 INDEX_NAME = "register_se.sqlite3"                    # phiuto/registers_se.py: DB_NAME
+FILINGS_NAME = "filings_se.sqlite3"                   # phiuto/filings_se.py: DB_NAME
+REGISTER_MODULE, FILINGS_MODULE = "phiuto.registers_se", "phiuto.filings_se"
 LEFTOVERS = ("scb_bulkfil.zip", "register_se.building", "register_se.building-journal")
 LOCK_NAME = "register-sync.lock"
 # The words a flag says yes with — config.FLAG_YES and config.OFFLINE_YES, repeated because this script is stdlib-only and
@@ -92,6 +106,24 @@ def switched_off() -> str:
     if os.environ.get("PHIUTO_REGISTERS", "1").strip().lower() not in FLAG_YES:
         return "PHIUTO_REGISTERS=0 — the operator switched the register tier off"
     return ""
+
+
+def filings_switched_off() -> bool:
+    return os.environ.get("PHIUTO_FILINGS_SE", "1").strip().lower() not in FLAG_YES
+
+
+def filings_age_days(directory: Path) -> float | None:
+    """Days since the annual-report directory last finished a sync, as the index itself records it (``meta.synced_at``, a
+    date); None when there is no directory or it does not say."""
+    try:
+        con = sqlite3.connect(f"file:{directory / FILINGS_NAME}?mode=ro", uri=True)
+        try:
+            row = con.execute("SELECT value FROM meta WHERE key='synced_at'").fetchone()
+        finally:
+            con.close()
+        return float(max(0, (date.today() - date.fromisoformat(str(row[0]))).days)) if row else None
+    except (sqlite3.Error, ValueError):
+        return None
 
 
 def index_age_days(directory: Path) -> float | None:
@@ -139,8 +171,8 @@ def clean_at_start(directory: Path) -> None:
             remove_leftovers(directory)
 
 
-def sync_once(directory: Path) -> int:
-    """One `python -m phiuto.registers_se` under the lock. 0 = a fresh index is in place."""
+def sync_once(directory: Path, module: str = REGISTER_MODULE) -> int:
+    """One `python -m <module>` (the register sync, or ``FILINGS_MODULE``) under the lock. 0 = a fresh index is in place."""
     lock = locked(directory)
     if isinstance(lock, int):
         return lock
@@ -158,7 +190,7 @@ def sync_once(directory: Path) -> int:
         env = dict(os.environ)
         started = time.monotonic()
         try:
-            child = subprocess.Popen([sys.executable, "-m", "phiuto.registers_se"], cwd=APP_DIR, env=env)
+            child = subprocess.Popen([sys.executable, "-m", module], cwd=APP_DIR, env=env)
         except OSError as exc:
             log(f"could not start the sync: {type(exc).__name__}")
             return 71
@@ -206,6 +238,9 @@ def loop() -> int:
         return 0
     clean_at_start(directory)
     failures, not_before = 0, 0.0
+    filings_on, filings_failures, filings_not_before = not filings_switched_off(), 0, 0.0
+    if not filings_on:
+        log("PHIUTO_FILINGS_SE=0 — the annual-report directory is not kept.")
     while not stop.is_set():
         age = index_age_days(directory)
         if (age is None or age >= every) and time.monotonic() >= not_before:
@@ -223,6 +258,23 @@ def loop() -> int:
                 what = f"the sync exited {code}" if code else "the sync reported success but left no index file"
                 log(f"{what} (failure {failures} in a row). The previous index, if any, stays in use. "
                     f"Next attempt in {hours} h.")
+        if filings_on and not stop.is_set() and time.monotonic() >= filings_not_before:
+            filings_age = filings_age_days(directory)
+            if filings_failures or filings_age is None or filings_age >= every:
+                log("the annual-report directory does not exist yet — first sync" if filings_age is None
+                    else f"the annual-report directory is {filings_age:.0f} days old — syncing")
+                code = sync_once(directory, FILINGS_MODULE)
+                if stop.is_set():
+                    break
+                if code == 0 and filings_age_days(directory) is not None:
+                    filings_failures, filings_not_before = 0, 0.0
+                    log(f"annual-report directory done. Next sync in {every:g} days.")
+                else:
+                    hours = BACKOFF_HOURS[min(filings_failures, len(BACKOFF_HOURS) - 1)]
+                    filings_failures += 1
+                    filings_not_before = time.monotonic() + hours * 3600.0
+                    log(f"the annual-report sync exited {code} (failure {filings_failures} in a row). Reports are simply "
+                        f"not looked up meanwhile. Next attempt in {hours} h.")
         stop.wait(WAKE_EVERY_S)
     log("stopped")
     return 0
@@ -235,6 +287,8 @@ def main(argv: list[str]) -> int:
         return check()
     if argv == ["--once"]:
         return sync_once(register_dir())
+    if argv == ["--once-filings"]:
+        return sync_once(register_dir(), FILINGS_MODULE)
     if argv:
         print(__doc__, file=sys.stderr)
         return 64

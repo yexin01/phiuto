@@ -21,10 +21,11 @@ from typing import Any
 
 from . import dom, namesafe
 from .context import Ctx, classify_urls, site_map
-from .discover import register_verdicts
+from .discover import filing_verdicts, register_verdicts, size_class_verdicts
+from .filings_se import BULK_HOST as FILINGS_HOST
 from .gateway import FetchResult
-from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, grounds_claim, is_grounded
-from .jev import REJECT, JevChoiceResult, JevNoulResult, JevScoreResult
+from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, grounds_claim, is_grounded, valid_orgnr
+from .jev import REJECT, JevChoiceResult, JevNoulResult, JevScoreResult, note as jev_note
 from .proposition import supported_sentence
 
 
@@ -460,6 +461,52 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
     return [decided.get(r.criterion_id, r) for r in results]
 
 
+async def _with_annual_report(ctx: Ctx, goal: GoalSpec, model: ProductModel, company: Company,
+                              on_file: dict[str, CriterionResult]) -> dict[str, CriterionResult]:
+    """``on_file`` plus the size verdict of the company's annual report, for a Swedish register row the register could not size
+    (``filings_se``; ``Sources.filings`` is None until an operator has built the directory). Asked only when the goal has a
+    size criterion nothing decided yet — one range request per company, at most the run's cap — and never raises: no report,
+    no figure, or an unavailable host leaves the criterion to the company's own pages, as before. The turnover the report
+    states is kept as evidence on the company."""
+    filings = getattr(getattr(ctx, "sources", None), "filings", None)
+    # the number must be the REGISTER's: a lead found by search carries whatever number its page printed first, which can
+    # be a group's or an accountant's, and a report read for another entity must not size this company (it can fail it)
+    if (filings is None or not (company.register_name and company.register_url) or not valid_orgnr(company.orgnr)
+            or "C-size" in on_file or not any(c.id == "C-size" for c in goal.criteria)):
+        return on_file
+    facts = await filings.facts_for(company.orgnr)
+    if facts is None:
+        return on_file
+    from .filings_se import report_url
+    url = report_url(f"https://{FILINGS_HOST}/arsredovisningar-bulkfiler", facts)
+    ctx.record_source("hit", lane="registers", engine="filings_se", tier="free", url=url, title="Annual report (Bolagsverket)",
+                      meta={"employees_known": facts.employees is not None, "revenue_known": facts.revenue_sek is not None})
+    if facts.revenue_sek is not None:
+        company.evidence.append(Evidence(
+            url=url, quote=f"Net turnover {facts.revenue_sek:,} SEK (annual report, year ending {facts.fiscal_year_end})".replace(",", " "),
+            grounded=True, source_kind="register"))
+    return {**on_file, **filing_verdicts(goal, model, facts, url)}
+
+
+async def _with_size_class(ctx: Ctx, goal: GoalSpec, model: ProductModel, company: Company,
+                           on_file: dict[str, CriterionResult]) -> dict[str, CriterionResult]:
+    """``on_file`` plus the size verdict of SCB's employee class, for a Swedish company nothing before it could size
+    (``Sources.scb`` is None without an operator's SCB key). Asked last, and only when the goal has a size criterion that
+    is still undecided; never raises. A class that straddles the buyer's range decides nothing."""
+    scb = getattr(getattr(ctx, "sources", None), "scb", None)
+    if (scb is None or not (company.register_name and company.register_url) or not valid_orgnr(company.orgnr)
+            or "C-size" in on_file or not any(c.id == "C-size" for c in goal.criteria)):      # the register's number only
+        return on_file
+    size = await scb.size_class(company.orgnr)
+    if size is None:
+        return on_file
+    from .scb_api import entity_url
+    url = entity_url(company.orgnr)
+    ctx.record_source("hit", lane="registers", engine="scb_api", tier="free", url=url, title="Employee size class (SCB)",
+                      meta={"class": size.code})
+    return {**on_file, **size_class_verdicts(goal, model, size, url)}
+
+
 async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company: Company,
 
 
@@ -520,12 +567,16 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                 "Is this page the official website of a distinct operating commercial enterprise, company, "
                 "or organization, rather than a web directory, listing site, domain parked page, or generic blog?"
             )
+            started = time.monotonic()
             is_operating_prob = await ctx.jev.evaluate_noul(
                 clip(home.page.main_text, 4000),
                 instruction,
                 meter=ctx.llm.meter,
             )
-            if is_operating_prob < REJECT:
+            rejected_here = is_operating_prob < REJECT
+            jev_note(ctx, "qualify.operating_screen", company.domain, started, "rejected" if rejected_here else "operating",
+                     1.0 - is_operating_prob if rejected_here else is_operating_prob)
+            if rejected_here:
                 return Rejected(
                     company_name=company.name,
                     domain=company.domain,
@@ -598,6 +649,8 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     by_id = {v.criterion_id: v for v in out.verdicts}
     geo = None if from_register else _deterministic_geo(company, goal, home)
     on_file = register_verdicts(company, goal, model)     # country and head-count, decided for free
+    on_file = await _with_annual_report(ctx, goal, model, company, on_file)
+    on_file = await _with_size_class(ctx, goal, model, company, on_file)
     if site_employees:
         company.employees = site_employees
     results = await _gate_verdicts(ctx, goal.criteria, by_id, pages, on_file, geo)

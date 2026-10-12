@@ -364,6 +364,9 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
     if env.get("TYPESAFE_API_KEY", "").strip():
         problems.append(f"TYPESAFE_API_KEY must NOT be set in {mode} mode: it would send page excerpts, company names and "
                         "signal summaries of every run to TypeSafe, whose processor terms are not signed (decision D5).")
+    if env.get("SCB_API_KEY", "").strip():
+        problems.append(f"SCB_API_KEY must NOT be set in {mode} mode: the key is issued to the operator under SCB's terms, which "
+                        "have not been read for passing its register on to a client's run (phiuto/scb_api.py: the local demo's).")
     if env.get("PHIUTO_PEOPLE_PROVIDER", "").strip():
         problems.append(f"PHIUTO_PEOPLE_PROVIDER must NOT be set in {mode} mode: the people-data provider is the local "
                         "demo's (docs/adr/0013, decision D5).")
@@ -521,6 +524,10 @@ def _public_extras(env: Mapping[str, str], problems: list[str]) -> None:
     if flags.dns:
         problems.append("PHIUTO_EXTRA_DNS must NOT be set in public mode: it sends every prospect's domain to dns.google "
                         "(Google), a recipient docs/security/SUBPROCESSORS.md does not list for the public scout.")
+    if env_flag(env, "PHIUTO_OSM_PLACES"):
+        problems.append("PHIUTO_OSM_PLACES must NOT be set in public mode: it queries a free public service (Overpass, "
+                        "OpenStreetMap) for businesses in a sector, a recipient docs/security/SUBPROCESSORS.md does not list "
+                        "for the public scout; what it sends is only a country code and a sector tag set.")
     if flags.wayback:
         problems.append("PHIUTO_EXTRA_WAYBACK must NOT be set in public mode: it sends every prospect's site to the "
                         "Internet Archive (web.archive.org), a recipient docs/security/SUBPROCESSORS.md does not list "

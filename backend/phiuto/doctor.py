@@ -182,6 +182,13 @@ def _optional(settings: Settings) -> list[Check]:
     if settings.typesafe_api_key and settings.use_jev:
         out.append(Check(WARN, "TypeSafe (Jev)", "ON: page excerpts, company names and signal summaries are sent to TypeSafe. "
                                                  "Its processor terms are not signed yet; do not use it for anyone's data but your own"))
+    if settings.scb_api_key and settings.scb_lookup_cap > 0:
+        out.append(Check(OK, "SCB business register", f"ON: the organisation number of a Swedish company the register could not size "
+                                                       f"is sent to SCB, up to {settings.scb_lookup_cap} a run (employee-size class only is read)"))
+    if settings.osm_places:
+        out.append(Check(WARN, "OpenStreetMap places", "ON: a country code and a sector tag set are sent to Overpass "
+                                                       "(overpass-api.de) to list businesses on the map that state a website. "
+                                                       "The rows are leads to verify, under the ODbL (© OpenStreetMap contributors)"))
     if settings.people_provider and settings.treg_token:
         out.append(Check(WARN, "People-data provider", f"ON ({settings.people_provider}): company names and roles are sent to it, "
                                                       "and it bills you per lookup. identity/01 must be amended first (ADR-0013)"))

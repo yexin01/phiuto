@@ -452,9 +452,11 @@ def test_a_visitors_own_site_is_recorded_whatever_its_address_reads_as(settings,
     for site in ("https://karin-lindqvist.example/", "https://erik-berg.example/"):
         asyncio.run(understand.crawl_seller(ctx, site))
     assert ctx.sources_withheld == 0
+    # the redirected home links one page, which is thin: the site's own sitemap is read too (understand._crawl_site), and a
+    # fetch of it is a fetch like any other — recorded in the seller's lane, under the host it landed on
     assert [(r["url"], r["outcome"], r["meta"].get("role")) for r in _rows(store)] == [
-        ("https://karin-lindqvist.example/", "ok", "seller"), ("https://karin-berg.example/om-oss", "ok", "seller"),
-        ("https://erik-berg.example/", "blocked", "seller")]
+        ("https://karin-lindqvist.example/", "ok", "seller"), ("https://karin-berg.example/sitemap.xml", "ok", "seller"),
+        ("https://karin-berg.example/om-oss", "ok", "seller"), ("https://erik-berg.example/", "blocked", "seller")]
 
 
 def test_a_candidate_the_company_check_lets_through_is_cleared_in_the_record(settings, store, monkeypatch):

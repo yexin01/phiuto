@@ -1,0 +1,248 @@
+"""``register.enumerate`` from OpenStreetMap — businesses that are on the map AND state a website, in the sectors a plan names.
+
+Why: the national registers list limited companies by industry class, and Wikidata lists the famous ones. Neither
+reaches the long tail the leads people ask for — workshops, clinics, hotels, builders, agencies — in countries with no open
+register. OpenStreetMap does: a volunteer-kept map whose business objects carry a ``website`` tag. This is the
+policy-compliant way to the lists people reach for a Google Maps scraper to get (those tools break Google's terms, which
+forbid saving its listings in a database of your own; see docs/PIPELINE-REVIEW-2026-10-11.md); the data here is published
+for reuse, under the Open Database Licence.
+
+What it is, as deliberately:
+
+* **Off unless the operator switches it on** (``PHIUTO_OSM_PLACES=1``) and refused in public mode (``hosting``). What leaves
+  is a country code and a tag set from the table below — **nothing a client or a visitor wrote, no company name, no
+  address.** The query is built from this file's own vocabulary and nothing else.
+* **A lead to fetch, never a fact.** A map object is a volunteer's claim; the row carries a name, a website and a town, and
+  the pipeline verifies the company from its own site like any other lead. The row proves no size, no legal form, no
+  registration number: its identifier is the map object's (``osm:node/123``), which ``discover._registration_number`` does
+  not read as a company number.
+* **Companies, not people.** OpenStreetMap has no legal form, and a sole trader's shop can be named after its owner. The
+  sectors here are businesses rather than individual practitioners (no doctors, no physiotherapists); in the professions and
+  trades where sole traders dominate (``Sector.needs_form``: lawyers, accountants, dentists, builders, consultants, hairdressers…)
+  a row is kept only when its name carries a legal form; a row whose name or whose website reads as one person's own
+  (``namesafe.looks_personal``) is dropped everywhere; and of each object **only** its name, its website and its town are
+  read: never a phone number, an e-mail address, an operator, an owner or any other tag. The ladder files what is left as
+  directory leads, so the company check of a visitor's scout (Ruling 61) still applies to them.
+* **Light on a free public service** (its policy: under 10 000 queries and 1 GB a day, a User-Agent that says who we are, a
+  pause after HTTP 429): one query per country and sector set, the whole answer kept for the week and paged from memory, a
+  25 s query timeout, one shared cool-down after any 429/504, and no retry.
+* **ODbL.** Every row carries the licence and its object's address (``https://www.openstreetmap.org/node/123``), so wherever
+  a lead's source is shown, its attribution travels with it (© OpenStreetMap contributors). Taking a substantial part of the
+  map into a database of one's own triggers the licence's share-alike duty: the rows kept here are the cached query answers of
+  a seller's own run, not a database anyone is handed, and an operator who changes that should read the licence first.
+
+Shapes were checked against a live response on 2026-10-11 (``nwr["website"]["office"]`` in a Lund bounding box:
+``{"elements":[{"type":"node","id":…,"lat":…,"lon":…,"tags":{"name":…,"office":"it","website":…}}]}``; a way or a relation
+carries ``center`` instead of ``lat``/``lon``, and no geometry is requested).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from dataclasses import dataclass
+
+from . import namesafe
+from .apiclient import ApiClient, ApiUnavailable
+from .registers import RegisterHit, RegisterPage, RegisterQuery, _Cached, _site
+from .store import Store
+from .urls import registrable_domain
+
+log = logging.getLogger("phiuto.places_osm")
+
+OVERPASS_HOST = "overpass-api.de"
+_ENDPOINT = f"https://{OVERPASS_HOST}/api/interpreter"
+QUERY_TIMEOUT_S = 25                # the query's own limit, asked of the server; the transfer gets a few seconds more
+COOLDOWN_S = 60.0                   # after a 429/504 nobody in this process asks again for this long (policy: pause 30 s)
+MAX_SECTORS_PER_QUERY = 3
+MAX_ROWS = 400                      # the most elements one query returns (``out … N``)
+LICENCE = "ODbL 1.0 — © OpenStreetMap contributors"
+_NEXT_OK: list[float] = [0.0]       # process-wide, like apiclient._LAST_REQUEST: one egress IP, one shared "slow down"
+_COUNTRY = re.compile(r"[A-Z]{2}")
+_SAFE = re.compile(r"[a-z_]+(?:\|[a-z_]+)*")        # a tag key or a value (or an alternation of values) of the table below
+
+
+@dataclass(frozen=True)
+class Sector:
+    label: str                                  # what a lead's note says it was found as
+    stems: tuple[str, ...]                      # plan terms that mean it: a word that STARTS with a stem matches
+    tags: tuple[tuple[str, str], ...]           # (key, "value" or "a|b|c"): any one of them
+    needs_form: bool = False                    # a profession or a trade, where sole traders dominate: a row is kept only when
+                                                # its name carries a legal form (OpenStreetMap has no legal form of its own)
+
+
+SECTORS: tuple[Sector, ...] = (
+    Sector("restaurant, café or bar", ("restaurant", "cafe", "café", "catering", "hospitality", "dining", "bar", "pub"),
+           (("amenity", "restaurant|cafe|bar|pub|fast_food"), ("craft", "caterer"))),
+    Sector("hotel or lodging", ("hotel", "lodging", "accommodation", "hostel", "hospitality"),
+           (("tourism", "hotel|hostel|guest_house|motel|apartment"),)),
+    Sector("dental clinic", ("dental", "dentist", "orthodont"), (("amenity", "dentist"), ("healthcare", "dentist")), needs_form=True),
+    Sector("clinic or pharmacy", ("clinic", "medical", "healthcare", "pharmac", "wellness"),
+           (("amenity", "clinic|pharmacy"), ("healthcare", "clinic|pharmacy"))),
+    Sector("veterinary practice", ("veterinar", "vet"), (("amenity", "veterinary"),), needs_form=True),
+    Sector("law firm", ("law", "legal", "lawyer", "attorney", "solicitor"), (("office", "lawyer|notary"),), needs_form=True),
+    Sector("accounting or tax firm", ("account", "bookkeep", "audit", "tax"), (("office", "accountant|tax_advisor"),), needs_form=True),
+    Sector("consultancy", ("consult", "advisory", "advisor"), (("office", "consulting|company"),), needs_form=True),
+    Sector("architecture or engineering firm", ("architect", "engineering", "engineer"), (("office", "architect|engineer"),), needs_form=True),
+    Sector("real estate agency", ("real estate", "estate", "property", "realtor", "realty"), (("office", "estate_agent"),)),
+    Sector("insurance or financial firm", ("insurance", "financ", "wealth", "mortgage", "lending"),
+           (("office", "insurance|financial|financial_advisor"),)),
+    Sector("IT company", ("software", "saas", "technology", "tech", "information technology", "it services", "digital"),
+           (("office", "it|software"),), needs_form=True),
+    Sector("marketing or advertising agency", ("marketing", "advertis", "creative agency", "branding", "pr agency"),
+           (("office", "advertising_agency|marketing|public_relations"),), needs_form=True),
+    Sector("recruitment or staffing firm", ("recruit", "staffing", "hr", "human resources", "employment"),
+           (("office", "employment_agency"),), needs_form=True),
+    Sector("construction or trade contractor", ("construction", "contractor", "builder", "renovation", "roofing", "plumb",
+                                                 "electric", "hvac", "heating", "painting", "carpent", "joiner"),
+           (("craft", "builder|carpenter|roofer|plumber|electrician|hvac|plasterer|painter|tiler|glaziery|joiner|insulator"),
+            ("office", "construction_company")), needs_form=True),
+    Sector("manufacturer or workshop", ("manufactur", "industrial", "industry", "factory", "fabricat", "machining", "workshop",
+                                        "metalwork", "engineering works", "production"),
+           (("industrial", "factory|machine_shop|engineering|metal_processing|manufacturing"),
+            ("craft", "metal_construction|machinery|sawmill|brewery|distillery|winery|electronics_repair"))),
+    Sector("logistics or transport company", ("logistic", "transport", "freight", "shipping", "courier", "warehous", "haulage"),
+           (("office", "logistics|forwarding"), ("industrial", "warehouse|logistics"))),
+    Sector("automotive business", ("automotive", "car", "vehicle", "garage", "tyre", "tire", "dealership"),
+           (("shop", "car|car_repair|car_parts|tyres|motorcycle|truck"),)),
+    Sector("beauty or hair salon", ("beauty", "hair", "salon", "spa", "barber", "cosmetic"), (("shop", "hairdresser|beauty"),), needs_form=True),
+    Sector("fitness centre", ("fitness", "gym", "yoga"), (("leisure", "fitness_centre|sports_centre"),)),
+    Sector("school or training provider", ("school", "training", "education", "tutor", "academy", "driving"),
+           (("amenity", "school|language_school|driving_school|training|music_school"),)),
+    Sector("childcare", ("childcare", "daycare", "kindergarten", "nursery", "preschool"), (("amenity", "kindergarten|childcare"),)),
+    Sector("travel agency", ("travel", "tour"), (("shop", "travel_agency"), ("office", "travel_agent"))),
+    Sector("printer or photographer", ("print", "photograph", "signage"), (("craft", "printer|photographer|sign_maker"),), needs_form=True),
+    Sector("energy business", ("energy", "solar", "utility", "utilities"), (("office", "energy_supplier"),
+                                                                              ("craft", "electrician"))),
+    Sector("association or non-profit", ("non-profit", "nonprofit", "ngo", "association", "foundation", "charity"),
+           (("office", "association|ngo|foundation|charity"),)),
+)
+
+
+def _means(stem: str, words: list[str], phrase: str) -> bool:
+    """A stem of several words is a phrase of the term. A short stem is a whole word ("bar" is not "barber"); a longer one
+    is the start of one ("restaurant" is "restaurants")."""
+    if " " in stem:
+        return f" {stem} " in phrase
+    return any(w == stem or (len(stem) >= 5 and w.startswith(stem)) for w in words)
+
+
+def sectors_for(terms: tuple[str, ...]) -> list[Sector]:
+    """The table's sectors a plan's industry terms mean, in the order the plan gave them; at most
+    :data:`MAX_SECTORS_PER_QUERY`. A term the table does not know matches nothing: the answer is "no places", never a guess."""
+    found: list[Sector] = []
+    for term in terms:
+        words = re.findall(r"[a-zà-ÿ\-]+", term.casefold())
+        phrase = " " + " ".join(words) + " "
+        for sector in SECTORS:
+            if sector not in found and any(_means(stem, words, phrase) for stem in sector.stems):
+                found.append(sector)
+    return found[:MAX_SECTORS_PER_QUERY]
+
+
+def overpass_query(country: str, sectors: list[Sector], limit: int = MAX_ROWS) -> str:
+    """The Overpass QL for ``sectors`` in ``country``: every map object (node, way or relation) carrying one of the tags and
+    a website tag, name and town only. Built from the table above and a validated country code; raises on anything else, so
+    no text from outside this file reaches the server."""
+    if not _COUNTRY.fullmatch(country):
+        raise ValueError("not an ISO 3166-1 alpha-2 country code")
+    statements: list[str] = []
+    for sector in sectors:
+        for key, value in sector.tags:
+            if not (_SAFE.fullmatch(key) and _SAFE.fullmatch(value)):
+                raise ValueError("a tag outside the table's alphabet")
+            match = f'["{key}"~"^({value})$"]' if "|" in value else f'["{key}"="{value}"]'
+            for site in ("website", "contact:website"):
+                statements.append(f'nwr(area.a){match}["{site}"];')
+    return (f'[out:json][timeout:{QUERY_TIMEOUT_S}];area["ISO3166-1"="{country}"][admin_level=2]->.a;'
+            f'({"".join(statements)});out center tags {int(limit)};')
+
+
+class OsmPlaces(_Cached):
+    """The register adapter. Like Wikidata it is global and cannot say how many places match."""
+
+    code, name = "osm_places", "OpenStreetMap"
+    licence = LICENCE
+    countries: frozenset[str] = frozenset()
+    filters_size = False
+    official = False        # a map, not a register: the ladder files its rows as directory leads (discover._from_register)
+
+    def __init__(self, api: ApiClient, store: Store | None, *, max_rows: int = MAX_ROWS) -> None:
+        super().__init__(api, store)
+        self.max_rows = max(1, min(max_rows, MAX_ROWS))
+        self._answers: dict[str, RegisterPage] = {}
+
+    async def _count(self, q: RegisterQuery) -> int | None:
+        return None
+
+    async def _all(self, country: str, sectors: list[Sector]) -> RegisterPage:
+        """The whole answer for a country and sector set — asked once, kept in memory for the run and in the payload store for
+        a week, and paged by :meth:`_enumerate`."""
+        key = f"register://{self.code}?country={country}&rows={self.max_rows}&sectors=" + ",".join(sorted(s.label for s in sectors))
+        if key in self._answers:
+            return self._answers[key]
+        page = self._cache_get(key)
+        if page is None:
+            page = await self._ask(country, sectors)
+            self._cache_put(key, page)
+        self._answers[key] = page
+        return page
+
+    async def _ask(self, country: str, sectors: list[Sector]) -> RegisterPage:
+        if time.monotonic() < _NEXT_OK[0]:
+            raise ApiUnavailable(f"{OVERPASS_HOST}: cooling down after a refusal")
+        try:
+            data = await self.api.get_json(_ENDPOINT, {"data": overpass_query(country, sectors, self.max_rows)},
+                                           timeout_s=QUERY_TIMEOUT_S + 5)
+            if "runtime error" in str(data.get("remark") or "").lower():
+                # HTTP 200 with a half answer: the server ran out of time or memory. Not an empty list, and not kept.
+                raise ApiUnavailable(f"{OVERPASS_HOST}: the query did not finish", status=504)
+        except ApiUnavailable as exc:
+            if exc.status in (429, 503, 504):
+                _NEXT_OK[0] = time.monotonic() + COOLDOWN_S
+            raise
+        hits = rows_from(data, country, sectors)
+        return RegisterPage(hits, len(hits) if len(data.get("elements") or []) < self.max_rows else None)   # None: it hit its cap
+
+    async def _enumerate(self, q: RegisterQuery) -> RegisterPage:
+        sectors = sectors_for(q.industry_terms)
+        if not sectors or not _COUNTRY.fullmatch(q.country or ""):
+            return RegisterPage([], None)
+        whole = await self._all(q.country, sectors)
+        start = q.page * q.limit
+        return RegisterPage(whole.hits[start:start + q.limit], whole.total)
+
+
+def _sector_of(tags: dict[str, str], sectors: list[Sector]) -> Sector:
+    for sector in sectors:
+        for key, value in sector.tags:
+            if tags.get(key) in value.split("|"):
+                return sector
+    return sectors[0]
+
+
+def rows_from(data: dict, country: str, sectors: list[Sector]) -> list[RegisterHit]:
+    """The register rows of one Overpass answer: a name, a website and a town of each object, one row per website domain,
+    people's own businesses left out. Reads nothing else of the object."""
+    hits: list[RegisterHit] = []
+    seen: set[str] = set()
+    for element in data.get("elements") or []:
+        tags = element.get("tags") or {}
+        kind, ident = str(element.get("type") or ""), element.get("id")
+        if kind not in ("node", "way", "relation") or not isinstance(ident, int):
+            continue
+        name = " ".join(str(tags.get("name") or "").split())
+        site = _site(str(tags.get("website") or tags.get("contact:website") or tags.get("url") or ""))
+        domain = registrable_domain(site) if site else ""
+        if not name or not domain or domain in seen or namesafe.looks_personal(name, domain):
+            continue
+        sector = _sector_of(tags, sectors)
+        if sector.needs_form and not namesafe.has_legal_form(name):
+            continue                                    # a sole practitioner or a one-man trade: not indexed
+        seen.add(domain)
+        hits.append(RegisterHit(
+            name=name, orgnr=f"osm:{kind}/{ident}", website=site, city=" ".join(str(tags.get("addr:city") or "").split()),
+            sector=sector.label, country=country, register=OsmPlaces.name, licence=LICENCE,
+            source_url=f"https://www.openstreetmap.org/{kind}/{ident}"))
+    return hits

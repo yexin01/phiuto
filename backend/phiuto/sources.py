@@ -17,11 +17,14 @@ from typing import Literal
 
 from .apiclient import ApiClient
 from .config import Settings
+from .filings_se import BULK_HOST as FILINGS_HOST, FilingsIndex, RunFilings
 from .jobs import JOBTECH_HOST, JobAds
 from .peoplesearch import RunPeople
 from .pixelrag import PixelRag, WithPixelRag
+from .places_osm import OVERPASS_HOST, OsmPlaces
 from .registers import REGISTER_HOSTS, Register, build_registers
 from .registers_se import SwedenRegister
+from .scb_api import SCB_HOST, ScbRegister
 from .store import Store
 from .treg import TREG_HOST, Treg
 from .websearch import RunSearch, Searxng
@@ -39,6 +42,8 @@ class Sources:
     web: RunSearch | None = None
     paid_search: PaidSearch = "fallback"
     jobs: JobAds | None = None          # Sweden's open job-ads API: hiring signals by organisation number
+    filings: RunFilings | None = None   # Sweden's digitally filed annual reports: head-count and turnover by organisation number
+    scb: ScbRegister | None = None      # SCB's business register (an operator's key): the employee-size class of a Swedish company
     people: RunPeople | None = None     # a licensed people-data provider (docs/adr/0013): None until an operator wires one
     _clients: list[ApiClient | Searxng] = field(default_factory=list)
 
@@ -111,6 +116,25 @@ def make_sources(s: Settings, store: Store) -> Sources:
         sources.registers = [SwedenRegister(s.registers_path), *build_registers(api, store)]
         sources.jobs = JobAds(api)
         sources._clients.append(api)
+        if s.osm_places:
+            # its own client: the shared one's host list is the registers' and stays so. Overpass asks for a pause between
+            # queries, a User-Agent that says who we are, and no parallel scripts
+            osm = ApiClient({OVERPASS_HOST}, user_agent=s.open_data_user_agent, min_interval_s=5.0, timeout_s=35.0,
+                            max_calls=12, max_calls_per_host=12)
+            sources.registers.append(OsmPlaces(osm, store, max_rows=s.osm_places_max))
+            sources._clients.append(osm)
+        if s.filings_se and s.filings_lookup_cap > 0:
+            index = FilingsIndex(s.registers_path)
+            if index.synced:            # no directory built: nothing to look up, and no request made
+                reports = ApiClient({FILINGS_HOST}, user_agent=s.open_data_user_agent, min_interval_s=0.3, timeout_s=30.0,
+                                    max_calls=2 * s.filings_lookup_cap + 8, max_calls_per_host=2 * s.filings_lookup_cap + 8)
+                sources.filings = RunFilings(index, reports, cap=s.filings_lookup_cap)
+                sources._clients.append(reports)
+        if s.scb_api_key and s.scb_lookup_cap > 0:
+            scb = ApiClient({SCB_HOST}, user_agent=s.open_data_user_agent, min_interval_s=0.25, timeout_s=20.0,
+                            max_calls=s.scb_lookup_cap + 4, max_calls_per_host=s.scb_lookup_cap + 4)     # SCB: 5 requests a second
+            sources.scb = ScbRegister(scb, s.scb_api_key, cap=s.scb_lookup_cap)
+            sources._clients.append(scb)
     people = _make_people(s)
     if people is not None:
         sources.people = people

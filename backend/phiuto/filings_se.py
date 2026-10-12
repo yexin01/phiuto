@@ -18,8 +18,11 @@ What this module does — and, as deliberately, does not:
 * A missing figure is ``None``, never 0. About half of limited companies file digitally (53 % of AB
   reports in 2024, secondary sources citing Bolagsverket), and in a small verified sample only 3 of
   7 reports tagged average employees at all.
-* It is not wired into a run. Ingestion belongs to the register sync as a separate read-only file
-  with a stated request budget (spec §5.2), because tenant runs never write the shared index.
+* Wired (2026-10-11), in two halves. The weekly **directory sync** (``python -m phiuto.filings_se``) reads only each
+  part's central directory and files ``orgnr → (part, offset, size)`` in a side index beside the register's — a few
+  hundred requests and ~100 KB a part, never a report. A run then **looks one company up** by organisation number: one
+  range request for its own report, the whitelisted numbers kept in the index so the next run asks nobody. Tenant runs
+  never write the directory (spec §5.2); the lookup's cache table is company data, like the directory.
 
 Parsing is stdlib ``zipfile``/``zlib``/``struct`` plus ``lxml`` with entity resolution and network
 access switched off — no new dependency.
@@ -27,17 +30,27 @@ access switched off — no new dependency.
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import io
+import logging
 import math
 import re
+import sqlite3
 import struct
+import sys
 import zipfile
 import zlib
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from lxml import etree
 
 from .apiclient import ApiClient, ApiUnavailable
+from .htmltext import valid_orgnr
+
+log = logging.getLogger("phiuto.filings_se")
 
 BULK_HOST = "vardefulla-datamangder.bolagsverket.se"
 _BULK = f"https://{BULK_HOST}/arsredovisningar-bulkfiler/arsredovisningar"
@@ -269,3 +282,287 @@ def facts_from_ixbrl(xhtml: bytes) -> AnnualFacts:
     return AnnualFacts(orgnr=orgnr, fiscal_year_start=start, fiscal_year_end=end,
                        revenue_sek=None if revenue is None else int(round(revenue)),
                        employees=numbers.get("employees"))
+
+
+# ── the directory index: orgnr → where its latest report sits ────────────────
+
+DB_NAME = "filings_se.sqlite3"
+MAX_PARTS_PER_WEEK = 40          # a week has 2–19 parts; the probe stops at the first 404, this only bounds a host gone wrong
+DEFAULT_WEEKS = 60               # a year's reports and a little more: a company files once a year
+MAX_AGE_DAYS = 45                # past this the directory is too old to trust for "the latest report"
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS parts(url TEXT PRIMARY KEY, part_key TEXT NOT NULL, entries INTEGER NOT NULL, indexed_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS entries(orgnr TEXT NOT NULL, fye TEXT NOT NULL, part_url TEXT NOT NULL, part_key TEXT NOT NULL,
+    off INTEGER NOT NULL, csize INTEGER NOT NULL, method INTEGER NOT NULL, PRIMARY KEY(orgnr, fye));
+CREATE TABLE IF NOT EXISTS facts(orgnr TEXT NOT NULL, fye TEXT NOT NULL, fy_start TEXT NOT NULL, revenue_sek INTEGER,
+    employees REAL, read_at TEXT NOT NULL, PRIMARY KEY(orgnr, fye));
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+def part_key(year: int, week: int, part: int) -> str:
+    """Sortable: a later week's (or a later part's) report supersedes an earlier one for the same fiscal year."""
+    return f"{year}-{week:02d}-{part:02d}"
+
+
+class FilingsIndex:
+    """The directory of every digitally filed annual report this host has indexed. Rows are company data — an
+    organisation number and where its report is — never a figure and never a person. Opened per call, read-only unless the
+    sync is the caller: nothing here holds a connection across an ``await``."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.db_path = data_dir / DB_NAME
+
+    @property
+    def synced(self) -> bool:
+        return self.db_path.is_file()
+
+    def _connect(self, *, write: bool = False) -> sqlite3.Connection:
+        if write:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            con = sqlite3.connect(self.db_path)
+            con.executescript(_SCHEMA)
+            return con
+        return sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+
+    def age_days(self) -> int | None:
+        if not self.synced:
+            return None
+        try:
+            con = self._connect()
+            try:
+                row = con.execute("SELECT value FROM meta WHERE key='synced_at'").fetchone()
+            finally:
+                con.close()
+            return (date.today() - date.fromisoformat(str(row[0]))).days if row else None
+        except (sqlite3.Error, ValueError):
+            return None
+
+    def has_part(self, url: str) -> bool:
+        con = self._connect(write=True)
+        try:
+            return con.execute("SELECT 1 FROM parts WHERE url=?", (url,)).fetchone() is not None
+        finally:
+            con.close()
+
+    def add_part(self, url: str, key: str, entries: list[Entry]) -> int:
+        """One part's directory, in one transaction (a part half-written is not a part). A report already known for the
+        same company and fiscal year is replaced only by one from a LATER part: a corrected filing wins, whatever order
+        the weeks are synced in."""
+        con = self._connect(write=True)
+        try:
+            with con:
+                con.executemany(
+                    "INSERT INTO entries(orgnr, fye, part_url, part_key, off, csize, method) VALUES(?,?,?,?,?,?,?) "
+                    "ON CONFLICT(orgnr, fye) DO UPDATE SET part_url=excluded.part_url, part_key=excluded.part_key, "
+                    "off=excluded.off, csize=excluded.csize, method=excluded.method WHERE excluded.part_key > entries.part_key",
+                    [(e.orgnr, e.fiscal_year_end, url, key, e.offset, e.compressed_size, e.method) for e in entries])
+                con.execute("INSERT OR REPLACE INTO parts(url, part_key, entries, indexed_at) VALUES(?,?,?,?)",
+                            (url, key, len(entries), datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('synced_at', ?)", (date.today().isoformat(),))
+            return len(entries)
+        finally:
+            con.close()
+
+    def touch(self) -> None:
+        """A sync that found nothing new is still a sync that ran: the directory is as fresh as today."""
+        con = self._connect(write=True)
+        try:
+            with con:
+                con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('synced_at', ?)", (date.today().isoformat(),))
+        finally:
+            con.close()
+
+    def latest_entry(self, orgnr: str) -> tuple[Entry, str] | None:
+        """``(entry, part url)`` of the company's latest fiscal year in the directory, or None."""
+        con = self._connect()
+        try:
+            row = con.execute("SELECT fye, part_url, off, csize, method FROM entries WHERE orgnr=? ORDER BY fye DESC LIMIT 1",
+                              (orgnr,)).fetchone()
+        finally:
+            con.close()
+        if row is None:
+            return None
+        return Entry(orgnr=orgnr, fiscal_year_end=row[0], offset=row[2], compressed_size=row[3], method=row[4]), row[1]
+
+    def cached(self, orgnr: str, fye: str) -> AnnualFacts | None:
+        con = self._connect()
+        try:
+            row = con.execute("SELECT fy_start, revenue_sek, employees FROM facts WHERE orgnr=? AND fye=?", (orgnr, fye)).fetchone()
+        finally:
+            con.close()
+        return None if row is None else AnnualFacts(orgnr=orgnr, fiscal_year_start=row[0], fiscal_year_end=fye,
+                                                   revenue_sek=row[1], employees=row[2])
+
+    def remember(self, facts: AnnualFacts) -> None:
+        """Keep what a lookup read. The cache is written by the lookup, which the index otherwise only reads: a path the
+        DB may not allow (a read-only volume) costs the cache, not the lookup."""
+        try:
+            con = self._connect(write=True)
+            try:
+                with con:
+                    con.execute("INSERT OR REPLACE INTO facts(orgnr, fye, fy_start, revenue_sek, employees, read_at) "
+                                "VALUES(?,?,?,?,?,?)", (facts.orgnr, facts.fiscal_year_end, facts.fiscal_year_start,
+                                                        facts.revenue_sek, facts.employees,
+                                                        datetime.now(timezone.utc).isoformat(timespec="seconds")))
+            finally:
+                con.close()
+        except sqlite3.Error as exc:
+            log.info("annual-report cache not written (%s)", type(exc).__name__)
+
+
+@dataclass
+class IndexReport:
+    weeks_probed: int = 0
+    parts_added: int = 0
+    parts_known: int = 0
+    entries_added: int = 0
+    failures: int = 0
+    stopped: str = ""
+
+
+def _weeks_back(today: date, weeks: int) -> list[tuple[int, int]]:
+    out: list[tuple[int, int]] = []
+    for k in range(weeks):
+        year, week, _ = (today - timedelta(days=7 * k)).isocalendar()
+        if (year, week) not in out:
+            out.append((year, week))
+    return out
+
+
+async def sync_index(api: ApiClient, index: FilingsIndex, *, weeks: int = DEFAULT_WEEKS, max_requests: int = 4000,
+                     today: date | None = None) -> IndexReport:
+    """Probe the weekly parts newest first and file the directory of each one not yet in the index. A week's parts are
+    numbered from 1 and the first 404 ends the week (a week not published yet answers 404 at part 1). A part that fails
+    for any other reason is left for the next sync; a request budget bounds the whole run."""
+    report = IndexReport()
+    for year, week in _weeks_back(today or date.today(), max(1, weeks)):
+        report.weeks_probed += 1
+        for part in range(1, MAX_PARTS_PER_WEEK + 1):
+            if api.calls >= max_requests:
+                report.stopped = "request budget"
+                return report
+            url = part_url(year, week, part)
+            if await asyncio.to_thread(index.has_part, url):
+                report.parts_known += 1
+                continue
+            try:
+                entries = await index_part(api, url)
+            except ApiUnavailable as exc:
+                if exc.status != 404:
+                    report.failures += 1
+                    log.warning("annual-report part %s-%02d/%d not indexed: %s", year, week, part, exc)
+                break
+            report.entries_added += await asyncio.to_thread(index.add_part, url, part_key(year, week, part), entries)
+            report.parts_added += 1
+    if not report.parts_added and not report.failures:     # reached the host and found nothing new: still a sync that ran
+        await asyncio.to_thread(index.touch)
+    return report
+
+
+# ── one company, at run time ─────────────────────────────────────────────────
+
+
+class RunFilings:
+    """What one run may ask of the annual-report host (``Sources.filings``): at most ``cap`` reports, three failures in a
+    row end it, and a company asked about twice is answered from this run's memory. Never raises — an unavailable source
+    is "the figures are not known", the answer a company that does not file digitally gets anyway."""
+
+    name = "Bolagsverket annual reports (digitally filed)"
+    licence = "EU high-value dataset — CC BY 4.0"
+
+    def __init__(self, index: FilingsIndex, api: ApiClient, *, cap: int = 40) -> None:
+        self.index, self.api, self.cap = index, api, cap
+        self.asked = 0
+        self._failed_in_a_row = 0
+        self._memory: dict[str, AnnualFacts | None] = {}
+
+    @property
+    def available(self) -> bool:
+        age = self.index.age_days()           # None = never synced to the end, or not readable: not a directory to trust
+        return age is not None and age <= MAX_AGE_DAYS and self._failed_in_a_row < 3
+
+    async def aclose(self) -> None:
+        await self.api.aclose()
+
+    async def facts_for(self, orgnr: str) -> AnnualFacts | None:
+        digits = re.sub(r"\D", "", orgnr or "")
+        if digits in self._memory:
+            return self._memory[digits]
+        if not valid_orgnr(digits) or not self.available:
+            return None
+        try:
+            found = await asyncio.to_thread(self.index.latest_entry, digits)
+            cached = await asyncio.to_thread(self.index.cached, digits, found[0].fiscal_year_end) if found else None
+        except sqlite3.Error as exc:            # an index that is not the shape this reads: no figures, not a failed run
+            log.info("annual-report directory not readable (%s)", type(exc).__name__)
+            self._failed_in_a_row += 1
+            return None
+        if found is None:
+            self._memory[digits] = None
+            return None
+        entry, url = found
+        if cached is not None:
+            self._memory[digits] = cached
+            return cached
+        if self.asked >= self.cap:
+            return None
+        self.asked += 1
+        try:
+            xhtml = await read_entry(self.api, url, entry)
+            facts = await asyncio.to_thread(facts_from_ixbrl, xhtml)
+        except ApiUnavailable as exc:           # FilingFormatError is one
+            self._failed_in_a_row += 1
+            log.info("annual report not read for one company: %s", type(exc).__name__)
+            return None
+        self._failed_in_a_row = 0
+        if facts.orgnr != digits:                # the report must be the company's own; the directory is only a pointer
+            self._memory[digits] = None
+            return None
+        await asyncio.to_thread(self.index.remember, facts)
+        self._memory[digits] = facts
+        return facts
+
+
+def report_url(part: str, facts: AnnualFacts) -> str:
+    """The address the assessment records as the source of a figure: the weekly part, labelled with the report inside it.
+    The label is a fragment, so it is never sent over the wire — the request that read the report went to ``part`` by byte range."""
+    return f"{part}#{facts.orgnr}_{facts.fiscal_year_end}"
+
+
+# ── the weekly sync, by hand: python -m phiuto.filings_se ────────────────────
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m phiuto.filings_se",
+                                     description="Index the weekly Bolagsverket annual-report parts (free; directories only).")
+    parser.add_argument("--weeks", type=int, default=DEFAULT_WEEKS, help="how many weeks back to index (default %(default)s)")
+    parser.add_argument("--max-requests", type=int, default=4000, help="request budget for this sync (default %(default)s)")
+    args = parser.parse_args(argv)
+    from .config import get_settings
+    from .registers_se import sync_user_agent
+
+    s = get_settings()
+    index = FilingsIndex(s.registers_path)
+    print(f"Indexing annual-report directories into {index.db_path} (up to {args.weeks} weeks) …", flush=True)
+
+    async def go() -> IndexReport:
+        api = ApiClient({BULK_HOST}, user_agent=sync_user_agent(), min_interval_s=0.3, timeout_s=60.0,
+                        max_calls=args.max_requests, max_calls_per_host=args.max_requests)
+        try:
+            return await sync_index(api, index, weeks=args.weeks, max_requests=args.max_requests)
+        finally:
+            await api.aclose()
+
+    try:
+        r = asyncio.run(go())
+    except (ApiUnavailable, OSError, sqlite3.Error) as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"Done: {r.parts_added} new parts ({r.entries_added:,} reports), {r.parts_known} already known, "
+          f"{r.failures} failed{', stopped at the ' + r.stopped if r.stopped else ''}.")
+    return 1 if r.failures and not r.parts_added else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

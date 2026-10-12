@@ -215,6 +215,7 @@ services:
       TYPESAFE_API_KEY: ""
       PHIUTO_JEV_API_KEY: ""
       TREG_TOKEN: ""
+      SCB_API_KEY: ""
       REDDIT_CLIENT_SECRET: ""
       REDDIT_CLIENT_ID: ""
       BRAVE_API_KEY: ""

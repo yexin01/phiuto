@@ -32,6 +32,7 @@ import math
 import re
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import unquote
 
 from .adaptive import Ledger, rank_list_pages
@@ -61,6 +62,9 @@ _QUERIES_PER_WAVE = 3
 _RESOLVE_PER_WAVE = 60        # register rows with no website on file that one wave may look up
 _RESOLVE_BATCH = 8            # …how many of those at once (in Sweden that is every row)
 _RESOLVE_SEARCH_SHARE = 0.5   # …and the most of the RUN's free-search cap they may spend: see Discovery.resolve_web
+_REPORT_MARGIN_BELOW, _REPORT_MARGIN_ABOVE = 0.5, 1.5   # an annual report's head-count fails a company only this far outside the range
+_RESOLVE_CANDIDATES = 3       # search results per row whose front page is read to confirm it (was 2: a right site ranked
+                              # third was never opened). A wrong one costs one fetch, up to four if its home loads
 _REGISTER_PAGE = 50           # constant: see Discovery._next_hit
 _PAGES_PER_WAVE = 3           # register pages one wave may read, per register
 _MIN_LIST_LINKS = 4           # fewer outbound company links than this is an article, not a list
@@ -108,7 +112,10 @@ def _registration_number(orgnr: str) -> str:
     Punctuation is ignored — ``556012-3456``, ``556 012 3456`` and ``5560123456`` are one number.
     Seven digits is the shortest national company number in the markets this reaches, so anything
     shorter is an identifier of another kind: Wikidata's ``Q4711`` is a knowledge-base row for a
-    company, not a second company."""
+    company, not a second company. So is an identifier with a letter in it, however many digits follow
+    (``Q1234567``, ``osm:way/123456789``): every national number this reaches is digits and separators only."""
+    if re.search(r"[A-Za-z]", orgnr or ""):
+        return ""
     digits = re.sub(r"\D", "", orgnr or "")
     return digits if len(digits) >= 7 else ""
 
@@ -164,6 +171,50 @@ def register_verdicts(company: Company, goal: GoalSpec, model: ProductModel) -> 
             criterion_id=size.id, text=size.text, kind=size.kind, verdict="pass" if inside else "fail",
             evidence=[ev], reason=f"{n} employees on file with {company.register_name}")
     return out
+
+
+def filing_verdicts(goal: GoalSpec, model: ProductModel, facts: Any, url: str) -> dict[str, CriterionResult]:
+    """The size criterion, decided from the company's own digitally filed annual report (``filings_se``): the average
+    number of employees the report states for its fiscal year. Sweden's register file holds no head-count, and a report is
+    the better evidence than a sentence on the site — a figure the company filed with Bolagsverket, read by code from the
+    tagged number, not proposed by a model — so it is marked grounded. A report that tags no average (most small ones: 3 of 7
+    in a verified sample) decides nothing; a missing figure is never a zero.
+
+    The figure is a year old at best: a report is filed up to seven months after the year ends and the directory holds a
+    year of them, so it can be some twenty months old. It **passes** a company inside the range, and **fails** one only when
+    it is clearly outside it (under half the lower bound, over one and a half times the upper); a company near the edge may
+    have crossed it since, and is left to its own pages."""
+    size = next((c for c in goal.criteria if c.id == "C-size"), None)
+    if size is None or facts is None or facts.employees is None:
+        return {}
+    n, lo, hi = float(facts.employees), model.icp.size_min or 1, model.icp.size_max
+    inside = n >= lo and (hi is None or n <= hi)
+    if not inside and not (n < lo * _REPORT_MARGIN_BELOW or (hi is not None and n > hi * _REPORT_MARGIN_ABOVE)):
+        return {}
+    quote = f"{n:g} employees on average (annual report, fiscal year ending {facts.fiscal_year_end})"
+    return {size.id: CriterionResult(
+        criterion_id=size.id, text=size.text, kind=size.kind, verdict="pass" if inside else "fail",
+        evidence=[Evidence(url=url, quote=quote, grounded=True, source_kind="register")],
+        reason=f"{n:g} employees on average in its annual report filed with Bolagsverket, year ending {facts.fiscal_year_end}")}
+
+
+def size_class_verdicts(goal: GoalSpec, model: ProductModel, size: Any, url: str) -> dict[str, CriterionResult]:
+    """The size criterion, decided from the employee CLASS SCB's business register states (``scb_api``). A class is a range, so
+    it decides only when the whole range is on one side of the buyer's: every size in it inside the ideal range is a pass,
+    every size in it outside is a fail, and a class that straddles an edge decides nothing — the company's own pages, or
+    the next source, answer that. Grounded like the register's head-count: read by code from SCB's own record, no model proposed it."""
+    crit = next((c for c in goal.criteria if c.id == "C-size"), None)
+    if crit is None or size is None:
+        return {}
+    lo, hi = model.icp.size_min or 1, model.icp.size_max
+    inside = size.low >= lo and (hi is None or (size.high is not None and size.high <= hi))
+    outside = (size.high is not None and size.high < lo) or (hi is not None and size.low > hi)
+    if not (inside or outside):
+        return {}
+    return {crit.id: CriterionResult(
+        criterion_id=crit.id, text=crit.text, kind=crit.kind, verdict="pass" if inside else "fail",
+        evidence=[Evidence(url=url, quote=f"employee size class: {size.label}", grounded=True, source_kind="register")],
+        reason=f"{size.label} on file with SCB's business register")}
 
 
 # ── the ladder ───────────────────────────────────────────────────────────────
@@ -416,13 +467,17 @@ class Discovery:
                             "organisation number printed on them, and size is tested on each company's own site "
                             "(the Swedish file holds no head-count)"
                             if any(isinstance(r, SwedenRegister) for _c, r in self.registers) else ""))
-        if any(not reg.countries for _c, reg in self.registers):
+        if any(not reg.countries and reg.code != "osm_places" for _c, reg in self.registers):
             # named country by country, not gated on the national list being globally empty: a region
             # can be half covered, and the seller has to know which half the fallback is carrying
             lines.append("Wikidata — companies with an official website on record; free, but biased toward "
                          "well-known companies"
                          + (f" — the only source for {_and(uncovered)}, where no open register can be reached "
                             "without a credential" if uncovered else ""))
+        if any(reg.code == "osm_places" for _c, reg in self.registers):
+            lines.append("OpenStreetMap — businesses on the map that state a website, in the sectors of your plan; free and "
+                         "volunteer-kept, so incomplete, and each one is a lead to verify on its own site (© OpenStreetMap "
+                         "contributors, ODbL)")
         if self.sources.web:
             lines.append("free web search (self-hosted SearXNG) — member, exhibitor and award lists, read through "
                          "the gateway; fetch leads only, never facts")
@@ -536,8 +591,10 @@ class Discovery:
         if key in self._listed_rows:
             return 0
         self._listed_rows.add(key)
+        # a lead list's name is a stranger's text (a volunteer typed it): a line addressed to a model is not recorded
+        title = hit.name if getattr(reg, "official", True) else self.ctx.untrusted.value(hit.name, 200)
         return int(self.ctx.record_source("hit", lane="registers", engine=reg.code, tier="free",
-                                          url=normalise_url(website) if website else "", title=hit.name,
+                                          url=normalise_url(website) if website else "", title=title,
                                           meta={"orgnr_present": bool(number)}) is not None)
 
     async def _tier_register(self, need: int, tally: _Tally) -> list[Company]:
@@ -546,6 +603,7 @@ class Discovery:
         for country, reg in self.registers:
             if reg.countries and not self.codes:
                 continue                    # a national register is never asked without a confirmed class
+            official = getattr(reg, "official", True)       # False: a lead list that is not a register (``places_osm``)
             pages_left = [_PAGES_PER_WAVE]  # a register of website-less rows must not be paged through in one wave
             read = [False]                  # it answered a page in this wave
             postponed: list[RegisterHit] = []
@@ -563,7 +621,7 @@ class Discovery:
                         tally.unresolved += 1
                     elif len(out) >= need:
                         postponed.append(row)       # resolved, but this wave is full: the fetch is cached
-                    elif await self._from_register(row, site, resolved=how, into=out):
+                    elif await self._from_register(row, site, resolved=how, into=out, official=official):
                         tally.resolved += 1
 
             while len(out) < need:
@@ -572,7 +630,7 @@ class Discovery:
                     break
                 if hit.website:
                     listed[0] += self._listed(reg, hit, hit.website)
-                    if await self._from_register(hit, hit.website, resolved="", into=out):
+                    if await self._from_register(hit, hit.website, resolved="", into=out, official=official):
                         tally.register += 1
                 elif resolved >= _RESOLVE_PER_WAVE:
                     postponed.append(hit)           # this wave's look-up allowance is spent — not the row's fault
@@ -613,7 +671,11 @@ class Discovery:
         landed = registrable_domain(page.final_url) if page.ok else ""
         return (f"https://{landed}/", landed) if landed and landed != filed else (url, filed)
 
-    async def _from_register(self, hit: RegisterHit, website: str, *, resolved: str, into: list[Company]) -> bool:
+    async def _from_register(self, hit: RegisterHit, website: str, *, resolved: str, into: list[Company],
+                             official: bool = True) -> bool:
+        """``official`` is False for a source that is a lead list and not a register (``places_osm``: a volunteer-kept map).
+        Its row enters as a directory lead — screened for a person's own business like any other, no registration number,
+        no register name, so nothing downstream treats it as a legal entity a register vouched for."""
         website, domain = await self._canonical(website)
         other = self._claimed.get(domain)
         mine, theirs = _registration_number(hit.orgnr), _registration_number(other[0] if other else "")
@@ -639,15 +701,26 @@ class Discovery:
         elif resolved:
             note += (" — website matched on the full company name and its registered town; the registration "
                      "number was not found on the site, so treat the match as probable")
-        accepted = _accept(self.goal, [(hit.name, website, note, hit.source_url)], "register", self.known, self.rejected)
+        name = hit.name
+        if not official:
+            if hit.licence:
+                note += f" ({hit.licence})"         # the attribution a share-alike licence asks for travels with the row
+            # the name every later prompt calls the company by: one addressed to a model is not one, and the company is named
+            # by its domain instead (task U1) — as a name a web search returned would be
+            name = self.ctx.untrusted.value(hit.name, 200) or registrable_domain(website) or hit.name
+        accepted = _accept(self.goal, [(name, website, note, hit.source_url)], "register" if official else "directory",
+                           self.known, self.rejected)
         if not accepted:
             return False
         company = accepted[0]
-        company.origin_note = note                  # _accept appends "(found via …)"; the register is named already
-        company.orgnr, company.city, company.sector = hit.orgnr, hit.city, hit.sector
-        company.employees = str(hit.employees) if hit.employees is not None else ""
-        company.register_name, company.register_url, company.register_country = hit.register, hit.source_url, hit.country
-        self._claimed[company.domain] = (hit.orgnr, hit.name)
+        if official:
+            company.origin_note = note              # _accept appends "(found via …)"; the register is named already
+        company.city, company.sector = hit.city, hit.sector     # a lead list's note keeps it: the object's host is its provenance
+        if official:
+            company.orgnr = hit.orgnr
+            company.employees = str(hit.employees) if hit.employees is not None else ""
+            company.register_name, company.register_url, company.register_country = hit.register, hit.source_url, hit.country
+        self._claimed[company.domain] = (hit.orgnr if official else "", hit.name)
         into.append(company)
         return True
 
@@ -714,7 +787,7 @@ class Discovery:
             if r.domain in _NOT_A_COMPANY_SITE or r.domain in DENY_HOSTS or r.domain in self.known:
                 continue
             tried += 1
-            if tried > 2:
+            if tried > _RESOLVE_CANDIDATES:
                 break
             root = normalise_url(f"https://{r.domain}/")
             how = await self._confirmed(root, hit)
@@ -1057,5 +1130,6 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-__all__ = ["Discovery", "Sources", "make_sources", "register_verdicts", "target_countries", "triage_search_candidates"]
+__all__ = ["Discovery", "Sources", "filing_verdicts", "make_sources", "register_verdicts", "size_class_verdicts", "target_countries",
+           "triage_search_candidates"]
 

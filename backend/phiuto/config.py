@@ -175,6 +175,8 @@ class Settings:
     spine_admission: bool = True    # D1/D2: the expensive stage waits for a slot, best candidate first
     deep_slack: int = 1             # D1: how many companies beyond the goal may be inside that stage at once
     candidate_prior: bool = True    # D3: the queue is ordered by how likely a candidate is to fit
+    jev_prior: bool = True          # with Jev on: its ICP-fit judgement of a register row sets that prior (phiuto/jevprior.py)
+    jev_people_links: bool = True   # with Jev on: it picks the homepage links that present a team, before the exploration agent
     adaptive_supply: bool = True    # D4: the next wave's size follows the measured yield
     rejection_replan: bool = True   # D5: a new wave is told what the last one got wrong
     overlap_stages: bool = True     # D6: the people search and the company's own signals run together
@@ -227,8 +229,27 @@ class Settings:
     # bounded exploration (identity/13 seam 7): caps on the model-driven fetch loop
     explore_max_rounds: int = 6
     explore_max_fetches: int = 8
+    # which model tier runs the exploration loop (``people.explore``, the dearest per-company seam). "strong" is what it has
+    # always been; "fast" is for an operator who wants to measure the saving against the labelled leads first
+    # (docs/NEXT-STEPS-PLAN-2026-10-06.md: cheap-model routing waits for E1 labels), so the default does not move.
+    explore_tier: str = "strong"
     # ── the discovery ladder (docs/adr/0010): free sources first, the client's key last ──
     registers: bool = True          # open company registers + Wikidata: free, no credential
+    # Sweden's digitally filed annual reports (docs/PIPELINE-STEP-5-6-7 E-2): a company's average head-count, where its report
+    # states one, decides the size criterion the register's file cannot. Inert until `python -m phiuto.filings_se` has built
+    # the directory; ``filings_lookup_cap`` is the most reports one run reads (one range request each)
+    filings_se: bool = True
+    filings_lookup_cap: int = 40
+    # SCB's business-register API (phiuto/scb_api.py): the employee-size CLASS of a Swedish company. OFF without a key, which an
+    # operator gets by registering at registreraafr.scb.se; the local demo's only (hosting refuses it, like the other
+    # vendors whose terms are not signed). ``scb_lookup_cap`` is the most companies one run may ask about
+    scb_api_key: str = field(default="", repr=False)
+    scb_lookup_cap: int = 60
+    # OpenStreetMap places as a lead source (phiuto/places_osm.py): businesses on the map that state a website, in the sectors a
+    # plan names. OFF by default (a new third-party recipient: it is sent a country code and a sector tag set, nothing a client
+    # wrote) and refused in public mode; ``osm_places_max`` bounds the objects one query returns.
+    osm_places: bool = False
+    osm_places_max: int = 400
     searxng_url: str = ""           # the operator's self-hosted SearXNG; "" = no free search tier
     pixelrag_url: str = ""          # PixelRAG's search API (docs/adr/0014); "" = off; needs searxng_url; local mode only
     search_query_cap: int = 60      # free-search queries one run may spend
@@ -331,6 +352,12 @@ def get_settings() -> Settings:
     s.capture_xhr = env.get("PHIUTO_CAPTURE_XHR", "").strip()
     s.dns_over_https = env_flag(env, "PHIUTO_DOH")
     s.registers = env_flag(env, "PHIUTO_REGISTERS", True)
+    s.filings_se = env_flag(env, "PHIUTO_FILINGS_SE", True)
+    s.filings_lookup_cap = env_int(env, "PHIUTO_FILINGS_LOOKUP_CAP", 40, low=0, high=200)
+    s.scb_api_key = env_text(env, "SCB_API_KEY")
+    s.scb_lookup_cap = env_int(env, "PHIUTO_SCB_LOOKUP_CAP", 60, low=0, high=500)
+    s.osm_places = env_flag(env, "PHIUTO_OSM_PLACES")
+    s.osm_places_max = env_int(env, "PHIUTO_OSM_PLACES_MAX", 400, low=10, high=400)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
     s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
     s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60, low=0, high=1000)   # bounded: a typo must not lift the cap off a run
@@ -357,6 +384,8 @@ def get_settings() -> Settings:
     s.spine_admission = env_flag(env, "PHIUTO_SPINE_ADMISSION", True)
     s.deep_slack = env_int(env, "PHIUTO_DEEP_SLACK", 1, low=0, high=10)
     s.candidate_prior = env_flag(env, "PHIUTO_CANDIDATE_PRIOR", True)
+    s.jev_prior = env_flag(env, "PHIUTO_JEV_PRIOR", True)
+    s.jev_people_links = env_flag(env, "PHIUTO_JEV_PEOPLE_LINKS", True)
     s.adaptive_supply = env_flag(env, "PHIUTO_ADAPTIVE_SUPPLY", True)
     s.rejection_replan = env_flag(env, "PHIUTO_REJECTION_REPLAN", True)
     s.overlap_stages = env_flag(env, "PHIUTO_OVERLAP_STAGES", True)
@@ -365,6 +394,8 @@ def get_settings() -> Settings:
     s.assess_cache_days = env_int(env, "PHIUTO_ASSESS_CACHE_DAYS", 7, low=1, high=60)
     s.prompt_cache_key = env_flag(env, "PHIUTO_PROMPT_CACHE_KEY", True)
     s.source_bandit = env_flag(env, "PHIUTO_SOURCE_BANDIT", True)
+    tier = env_text(env, "PHIUTO_EXPLORE_TIER", "strong").lower()
+    s.explore_tier = tier if tier in {"strong", "fast"} else "strong"
     early = env_text(env, "PHIUTO_EARLY_STOP", "visitor").lower()
     s.early_stop = early if early in {"off", "visitor", "always"} else "visitor"
     s.marginal_omega = env_float(env, "PHIUTO_MARGINAL_OMEGA", 0.25, low=0.01, high=0.99)

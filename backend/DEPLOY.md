@@ -527,6 +527,7 @@ run and never stored by Phiuto.
 | What | Who runs it | When |
 |---|---|---|
 | **The Swedish company register** (below) | the `register-sync` service in the compose file | at first start, then every 7 days |
+| The annual-report directory (below) | the same service, as a second step | at first start, then every 7 days |
 | Backups — `admin backup` | **you**: a systemd timer or cron on the host ("[Backups](#backups)") | your RPO |
 | Retention sweep | the app itself in hosted mode, at boot and every 24 h (`server.py`); `admin sweep` on demand | — |
 | Egress rules | `phiuto-egress.service`, after every Docker start | — |
@@ -581,7 +582,7 @@ docker compose exec register-sync python /app/deploy/register-sync.py --once    
 monitoring beside `/healthz`. Keep about 300 MB free on the volume for a refresh: the download
 and the new index exist beside the old index until the swap.
 
-There is **no dry-run mode**: any argument other than `--check` or `--once` prints the script's
+There is **no dry-run mode**: any argument other than `--check`, `--once` or `--once-filings` prints the script's
 own description and exits 64 without syncing (`--help` measured so on 2026-09-22). `--once` is a
 real sync.
 
@@ -592,6 +593,28 @@ addresses. In the 2026-09-22 stack it ran with `PHIUTO_OFFLINE=1` from the setti
 network with no way out: it logged "PHIUTO_OFFLINE is set … Nothing to sync; idling", `--check`
 answered `ok` with exit 0, and the service was `healthy`. The first real sync is yours — read its
 log.
+
+### The annual-report directory
+
+The same service keeps `/data/filings_se.sqlite3` (`python -m phiuto.filings_se`): for each weekly part of
+Bolagsverket's digitally filed annual reports (free, CC BY 4.0), the organisation number of every report and where it lies in
+the part. It reads each part's table of contents only — about 100 KB a part, a few hundred requests for the first build, then
+about sixty small probe requests a week (one 404 per week it re-checks) plus two or three for each new part — and never a
+report. At run time the app reads one company's own report by byte range (a few
+kilobytes), keeps its average head-count and net turnover, and uses the head-count for a company whose size the register
+could not decide. Names of signatories and auditors are never read.
+
+- **Failure costs a figure, never a run.** A missing or old directory (past 45 days) makes the lookup stand down; a run
+  reads at most `PHIUTO_FILINGS_LOOKUP_CAP` reports (default 40) and stops after three failures in a row.
+- **Its own back-off.** A failure waits 1 h, then 2, 4, … at most 24 h, and a sync cut short by its time limit is retried
+  after that wait whatever the date says (the directory fills newest week first, so a cut-off loses the oldest weeks).
+  `PHIUTO_FILINGS_SE=0` stops both the sync and the lookup. Not part of `--check`.
+- **Coverage is partial by nature.** About half of limited companies file digitally, and many small reports tag no
+  head-count; those companies are decided from their own pages as before.
+
+```bash
+docker compose exec register-sync python /app/deploy/register-sync.py --once-filings   # build or refresh now
+```
 
 ## The operator CLI (design spec §9)
 

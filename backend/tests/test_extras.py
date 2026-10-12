@@ -461,7 +461,7 @@ def test_hosts_by_extra_pins_every_modules_host_set():
     assert set(by_extra) == {"ats", "sitefacts", "dnsfacts", "newsroom", "timeline", "marketsize", "gleif",
                              "registers_fr", "moderation"}
     assert by_extra["ats"] == {"boards-api.greenhouse.io", "api.lever.co", "api.eu.lever.co", "api.ashbyhq.com",
-                               "apply.workable.com"}
+                               "apply.workable.com", "*.teamtailor.com", "*.jobs.personio.de", "*.jobs.personio.com"}
     assert by_extra["dnsfacts"] == {"dns.google"} and by_extra["timeline"] == {"web.archive.org"}
     assert by_extra["marketsize"] == {"ec.europa.eu", "statistikdatabasen.scb.se", "data.ssb.no"}
     assert by_extra["gleif"] == {"api.gleif.org"}

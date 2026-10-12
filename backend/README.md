@@ -63,8 +63,9 @@ uv run python -m phiuto run yourcompany.com -n 10 --geo Sweden --budget 3
 Read [`DEPLOY.md`](DEPLOY.md). In short: one container behind Caddy on a host you control in the EU,
 configured by `deploy/hosted.env.example`, with SearXNG on the private network and a weekly register
 sync beside it. Hosted mode **refuses to start** when it is misconfigured — no `PHIUTO_SECRET`, no
-`https://` public URL, evasion switched on, or `OPENAI_API_KEY` (or any variable the OpenAI SDK reads
-by itself) present in the environment.
+`https://` public URL, no `OPENAI_API_KEY` (the operator's own key pays for every run, ADR-0013), evasion
+switched on, or a variable that would re-route that key (`OPENAI_BASE_URL` and the other variables the OpenAI SDK reads
+by itself) in the environment.
 
 There is no admin web page. The operator works from the command line, with the server running or not:
 
@@ -268,9 +269,9 @@ always win.
 
 | Variable | Default | |
 |---|---|---|
-| `OPENAI_API_KEY` | — | Local mode only, required unless `PHIUTO_OFFLINE=1`. **Hosted mode refuses to start if it is set.** |
+| `OPENAI_API_KEY` | — | Required unless `PHIUTO_OFFLINE=1`, in every mode: in local mode it is yours, in hosted mode it is the operator's and pays for every run (hosted mode refuses to start without it, and refuses the variables that would re-route it) |
 | `PHIUTO_MODE` | `local` | `hosted` for external clients — see `DEPLOY.md` |
-| `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-5.6-terra`, `gpt-5.6-luna` | Falls back down a preference list if the key lacks one |
+| `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-6.1-sol`, `gpt-6-luna` | The head of a preference list (`STRONG_MODELS`, `FAST_MODELS` in `phiuto/config.py`); an account without it falls through to the next |
 | `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run |
 | `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run |
 | `PHIUTO_N_LEADS` | `10` | Default target; max 50 |
@@ -281,6 +282,11 @@ always win.
 | `PHIUTO_CONTACT` | — | Operator contact for the open-data APIs' User-Agent |
 | `PHIUTO_REGISTERS` | `1` | Tier 0: the open registers and Wikidata. `0` switches them off |
 | `PHIUTO_REGISTER_DIR` | the data dir | Where the shared Swedish register index lives. Company data, not tenant data: one copy however many workspaces |
+| `PHIUTO_FILINGS_SE`, `PHIUTO_FILINGS_LOOKUP_CAP` | `1`, `40` | Sweden's digitally filed annual reports (Bolagsverket, CC BY 4.0): a Swedish company's average head-count decides the size criterion the register's file cannot. Inert until `python -m phiuto.filings_se` has built the directory (weekly; in hosted mode the `register-sync` service does it). The cap is the most reports one run reads |
+| `SCB_API_KEY`, `PHIUTO_SCB_LOOKUP_CAP` | —, `60` | SCB's business-register API: the employee-size class of any Swedish company. Free, key issued after a BankID registration at registreraafr.scb.se (its terms are yours to read). Local mode only — hosted and public servers refuse the variable |
+| `PHIUTO_OSM_PLACES`, `PHIUTO_OSM_PLACES_MAX` | off, `400` | OpenStreetMap businesses that state a website, in the sectors a plan names (via Overpass) — the policy-compliant route to the lists people reach for a Google Maps scraper to get. Off by default; refused in public mode. Rows are leads to verify, © OpenStreetMap contributors (ODbL) |
+| `PHIUTO_EXPLORE_TIER` | `strong` | `fast` runs the people-exploration agent on the fast tier — measure the saving against labelled leads before you set it |
+| `PHIUTO_JEV_PRIOR`, `PHIUTO_JEV_PEOPLE_LINKS` | `1`, `1` | With Jev on: its ICP-fit judgement orders a wave's register rows, and it picks the homepage links that present a team before the exploration agent starts (`phiuto/jevprior.py`, `people.py`). Ignored while Jev is off |
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
 | `PHIUTO_PIXELRAG_URL` | — | Local demo only: adds Wikipedia article leads from [PixelRAG](https://github.com/StarTrail-org/PixelRAG)'s search API (`https://api.pixelrag.ai`) to the free search tier. Needs `PHIUTO_SEARXNG_URL`; queries leave the machine, except person and news queries (ADR-0014). Refused in hosted/public mode |
 | `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend |
@@ -408,6 +414,8 @@ phiuto/
   understand.py  site + documents → Product Model → goal         strategy.py  the go-to-market playbook
   plan.py        plan + preview                                  discover.py  the discovery ladder
   registers.py   Norway, Finland, Wikidata   registers_se.py  Sweden's bulk register   jobs.py  Swedish job ads
+  filings_se.py  Swedish annual reports     scb_api.py       SCB size classes (key)   places_osm.py  OSM businesses (off)
+  jev.py         TypeSafe System One         jevprior.py      ICP-fit order (Jev on)
   websearch.py   SearXNG client              apiclient.py     polite open-data HTTP client
   seed.py        universe from search        qualify.py       website acceptance + criteria
   people.py      find the person; observed routes                 signals.py / research.py   signals, competitor view

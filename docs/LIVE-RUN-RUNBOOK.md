@@ -28,6 +28,29 @@ Ten pilot runs first (at least three distinct sites), then more only if the firs
 
 Stop and investigate, do not carry on, when: a run spends more than twice its budget, the dashboard and the meter disagree by more than 5% after the first three runs, or most leads are `unreachable` or `company_only` (it would mean the person rung is not working, which is a finding, not noise).
 
+### 1b. Arm B — the free levers on (added 2026-10-11)
+
+`docs/PIPELINE-REVIEW-2026-10-11.md` found that a fresh install is a paid-search pipeline (metered search ≈ 92 % of fixture spend)
+and that the plan's cost estimates are off by large factors. Arm A above is the product as shipped. Arm B reruns the **first
+three sites** (same `-n`, `--geo` and `--budget`) with every free lever the operator controls switched on, so the estimate
+becomes a measurement and the saving is a number, not a claim:
+
+```bash
+# once: sync the Swedish register, then the annual-report directory
+uv run python -m phiuto.registers_se && uv run python -m phiuto.filings_se
+# the levers: your own SearXNG (backend/searxng/README.md), no metered search where a free tier answers, an honest contact
+PHIUTO_SEARXNG_URL=http://localhost:8080 PHIUTO_PAID_SEARCH=never PHIUTO_STUDY_PAID_CAP=0 PHIUTO_CONTACT=<your address> \
+PHIUTO_EXTRA_TIMELINE=1 \
+  uv run python -m phiuto run <seller-site> -n 20 --geo Sweden --budget 4
+```
+
+Record, for each site, arm A beside arm B: cost by seam (`result.costs`), searches bought vs searches answered free
+(`sources` lanes), leads delivered, and the share of leads with a named person. `PHIUTO_PAID_SEARCH=never` can leave a run short
+of its goal — that is a finding about the free tier's reach, not a failure of the run. Keep Jev **off** in both arms (the first
+live run measures the engine, not the classifier). A separate, later arm with `TYPESAFE_API_KEY` set reads every
+`system_one.decision` event in the ledger (seam, verdict, confidence, **the model version that answered**) to calibrate the
+thresholds — including on Swedish pages, which TypeSafe's documentation does not mention.
+
 ## 2. What it cost, how long, what it yielded
 
 ```bash

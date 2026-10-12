@@ -49,6 +49,8 @@ _MAX_DATES = 50
 
 _SKIP = {"script", "style", "noscript", "template", "svg", "iframe", "object", "canvas"}
 _CHROME = {"nav", "header", "footer", "aside", "form"}
+# …and the part of the chrome that is menu labels and form fields, which no model should read as the page's words
+_CHROME_NOISE = {"nav", "form"}
 _BLOCK = {
     "p", "div", "section", "article", "main", "br", "li", "ul", "ol", "tr", "td", "th",
     "table", "h1", "h2", "h3", "h4", "h5", "h6", "header", "footer", "nav", "aside",
@@ -85,6 +87,10 @@ class Page:
     lang: str = ""
     text: str = ""          # everything visible — what grounding checks against
     main_text: str = ""     # visible text minus nav/header/footer — what models read
+    # what ``main_text`` left out and a reader would not call a menu: the header, sidebar and footer text, minus <nav> and
+    # <form>. A hero line in a <header>, a "Trusted by" strip in an <aside>, a footer's address and registration number.
+    # "" when ``main_text`` IS the whole text (the page was too short to stand without its chrome)
+    side_text: str = ""
     links: list[Link] = field(default_factory=list)
     emails: list[str] = field(default_factory=list)
     phones: list[str] = field(default_factory=list)
@@ -108,9 +114,11 @@ class _Extractor(HTMLParser):
         self.page = Page(url=base_url)
         self._skip = 0
         self._chrome = 0
+        self._noise = 0
         self._in_title = False
         self._all: list[str] = []
         self._main: list[str] = []
+        self._side: list[str] = []
         self._a_href: str | None = None
         self._a_text: list[str] = []
 
@@ -138,6 +146,8 @@ class _Extractor(HTMLParser):
         self._all.append(s)
         if not self._chrome:
             self._main.append(s)
+        elif not self._noise:
+            self._side.append(s)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: (v or "") for k, v in attrs}
@@ -173,6 +183,8 @@ class _Extractor(HTMLParser):
             self._in_title = True
         if tag in _CHROME:
             self._chrome += 1
+            if tag in _CHROME_NOISE:
+                self._noise += 1
         if tag in _BLOCK:
             self._emit("\n")
         elif tag in _INLINE_BREAK:
@@ -196,6 +208,8 @@ class _Extractor(HTMLParser):
             self._in_title = False
         if tag in _CHROME:
             self._chrome = max(0, self._chrome - 1)
+            if tag in _CHROME_NOISE:
+                self._noise = max(0, self._noise - 1)
         if tag in _BLOCK:
             self._emit("\n")
         elif tag in _INLINE_BREAK:
@@ -274,7 +288,10 @@ def extract(html: str, url: str) -> Page:
     page.title = _squash(page.title)
     page.text = _blocks(parser._all)
     main = _blocks(parser._main)
-    page.main_text = main if len(main) >= 200 else page.text
+    if len(main) >= 200:
+        page.main_text, page.side_text = main, _blocks(parser._side)
+    else:
+        page.main_text = page.text
     seen: set[str] = set()
     unique: list[Link] = []
     for link in page.links:

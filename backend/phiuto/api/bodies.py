@@ -23,6 +23,17 @@ from .errors import Problem
 from .responses import JSONResponse
 
 NOT_A_WEBSITE = "That does not look like a website address."
+# What a SIGNED-IN client is told when the gateway's shape policy refuses the address they typed: fixed sentences, never the
+# address back. A public scout's visitor is still told only NOT_A_WEBSITE — the one answer for every cause — so the form is
+# no oracle for which names the service treats as internal.
+_SHAPE_SENTENCES = (
+    ("deny-listed host", "That address is a social or professional network. Phiuto reads a company's own website and never "
+                         "a profile page — enter the company's own address."),
+    ("IP-literal host", "Enter the website's name (like yourcompany.com), not an IP address."),
+    ("internal hostname", "That is an internal address. Phiuto reads public websites only."),
+    ("port not allowed", "Phiuto reads the standard web ports only — enter the address without a port."),
+    ("credentials in URL", "Remove the user name and password from the address."),
+)
 MAX_WEBSITE_CHARS = 2000
 # the market field (C1): fixed sentences that never repeat what was typed — no reflection of a visitor's text
 MARKET_TOO_MANY = "Give at most five countries or regions."
@@ -99,7 +110,8 @@ def website_or_400(raw: str, *, public: bool = False) -> str:
     scout, the one place a stranger chooses what Phiuto fetches — also runs the gateway's shape policy
     (``gateway.check_url_shape``: scheme, port, credentials, IP literals, internal names, the deny-list) and refuses
     the sites a scout never reads, so a private address or a social network is refused at the form and before any
-    rate-limit token is charged (HANDOFF §3.3 (4)). The other callers keep exactly the check they always had."""
+    rate-limit token is charged (HANDOFF §3.3 (4)). A signed-in client's address meets the same shape policy and is told
+    which rule it broke, in a fixed sentence (``_SHAPE_SENTENCES``); a public visitor is told only one thing."""
     if public and len(raw) > MAX_WEBSITE_CHARS:
         raise Problem(400, NOT_A_WEBSITE, code="bad_website")
     try:
@@ -117,6 +129,16 @@ def website_or_400(raw: str, *, public: bool = False) -> str:
             raise Problem(400, NOT_A_WEBSITE, code="bad_website") from None
         if registrable_domain(ascii_host(host)) in _NEVER_SCOUTED:      # as the resolver reads it: "reddit。com" is reddit.com
             raise Problem(400, NOT_A_WEBSITE, code="bad_website")
+    else:
+        # a client who is signed in gets the same policy, and the reason in words: a private address or a LinkedIn page used
+        # to take a run slot and fail at the first fetch
+        try:
+            check_url_shape(website)
+        except GatewayRefused as exc:
+            sentence = next((said for needle, said in _SHAPE_SENTENCES if str(exc).startswith(needle)), NOT_A_WEBSITE)
+            raise Problem(400, sentence, code="bad_website") from None
+        except ValueError:
+            raise Problem(400, NOT_A_WEBSITE, code="bad_website") from None
     return website
 
 

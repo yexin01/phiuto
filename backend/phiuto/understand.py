@@ -48,9 +48,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import documents, namesafe
+from . import documents, dom, namesafe
 from .config import FAST_MODELS
-from .context import Ctx, UntrustedText, lane, site_map
+from .context import Ctx, UntrustedText, classify_urls, lane, site_map
 from .gateway import FetchResult, oversized, parse_off_loop
 from .htmltext import MIN_READABLE_CHARS, clip, normalise
 from .llm import BudgetExceeded, LLMUnavailable, Meter
@@ -68,9 +68,14 @@ from .urls import normalise_url, registrable_domain
 
 log = logging.getLogger("phiuto.understand")
 
-_CRAWL_ORDER = ["product", "customers", "about", "pricing", "news", "team"]
-_PER_KIND = {"product": 3, "customers": 2, "about": 1, "pricing": 1, "news": 1, "team": 1}
-_MAX_PAGES = 9
+_CRAWL_ORDER = ["product", "customers", "industries", "about", "pricing", "news", "team", "partners"]
+_PER_KIND = {"product": 3, "customers": 2, "industries": 2, "about": 1, "pricing": 1, "news": 1, "team": 1, "partners": 1}
+_MAX_PAGES = 12
+# Where the homepage's own links name fewer than this many of those kinds of page, the site's sitemap is read as well: a
+# site that hides its menu behind a script, or links six pages from a footer, still lists them for the crawlers.
+_SITEMAP_BELOW = 3
+_SITEMAP_FILES = 3          # sitemap files one read opens (robots.txt's own ``Sitemap:`` lines first, then /sitemap.xml)
+_CASE_PAGES = 3             # pages one click below a customers page: the case studies an ICP is best read from
 
 # ── documents (spec §7) ──
 _PAGE_KINDS = ("material", "lost_deals")    # read as seller material; the list kinds never become pages
@@ -81,6 +86,11 @@ _MAX_CUSTOMERS = 500                        # …and the list's length once an u
 # ── the corpus one product.model call reads ──
 _CORPUS_CHARS = 26000
 _LOGO_CHARS = 700                           # the image names one page adds to the corpus: a customer wall, not a gallery
+# What ``main_text`` leaves out but a reader sees (a hero line in a <header>, a "Trusted by" strip in an <aside>, the
+# footer's address and registration number) and the page's own meta description: shown to the model beside the page, in
+# these bounds. They are the seller's own words, so a quote from them grounds (``_Corpus``); the total keeps ten pages of
+# footers from crowding out the pages.
+_SIDE_CHARS, _SIDE_TOTAL, _DESCRIPTION_CHARS = 500, 3000, 300
 _MAX_DISQUALIFIERS = 4                       # "not for" criteria in a goal: the seller's own first, then the model's
 _DISQUALIFIER_CHARS = 200
 _PAGE_FLOOR = 2500                          # what a page gets however many pages there are (as before documents)
@@ -195,6 +205,12 @@ async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
     """A bounded crawl of the seller's own site. The homepage always goes through the gateway
     first, so the domain the spider is then confined to has met the full policy."""
     home = await ctx.gw.fetch(website)
+    if not home.ok and _is_no_such_domain(home):
+        # "acme.com" typed for a site that lives at "www.acme.com" and has no record of its own: try the name a visitor's
+        # browser would have, once
+        www = _www_variant(website)
+        if www:
+            home = await ctx.gw.fetch(www)
     if not home.ok:
         return [home]
     ctx.clear_domain(home.final_url)        # the site the visitor's address sent the scout to is theirs as well
@@ -208,6 +224,12 @@ async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
         except Exception as exc:            # any spider trouble falls back to the mapped fetch below
             ctx.emit("warn", f"The site crawl fell back to the simple fetch ({type(exc).__name__}).")
     smap = site_map(home.page)
+    if sum(1 for kind in _CRAWL_ORDER if smap.get(kind)) < _SITEMAP_BELOW:
+        found = await _sitemap_kinds(ctx, home)
+        for kind, extra in found.items():
+            smap[kind] = list(dict.fromkeys([*smap.get(kind, []), *extra]))
+        if found:
+            ctx.emit("info", "The homepage links few pages; the site's own sitemap named more", kinds=sorted(found))
     urls: list[str] = []
     for kind in _CRAWL_ORDER:
         urls += smap.get(kind, [])[: _PER_KIND[kind]]
@@ -215,8 +237,66 @@ async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
     queue = [u for u in urls if not (normalise_url(u) in seen or seen.add(normalise_url(u)))][: _MAX_PAGES]
     fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in queue))
     pages = [home] + [f for f in fetched if f.ok and len(f.page.main_text) > 120]
+    # one click below a customers page: the index lists names, the case studies say what kind of company they are
+    cases = _case_links([f for f in fetched if f.ok], smap.get("customers", [])[: _PER_KIND["customers"]], seen)
+    if cases:
+        deeper = await asyncio.gather(*(ctx.gw.fetch(u) for u in cases))
+        pages += [f for f in deeper if f.ok and len(f.page.main_text) > 120]
     ctx.emit("info", f"Read {len(pages)} pages of the seller's site", pages=len(pages))
     return pages
+
+
+def _is_no_such_domain(result: FetchResult) -> bool:
+    """The gateway's own words for a name that does not resolve (``Gateway.fetch``: "the domain … does not exist (DNS)")."""
+    return result.outcome == "error" and "does not exist (DNS)" in result.detail
+
+
+def _www_variant(website: str) -> str:
+    """``https://www.acme.com/x`` for ``https://acme.com/x`` — or "" when the address already starts with ``www.``, names
+    a subdomain, or is not an ordinary registrable name (the deny-list and shape policy still run on the fetch)."""
+    parsed = urlparse(website)
+    host = (parsed.hostname or "").lower()
+    if not host or host.startswith("www.") or registrable_domain(host) != host:
+        return ""
+    port = f":{parsed.port}" if parsed.port else ""
+    return parsed._replace(netloc=f"www.{host}{port}").geturl()
+
+
+async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:
+    """``site.map`` from the seller's own sitemap — robots.txt's ``Sitemap:`` lines first, then ``/sitemap.xml`` — for the
+    kinds of page the crawl asks for, same registrable domain only. Every file goes through the gateway (robots, caps,
+    politeness); one level of sitemap index is followed, the ``pages`` files of it first. A candidate's version of this
+    (``qualify._add_from_sitemap``) looks for a people page only and asks for ``/sitemap.xml`` alone."""
+    from urllib.parse import urljoin
+    domain = registrable_domain(home.final_url)
+    roots = [u for u in ctx.gw.robots_sitemaps(home.final_url) if registrable_domain(u) == domain]
+    roots = list(dict.fromkeys([*roots, urljoin(home.final_url, "/sitemap.xml")]))[:_SITEMAP_FILES]
+    urls: list[str] = []
+    for fetched in await asyncio.gather(*(ctx.gw.fetch(u) for u in roots)):
+        if fetched.ok:
+            urls += dom.sitemap_urls(fetched.html)
+    nested = [u for u in dict.fromkeys(urls) if u.lower().split("?")[0].endswith(".xml") and registrable_domain(u) == domain]
+    nested.sort(key=lambda u: 0 if "page" in u.lower() else 1)            # a WordPress index: page-sitemap before post-sitemap
+    for child in await asyncio.gather(*(ctx.gw.fetch(u) for u in nested[:_SITEMAP_FILES])):
+        if child.ok:
+            urls += dom.sitemap_urls(child.html)
+    return classify_urls(urls, domain)
+
+
+def _case_links(fetched: list[FetchResult], customer_pages: list[str], seen: set[str]) -> list[str]:
+    """Links, on the customers pages that were read, to the customers pages below them — not read already. ``seen`` learns
+    them, so a link two pages share is fetched once."""
+    index = {normalise_url(u) for u in customer_pages}
+    out: list[str] = []
+    for page in fetched:
+        if normalise_url(page.final_url) not in index and normalise_url(page.url) not in index:
+            continue
+        for url in site_map(page.page).get("customers", []):
+            key = normalise_url(url)
+            if key not in seen:
+                seen.add(key)
+                out.append(url)
+    return out[:_CASE_PAGES]
 
 
 def _rank_for_model(pages: list[FetchResult]) -> list[FetchResult]:
@@ -543,7 +623,9 @@ class _Corpus:
 
     def _text(self, index: int) -> str:
         if index not in self._normalised:
-            self._normalised[index] = normalise(self.pages[index].page.text)
+            page = self.pages[index].page
+            # the meta description is the site's own sentence about itself, shown to the model beside the page
+            self._normalised[index] = normalise(f"{page.text}\n{page.description}" if page.description else page.text)
         return self._normalised[index]
 
     def has_logo(self, name: str) -> bool:
@@ -643,6 +725,7 @@ def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen:
     to a model is withheld; the website itself is the seller's own and is not. ``visitor``: whether the brief is an
     anonymous visitor's (``Settings.visitor``) — screened unless the caller says the run is its operator's own."""
     parts = []
+    side_left = _SIDE_TOTAL
     for page, budget in zip(pages, _budgets(pages)):
         title = screen.line(page.page.title, 200)
         label = (f"=== DOCUMENT (lost deals — companies that did NOT buy): {title} ==="
@@ -656,7 +739,15 @@ def _prompt(website: str, pages: list[FetchResult], options: RunOptions, screen:
         # and the wall as a whole, read as running text (the commas of the list would hide a phrase): an instruction can be
         # split across neighbouring names, each harmless on its own
         logos = wall if wall and screen.value(" ".join(clean), 4 * _LOGO_CHARS) else ""
+        # the seller's site pages only: a document has no meta description and no sides
+        about = side = ""
+        if not documents.is_upload_url(page.final_url):
+            about = screen.value(page.page.description, _DESCRIPTION_CHARS)
+            side = screen.text(clip(page.page.side_text, min(_SIDE_CHARS, side_left))) if side_left > 0 else ""
+            side_left -= len(side)
         parts.append(f"{label}\n{screen.text(clip(page.page.main_text, budget))}"
+                     + (f"\nMETA DESCRIPTION: {about}" if about else "")
+                     + (f"\nHEADER, SIDEBAR AND FOOTER TEXT: {side}" if side else "")
                      + (f"\nIMAGES ON THIS PAGE (alt text — often customer logos): {logos}" if logos else ""))
     with_documents = any(documents.is_upload_url(p.final_url) for p in pages)
     lost_deals = any(documents.is_lost_deals(p) for p in pages)
@@ -1009,7 +1100,9 @@ def _assemble(out: ProductModelOut, website: str, site_and_documents: list[Fetch
         return any(folded == name or (len(folded) >= 3 and (folded in name or name in folded)) for name in own)
     model.named_customers = [c.strip() for c in out.named_customers
                              if c.strip() and not is_the_seller(c)
-                             and (buyers.find(c) is not None or buyers.has_logo(c))][:_SITE_CUSTOMERS]
+                             # a name stands as a word of its own, as a competitor's does: "Ica" is not printed by
+                             # "specification", and customers become exclusions and the first lookalike seeds
+                             and (buyers.find(c, whole_word=True) is not None or buyers.has_logo(c))][:_SITE_CUSTOMERS]
     _merge_listed_customers(model, listed)
     _flag_gaps(model, people=people)
     return model

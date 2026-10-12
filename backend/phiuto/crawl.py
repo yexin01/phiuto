@@ -29,7 +29,8 @@ from scrapling.spiders import LinkExtractor, Spider
 from .context import PAGE_KINDS
 
 # which links to follow first: the pages that tell us what is sold, to whom, and who already bought
-_PRIORITY = {"customers": 90, "product": 80, "about": 70, "pricing": 60, "news": 30, "team": 20, "careers": 10, "contact": 5}
+_PRIORITY = {"customers": 90, "product": 80, "industries": 75, "about": 70, "pricing": 60, "news": 30, "partners": 25,
+             "team": 20, "careers": 10, "contact": 5}
 _SKIP = re.compile(r"/(tag|tags|category|author|page|wp-json|feed|cart|checkout|login|account|search)(/|$)|[?&](s|q|page|replytocom)=", re.I)
 _EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "gif", "svg", "webp", "zip", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
                "mp4", "mp3", "ics", "xml", "json", "css", "js", "woff", "woff2", "ico"]

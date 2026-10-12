@@ -83,3 +83,17 @@ def test_the_sellers_own_name_is_not_a_customer_even_as_a_longer_or_shorter_form
     model = understand._assemble(ProductModelOut.model_validate(raw), "https://acme.se", [page], understand._Listed(),
                                  people=True)
     assert model.named_customers == ["Volvo"]
+
+
+def test_a_customer_name_must_stand_as_a_word_of_its_own_on_a_page():
+    from phiuto.schemas import ProductModelOut
+    from phiuto import understand
+    import json
+    from pathlib import Path
+    raw = json.loads((Path(__file__).parent / "fixtures" / "llm" / "product_model.json").read_text())
+    raw.update(seller_name="Acme", named_customers=["Ica", "Volvo", "SAP"])
+    # "Ica" is inside "specification" and "SAP" inside "disappear"; only Volvo is printed as a word
+    page = _page_at("https://acme.se/", "<p>Our specification tool makes manual work disappear. Volvo runs it.</p>" + "x " * 300)
+    model = understand._assemble(ProductModelOut.model_validate(raw), "https://acme.se", [page], understand._Listed(),
+                                 people=True)
+    assert model.named_customers == ["Volvo"]

@@ -69,6 +69,8 @@ DENY_HOSTS = {
 _ALLOWED_PORTS = {None, 80, 443}
 _ROBOTS_MAX_BYTES = 512 * 1024
 _ROBOTS_MAX_REDIRECTS = 5      # RFC 9309 §2.3.1.2: "at least five consecutive redirects"
+_MAX_CRAWL_DELAY_S = 10.0     # the longest ``Crawl-delay`` honoured: a host names its own number, and the queue below bounds the rest
+_ROBOTS_MAX_SITEMAPS = 5       # ``Sitemap:`` lines :meth:`Gateway.robots_sitemaps` hands on: a host chooses how many it prints
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 # What the gateway reads as a page. RSS and Atom are XML a reader may parse (the newsroom study reads a company's feed); they were
 # refused as ``not_html`` until 2026-09-30, which is why the newsroom fell back to the linked press page.
@@ -360,6 +362,27 @@ class Gateway:
                     self._robots[origin] = rp
         return True if rp is None else rp.can_fetch(self.s.user_agent, url)
 
+    def _crawl_delay(self, url: str) -> float:
+        """Seconds the site's robots.txt asks between two requests of ours (``Crawl-delay``, not in RFC 9309 but sent by many
+        hosts and honoured by well-behaved crawlers), at most :data:`_MAX_CRAWL_DELAY_S`; 0 when it asks for none or its
+        rules were not read. Read from the parser the allow check kept: no request is made here."""
+        parsed = urlparse(url)
+        parser = getattr(self, "_robots", {}).get(f"{parsed.scheme}://{parsed.netloc}")      # a bare stand-in has read none
+        try:
+            asked = parser.crawl_delay(self.s.user_agent) if parser is not None else None
+            return min(float(asked), _MAX_CRAWL_DELAY_S) if asked and float(asked) > 0 else 0.0
+        except (TypeError, ValueError):
+            return 0.0
+
+    def robots_sitemaps(self, url: str) -> list[str]:
+        """The ``Sitemap:`` lines of ``url``'s origin — the files a site itself says list its pages (sitemaps.org; RFC 9309
+        §2.3). Only what the allow check has already read and kept: a site whose robots.txt was not read, or published
+        none, answers []. No request is made here, and each address still goes through :meth:`fetch` like any other."""
+        parsed = urlparse(url)
+        parser = getattr(self, "_robots", {}).get(f"{parsed.scheme}://{parsed.netloc}")      # a bare stand-in has read none
+        listed = parser.site_maps() if parser is not None else None
+        return [u for u in (listed or [])[:_ROBOTS_MAX_SITEMAPS] if urlparse(u).scheme in {"http", "https"}]
+
     async def _fetch_robots(self, origin: str) -> tuple[urllib.robotparser.RobotFileParser | None, bool]:
         """``_read_robots`` under ONE deadline for the whole read, every redirect hop included: ``fetch_timeout_s``
         (ledger Ruling 38). The client's timeout bounds each read, so a host that drips a byte just inside it — for
@@ -460,7 +483,8 @@ class Gateway:
             # the queue is full: clamping the wait would release EVERY later fetch at the same instant (a burst at one
             # prospect, what this is for). Refuse it, and leave the queue as it is.
             raise GatewayRefused(_QUEUE_FULL)
-        _DOMAIN_NEXT_SLOT[domain] = slot + self.s.per_domain_interval_s
+        # the slower of our own spacing and the one the site asks for in its robots.txt (``Crawl-delay``, capped)
+        _DOMAIN_NEXT_SLOT[domain] = slot + max(self.s.per_domain_interval_s, self._crawl_delay(url))
         if len(_DOMAIN_NEXT_SLOT) > _DOMAIN_SLOTS_MAX:           # bounded: a stranger names the domains
             for stale in [d for d, due in _DOMAIN_NEXT_SLOT.items() if due <= now]:
                 del _DOMAIN_NEXT_SLOT[stale]

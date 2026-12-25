@@ -14,9 +14,9 @@ from phiuto import engine as engine_module
 from phiuto import offline, understand
 from phiuto.engine import Engine
 from phiuto.config import BACKEND_DIR
-from phiuto.models import ProductModel, RunOptions
+from phiuto.models import ModelField, ProductModel, RunOptions
 from phiuto.strategy import validate_edited
-from phiuto.understand import settle_model
+from phiuto.understand import compile_goal, settle_model
 from phiuto.urls import normalise_url
 from tests.conftest import PASSWORD, await_status, hosted_config, join, wait_until
 from tests.test_api_hosted import upload
@@ -335,15 +335,20 @@ def test_what_the_sweep_keeps_goes_with_the_workspace(serve):
 THEIRS = "Consultancies and agencies"      # the offline model's own "not for"
 
 
-def playbook_approval(store, run, change) -> ProductModel:
-    """What the approve route and the engine do with an approval that edits the playbook alone."""
+def approved_playbook(store, run, change) -> dict:
+    """What the approve route does with an edited playbook."""
     stored = store.run_strategy(run.ctx.run_id)
     posted = json.loads(json.dumps(stored))
     change(posted)
     edited = validate_edited(posted, stored=stored).model_dump()
     version = store.save_strategy(stored["content_key"], {**edited, "seller_site": "nordlys.example"}, status="approved")
     store.set_run_strategy(run.ctx.run_id, {**edited, "version": version})
-    return settle_model(run.ctx, run.model, {"strategy": edited})
+    return edited
+
+
+def playbook_approval(store, run, change) -> ProductModel:
+    """An approval that edits the playbook alone: the route, then the engine."""
+    return settle_model(run.ctx, run.model, {"strategy": approved_playbook(store, run, change)})
 
 
 def says_not_for(line: str):
@@ -403,3 +408,128 @@ def test_the_review_shows_every_not_for_line_that_gates():
     page = (BACKEND_DIR / "phiuto" / "ui" / "run.js").read_text(encoding="utf-8")
     row = page.split('h("dt", {}, "Not for")', 1)[1].split('h("div", { class: "card" }', 1)[0]
     assert "m.disqualifiers" in row and "m.playbook_not_for" in row
+
+
+# ── a line the seller takes out, and writes again ─────────────────────────────
+
+
+def says_hard(line: str):
+    def change(playbook: dict) -> None:
+        for segment in playbook["segments"]:
+            criterion = {"id": "theirs", "text": line, "kind": "hard"}
+            segment["criteria"] = [criterion, *segment["criteria"]][:8]
+    return change
+
+
+def says_title(title: str):
+    def change(playbook: dict) -> None:
+        for segment in playbook["segments"]:
+            segment["buying_group"][0]["titles"] = [title, *segment["buying_group"][0]["titles"]][:14]
+    return change
+
+
+def stops_title(title: str):
+    def change(playbook: dict) -> None:
+        for role in (r for segment in playbook["segments"] for r in segment["buying_group"]):
+            role["titles"] = [t for t in role["titles"] if t != title]
+    return change
+
+
+def hard(model: ProductModel) -> list[str]:
+    """The texts that filter a company out under this model, "not for" lines among them."""
+    goal = compile_goal(model, RunOptions(), default_n=4, max_n=50)
+    return [c.text.removeprefix("Is NOT this kind of company: ") for c in goal.criteria if c.kind == "hard"]
+
+
+def titles(model: ProductModel) -> list[str]:
+    return [t for role in model.buying_group for t in role.titles]
+
+
+def also(field: str, line: str):
+    return lambda model: getattr(model, field).append(ModelField(value=line))
+
+
+LINES = pytest.mark.parametrize("says, field, line, other", [
+    (says_not_for, "playbook_not_for", "Resellers", "Franchises"),
+    (says_hard, "qualifying_attributes", "Exports to the EU", "Has a works council")], ids=["not_for", "criterion"])
+
+
+@LINES
+def test_a_line_removed_from_the_playbook_stops_gating_after_an_edit_of_the_same_list(settings, store, says, field,
+                                                                                      line, other):
+    playbook_approval(store, read(settings, store, "r1"), says(line))
+    approve(read(settings, store, "r2"), also(field, other))           # any later edit of that list
+    third = read(settings, store, "r3")
+    assert line in hard(third.model) and other in hard(third.model)
+
+    settled = playbook_approval(store, third, stops_saying(line))
+    assert line not in hard(settled) and other in hard(settled), "this run"
+    fourth = read(settings, store, "r4")
+    assert line not in hard(fourth.model) and other in hard(fourth.model), "and the next"
+    # written again, and taken out again
+    assert line in hard(playbook_approval(store, fourth, says(line)))
+    assert line not in hard(playbook_approval(store, read(settings, store, "r5"), stops_saying(line)))
+    assert line not in hard(read(settings, store, "r6").model)
+
+
+def test_a_title_removed_from_the_playbook_is_not_kept_by_an_edit_of_the_buying_group(settings, store):
+    title, theirs = "Utsläppssamordnare", "Miljöchef på plats"
+    playbook_approval(store, read(settings, store, "r1"), says_title(title))
+    second = read(settings, store, "r2")
+    assert title in titles(second.model)
+    approve(second, lambda model: model.buying_group[0].titles.append(theirs))
+
+    third = read(settings, store, "r3")
+    settled = playbook_approval(store, third, stops_title(title))
+    assert title not in titles(settled) and theirs in titles(settled)
+    assert title not in titles(read(settings, store, "r4").model)
+
+
+@LINES
+def test_a_line_the_seller_removed_gates_again_once_they_write_it_into_the_playbook(settings, store, says, field,
+                                                                                    line, other):
+    playbook_approval(store, read(settings, store, "r1"), says(line))
+    approve(read(settings, store, "r2"), without(line, field))          # out, in the model
+    playbook_approval(store, read(settings, store, "r3"), stops_saying(line))       # and out of the playbook
+    fourth = read(settings, store, "r4")
+    assert line not in hard(fourth.model)
+
+    assert line in hard(playbook_approval(store, fourth, says(line))), "this run"
+    assert line in hard(read(settings, store, "r5").model), "and the next"
+    # the later word wins each way: out again in the model, then back through the model
+    approve(read(settings, store, "r6"), without(line, field))
+    assert line not in hard(read(settings, store, "r7").model)
+    approve(read(settings, store, "r8"), also(field, line))
+    assert line in hard(read(settings, store, "r9").model)
+
+
+def test_a_title_the_seller_removed_returns_when_they_write_it_into_the_playbook(settings, store):
+    title = "Utsläppssamordnare"
+    playbook_approval(store, read(settings, store, "r1"), says_title(title))
+
+    def drop(model: ProductModel) -> None:
+        for role in model.buying_group:
+            role.titles = [t for t in role.titles if t != title]
+
+    approve(read(settings, store, "r2"), drop)
+    playbook_approval(store, read(settings, store, "r3"), stops_title(title))
+    assert title in titles(playbook_approval(store, read(settings, store, "r4"), says_title(title)))
+    assert title in titles(read(settings, store, "r5").model)
+
+
+def test_a_removal_the_seller_left_in_the_playbook_stands_until_they_write_the_line_there_again(settings, store):
+    playbook_approval(store, read(settings, store, "r1"), says_not_for("Resellers"))
+    approve(read(settings, store, "r2"), without("Resellers", "playbook_not_for"))
+    third = read(settings, store, "r3")                                  # the playbook still says it
+    assert "Resellers" not in hard(playbook_approval(store, third, lambda p: p.update(summary="Manufacturers first.")))
+    assert "Resellers" not in hard(read(settings, store, "r4").model)
+
+
+def test_a_removed_line_written_into_the_playbook_beside_an_unchanged_model_is_lifted(settings, store):
+    playbook_approval(store, read(settings, store, "r1"), says_not_for("Resellers"))
+    approve(read(settings, store, "r2"), without("Resellers", "playbook_not_for"))
+    playbook_approval(store, read(settings, store, "r3"), stops_saying("Resellers"))
+    fourth = read(settings, store, "r4")
+    edited = approved_playbook(store, fourth, says_not_for("Resellers"))
+    settle_model(fourth.ctx, fourth.model, {"model": fourth.model.model_dump(), "strategy": edited})
+    assert "Resellers" in hard(read(settings, store, "r5").model)

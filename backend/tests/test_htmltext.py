@@ -1,4 +1,8 @@
-from phiuto.htmltext import extract, find_orgnr, is_grounded
+import time
+
+import pytest
+
+from phiuto.htmltext import decode_page, extract, find_orgnr, is_grounded
 
 HTML = """<html lang="sv-SE"><head><title> Acme  AB </title><style>.x{color:red}</style>
 <script>var secret = "INVISIBLE";</script></head><body>
@@ -50,6 +54,44 @@ def test_orgnr_needs_a_label_so_a_phone_number_is_never_mistaken_for_one():
     assert find_orgnr("Org.nr 556123-4567") == "556123-4567"
     assert find_orgnr("Organisationsnummer: 5561234567") == "556123-4567"
     assert find_orgnr("Ring 0701-234567 eller 556123-4567") == ""
+
+
+@pytest.mark.parametrize("text", [
+    "Organisationsnr: 556012-5790", "Org-nr 556012-5790", "org.nr.: 556012 - 5790", "Organization number 5560125790",
+    "Reg.nr 556012-5790", "Corporate identity number 556012-5790", "VAT: SE556012579001", "Momsreg.nr SE 556012-5790 01",
+    "Org.nr: 556012-5791 (gammalt) Org.nr 556012-5790"])
+def test_an_orgnr_is_read_under_every_label_swedish_sites_use(text):
+    assert find_orgnr(text) == "556012-5790"
+
+
+@pytest.mark.parametrize("text", [
+    "VAT: 5560125790", "VAT: PL5560125790", "ABSE556012579001", "SE55601257900", "Org.nr 850101-1234", "Org.nr 912 345 678"])
+def test_a_number_that_is_no_swedish_companys_is_not_taken_for_one(text):
+    """Another country's ten-digit VAT number passes the check digit one time in ten, so only "SE…01" labels itself."""
+    assert find_orgnr(text) == ""
+
+
+@pytest.mark.parametrize("body, content_type, text", [
+    ("Kök & bad – “hållbart”".encode("cp1252"), "text/html; charset=ISO-8859-1", "Kök & bad – “hållbart”"),
+    (b'<meta charset="latin1">' + "’s Hertogenbosch".encode("cp1252"), "text/html", '<meta charset="latin1">’s Hertogenbosch'),
+    ("Björn Åsén".encode("cp1252"), "text/html", "Björn Åsén"),                            # declares nothing, is not UTF-8
+    ("Björn Åsén".encode(), "text/html", "Björn Åsén"),
+    ("Gjuteriet i Åå".encode()[:-1], "text/html", "Gjuteriet i Å\N{REPLACEMENT CHARACTER}"),      # cut off at the size limit
+    ("\ufeffBjörn".encode("utf-8"), "text/html; charset=iso-8859-1", "Björn"),              # a byte-order mark settles it
+    ("Björn".encode("utf-16"), "text/html", "Björn"),
+    ("Björn".encode(), "text/html; charset=no-such-thing", "Björn"),
+    (b"\x81\x8d", "text/html; charset=windows-1252", "\N{REPLACEMENT CHARACTER}" * 2),
+])
+def test_a_page_is_decoded_as_a_browser_would(body, content_type, text):
+    assert decode_page(body, content_type) == text
+
+
+def test_a_page_cannot_name_a_codec_that_takes_minutes():
+    """``bytes.decode("punycode")`` is quadratic: 14 s for 640 KB, minutes at the size limit, on the loop every run shares."""
+    page = b"<meta charset=punycode>-" + b"9a" * 1_000_000
+    started = time.perf_counter()
+    assert decode_page(page, "text/html").startswith("<meta") and decode_page(page, "text/html; charset=Punycode")
+    assert time.perf_counter() - started < 2
 
 
 def test_finding_emails_is_linear_on_text_a_stranger_wrote():

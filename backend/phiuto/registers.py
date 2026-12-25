@@ -121,11 +121,18 @@ def nace_class(code: str) -> str:
     return digits[:4] if len(digits) in (4, 5) else ""
 
 
+_TYPED_SCHEME = re.compile(r"(?:https?(?::/*|//+))+", re.IGNORECASE)
+
+
 def _site(raw: str) -> str:
+    """A website as a company typed it into a form ("Http://www.acme.no", "http//acme.no", "https://https://acme.no") as an
+    address; "" for what is none."""
     raw = (raw or "").strip().strip("/")
-    if not raw or " " in raw or "." not in raw or "@" in raw:
+    typed = _TYPED_SCHEME.match(raw)
+    rest = raw[typed.end():] if typed else raw
+    if not rest or " " in rest or "." not in rest or "@" in rest:
         return ""
-    return raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
+    return f"{'http' if typed and 'https' not in typed.group().lower() else 'https'}://{rest}"
 
 
 class Register(Protocol):

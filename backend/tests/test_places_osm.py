@@ -166,6 +166,13 @@ def test_the_other_website_tags_are_read_and_the_town_is_tidied():
     assert rows["Via Url AB"].website == "https://via-url.example/om" and rows["Spaced Name AB"].city == "Malmö"
 
 
+def test_the_first_of_several_websites_is_the_one_read():
+    """The map gives a tag several values with ";" between them: kept whole, they were one address that leads nowhere."""
+    answer = {"elements": [{"type": "node", "id": 9, "tags": {
+        "name": "Dubbel Juridik AB", "office": "lawyer", "website": "https://dubbel.example;https://dubbel-lund.example"}}]}
+    assert [r.website for r in rows_from(answer, "SE", [LAW])] == ["https://dubbel.example"]
+
+
 def test_one_row_a_website_and_no_one_whose_own_business_it_reads_as():
     names = [r.name for r in rows_from(ANSWER, "SE", [LAW])]
     assert "Kedja Lund" not in names                                   # a second office on the same site

@@ -25,7 +25,7 @@ from . import dom, namesafe
 from .context import _SKIP_EXT, Ctx, classify_urls, site_map
 from .discover import filing_verdicts, register_verdicts, size_class_verdicts
 from .filings_se import BULK_HOST as FILINGS_HOST
-from .gateway import FetchResult
+from .gateway import FetchResult, front_page
 from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, grounds_claim, is_grounded, valid_orgnr
 from .jev import REJECT, JevChoiceResult, JevNoulResult, JevScoreResult, note as jev_note
 from .proposition import supported_sentence
@@ -581,7 +581,6 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
                 extra.append(fetched)
         if not extra:
             return results
-            return results
         tally.companies += 1
         out = await _ask_model(ctx, undecided, extra, hints, domain)
         by_id = {v.criterion_id: v for v in out.verdicts}
@@ -658,7 +657,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
         return Rejected(company_name=company.name, domain=company.domain, reason_code="excluded_by_seller",
                         stage="website", reason=reason)
     # 1 · website acceptance — free
-    home = await ctx.gw.fetch(company.website)
+    home = await front_page(ctx.gw, company.website)
     if not home.ok:
         if _fetch_gave_out(home):
             said = f"{home.outcome}{': ' + home.detail if home.detail else ''}"

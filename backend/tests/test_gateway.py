@@ -105,6 +105,139 @@ def test_robots_txt_behind_an_apex_to_www_redirect_is_read_not_ignored(settings,
     assert asyncio.run(gw.fetch("https://site.example/public")).ok
 
 
+def _web(settings, store, answers) -> Gateway:
+    """A gateway over a web of ``answers``: address -> body, or a redirect ``-> address``, or an exception; robots.txt
+    follows its origin's front page (a server that is not there, or sends http to https, does so for every address)."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        said = answers.get(url)
+        if said is None and request.url.path == "/robots.txt":
+            said = answers.get(url.removesuffix("robots.txt"))
+            if isinstance(said, str):
+                said = f"{said}robots.txt" if said.startswith("-> ") else httpx.Response(404)
+        if isinstance(said, Exception):
+            raise said
+        if isinstance(said, httpx.Response) or said is None:
+            return said or httpx.Response(404)
+        if said.startswith("-> "):
+            return httpx.Response(301, headers={"location": said[3:]})
+        kind = "text/plain" if request.url.path == "/robots.txt" else "text/html"
+        return httpx.Response(200, text=said, headers={"content-type": kind})
+    return Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
+
+
+def test_the_rules_of_an_http_address_that_is_upgraded_to_https_are_read_not_refused(settings, store):
+    """Nearly every site answers http by redirecting to https, robots.txt included, and registers, maps and lists still
+    write ``http://``. Called "redirects to another scheme", that refused every such company as having no website."""
+    gw = _web(settings, store, {
+        "http://site.example/": "-> https://site.example/", "https://site.example/": "<p>hello</p>",
+        "http://site.example/private": "-> https://site.example/private",
+        "https://site.example/robots.txt": "User-agent: *\nDisallow: /private"})
+    page = asyncio.run(gw.fetch("http://site.example/"))
+    assert page.ok and page.final_url == "https://site.example/"
+    refused = asyncio.run(gw.fetch("http://site.example/private"))
+    assert refused.outcome == "robots_refused" and refused.detail == "disallowed by robots.txt" and not refused.unreached
+
+
+def test_rules_for_an_https_address_that_arrive_over_http_are_not_relied_on(settings, store):
+    gw = _web(settings, store, {"https://site.example/": "-> http://site.example/", "http://site.example/": "<p>hello</p>"})
+    page = asyncio.run(gw.fetch("https://site.example/"))
+    assert page.outcome == "robots_refused" and "without https" in page.detail and page.unreached and not page.transient
+
+
+_GONE = httpx.ConnectError("refused")
+
+
+@pytest.mark.parametrize("asked,answers,lands", [
+    # only at www.; no https at all; both; www. written for a site that has none; https that only leads back to http
+    ("https://site.example/", {"https://site.example/": _GONE, "https://www.site.example/": "<p>us</p>"},
+     "https://www.site.example/"),
+    ("https://site.example/", {"https://site.example/": _GONE, "https://www.site.example/": _GONE,
+                               "http://site.example/": "<p>us</p>"}, "http://site.example/"),
+    ("https://site.example/", {"https://site.example/": _GONE, "https://www.site.example/": _GONE,
+                               "http://site.example/": _GONE, "http://www.site.example/": "<p>us</p>"},
+     "http://www.site.example/"),
+    ("https://www.site.example/", {"https://www.site.example/": _GONE, "https://site.example/": "<p>us</p>"},
+     "https://site.example/"),
+    ("https://site.example/", {"https://site.example/": "-> http://site.example/", "https://www.site.example/": _GONE,
+                               "http://site.example/": "<p>us</p>"}, "http://site.example/"),
+    ("http://site.example/sv?a=1", {"http://site.example/": _GONE, "http://site.example/sv?a=1": _GONE,
+                                    "https://site.example/sv?a=1": "<p>us</p>"}, "https://site.example/sv?a=1"),
+])
+def test_a_front_page_is_found_at_the_sites_other_address(settings, store, asked, answers, lands):
+    from phiuto.gateway import front_page
+    page = asyncio.run(front_page(_web(settings, store, answers), asked))
+    assert page.ok and page.final_url == lands
+
+
+def test_the_first_server_that_answers_settles_the_front_page(settings, store):
+    """A refusal at one address is never gone around at another, a site with one host is asked at that host only, and a
+    site that answers nowhere is reported by the address that was asked for."""
+    from phiuto.gateway import _other_doors, front_page
+    asked: list[str] = []
+
+    def gateway(answers) -> Gateway:
+        gw = _web(settings, store, answers)
+        fetch = gw.fetch
+
+        async def noted(url: str, **kw):
+            asked.append(url)
+            return await fetch(url, **kw)
+        gw.fetch = noted
+        return gw
+
+    us = {f"{scheme}://{host}/": "<p>us</p>" for scheme in ("http", "https") for host in ("site.example", "www.site.example")}
+    rules = gateway({**us, "https://site.example/robots.txt": "User-agent: *\nDisallow: /"})
+    assert asyncio.run(front_page(rules, "https://site.example/")).detail == "disallowed by robots.txt"
+    busy = gateway({**us, "https://site.example/robots.txt": httpx.Response(503)})
+    assert asyncio.run(front_page(busy, "https://site.example/")).transient
+    assert asked == ["https://site.example/"] * 2
+    refused_there = gateway({**us, "https://site.example/": _GONE,
+                             "https://www.site.example/robots.txt": "User-agent: *\nDisallow: /"})
+    assert asyncio.run(front_page(refused_there, "https://site.example/")).detail == "disallowed by robots.txt"
+    asked.clear()
+    nowhere = asyncio.run(front_page(gateway(dict.fromkeys(us, _GONE)), "https://site.example/"))
+    assert nowhere.url == "https://site.example/" and nowhere.unreached and len(asked) == 4
+    assert _other_doors("https://shop.site.example/") == ["http://shop.site.example/"]
+    assert _other_doors("https://acme.netlify.app/") == ["http://acme.netlify.app/"]
+    assert _other_doors("https://site.example:443/") == _other_doors("upload://x/y") == []
+
+
+def test_a_site_whose_connection_broke_off_is_read_again(settings, store):
+    """robots.txt is the first thing asked of a site, so a broken connection is nearly always met there; the one more
+    reading of a company whose page gave out passed over it as if the site had refused."""
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] <= 4:                 # every address of the site, once
+            raise httpx.ConnectError("reset")
+        return httpx.Response(404) if request.url.path == "/robots.txt" else httpx.Response(
+            200, text="<p>hello</p>", headers={"content-type": "text/html"})
+
+    async def scenario() -> None:
+        from phiuto.gateway import front_page
+        gw = Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
+        assert (await front_page(gw, "https://site.example/")).transient
+        assert gw.forget_passing_failure("https://site.example/")
+        assert (await front_page(gw, "https://site.example/")).ok
+        assert not gw.forget_passing_failure("https://site.example/")          # nothing passing is left to forget
+        ruled = _web(settings, store, {"https://ruled.example/robots.txt": "User-agent: *\nDisallow: /"})
+        assert not (await ruled.fetch("https://ruled.example/")).ok
+        assert not ruled.forget_passing_failure("https://ruled.example/")      # a rule is not a failure
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["binary/octet-stream", "application/octet-stream"])
+def test_robots_rules_sent_without_saying_what_they_are_are_read(settings, store, kind):
+    """A storage bucket's default type: refusing the whole site for it left out companies whose rules allow the visit."""
+    gw = _web(settings, store, {
+        "https://site.example/robots.txt": httpx.Response(200, headers={"content-type": kind}, text="User-agent: *\nDisallow: /private"),
+        "https://site.example/": "Vi bygger bryggor. " * 20})
+    assert asyncio.run(gw.fetch("https://site.example/")).ok
+    assert asyncio.run(gw.fetch("https://site.example/private")).detail == "disallowed by robots.txt"
+
+
 @pytest.mark.parametrize("status", [500, 503, 429])
 def test_robots_txt_we_could_not_read_disallows_rather_than_allows(settings, store, status):
     """RFC 9309 §2.3.1.4 — 5xx means a complete disallow, and 429 is the same answer wearing a

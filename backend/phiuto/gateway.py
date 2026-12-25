@@ -52,7 +52,7 @@ import httpx
 
 from . import politeness
 from .config import Settings
-from .htmltext import MIN_READABLE_CHARS, Link, Page, extract
+from .htmltext import MIN_READABLE_CHARS, Link, Page, decode_page, extract
 from .resolve import Resolver
 from .scraping import (
     READ_HEADERS, Fetched, Scraper, ScrapingUnavailable, connect_refused, is_public_address, is_public_network_target,
@@ -79,6 +79,11 @@ _ROBOTS_MAX_REDIRECTS = 5      # RFC 9309 §2.3.1.2: "at least five consecutive 
 _MAX_CRAWL_DELAY_S = 10.0     # the longest ``Crawl-delay`` honoured: a host names its own number, and the queue below bounds the rest
 _ROBOTS_MAX_SITEMAPS = 5       # ``Sitemap:`` lines :meth:`Gateway.robots_sitemaps` hands on: a host chooses how many it prints
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+# Why robots.txt was not read when the site is not at this address: a name that is not there, a closed port, a certificate
+# for another name — robots.txt being the first thing asked of any site — or an https address that only leads to http
+_NO_NAME, _NO_CONNECTION, _BROKE_OFF = ("its name did not resolve", "no connection could be made", "the connection failed")
+_LEAVES_HTTPS = "it redirects to an address without https"
+_NOT_REACHED = frozenset({_NO_NAME, _NO_CONNECTION, _BROKE_OFF, _LEAVES_HTTPS})
 # What the gateway reads as a page. RSS and Atom are XML a reader may parse (the newsroom study reads a company's feed); they were
 # refused as ``not_html`` until 2026-09-30, which is why the newsroom fell back to the linked press page.
 _HTML_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "application/xml", "text/xml", "application/rss+xml",
@@ -145,6 +150,9 @@ class FetchResult:
     _page: Page | None = field(default=None, repr=False)
     # Not this time, and no statement about the site: busy, asked to wait, or its rules could not be read just now
     transient: bool = False
+    # The site is not at this address: its name does not exist, no connection could be made, or it only leads out of
+    # https. It may still answer at its other address (:func:`front_page`)
+    unreached: bool = False
     ai_use: str = ""      # "" | "refused" — the site's published word that this page is not to be fed to an AI system
     etag: str = ""        # the validators this answer can be asked about again with (honest HTTP tier only)
     last_modified: str = ""
@@ -182,6 +190,34 @@ async def parse_off_loop(result: FetchResult) -> FetchResult:
     if result.ok and result._page is None:
         result._page = await asyncio.to_thread(extract, result.html, result.final_url or result.url)
     return result
+
+
+def _other_doors(url: str) -> list[str]:
+    """The other addresses the site at ``url`` may answer on, as a browser and its user would try them: https before
+    http, and with or without ``www.`` for a site under a name of its own (a subdomain or a hosting platform's customer
+    has one host). None for an address with a port, which names one server."""
+    parsed = urlparse(normalise_url(url))
+    host = parsed.hostname or ""
+    if parsed.scheme not in ("http", "https") or not host or parsed.port is not None:
+        return []
+    bare = host.removeprefix("www.")
+    hosts = [host] if registrable_domain(bare) != bare else [host, bare if host != bare else f"www.{bare}"]
+    return [parsed._replace(scheme=scheme, netloc=name).geturl()
+            for scheme in ("https", "http") for name in hosts if (scheme, name) != (parsed.scheme, host)]
+
+
+async def front_page(gw: Any, url: str) -> FetchResult:
+    """A company's front page: at ``url``, or, when no server answers there, at the site's other address. A register, a map
+    or a person writes "acme.se" for a site that is only at "www.acme.se", or that has no https; both are common among
+    small firms and neither is "no website". The first server that answers settles it, whatever it says: a refusal at
+    one address is never gone around at another. When none answers, the result is the one for ``url``."""
+    first = await gw.fetch(url)
+    if first.unreached:
+        for door in _other_doors(url):
+            page = await gw.fetch(door)
+            if not page.unreached:
+                return page
+    return first
 
 
 # When the next request to a registrable domain may go, for the whole process (see ``Gateway._politeness``).
@@ -539,7 +575,7 @@ class Gateway:
             except GatewayRefused:          # a policy decision: asking again changes nothing
                 return politeness.unreadable("it is at an address we do not fetch", transient=False), True
             except DoesNotResolve:          # a name can fail to resolve for a moment
-                return politeness.unreadable("its name did not resolve", transient=True), False
+                return politeness.unreadable(_NO_NAME, transient=True), False
             mark = self.scraper.refusal_mark(target) if self.scraper is not None else 0
             try:
                 # streamed and capped: robots.txt is fetched from a host somebody else chose, and
@@ -550,13 +586,13 @@ class Gateway:
                         if said == "refused":
                             raise connect_refused(target)
                         if said:                    # the proxy could not carry it: not the site's word
-                            return politeness.unreadable("no connection could be made", transient=True), False
+                            return politeness.unreadable(_NO_CONNECTION, transient=True), False
                     if resp.status_code in _REDIRECT_STATUSES:
                         nxt = urljoin(target, resp.headers.get("location", ""))
-                        # same scheme only: an https origin whose rules arrive over http has not
-                        # told us anything we can rely on
-                        if urlparse(nxt).scheme != urlparse(target).scheme:
-                            return politeness.unreadable("it redirects to another scheme", transient=False), True
+                        # an https origin whose rules arrive over http has not told us anything we can rely on. The
+                        # other way round is what nearly every site does with an http address, robots.txt included
+                        if urlparse(target).scheme == "https" and urlparse(nxt).scheme != "https":
+                            return politeness.unreadable(_LEAVES_HTTPS, transient=False), True
                         target = nxt
                         continue
                     if resp.status_code >= 500 or resp.status_code == 429:
@@ -566,8 +602,10 @@ class Gateway:
                     if resp.status_code != 200:
                         return None, True                    # §2.3.1.3 — 4xx: no rules published
                     # media types are case-insensitive (RFC 9110 §8.3.1): a host serving TEXT/PLAIN
-                    # publishes rules we can read perfectly well
-                    if "text" not in resp.headers.get("content-type", "text").lower():
+                    # publishes rules we can read perfectly well, and so does one that sends a file
+                    # without saying what it is ("binary/octet-stream" is a storage bucket's default)
+                    kind = resp.headers.get("content-type", "text").lower()
+                    if "text" not in kind and "octet-stream" not in kind:
                         return politeness.unreadable("it is not a text file", transient=False), True
                     body = bytearray()
                     async for chunk in resp.aiter_bytes():
@@ -582,7 +620,7 @@ class Gateway:
                     raise connect_refused(target) from exc
                 # a reset or a timeout is not consent — but it is also not an answer about the
                 # origin, so it disallows this fetch without settling the rest of the run
-                return politeness.unreadable("the connection failed", transient=True), False
+                return politeness.unreadable(_BROKE_OFF, transient=True), False
         return politeness.unreadable("it redirects too many times", transient=False), True
 
     async def _politeness(self, url: str) -> None:
@@ -758,22 +796,23 @@ class Gateway:
 
     def forget_passing_failure(self, raw_url: str) -> bool:
         """For the one more reading of a company whose page gave out: drop this run's kept verdict, so the page is asked
-        for again. Only a timeout, a broken connection or a server error — never a refusal (robots, a block page, a 4xx),
-        never a status :meth:`_ask_again` has already asked twice about, never a site the run has put to rest. ``False``:
-        leave the first answer standing."""
+        for again. Only a timeout, a broken connection — reading robots.txt, the first thing asked of a site, included — or
+        a server error; never a refusal (what robots.txt says, a block page, a 4xx), never a status :meth:`_ask_again` has
+        already asked twice about, never a site the run has put to rest. ``False``: leave the first answer standing."""
         try:
             url = normalise_url(raw_url)
+            if _SITE_REST.get(isolated_site(url), 0.0) > _now():
+                return False
+            asked = [url, *_other_doors(url)]       # it may be the site's other address that gave out (:func:`front_page`)
         except (ValueError, UnicodeError):
             return False
-        kept = self._run_cache.get(url)
-        if kept is None or _SITE_REST.get(isolated_site(url), 0.0) > _now():
-            return False
-        passing = (kept.outcome == "timeout" or (kept.outcome == "error" and "(DNS)" not in kept.detail)
-                   or (kept.outcome == "http_error" and kept.status >= 500
-                       and kept.status not in politeness.RETRY_STATUSES))
-        if passing:
-            self._run_cache_bytes -= self._run_cache.pop(url).held_bytes()
-        return passing
+        passing = [address for address in asked if (kept := self._run_cache.get(address)) is not None and (
+            kept.outcome == "timeout" or (kept.outcome == "error" and "(DNS)" not in kept.detail)
+            or (kept.outcome == "robots_refused" and kept.transient)
+            or (kept.outcome == "http_error" and kept.status >= 500 and kept.status not in politeness.RETRY_STATUSES))]
+        for address in passing:
+            self._run_cache_bytes -= self._run_cache.pop(address).held_bytes()
+        return bool(passing)
 
     def _keep(self, url: str, result: FetchResult) -> None:
         """One verdict remembered for the run, and a page under the address that answered as well as the one asked."""
@@ -850,12 +889,9 @@ class Gateway:
                     body += chunk
                     if len(body) > self.s.fetch_max_bytes:
                         break
-            try:
-                html = body.decode(resp.charset_encoding or "utf-8", errors="replace")
-            except LookupError:
-                html = body.decode("utf-8", errors="replace")
-            return Fetched(status=resp.status_code, final_url=url, html=html, content_type=ctype,
-                           location=location, truncated=len(body) > self.s.fetch_max_bytes,
+            return Fetched(status=resp.status_code, final_url=url, content_type=ctype, location=location,
+                           html=decode_page(body, resp.headers.get("content-type", "")),
+                           truncated=len(body) > self.s.fetch_max_bytes,
                            headers={name: resp.headers[name] for name in READ_HEADERS if name in resp.headers})
 
     async def _request(self, url: str, *, stealth: bool, validators: dict[str, str] | None) -> Fetched:
@@ -902,7 +938,7 @@ class Gateway:
                 why, transient = self._robots_unread.get(f"{parsed.scheme}://{parsed.netloc}", ("", False))
                 return FetchResult(url=url, final_url=current, outcome="robots_refused", fetched_at=fetched_at, tier="",
                                    detail=f"robots.txt could not be read ({why})" if why else "disallowed by robots.txt",
-                                   transient=transient)
+                                   transient=transient, unreached=why in _NOT_REACHED)
             await self._politeness(current)
             validators = _conditions(held) if held and not stealth and current == held["final_url"] else None
             got = await self._request(current, stealth=stealth, validators=validators)
@@ -1054,14 +1090,16 @@ class Gateway:
                                fetched_at=fetched_at, tier="", transient=True)
         except DoesNotResolve as exc:
             return FetchResult(url=url, final_url=url, outcome="error",
-                               detail=f"the domain {exc} does not exist (DNS)", fetched_at=fetched_at, tier="")
+                               detail=f"the domain {exc} does not exist (DNS)", fetched_at=fetched_at, tier="",
+                               unreached=True)
         except (httpx.TimeoutException, asyncio.TimeoutError):
             return FetchResult(url=url, final_url=url, outcome="timeout", detail="timed out", fetched_at=fetched_at,
                                tier="")
         except Exception as exc:            # curl_cffi / playwright errors: one page, never the run
             name = type(exc).__name__
             outcome = "timeout" if "timeout" in name.lower() or "timed out" in str(exc).lower() else "error"
-            return FetchResult(url=url, final_url=url, outcome=outcome, detail=name, fetched_at=fetched_at, tier="")
+            return FetchResult(url=url, final_url=url, outcome=outcome, detail=name, fetched_at=fetched_at, tier="",
+                               unreached=outcome == "error")
 
 
 # ── the offline fixture web ──────────────────────────────────────────────────

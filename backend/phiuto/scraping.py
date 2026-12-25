@@ -59,6 +59,7 @@ from urllib.parse import urlparse
 
 from .config import Settings
 from .egress import REFUSED_HEADER, EgressProxy, Resolve
+from .htmltext import decode_page
 from .resolve import Resolver
 from .urls import isolated_site, registrable_domain
 
@@ -76,10 +77,6 @@ _RENDER_REQUESTS_PER_HOST_MAX = 200
 # took the place of its one data call under the per-host cap (review 2026-10-07), though none of them was ever sent.
 _DROPPED_TYPES = frozenset(EXTRA_RESOURCES)
 logging.getLogger("scrapling").setLevel(logging.WARNING)      # one INFO line per fetch is the ledger's job
-
-# ``<meta charset=...>`` / ``<meta http-equiv=content-type ... charset=...>``: the fallback when a
-# host sends no charset in the header, which is where curl_cffi's own detection used to step in.
-_META_CHARSET = re.compile(rb"""charset\s*=\s*["']?\s*([A-Za-z0-9_.:+-]+)""", re.I)
 
 # What Chromium needs to start, and nothing else. Playwright hands a browser this process's WHOLE
 # environment unless told otherwise, and this process holds the operator's OPENAI_API_KEY, PHIUTO_SECRET
@@ -564,16 +561,8 @@ class Scraper:
         if declared.isdigit() and int(declared) > cap:
             truncated = True
         # ``content_callback`` replaces libcurl's write buffer, so ``page.html_content`` is empty
-        # and the bytes are ours to decode. Header charset first, then the document's own
-        # declaration, then UTF-8 — the order a browser uses.
-        charset = raw_type.partition("charset=")[2].split(";")[0].strip().strip("\"'")
-        if not charset:
-            declared_charset = _META_CHARSET.search(bytes(body[:4096]))
-            charset = declared_charset.group(1).decode("ascii", "replace") if declared_charset else "utf-8"
-        try:
-            html = bytes(body).decode(charset, "replace")
-        except (LookupError, TypeError):
-            html = bytes(body).decode("utf-8", "replace")
+        # and the bytes are ours to decode
+        html = decode_page(bytes(body), raw_type)
         return Fetched(status=int(status), final_url=str(final_url or url), html=html,
                        content_type=raw_type.split(";")[0].strip().lower(),
                        location=headers.get("location", ""), truncated=truncated,

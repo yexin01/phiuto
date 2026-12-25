@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import re
 
+from .contact import PROFILE_HOSTS
 from .context import Ctx
 from .geo import country_code, target_countries
 from .gateway import DENY_HOSTS
@@ -33,6 +34,13 @@ _NOT_A_COMPANY_SITE = {
     "rocketreach.co", "apollo.io", "owler.com", "pitchbook.com", "cbinsights.com", "f6s.com",
     "breakit.se", "di.se", "mynewsdesk.com", "cision.com", "prnewswire.com",
 }
+
+
+def not_a_company_site(url: str) -> bool:
+    """An address on a social network, a register, an aggregator or a link page: at most a page about a company, never its
+    own site. Read by registered name, and by the tenant's own name on a hosting platform."""
+    return bool({isolated_site(url), registrable_domain(url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS | PROFILE_HOSTS))
+
 
 _SYSTEM = """You find real B2B companies for a seller's prospecting brief by searching the web.
 
@@ -220,8 +228,7 @@ def _accept(goal: GoalSpec, batch: list[tuple[str, str, str, str]], origin: str,
         if not domain or "." not in domain or domain in known_domains:
             continue
         known_domains.add(domain)
-        # the deny list and the aggregator list are read by registered name, as ever
-        if {domain, registrable_domain(url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS):
+        if not_a_company_site(url):
             rejected.append(Rejected(company_name=name, domain=domain, reason_code="unresolvable_entity", stage="seed",
                                      reason=f"The search returned {domain}, which is an aggregator or social "
                                             "host, not the company's own site."))

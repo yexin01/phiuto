@@ -51,7 +51,7 @@ from pydantic import ValidationError
 from . import documents, dom, namesafe
 from .config import FAST_MODELS
 from .context import Ctx, UntrustedText, classify_urls, lane, site_map
-from .gateway import FetchResult, oversized, parse_off_loop
+from .gateway import FetchResult, front_page, oversized, parse_off_loop
 from .htmltext import MIN_READABLE_CHARS, clip, normalise
 from .llm import BudgetExceeded, LLMUnavailable, Meter
 from .models import (
@@ -66,7 +66,7 @@ from .strategy import (
     seller_written, strategy_angles,
 )
 from .untrusted import reads_as_instruction
-from .urls import isolated_site, normalise_url, registrable_domain, seller_key
+from .urls import isolated_site, normalise_url, seller_key
 
 log = logging.getLogger("phiuto.understand")
 
@@ -212,13 +212,7 @@ async def crawl_seller(ctx: Ctx, website: str) -> list[FetchResult]:
 async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
     """A bounded crawl of the seller's own site. The homepage always goes through the gateway
     first, so the domain the spider is then confined to has met the full policy."""
-    home = await ctx.gw.fetch(website)
-    if not home.ok and _is_no_such_domain(home):
-        # "acme.com" typed for a site that lives at "www.acme.com" and has no record of its own: try the name a visitor's
-        # browser would have, once
-        www = _www_variant(website)
-        if www:
-            home = await ctx.gw.fetch(www)
+    home = await front_page(ctx.gw, website)
     if not home.ok:
         return [home]
     ctx.clear_domain(home.final_url)        # the site the visitor's address sent the scout to is theirs as well
@@ -252,22 +246,6 @@ async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
         pages += [f for f in deeper if f.ok and len(f.page.main_text) > 120]
     ctx.emit("info", f"Read {len(pages)} pages of the seller's site", pages=len(pages))
     return pages
-
-
-def _is_no_such_domain(result: FetchResult) -> bool:
-    """The gateway's own words for a name that does not resolve (``Gateway.fetch``: "the domain … does not exist (DNS)")."""
-    return result.outcome == "error" and "does not exist (DNS)" in result.detail
-
-
-def _www_variant(website: str) -> str:
-    """``https://www.acme.com/x`` for ``https://acme.com/x`` — or "" when the address already starts with ``www.``, names
-    a subdomain, or is not an ordinary registrable name (the deny-list and shape policy still run on the fetch)."""
-    parsed = urlparse(website)
-    host = (parsed.hostname or "").lower()
-    if not host or host.startswith("www.") or registrable_domain(host) != host:
-        return ""
-    port = f":{parsed.port}" if parsed.port else ""
-    return parsed._replace(netloc=f"www.{host}{port}").geturl()
 
 
 async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:

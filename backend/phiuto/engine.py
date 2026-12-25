@@ -45,7 +45,7 @@ from .deliver import (
     gap_report, lead_allow, raise_confidence, rank, recommend_route, scrub_lead, scrub_rejected,
 )
 from .discover import Discovery, judged, make_sources
-from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport
+from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport, front_page
 from .geo import country_code, target_countries
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
 from .llm import LLM, BudgetExceeded, LLMFatal, LLMUnavailable, OpenAILLM, OutOfTime, aclose_llm, soft
@@ -731,7 +731,7 @@ class Engine:
         pool = self._not_erased(listed + probe)
         continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
-        homes, cut = await _in_time(ctx, together(*(ctx.gw.fetch(c.website) for c in sample)), [])
+        homes, cut = await _in_time(ctx, together(*(front_page(ctx.gw, c.website) for c in sample)), [])
         clock_hit |= cut
         scales = (await asyncio.to_thread(ctx.store.estimate_calibration) if ctx.store is not None else (1.0, 1.0))
         probed = _Probe(sampled=len(homes), scales=scales, costs=costs,      # none sampled where the clock cut the probe
@@ -1195,7 +1195,7 @@ class Engine:
             return fetched.ok and namesafe.legal_marker(fetched.page.text, company.name, company.domain)
 
         try:
-            home = await ctx.gw.fetch(company.website)
+            home = await front_page(ctx.gw, company.website)
             ours = home.ok and (states_a_company(home) or any(
                 states_a_company(page) for page in await asyncio.gather(*(ctx.gw.fetch(u)
                                                                           for u in _own_legal_pages(home.page)))))

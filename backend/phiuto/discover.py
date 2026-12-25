@@ -47,7 +47,7 @@ from .apiclient import ApiUnavailable
 from .context import Ctx, failure_frames, lane
 from .geo import COUNTRY_TLD as _COUNTRY_TLD, REGIONS as _REGIONS, target_countries  # noqa: F401 — moved to phiuto.geo; the old names stay until 2026-10-13
 from .geo import LANGUAGE, swedish_areas, whole_countries
-from .gateway import DENY_HOSTS, FetchResult
+from .gateway import FetchResult, front_page
 from .htmltext import fold_letters as _fold, is_grounded
 from .jev import decide
 from .llm import BudgetExceeded, LLMFatal, soft
@@ -59,7 +59,7 @@ from .registers import Register, RegisterHit, RegisterQuery, nace_class, registe
 from .registers_customers import CustomerTarget, match_customers
 from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
 from .schemas import CandidatesOut, DiscoveryPlanOut, FollowupOut, SearchQueryOut
-from .seed import _NOT_A_COMPANY_SITE, _accept, _brief, seed_wave
+from .seed import _accept, _brief, not_a_company_site, seed_wave
 from .sources import PaidSearch, Sources, make_sources  # noqa: F401 — moved to phiuto.sources; the old names stay until 2026-10-13
 from .understand import printed_by_the_site
 from .urls import host_key, hostname, isolated_site, normalise_url, on_company_site, page_key, registrable_domain
@@ -232,11 +232,6 @@ class _RelNext(HTMLParser):
             a = dict(attrs)
             if "next" in (a.get("rel") or "").lower().split():
                 self.href = (a.get("href") or "").strip()
-
-
-def _no_company(result: WebResult) -> bool:
-    """A result on an aggregator or a social host: read by the registered name too, so the deny list means what it did."""
-    return bool({result.domain, registrable_domain(result.url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS))
 
 
 def _listing(url: str) -> str:
@@ -953,7 +948,7 @@ class Discovery:
                 break
             if self._is_named_customer(hit):
                 continue
-            if hit.website:
+            if hit.website and not not_a_company_site(hit.website):       # a social page is no website: one is looked up
                 state.listed[key] += self._listed(reg, hit, hit.website)
                 if await self._from_register(hit, hit.website, resolved="", into=out, official=official):
                     tally.register += 1
@@ -1005,9 +1000,11 @@ class Discovery:
         filed = isolated_site(url)
         if not filed:
             return url, ""
-        page = await self.ctx.gw.fetch(url)
+        page = await front_page(self.ctx.gw, url)
         landed = isolated_site(page.final_url) if page.ok else ""
-        return (_front_page(page.final_url), landed) if landed and landed != filed else (url, filed)
+        if landed and landed != filed:
+            return _front_page(page.final_url), landed
+        return page.url if page.ok else url, filed      # as filed, or the site's other address where that one answered
 
     async def _from_register(self, hit: RegisterHit, website: str, *, resolved: str, into: list[Company],
                              official: bool = True) -> bool:
@@ -1076,7 +1073,7 @@ class Discovery:
            on the front page (:func:`_named_in`). Weaker, and labelled as weaker wherever it is shown; a town's own
            site fails it, because it never carries the company's name."""
         digits = re.sub(r"\D", "", hit.orgnr)
-        home = await self.ctx.gw.fetch(root)
+        home = await front_page(self.ctx.gw, root)
         if not home.ok:
             return None if _not_just_now(home) else ""
         if isolated_site(home.final_url) != isolated_site(root):
@@ -1144,7 +1141,7 @@ class Discovery:
         self._refused_in_flight(web, [query], [results])
         tried = 0
         for r in results:
-            if _no_company(r):
+            if not_a_company_site(r.url):
                 continue
             if r.domain in self.known:
                 passed_over = True
@@ -1478,7 +1475,7 @@ class Discovery:
             results = [r for r in results if not r.is_site_root or r.url in kept_urls]
         took = 0
         for r in results:
-            if _no_company(r):
+            if not_a_company_site(r.url):
                 continue
             if r.is_site_root and q.kind == "companies":
                 if len(out) >= need:
@@ -1638,7 +1635,7 @@ class Discovery:
         for link in fetched.page.links:
             domain = isolated_site(link.url)
             if (not domain or domain == host or domain in links or domain in self.known
-                    or {domain, registrable_domain(link.url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS)):
+                    or not_a_company_site(link.url)):
                 continue
             # one line, clipped: a hostile page must not size our prompt. The words become the company's name below and
             # the address its website, so a link either of which is addressed to a model is left out, not shown

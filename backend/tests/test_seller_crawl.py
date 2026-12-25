@@ -177,7 +177,8 @@ def test_case_links_ignore_pages_that_are_not_customers_pages_and_pages_already_
 
 
 def _no_such_domain(url: str) -> FetchResult:
-    return FetchResult(url=url, final_url=url, outcome="error", detail="the domain acme.com does not exist (DNS)")
+    return FetchResult(url=url, final_url=url, outcome="error", detail="the domain acme.com does not exist (DNS)",
+                       unreached=True)
 
 
 def test_an_apex_with_no_dns_record_is_retried_once_as_www(tmp_path: Path):
@@ -188,12 +189,8 @@ def test_an_apex_with_no_dns_record_is_retried_once_as_www(tmp_path: Path):
     assert gateway.fetched[:2] == ["https://acme.com/", "https://www.acme.com/"]
 
 
-def test_the_www_retry_is_for_a_missing_domain_only_and_for_an_ordinary_name_only(tmp_path: Path):
+def test_the_www_retry_is_for_an_address_nobody_answers_at_only(tmp_path: Path):
     blocked = FetchResult(url="https://acme.com/", final_url="https://acme.com/", outcome="blocked", detail="bot wall")
     gateway = FakeGateway({"https://acme.com/": blocked, "https://www.acme.com/": _page("https://www.acme.com/", [])})
     assert not asyncio.run(_crawl_site(_ctx(tmp_path, gateway), "https://acme.com/"))[0].ok
     assert gateway.fetched == ["https://acme.com/"]                      # a refusal is an answer: no second address
-    from phiuto.understand import _www_variant
-    assert _www_variant("https://acme.com/x?y=1") == "https://www.acme.com/x?y=1"
-    assert _www_variant("https://www.acme.com/") == "" and _www_variant("https://shop.acme.com/") == ""
-    assert _www_variant("https://acme.com:8443/") == "https://www.acme.com:8443/"

@@ -304,7 +304,8 @@ def rows_from(data: dict, country: str, sectors: list[Sector]) -> list[RegisterH
         if kind not in ("node", "way", "relation") or not isinstance(ident, int):
             continue
         name = " ".join(str(tags.get("name") or "").split())
-        site = _site(str(tags.get("website") or tags.get("contact:website") or tags.get("url") or ""))
+        stated = str(tags.get("website") or tags.get("contact:website") or tags.get("url") or "")
+        site = _site(stated.partition(";")[0])          # the map's own way of giving a tag several values
         # keyed as discovery keys a company: two tenants of one platform are two sites, and one of them may be a person's
         domain = isolated_site(site) if site else ""
         if not name or not domain or domain in seen or namesafe.looks_personal(name, domain):

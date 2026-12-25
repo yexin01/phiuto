@@ -13,6 +13,7 @@ page can *say* anything, but it cannot make us record something it did not say.
 
 from __future__ import annotations
 
+import codecs
 import json
 import math
 import re
@@ -23,7 +24,44 @@ from dataclasses import dataclass, field
 from datetime import date
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from itertools import chain
 from urllib.parse import unquote, urldefrag, urljoin, urlparse
+
+# The encodings a web page may name, read as browsers read them (WHATWG Encoding Standard: "iso-8859-1" and "ascii" mean
+# windows-1252, whose quotes and dashes such pages carry). The name is a stranger's, so nothing outside this list is handed
+# to Python, which also knows codecs that are no page's: "punycode" takes time quadratic in the page, minutes for one of
+# 2.5 MB, on the event loop every run shares.
+_ENCODINGS = {
+    **dict.fromkeys(("utf-8", "utf8"), "utf-8"),
+    **dict.fromkeys(("iso-8859-1", "iso8859-1", "latin1", "latin-1", "ascii", "us-ascii", "windows-1252", "cp1252"), "cp1252"),
+    **{f"iso-8859-{n}": f"iso8859-{n}" for n in (2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16)},
+    **{f"windows-{n}": f"cp{n}" for n in (1250, 1251, 1253, 1254, 1255, 1256, 1257, 1258)}, "iso-8859-9": "cp1254",
+    "koi8-r": "koi8_r", "koi8-u": "koi8_u", "macintosh": "mac_roman", "euc-jp": "euc_jp", "iso-2022-jp": "iso2022_jp",
+    **dict.fromkeys(("shift-jis", "sjis", "x-sjis", "windows-31j"), "cp932"), "euc-kr": "cp949", "big5": "big5hkscs",
+    **dict.fromkeys(("gb2312", "gbk", "gb18030"), "gb18030"),
+}
+_BYTE_ORDER_MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+_CHARSET = re.compile(rb"""charset\s*=\s*["']?\s*([A-Za-z0-9_.:+-]{1,40})""", re.I)
+_CHARSET_WITHIN = 4096          # bytes of the page searched for its own ``<meta charset>``
+
+
+def decode_page(body: bytes, content_type: str = "") -> str:
+    """The text of a page's bytes, in the order a browser decides it: a byte-order mark, the header's charset, the page's
+    own declaration, then UTF-8 — and windows-1252 for a page that declares nothing and is not UTF-8."""
+    for mark, codec in _BYTE_ORDER_MARKS:
+        if body.startswith(mark):
+            return body[len(mark):].decode(codec, "replace")
+    for stated in (content_type.encode("ascii", "replace"), body[:_CHARSET_WITHIN]):
+        name = _CHARSET.search(stated)
+        known = _ENCODINGS.get(name.group(1).decode("ascii").lower().replace("_", "-")) if name else None
+        if known:
+            return body.decode(known, "replace")
+    try:
+        return body.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        # a transfer cut off at the size limit may end inside a character: still UTF-8
+        return body.decode("utf-8" if exc.start >= len(body) - 3 else "cp1252", "replace")
+
 
 # Below this much visible text a page is an SPA shell or a parked domain, not a site.
 # Deliberately low: a real one-page company site can be under 200 characters.
@@ -565,8 +603,10 @@ def best_sentences(claim: str, text: str, n: int = 3) -> list[str]:
 
 # ── small deterministic extractors ───────────────────────────────────────────
 
-_ORGNR = re.compile(r"(?<!\d)(\d{6})[-–\s]?(\d{4})(?!\d)")
-_ORG_HINT = re.compile(r"org\.?\s*(?:nr|nummer|\.?\s*no)|organisationsnummer|orgnr|reg\.?\s*no", re.I)
+_ORGNR = re.compile(r"(?<!\d)(\d{6})\s?[-–]?\s?(\d{4})(?!\d)")
+_ORG_HINT = re.compile(r"org(?:ani[sz]ations?)?[.\s-]*(?:nr|nummer|number|no)|reg\.?\s*(?:nr|no)|corporate identity", re.I)
+# A Swedish VAT number is the organisation number between "SE" and "01": it labels itself.
+_SE_VAT = re.compile(r"(?<![^\W_])SE\s?(\d{6})\s?[-–]?\s?(\d{4})\s?01(?!\d)")
 # Linear on purpose. Without the look-behind and the possessive ``++`` the engine retries the
 # local part from every start position: a fetched page with a 300,000-character run and no "@" cost
 # minutes of CPU on the one event loop every client shares (measured 3.8 s at 40,000 characters,
@@ -694,10 +734,9 @@ def names_company(name: str, domain: str, text: str) -> bool:
 
 def find_orgnr(text: str) -> str:
     """A Swedish organisationsnummer, only when the page labels it as one — an
-    unlabelled ten-digit number is as likely a phone number."""
-    for m in _ORG_HINT.finditer(text):
-        window = text[m.end(): m.end() + 40]
-        hit = _ORGNR.search(window)
+    unlabelled ten-digit number is as likely a phone number — or prints it as a VAT number."""
+    labelled = (_ORGNR.search(text, m.end(), m.end() + 40) for m in _ORG_HINT.finditer(text))
+    for hit in chain(labelled, _SE_VAT.finditer(text)):
         if hit and valid_orgnr(hit.group(1) + hit.group(2)):     # a typo, a phone number or a person: next label
             return f"{hit.group(1)}-{hit.group(2)}"
     return ""

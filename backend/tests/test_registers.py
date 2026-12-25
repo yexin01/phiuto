@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from phiuto.apiclient import ApiClient, ApiUnavailable
-from phiuto.registers import REGISTER_HOSTS, Brreg, Prh, RegisterQuery, Wikidata, nace_class, registers_for
+from phiuto.registers import REGISTER_HOSTS, Brreg, Prh, RegisterQuery, Wikidata, _site, nace_class, registers_for
 
 UA = "PhiutoTest/0 (fixture)"
 
@@ -46,6 +46,19 @@ def _client(handler) -> tuple[ApiClient, list[httpx.Request]]:
 def test_nace_class_accepts_every_spelling_and_refuses_what_is_not_a_class():
     assert [nace_class(c) for c in ("62.10", "6210", "62.100", "62100")] == ["6210"] * 4
     assert [nace_class(c) for c in ("62", "C", "", "software", "620")] == [""] * 5
+
+
+@pytest.mark.parametrize("typed,address", [
+    ("www.fjordverk.example", "https://www.fjordverk.example"), ("fjordverk.example/no/", "https://fjordverk.example/no"),
+    ("http://fjordverk.example", "http://fjordverk.example"), ("HTTPS://FJORDVERK.EXAMPLE", "https://FJORDVERK.EXAMPLE"),
+    # typed by hand into a register's form: a phone's capital letter, a colon left out, the scheme pasted twice
+    ("Http://www.fjordverk.example", "http://www.fjordverk.example"), ("http//fjordverk.example", "http://fjordverk.example"),
+    ("http:fjordverk.example", "http://fjordverk.example"), ("http:/fjordverk.example", "http://fjordverk.example"),
+    ("https://http://fjordverk.example", "https://fjordverk.example"), ("https.example", "https://https.example"),
+    ("", ""), ("https://", ""), ("http://ingen", ""), ("post@fjordverk.example", ""), ("a.example, b.example", ""),
+])
+def test_a_website_is_read_as_the_company_typed_it(typed, address):
+    assert _site(typed) == address
 
 
 def test_brreg_asks_for_limited_companies_in_the_size_band_and_never_keeps_contact_fields(store):

@@ -9,6 +9,7 @@ metered search is never called, and nothing a free source says is believed witho
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from datetime import date, timedelta
 from typing import Any
@@ -424,6 +425,33 @@ def test_a_register_row_with_no_website_is_resolved_only_by_its_number_printed_o
     assert [(c.name, c.domain, c.origin) for c in found] == [("Dalarna Mekan AB", "dalarna-mekan.example", "register")]
     assert "confirmed by the registration number" in found[0].origin_note and found[0].orgnr == "556678-9011"
     assert any("1 more have no website on file" in e["message"] for e in events)
+
+
+@pytest.mark.parametrize("filed", ["https://www.facebook.com/dalarnamekan", "https://www.xing.com/pages/dalarna-mekan"])
+def test_a_register_row_that_files_a_social_page_as_its_website_is_looked_up_like_one_with_none(settings, store, filed):
+    """Small companies file their Facebook page. It is no website, but the company may well have one: it was turned away as
+    "an aggregator or social host" without a look."""
+    search = FakeSearch({"Dalarna Mekan": [WebResult(url="https://dalarna-mekan.example/kontakt")]})
+    row = dataclasses.replace(_hit("Dalarna Mekan AB", "", "556678-9011", 75, site=False), website=filed)
+    sources = Sources(registers=[FakeRegister([row], counts={"2562": 1})], web=RunSearch(search), paid_search="never")
+
+    async def go() -> tuple[list, list]:
+        ctx = _ctx(settings, store, sources)
+        store.create_run("t", "nordlys.example", {})
+        goal = GoalSpec(statement="Manufacturers in Sweden", n_leads=1, geographies=["Sweden"],
+                        persona=[BuyingRole(function="sustainability", titles=["hållbarhetschef"])])
+        model = ProductModel(seller_name="Nordlys", seller_domain="nordlys.example",
+                             offer=ModelField(value="Sustainability reporting software"),
+                             category=ModelField(value="Software"), icp=Icp(sectors=["Manufacturing"], size_min=50, size_max=500))
+        rejected: list = []
+        disc = Discovery(ctx, goal, model, {"nordlys.example"}, rejected)
+        await disc.prepare()
+        found = await disc.wave(1, [], need=1)
+        await ctx.gw.aclose()
+        return found, rejected
+
+    found, rejected = asyncio.run(go())
+    assert [(c.name, c.domain) for c in found] == [("Dalarna Mekan AB", "dalarna-mekan.example")] and not rejected
 
 
 def test_a_right_site_ranked_third_by_the_search_is_still_opened_and_confirmed(settings, store):

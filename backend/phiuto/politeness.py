@@ -65,8 +65,6 @@ def slower(current: float, base: float) -> float:
 _AI_LINES = {"content-signal": ("ai-input", "no"), "content-usage": ("ai-use", "n")}     # directive -> what refuses
 _KEPT = frozenset({"user-agent", "allow", "disallow", "crawl-delay", "request-rate", "sitemap", *_AI_LINES})
 _AI_RULES_MAX = 1000            # AI-use lines read from one robots.txt: the host chooses how many it prints
-# X-Robots-Tag directives that themselves carry a colon, so their name is not read as a crawler's name
-_VALUED_DIRECTIVES = frozenset({"unavailable_after", "max-snippet", "max-image-preview", "max-video-preview"})
 _META_SCAN = 200_000            # characters of a page searched for robots meta tags: they stand in the head
 _META = re.compile(r"<meta\b[^<>]{0,2000}>", re.I)
 _META_NAME = re.compile(r"""(?<![-\w])name\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`=]+))""", re.I)
@@ -199,12 +197,12 @@ def header_refuses_ai(headers: Mapping[str, str], agent: str) -> bool:
         return True
     if _preferences(headers.get("content-usage", "")).get("ai-use") == "n":
         return True
-    scope = ""
+    # Two header lines arrive joined by a comma, so "googlebot: noindex" then "noai" reads exactly like one line that
+    # addresses both to googlebot. The cautious reading: a "noai" with no name of its own is said to every crawler
     for token in headers.get("x-robots-tag", "").lower().split(","):
-        head, colon, rest = token.strip().partition(":")
-        if colon and head.strip() not in _VALUED_DIRECTIVES:      # "otherbot: noai" is addressed to otherbot
-            scope, head = head.strip(), rest
-        if head.strip() == "noai" and scope in ("", agent):
+        head, colon, rest = token.partition(":")
+        name, said = (head.strip(), rest.strip()) if colon else ("", head.strip())      # "otherbot: noai" names otherbot
+        if said == "noai" and name in ("", agent):
             return True
     return False
 

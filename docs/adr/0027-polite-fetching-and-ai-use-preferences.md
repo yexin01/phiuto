@@ -9,6 +9,23 @@
 > Out of scope, because they are not pages this system fetched: search-result snippets, the model provider's own web search, and register and API records.
 > Code reads every page as before: technology detection, postings a careers page declares for machines, e-mail and contact routes, the card and mark-up people parsers, a company's name from its own page, the newsroom, timeline, site-facts and job-board readers, and organisation numbers. A number read that way is a checked public register number, and the assessment's hints still state it.
 
+> **Update 2026-12-25:** *Decision* 6, `noai` in a header. Two `X-Robots-Tag` lines arrive joined by a comma, so
+> `googlebot: noindex` then `noai` cannot be told from one line that addresses both to Googlebot. The cautious reading is
+> taken: a `noai` with no name of its own counts for every crawler, wherever it stands. `googlebot: noai` still does not.
+>
+> **Update 2026-12-25:** *Decision* 6, which robots.txt group speaks. "Naming our product token" is meant as the crawl
+> rules match a name: it applies when it stands in the token, so a group for `Phiuto` speaks to `PhiutoDemo`. Of several
+> names that apply the longest speaks for AI use (two as long: a refusal in either counts), else `*`.
+>
+> **Update 2026-12-25:** *Decision* 2, "the site is not asked again until then (at most an hour)". The server process
+> remembers it, not only the run that heard it: site and time, in memory, so the next run of any workspace waits too and
+> learns nothing of who asked. Nothing is written down, so a restart forgets it and a second process does not know it.
+> The browser does not open a waiting site either; the seller spider keeps its own pacing and does not wait on it.
+>
+> **Update 2026-12-25:** *Decision* 4, "capped at 64 MiB". The cap counts each held page's body and what was parsed
+> from it, several times the body. The count is an estimate (measured at most about an eighth under what is really held,
+> on pages full of links), the cap is per run, and a long run now reads more of its older pages from the payload cache.
+
 ## Context
 
 The gateway (`backend/phiuto/gateway.py`) is the only way a page enters a run. It enforced the safety rules well and the manners poorly:

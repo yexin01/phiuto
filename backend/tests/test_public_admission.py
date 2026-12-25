@@ -423,7 +423,10 @@ def test_the_watchdog_abandons_a_scout_whose_teardown_never_returns(settings, mo
     sources = HungSources()
 
     async def stuck_crawl(_ctx: Any, _website: str) -> None:
-        await asyncio.sleep(3600)        # a fetch that never hands control back to the engine's own clock checks
+        try:                             # a fetch that never hands control back to the engine's own clock checks:
+            await asyncio.sleep(3600)    # it ignores the clock's cancel, so only the watchdog's ends it
+        except asyncio.CancelledError:
+            await asyncio.sleep(3600)
 
     def factory(s: Settings, store: Store) -> Engine:
         engine = Engine(s, store)

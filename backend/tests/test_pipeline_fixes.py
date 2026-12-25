@@ -601,7 +601,7 @@ def test_a_time_out_raised_inside_a_company_is_that_companys_failure_not_its_cap
     run = asyncio.run(_run(settings, store, RunOptions(n_leads=4)))
     assert run["status"] == "done"
     failed = next(r for r in RunResult.model_validate(run["result"]).rejected if r.domain == "smaland-plast.example")
-    assert (failed.reason_code, failed.stage) == ("unresolvable_entity", "internal_error")
+    assert (failed.reason_code, failed.stage) == ("not_attempted", "internal_error")
 
 
 def test_a_stuck_company_cannot_outlive_the_runs_wall_clock(tmp_path, monkeypatch):

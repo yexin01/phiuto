@@ -1,4 +1,4 @@
-"""One small helper for running a company's independent stages together (``docs/PIPELINE-STEP-3-4`` D6).
+"""Small helpers for running a run's work side by side (``docs/PIPELINE-STEP-3-4`` D6).
 
 ``Background`` starts an awaitable now and hands its result over later. It exists because ``asyncio.TaskGroup`` and
 ``gather`` wrap or reorder failures, and the engine's per-company handler tells ``BudgetExceeded``, ``OutOfTime`` and a
@@ -38,3 +38,18 @@ class Background(Generic[T]):
         # ``wait`` neither raises the task's own failure nor swallows OUR cancellation, which a bare ``await`` plus
         # ``suppress(CancelledError)`` would
         await asyncio.wait({self._task})
+
+
+async def together(*work: Awaitable[T]) -> list[T]:
+    """``asyncio.gather`` that leaves nothing running: when one of them fails the others are cancelled and awaited
+    before the failure is passed on, as itself and not wrapped. A plain ``gather`` leaves them running, spending on a
+    run that has already ended."""
+    tasks = [asyncio.ensure_future(item) for item in work]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        running = [task for task in tasks if not task.done()]
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.wait(running)

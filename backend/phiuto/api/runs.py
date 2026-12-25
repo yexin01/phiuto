@@ -261,6 +261,10 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
             return invalid(list(exc.errors()), "body.strategy.")
     if run["status"] != "awaiting_user" or state.runs.parked_stage(principal.workspace_id, run_id) != body.stage:
         return JSONResponse({"ok": False})       # not parked at THIS pause: nothing is saved, nothing released
+    if body.stage == "plan" and (body.model or body.strategy):
+        # the search reads neither after the first review: saying "ok" would tell the seller an edit took that did not
+        raise Problem(422, "The offer and the playbook can only be changed at the first review (stage \"model\"). At "
+                           "the plan review only options can be edited. Nothing was saved.", code="validation")
     if body.model or body.strategy:
         # the edit must have been made from what is stored NOW (_review_token). No await separates the
         # read of `run` above from the writes below, and an erasure of this workspace that is running in

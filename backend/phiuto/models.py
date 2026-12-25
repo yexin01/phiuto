@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, SerializerFunctionWrapHandler, model_serializer
 
 # moved to phiuto.urls (2026-09-30); the name stays importable from here until 2026-10-13, for the modules another
 # session is still editing
@@ -486,6 +486,16 @@ class GapReport(BaseModel):
     source_yield: list[FunnelStep] = []
     cost_note: str = ""     # operator-only (V6): what a counted lead cost this run; the public view never carries it
     skipped_known: int = 0  # remembered companies this run turned away (docs/adr/0024)
+    # searches and checks that failed on our side, by seam; left out of the stored report when there were none, so a
+    # clean run's report reads as it always did. The public view never carries it
+    source_failures: dict[str, int] = {}
+
+    @model_serializer(mode="wrap")
+    def _leave_out_a_clean_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if not data.get("source_failures"):
+            data.pop("source_failures", None)
+        return data
 
 
 class CostLine(BaseModel):

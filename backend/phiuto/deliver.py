@@ -79,6 +79,7 @@ _BROKER_BASIS = "Person reported by a people-data provider only — no page of t
 _FALLBACK_BASIS = "No role in the target function is published; this is the fallback owner."
 _PERSON_BASIS = frozenset({_OWN_SITE_BASIS, _PRESS_BASIS, _BROKER_BASIS, _CORROBORATED_BASIS, _SINGLE_SOURCE_BASIS, _FALLBACK_BASIS})
 NOBODY_IDENTIFIABLE = "person identification (nobody publicly identifiable)"
+PEOPLE_SEARCH_FAILED = "people_search_failed"     # a lead's gap: the search for its person failed, so nothing is known
 _NO_ROUTE_WHY_NOT = "No work contact route is published for this person — reach them via the switchboard or a colleague."
 _NO_PERSON_WHY_NOT = "No person in the target function is publicly identifiable — company-only lead."
 _PRESS_STEP = "A press or annual-report mention naming them in the role would date it (one search, ~€0.05)."
@@ -499,7 +500,8 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
         counts = {step.label: step.count for step in stored.funnel}
         report = gap_report(GoalSpec(statement="", n_leads=stored.requested), parsed.leads, parsed.rejected,
                             stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0),
-                            cost=stored.cost_note, skipped_known=stored.skipped_known)
+                            cost=stored.cost_note, skipped_known=stored.skipped_known,
+                            source_failures=stored.source_failures)
         out["gap_report"] = report.model_dump()
     return out
 
@@ -710,7 +712,7 @@ async def audit_approach_voice(
         )
         return VoiceAuditResult(score=score, confidence=conf, passed=passed, warning=warning)
     except Exception as exc:
-        log.warning("Jev voice audit failed, passing draft: %s", exc)
+        log.warning("Jev voice audit failed, passing draft: %s", type(exc).__name__)
         return VoiceAuditResult(score=1.5, confidence=0.5, passed=True)
 
 
@@ -885,16 +887,20 @@ def cost_note(spent_eur: float, counted: int, wanted: int, early_stop: str = "")
 
 def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], termination: str,
                candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
-               cost: str = "", skipped_known: int = 0) -> GapReport:
+               cost: str = "", skipped_known: int = 0,
+               source_failures: dict[str, int] | None = None) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
-    and no next step suggests spending more."""
+    and no next step suggests spending more. ``source_failures``: the searches and checks that failed on our side, by
+    seam — what they cost the result is said as ours, never read as a finding about the market."""
     count = lambda st: sum(1 for l in leads if l.status == st)  # noqa: E731
     q, u, co, und = count("qualifying"), count("unreachable"), count("company_only"), count("undecidable")
     by_reason: dict[str, int] = {}
     for r in rejected:
         by_reason[r.reason_code] = by_reason.get(r.reason_code, 0) + 1
     named = q + u
+    unread = sum(1 for r in rejected if r.stage == "internal_error")     # companies our own fault kept from being read
+    unsearched = sum(1 for l in leads if PEOPLE_SEARCH_FAILED in l.gaps)
     if people:
         # a run may deliver a few more named leads than were asked for (the approach drafts cover n + 3):
         # "6 of 5" is arithmetic nobody can read
@@ -903,9 +909,13 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                  else f"Found {named} of {goal.n_leads} leads with a named person")
         parts = [found + (f" ({u} of them {'has' if u == 1 else 'have'} no published contact route)" if u else "")
                  + (f"; {goal.n_leads} {'was' if goal.n_leads == 1 else 'were'} asked for." if over else ".")]
-        if co:
-            parts.append(f"{co} more {'fits' if co == 1 else 'fit'} the company profile but no owner of the problem is "
-                         "publicly identifiable.")
+        unowned = co - unsearched
+        if unowned > 0:
+            parts.append(f"{unowned} more {'fits' if unowned == 1 else 'fit'} the company profile but no owner of the "
+                         "problem is publicly identifiable.")
+        if unsearched:
+            parts.append(f"{_plural(unsearched, 'company is', 'companies are')} listed without a person because the "
+                         "people search failed, not because nobody is there.")
     else:
         parts = [f"Found {_plural(co, 'company', 'companies')} that {'fits' if co == 1 else 'fit'} your profile, "
                  f"{goal.n_leads} asked for."]
@@ -918,6 +928,12 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if skipped_known:
         parts.append(f"Skipped {_plural(skipped_known, 'company', 'companies')} you already know (delivered, marked or "
                      "snoozed before); the rejected set lists each with why.")
+    if unread:
+        parts.append(f"{_plural(unread, 'company', 'companies')} could not be assessed because of a fault on our side.")
+    broken = sum((source_failures or {}).values())
+    if broken:
+        parts.append(f"{broken} of the searches and checks this {'scout' if visitor else 'run'} made failed on our "
+                     "side, so companies or details may be missing.")
     why = {
         "goal_satisfied": "The goal was met.",
         "diminishing_returns": "Stopped on diminishing returns: a whole search wave added no new fitting company.",
@@ -928,8 +944,14 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     }[termination]
     if visitor:
         why = _VISITOR_STOPS.get(termination, why)
+    ours = termination == "error" and bool(broken or unread or unsearched)
+    if ours:
+        why = ("Stopped short because most of what it tried to search or read failed on our side — that says nothing "
+               "about how large the market is.")
     steps: list[str] = []
-    if (named if people else co) < goal.n_leads:
+    if ours:
+        steps.append("Run again: what failed was on our side, so it is no finding about your market.")
+    elif (named if people else co) < goal.n_leads:
         if co and people:
             steps.append(f"Work the {_plural(co, 'company-only lead', 'company-only leads')} by switchboard: ask who "
                          "owns the function.")
@@ -968,7 +990,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
                      next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
-                     skipped_known=skipped_known)
+                     skipped_known=skipped_known, source_failures=dict(source_failures or {}))
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")

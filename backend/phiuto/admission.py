@@ -13,6 +13,10 @@ by who happened to enter first.
 Nothing here knows about companies, money or the model: it is the one concurrency primitive of this change, small
 enough to be tested to exhaustion (``tests/test_admission_gate.py``). Whatever the gate itself gets wrong must cost a
 saving, never a candidate: a callback that raises is counted and the company is admitted (fail open).
+
+The engine uses :class:`RankedGate`. Companies reach the gate, and leave it, in the order their pages and model calls
+happened to answer; a gate that looks at that order researches different companies on a busy machine than on an idle
+one. The ranked gate decides by rank alone.
 """
 
 from __future__ import annotations
@@ -21,7 +25,8 @@ import asyncio
 import heapq
 import itertools
 import logging
-from collections.abc import Callable
+from bisect import bisect_left, insort
+from collections.abc import Callable, Sequence
 
 log = logging.getLogger("phiuto.admission")
 
@@ -29,16 +34,17 @@ log = logging.getLogger("phiuto.admission")
 class Ticket:
     """One admission. ``release`` frees the slot and is safe to call twice."""
 
-    __slots__ = ("_gate", "_held")
+    __slots__ = ("_free", "_held")
 
-    def __init__(self, gate: "DeepGate") -> None:
-        self._gate = gate
+    def __init__(self, free: Callable[[bool], None]) -> None:
+        self._free = free
         self._held = True
 
-    def release(self) -> None:
+    def release(self, counted: bool = False) -> None:
+        """``counted``: the company produced a lead the goal counts (only :class:`RankedGate` keeps it)."""
         if self._held:
             self._held = False
-            self._gate._release()
+            self._free(counted)
 
 
 class DeepGate:
@@ -89,9 +95,12 @@ class DeepGate:
             self.refused += 1
             self._pump()
             return None
-        future: asyncio.Future[Ticket | None] = asyncio.get_running_loop().create_future()
         # highest priority first; arrival order breaks a tie, so the queue is stable
-        heapq.heappush(self._heap, (-_finite(priority), next(self._seq), future))
+        return await self._wait(priority, next(self._seq))
+
+    async def _wait(self, priority: float, order: int) -> Ticket | None:
+        future: asyncio.Future[Ticket | None] = asyncio.get_running_loop().create_future()
+        heapq.heappush(self._heap, (-_finite(priority), order, future))
         self.max_waiting = max(self.max_waiting, len(self._heap))
         self._pump()
         try:
@@ -104,6 +113,7 @@ class DeepGate:
                     ticket.release()
             self._heap = [entry for entry in self._heap if not entry[2].done()]     # a cancelled waiter leaves no trace
             heapq.heapify(self._heap)
+            self._pump()                                    # it may have been the one the others waited behind
             raise
 
     def notify(self) -> None:
@@ -149,10 +159,93 @@ class DeepGate:
             _p, _s, future = heapq.heappop(self._heap)
             if future.done():                               # cancelled while it waited
                 continue
-            self._inflight += 1
-            self.admitted += 1
-            self.max_inflight = max(self.max_inflight, self._inflight)
-            future.set_result(Ticket(self))
+            self._admit(future, lambda _counted: self._release())
+
+    def _admit(self, future: "asyncio.Future[Ticket | None]", free: Callable[[bool], None]) -> None:
+        self._inflight += 1
+        self.admitted += 1
+        self.max_inflight = max(self.max_inflight, self._inflight)
+        future.set_result(Ticket(free))
+
+    def _refuse_all(self) -> None:
+        while self._heap:
+            _p, _s, future = heapq.heappop(self._heap)
+            if not future.done():
+                self.refused += 1
+                future.set_result(None)
+
+
+class RankedGate(DeepGate):
+    """Who is admitted follows from the candidates' rank — priority, then place in the queue — and from how their
+    research ended, never from who arrived or finished first.
+
+    ``need`` leads are still missing and ``slack`` more may be researched beside them. A candidate is admitted when it
+    ranks among the first ``need + slack``, or when those ranked above it cannot reach ``need`` even if every one of
+    them that is still open counts; it is refused when it ranks past ``need + slack`` and they already have. Until
+    one of the two is certain it waits. A slot freed by a candidate that did not count is therefore handed on only
+    when the goal could otherwise be missed, so the gate never researches more than ``need + slack`` plus one for
+    every candidate that did not count.
+
+    ``ceilings[i]`` is the highest priority candidate ``i`` (its place in the queue) can turn out to have: what a
+    candidate still on its way could rank at. ``stopped()``: the run cannot go on (money, clock, a refused key)."""
+
+    def __init__(self, *, need: int, slack: int, ceilings: Sequence[float], stopped: Callable[[], bool]) -> None:
+        super().__init__(goal_met=stopped, open_slots=lambda: 0, expecting=len(ceilings))
+        self._need, self._slack = need, max(0, slack)
+        best = [(-_finite(ceiling), order) for order, ceiling in enumerate(ceilings)]
+        self._best = dict(enumerate(best))      # still to arrive: the best rank each could take
+        self._coming = sorted(best)
+        self._above: list[tuple[float, int]] = []       # ranks admitted,
+        self._open: list[tuple[float, int]] = []        # of those the ones not yet ended,
+        self._counted: list[tuple[float, int]] = []     # and the ones that ended with a lead the goal counts
+
+    def _arrived(self, order: int) -> None:
+        key = self._best.pop(order, None)
+        if key is not None:
+            del self._coming[bisect_left(self._coming, key)]
+
+    def settle(self, order: int = -1) -> None:
+        self._arrived(order)
+        self._pump()
+
+    async def enter(self, priority: float, order: int = -1) -> Ticket | None:
+        self._arrived(order)
+        if self._closed or self._met() or self._need <= 0:
+            self.refused += 1
+            self._pump()
+            return None
+        return await self._wait(priority, order)
+
+    def _end(self, key: tuple[float, int], counted: bool) -> None:
+        del self._open[bisect_left(self._open, key)]
+        if counted:
+            insort(self._counted, key)
+        self._release()
+
+    def _pump(self) -> None:
+        # the best-ranked waiter decides for all: nobody behind it can be admitted while it has to wait
+        while self._heap:
+            if self._closed or self._met():
+                self._refuse_all()
+                return
+            priority, order, future = self._heap[0]
+            if future.done():
+                heapq.heappop(self._heap)
+                continue
+            key = (priority, order)
+            above, counted = bisect_left(self._above, key), bisect_left(self._counted, key)
+            coming, undecided = bisect_left(self._coming, key), bisect_left(self._open, key)
+            if above + coming < self._need + self._slack or counted + undecided + coming < self._need:
+                heapq.heappop(self._heap)
+                insort(self._above, key)
+                insort(self._open, key)
+                self._admit(future, lambda done, key=key: self._end(key, done))
+            elif above >= self._need + self._slack and counted >= self._need:
+                heapq.heappop(self._heap)
+                self.refused += 1
+                future.set_result(None)
+            else:
+                return
 
 
 def _finite(value: float) -> float:

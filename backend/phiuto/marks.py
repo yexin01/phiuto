@@ -200,7 +200,14 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
         if key and memory.remembers(settings):
             memory.note_mark(store, key=key, name=name, run_id=run_id, mark=mark, reason=reason, event_id=event.id,
                              ts=event.ts)
+    _repropose(store, settings)
     return event
+
+
+def _repropose(store: Store, settings: Settings) -> None:
+    """The marks changed, so what they suggest may have: outside the mark's own transaction, and never failing it."""
+    from . import rules         # at call time: ``rules`` reads the marks
+    rules.propose_quietly(store, settings)
 
 
 def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, actor: str = "") -> bool:
@@ -219,6 +226,7 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):
             memory.note_withdrawal(store, key=key, event_ids=[e.id for e in earlier], ts=event.ts)
+    _repropose(store, settings)
     return True
 
 

@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import continuation, extras, memory, namesafe, scoutbrief, techdetect, watch
+from . import continuation, extras, memory, namesafe, rules, scoutbrief, techdetect, watch
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -191,12 +191,13 @@ def _named_angle(names: list[str]) -> str:
     return "Find the official website of each of these named companies: " + ", ".join(names[:25])
 
 
-def _first_angles(ctx: Ctx, goal: GoalSpec, plan: Plan, names: list[str]) -> list[str]:
+def _first_angles(ctx: Ctx, goal: GoalSpec, plan: Plan, names: list[str], learned: list[str]) -> list[str]:
     """The angles of wave one. The playbook's recipes join each wave (docs/adr/0011 §9; [] when the run has none) —
     but the PROBE keeps the plan's own first angle: the preview is extrapolated from it, and one recipe aimed at one
-    segment is not a representative sample of the whole universe."""
+    segment is not a representative sample of the whole universe. ``learned``: the angles of the seller's lookalike
+    rules, which come right after it (docs/adr/0031)."""
     own = list(plan.seed_queries)
-    angles = own[:1] + playbook_angles(ctx, goal, 1) + own[1:]
+    angles = own[:1] + learned + playbook_angles(ctx, goal, 1) + own[1:]
     if names:
         angles.insert(0, _named_angle(names))
     return angles
@@ -671,7 +672,10 @@ class Engine:
                 self._apply_envelope(ctx, options)
 
         model = scoutbrief.sized(model, options.size_band)  # a size the seller chose; model_json stays as read
-        goal = compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads, people=s.people)
+        ruled = rules.active(store, s)          # what the seller switched on; nothing for a public scout
+        goal = compile_goal(model, ruled.options(options), default_n=s.default_n_leads, max_n=s.max_n_leads,
+                            people=s.people)
+        ruled.settle(goal, options)
         rejected: list[Rejected] = []
         # the seller's own domain, plus the companies the workspace remembers: every discovery path asks this set first
         known = watch.known_companies(store, ctx.s, options, model.seller_domain, standing)
@@ -694,7 +698,7 @@ class Engine:
             ctx.emit("info", f"Assumption: {note}")
 
         listed, names = ([], []) if resume else companies_from_target_list(goal, known)
-        angles = _first_angles(ctx, goal, plan, names)
+        angles = _first_angles(ctx, goal, plan, names, ruled.angles(goal))
         asked = set(angles[:1])     # what the probe put to the search, which wave one does not put again
         # resolving the seller's own named targets is not discovery — that one angle always runs
         probe, cut = (held_over, False) if resume else await self._discover(
@@ -717,13 +721,16 @@ class Engine:
         if options.review:
             edits = await self._await_user(handle, ctx, "plan", "This is the plan and what a cheap probe found. Edit or approve.")
             options = RunOptions.model_validate(store.get_run(run_id)["options"])   # as at the first pause
-            model = disc.model = as_stored(ctx, model)
+            # the row holds the model as read: the size the seller chose is put back on what the search works from
+            model = disc.model = scoutbrief.sized(as_stored(ctx, model), options.size_band)
             patch = edits.get("options") or {}
             if patch:
                 options = options.model_copy(update=patch)
                 self._apply_envelope(ctx, options)
-            before, goal = goal, compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads,
-                                              people=s.people)
+            ruled = rules.active(store, s)      # the pause can last hours: what was switched off or erased is gone
+            before, goal = goal, compile_goal(model, ruled.options(options), default_n=s.default_n_leads,
+                                              max_n=s.max_n_leads, people=s.people)
+            ruled.settle(goal, options)
             if patch or goal != before:         # edited, or a deletion took something the goal was drawn from
                 if goal.geographies != disc.goal.geographies:
                     # a different market means different registers and different classes to confirm
@@ -738,13 +745,17 @@ class Engine:
                                   free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
                                   people=s.people, visitor=s.visitor,
                                   people_broker=_broker_name(ctx), jev=ctx.jev is not None)
-                angles = _first_angles(ctx, goal, plan, names)
+                angles = _first_angles(ctx, goal, plan, names, ruled.angles(goal))
                 if names:
                     asked.add(_named_angle(names))      # resolved by the probe or just now
                 # the estimate the seller's edit implies, from what the probe already learned
                 plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool), queries=len(angles))
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
                 ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
+
+        if ruled.rules:     # ids only: what ``rules.lessons`` reads back for this run
+            ctx.emit("rules", f"Rules of yours applied to this run: {len(ruled.rules)}",
+                     applied=[rule.id for rule in ruled.rules])
 
         # the market card's study (INTEGRATION-extras §2.2): only here are the target countries and the register's
         # classes final; it runs beside the studies and the search and is ended at delivery (or by ``_guarded``)
@@ -778,7 +789,7 @@ class Engine:
             studies = dict(resume.studies)
         state = _FindState(goal=goal, model=model, rejected=rejected, candidates=len(pool), people=s.people,
                            studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)),
-                           known=known, calls=handle.calls, time_hit=clock_hit)
+                           known=known, calls=handle.calls, time_hit=clock_hit, ruled=ruled)
         if resume:
             resume.seed(state)
         covered, uncovered = disc.coverage()
@@ -947,6 +958,7 @@ class Engine:
         # before "done": whoever sees it can rely on the memory
         memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
         store.update_run(run_id, status="done", stage="done")
+        rules.propose_quietly(store, ctx.s)     # the proposals' previews count this run's result too
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
         ctx.emit("done", result.gap_report.narrative if result and result.gap_report else "Done.",
@@ -1381,13 +1393,19 @@ class Engine:
         if twin:
             return Rejected(company_name=company.name, domain=company.domain, reason_code="duplicate", stage="dedupe",
                             reason=twin)
+        turned = state.ruled.check(company)     # a register's own facts can say it before anything is spent
+        if turned:
+            return turned
         assessed = await assess_company(ctx, goal, model, company, excl)
         state.saw_assessed(company)
         current = _CURRENT_HELD.get()
         if current is not None:
             current.assessed = True
         if isinstance(assessed, Rejected):
-            return assessed
+            return state.ruled.label(assessed)
+        turned = state.ruled.check(assessed.company)        # and what its own pages added
+        if turned:
+            return turned
         twin = state.claim(assessed.company)
         if twin:
             return Rejected(company_name=assessed.company.name, domain=company.domain, reason_code="duplicate",
@@ -1441,6 +1459,8 @@ class Engine:
                         notes.append("Found in press, not on the company's own site — confirm they are still in the role.")
                 if owner:   # exploration may surface someone the mapped pages listed as a colleague
                     people.buying_group = [p for p in people.buying_group if p.id != owner.id]
+                owner, people.buying_group, said = state.ruled.prefer_owner(owner, people.buying_group)
+                notes += [said] if said else []
                 lead.person, lead.buying_group, lead.company_route = owner, people.buying_group, people.generic_route
             else:
                 # founder decision 2026-09-28 (progress Ruling 15): a run that collects no names never looks
@@ -1812,6 +1832,7 @@ class _FindState:
     known: memory.KnownDomains | None = None
     # what the open registers counted for this goal (``matrix.market_estimate``'s arguments); empty: no register asked
     register: dict[str, Any] = field(default_factory=dict)
+    ruled: rules.Applied = field(default_factory=rules.Applied)     # the rules this run works under (ADR-0031)
     # the deliver-time roll-up's inputs: the seller's customers' and its own group keys (``extras.customer_group_keys``;
     # empty while no customers document reaches a public scout) — and its output for the rejected set's name net: the
     # kept company's name by the domain of each company merged into it, which its reason names (deliver §8)

@@ -199,6 +199,7 @@ class Settings:
     jev_people_links: bool = True   # with Jev on: it picks the homepage links that present a team, before the exploration agent
     adaptive_supply: bool = True    # D4: the next wave's size follows the measured yield
     rejection_replan: bool = True   # D5: a new wave is told what the last one got wrong
+    rules: bool = True              # rules proposed from marks, applied once the seller switches one on (ADR-0031)
     overlap_stages: bool = True     # D6: the people search and the company's own signals run together
     second_look: bool = True        # D7: one more page for a hard criterion the first pages could not decide
     second_look_max: int = 20       # …and the extra pages one run may read that way, shared by rank; 0 = none
@@ -468,6 +469,7 @@ def get_settings() -> Settings:
     s.jev_people_links = env_flag(env, "PHIUTO_JEV_PEOPLE_LINKS", True)
     s.adaptive_supply = env_flag(env, "PHIUTO_ADAPTIVE_SUPPLY", True)
     s.rejection_replan = env_flag(env, "PHIUTO_REJECTION_REPLAN", True)
+    s.rules = env_flag(env, "PHIUTO_RULES", True)
     s.overlap_stages = env_flag(env, "PHIUTO_OVERLAP_STAGES", True)
     s.second_look = env_flag(env, "PHIUTO_SECOND_LOOK", True)
     s.second_look_max = env_int(env, "PHIUTO_SECOND_LOOK_MAX", 20, low=0, high=100)

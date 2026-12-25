@@ -2274,7 +2274,8 @@ body:has(main > .authbox) {
   gap: 8px;
   margin-top: 12px;
 }
-.marks .btn[aria-pressed="true"] {
+.marks .btn[aria-pressed="true"],
+.btn[role="switch"][aria-checked="true"] {
   color: var(--color-bg);
   background: var(--color-text);
   border-color: var(--color-text);
@@ -2315,7 +2316,8 @@ label.f.inline.why {
     background: var(--color-cut-wash);
     border-color: var(--color-cut);
   }
-  .marks .btn[aria-pressed="true"]:hover {
+  .marks .btn[aria-pressed="true"]:hover,
+  .btn[role="switch"][aria-checked="true"]:not(:disabled):hover {
     background: var(--color-ink-hover);
   }
   .tabs button:hover {

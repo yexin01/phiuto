@@ -950,13 +950,17 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                  f"{goal.n_leads} asked for."]
     if und:
         parts.append(f"{und} could not be tested against your criteria from public pages.")
-    failed = by_reason.get("failed_hard_criterion", 0)
+    ruled = sum(1 for r in rejected if r.stage == "rule")   # ``rules.RULE_STAGE``: counted apart from the criteria
+    failed = by_reason.get("failed_hard_criterion", 0) - ruled
     if failed:
         parts.append(f"{failed} {'was' if failed == 1 else 'were'} rejected for failing a hard criterion — open the "
                      "rejected set to check your criteria are right.")
     named_criterion = most_rejecting(criteria_funnel or [])
     if named_criterion:
         parts.append(named_criterion)
+    if ruled:
+        parts.append(f"{_plural(ruled, 'company was', 'companies were')} skipped because of a rule you switched on; the "
+                     "rejected set says which.")
     if skipped_known:
         parts.append(f"Skipped {_plural(skipped_known, 'company', 'companies')} you already know (delivered, marked or "
                      "snoozed before); the rejected set lists each with why.")
@@ -1037,13 +1041,13 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if not visitor and source_candidates is not None:
         source_yield = yield_by_source(leads, source_candidates, people=people) or source_yield
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
-                     disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
+                     disqualified=failed, undecidable=und,
                      termination=termination, narrative=narrative,  # type: ignore[arg-type]
                      next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
                      skipped_known=skipped_known, source_failures=dict(source_failures or {}),
                      retried=retried, recovered=recovered,
                      criteria_funnel=list(criteria_funnel or []), market_estimate=market_estimate,
-                     looked_again=looked_again, criteria_settled=criteria_settled)
+                     looked_again=looked_again, criteria_settled=criteria_settled, skipped_rules=ruled)
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")

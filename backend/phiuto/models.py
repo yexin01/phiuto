@@ -558,12 +558,13 @@ class GapReport(BaseModel):
     market_estimate: MarketEstimate | None = None
     looked_again: int = 0           # companies read one or two pages further for an undecided hard criterion
     criteria_settled: int = 0       # hard criteria those pages decided
+    skipped_rules: int = 0  # companies a rule the seller switched on turned away (docs/adr/0031); left out when none
 
     @model_serializer(mode="wrap")
     def _leave_out_a_clean_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
         for name in ("source_failures", "retried", "recovered", "criteria_funnel", "market_estimate", "looked_again",
-                     "criteria_settled"):
+                     "criteria_settled", "skipped_rules"):
             if not data.get(name):
                 data.pop(name, None)
         return data

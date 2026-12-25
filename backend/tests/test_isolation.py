@@ -48,6 +48,7 @@ MATRIX: dict[tuple[str, str], dict] = {
     ("POST", "/api/watches/{watch_id}/pause"): {},
     ("POST", "/api/watches/{watch_id}/resume"): {},
     ("POST", "/api/watches/{watch_id}/run"): {},
+    ("GET", "/api/runs/{run_id}/lessons"): {},
 }
 # local mode only: on a hosted server the owner gets the same 404 (tests/test_watch.py holds their isolation by file)
 OFF_WHEN_HOSTED = {route for route in MATRIX if route[1].startswith("/api/watches")}
@@ -149,7 +150,8 @@ SCOPED = {("GET", "/api/runs"), ("POST", "/api/runs"), ("GET", "/api/documents")
           ("GET", "/api/workspace/export"), ("GET", "/api/strategy"), ("GET", "/api/strategy/export.md"),
           ("POST", "/api/erase"), ("POST", "/api/auth/password"),
           ("GET", "/api/memory"), ("POST", "/api/memory/forget"), ("POST", "/api/memory/snooze"),
-          ("GET", "/api/spend")}
+          ("GET", "/api/spend"), ("GET", "/api/rules"), ("POST", "/api/rules/activate"), ("POST", "/api/rules/retire"),
+          ("POST", "/api/rules/dismiss")}
 # the local demo's own routes: a hosted server answers them 404 to everybody, signed in or not
 LOCAL_ONLY = {("GET", "/api/watches"), ("POST", "/api/watches")}
 

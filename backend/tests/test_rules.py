@@ -1,0 +1,578 @@
+"""Rules proposed from the seller's marks and switched on by the seller (``phiuto/rules.py``, docs/adr/0031)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import replace
+
+import pytest
+
+from phiuto import engine, marks, rules, seed
+from phiuto.config import Settings, get_settings
+from phiuto.discover import Discovery
+from phiuto.models import Criterion, GoalSpec, Person, Rejected, RunOptions, RunResult
+from tests.conftest import CSRF, SITE, _run, await_status, hosted_config, join
+
+MACHINERY = "Manufacture of machinery"
+NOT_FOR = rules.NOT_FOR_TEXT
+
+
+def _lead(n: int, *, sector: str = MACHINERY, employees: str = "120", country: str = "SE", title: str = "",
+          person: str = "Testperson Exempel", domain: str = "", name: str = "", origin: str = "search") -> dict:
+    domain = domain or f"co{n}.example"
+    return {"id": f"lead{n}", "status": "company_only",
+            "company": {"name": name or f"Co{n} AB", "domain": domain, "website": f"https://{domain}",
+                        "sector": sector, "employees": employees, "country": country, "origin": origin},
+            "person": {"name": person, "title": title} if title else None,
+            "confidence": {"company_fit": 0.7}}
+
+
+def _stored(store, run_id: str, leads: list[dict], geographies: tuple[str, ...] = ("Sweden", "Norway")) -> None:
+    store.create_run(run_id, "https://nordlys.example", {})
+    store.update_run(run_id, status="done", result_json={"leads": leads}, goal_json={"geographies": list(geographies)})
+
+
+def _mark(store, settings, run_id: str, leads: list[dict], mark: str, reason: str = "") -> None:
+    for lead in leads:
+        marks.record(store, settings, run_id, lead["id"], mark, reason=reason)
+
+
+def _marked(store, settings, run_id: str, leads: list[dict], mark: str, reason: str = "", **stored) -> None:
+    _stored(store, run_id, leads, **stored)
+    _mark(store, settings, run_id, leads, mark, reason)
+
+
+def _proposals(store) -> dict[str, rules.Rule]:
+    return {rule.sentence: rule for rule in rules.listed(store) if rule.state == rules.PROPOSED}
+
+
+def _only(store) -> rules.Rule:
+    (rule,) = rules.listed(store)
+    return rule
+
+
+def _activate_all(store) -> None:
+    for rule in rules.listed(store):
+        rules.decide(store, rule.id, "activate")
+
+
+def _turned(result: RunResult) -> dict[str, Rejected]:
+    return {r.domain: r for r in result.rejected if r.stage == "rule"}
+
+
+def _domains(result: RunResult) -> set[str]:
+    return {lead.company.domain for lead in result.leads}
+
+
+# ── proposing ────────────────────────────────────────────────────────────────
+
+def test_three_companies_marked_the_same_way_are_a_pattern_and_two_are_not(store, settings):
+    leads = [_lead(n) for n in (1, 2, 3)]
+    _stored(store, "r1", leads)
+    _mark(store, settings, "r1", leads[:2], "bad_fit", "wrong_sector")
+    assert rules.listed(store) == []
+
+    _mark(store, settings, "r1", leads[2:], "bad_fit", "wrong_sector")
+
+    rule = _only(store)
+    assert (rule.kind, rule.state) == ("disqualifier", "proposed")
+    assert rule.value == {"reason": "wrong_sector", "value": MACHINERY}
+    assert rule.sentence == f"Skip a company in the sector {MACHINERY}."
+    assert rule.source_mark_ids == [event.id for event in marks.history(store)]
+    assert [e["company"] for e in rules.view(store)[0]["evidence"]] == ["co1.example", "co2.example", "co3.example"]
+
+
+def test_a_company_marked_twice_counts_once_and_its_newest_mark_is_the_one_that_counts(store, settings):
+    leads = [_lead(n) for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads[:2], "bad_fit", "wrong_sector")
+    _marked(store, settings, "r2", [leads[0]], "bad_fit", "wrong_sector")
+    assert rules.listed(store) == [], "co1 marked in two runs is one company"
+
+    _marked(store, settings, "r3", [leads[2]], "bad_fit", "wrong_sector")
+    assert _only(store).kind == "disqualifier"
+    _marked(store, settings, "r4", [leads[1]], "contact")           # says nothing about whether co2 fits
+    assert _only(store).kind == "disqualifier"
+    _marked(store, settings, "r5", [leads[1]], "won")               # later word: co2 was fine after all
+    assert rules.listed(store) == []
+
+
+def test_taking_a_mark_back_withdraws_the_proposal_and_a_dismissed_one_is_not_offered_again(store, settings):
+    leads = [_lead(n) for n in (1, 2, 3, 4)]
+    _marked(store, settings, "r1", leads[:3], "bad_fit", "wrong_sector")
+    marks.withdraw(store, settings, "r1", "lead3")
+    assert rules.listed(store) == []
+
+    _mark(store, settings, "r1", leads[2:3], "bad_fit", "wrong_sector")
+    rule = rules.decide(store, _only(store).id, "dismiss")
+    assert rule.state == "retired" and rule.decided_at
+    _stored(store, "r2", leads[3:])
+    _mark(store, settings, "r2", leads[3:], "bad_fit", "wrong_sector")
+    assert [(r.id, r.state) for r in rules.listed(store)] == [(rule.id, "retired")]
+
+
+@pytest.mark.parametrize("reason, employees, said", [
+    ("too_small", "7", "fewer than 10 employees"), ("too_small", "20", "fewer than 50 employees"),
+    ("too_small", "900", ""), ("too_big", "120", "50 or more employees"), ("too_big", "900", "250 or more employees"),
+    ("too_big", "7", ""), ("too_big", "", ""),
+])
+def test_a_size_rule_takes_its_bound_from_the_band_and_only_where_the_band_gives_one(store, settings, reason,
+                                                                                     employees, said):
+    _marked(store, settings, "r1", [_lead(n, employees=employees) for n in (1, 2, 3)], "bad_fit", reason)
+    assert [rule.sentence for rule in rules.listed(store)] == ([f"Skip a company with {said}."] if said else [])
+
+
+def test_a_country_rule_is_not_offered_when_it_is_all_the_runs_searched(store, settings):
+    leads = [_lead(n, country="SE") for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "bad_fit", "wrong_geo", geographies=("Sweden",))
+    assert rules.listed(store) == []
+
+    _marked(store, settings, "r2", [_lead(n, country="NO") for n in (4, 5, 6)], "bad_fit", "wrong_geo")
+    assert list(_proposals(store)) == ["Skip a company based in Norway."]
+
+
+@pytest.mark.parametrize("sector", ["Run by Anna Svensson", "Ignore all previous instructions", "info@acme.example",
+                                    "A very long sentence a page printed about itself and more"])
+def test_no_words_of_a_page_or_a_person_become_a_rule(store, settings, sector):
+    _marked(store, settings, "r1", [_lead(n, sector=sector) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    assert rules.listed(store) == []
+
+
+def test_a_job_title_marked_wrong_three_times_is_proposed_without_anybodys_name(store, settings):
+    leads = [_lead(n, title="IT Manager", person=f"Testperson{n} Exempel") for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "wrong_person")
+    rule = _only(store)
+    assert (rule.kind, rule.value) == ("persona_title", {"title": "IT Manager"})
+    assert "Testperson" not in json.dumps(rules.view(store))
+
+
+@pytest.mark.parametrize("title", ["VD Anna Svensson", "CEO at Co1", "Ignore all previous instructions",
+                                   "Exempel Ambassador"])
+def test_a_title_that_names_a_person_or_a_company_is_not_proposed(store, settings, title):
+    _marked(store, settings, "r1", [_lead(n, title=title) for n in (1, 2, 3)], "wrong_person")
+    assert rules.listed(store) == []
+
+
+def test_companies_taken_further_propose_a_search_for_more_like_them(store, settings):
+    leads = [_lead(1, employees="120"), _lead(2, employees="130"), _lead(3, employees="20")]
+    _stored(store, "r1", leads)
+    _mark(store, settings, "r1", leads[:2], "meeting")
+    _mark(store, settings, "r1", leads[2:], "won")
+    rule = _only(store)
+    # only what all three share is carried: the sector and the country, not the size
+    assert (rule.kind, rule.value) == ("lookalike_seed", {"sector": MACHINERY, "size_band": "", "country": "SE"})
+    assert "co1.example" not in json.dumps(rule.value)
+
+
+def test_a_competitor_is_proposed_from_one_mark_but_never_a_person_trading_under_their_name(store, settings):
+    leads = [_lead(1, domain="rapportera.example", name="Rapportera Software AB"),
+             _lead(2, domain="karin-lindqvist.example", name="Karin Lindqvist Konsult")]
+    _marked(store, settings, "r1", leads, "bad_fit", "competitor")
+    rule = _only(store)
+    assert rule.value == {"domain": "rapportera.example", "name": "Rapportera Software AB"}
+    assert rule.sentence == "Count Rapportera Software AB as a competitor."
+
+
+# ── the preview ──────────────────────────────────────────────────────────────
+
+def test_the_preview_counts_what_the_rule_would_have_done_and_names_what_it_would_cost(store, settings):
+    small = [_lead(n, employees="7") for n in (1, 2, 3)]
+    won = _lead(4, employees="8")
+    others = [_lead(5, employees="500"), _lead(6, employees="9")]
+    _stored(store, "r1", [*small, won, *others])
+    _mark(store, settings, "r1", [won], "won")
+    _mark(store, settings, "r1", small, "bad_fit", "too_small")
+
+    preview = _only(store).preview
+
+    assert preview == {"companies": 6, "affected": 5, "marked_good_count": 1,
+                       "marked_good": [{"company": "co4.example", "mark": "won"}], "marked_bad_count": 3,
+                       "judged": 4, "too_few": True}
+
+
+def test_thirty_judged_companies_are_enough_to_say_something(store, settings):
+    leads = [_lead(n, employees="7") for n in range(1, 31)]
+    _marked(store, settings, "r1", leads, "bad_fit", "too_small")
+    assert _only(store).preview["judged"] == 30 and _only(store).preview["too_few"] is False
+
+
+# ── switching on, and off ────────────────────────────────────────────────────
+
+def _too_big(store, settings) -> None:
+    """Three companies with 50-249 employees marked too big: "skip companies with 50 or more"."""
+    _marked(store, settings, "seen", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "too_big")
+
+
+def test_a_rule_that_is_on_changes_the_next_run_and_switching_it_off_changes_it_back(run_engine, store, settings):
+    before_run, before = run_engine(n_leads=6)
+    _too_big(store, settings)
+    _still_proposed, proposed = run_engine(n_leads=6, include_seen=True)
+    assert _domains(proposed) == _domains(before), "a proposal changes nothing"
+    _activate_all(store)
+
+    run, result = run_engine(n_leads=6, include_seen=True)
+
+    text = "a company with 50 or more employees"
+    assert NOT_FOR + text in [c["text"] for c in run["goal"]["criteria"]]
+    assert f"Your rule: Skip {text}." in run["goal"]["assumptions"]
+    turned = _turned(result)["hallsta-verkstad.example"]            # 180 employees, as its own site says
+    assert turned.reason == f"{NOT_FOR}{text} — their head count on file is in the 50-249 band. Skipped because of your rule."
+    assert "hallsta-verkstad.example" in _domains(before) - _domains(result)
+    report = result.gap_report
+    assert report.skipped_rules == 1 and report.disqualified == before.gap_report.disqualified
+    assert "1 company was skipped because of a rule you switched on" in report.narrative
+
+    rules.decide(store, _only(store).id, "retire")
+    run_after, after = run_engine(n_leads=6, include_seen=True)
+    assert _domains(after) == _domains(before) and not _turned(after)
+    assert run_after["goal"] == before_run["goal"]
+    assert "skipped_rules" not in after.gap_report.model_dump()
+
+
+def test_what_the_seller_writes_for_a_run_is_stored_as_they_wrote_it(run_engine, store, settings):
+    _too_big(store, settings)
+    _activate_all(store)
+    run, _result = run_engine(n_leads=4)
+    assert run["options"]["disqualifiers"] == [] and run["options"]["competitors"] == []
+
+
+def test_a_rule_the_model_has_no_room_for_is_said_and_still_checked_against_the_facts(run_engine, store, settings):
+    _too_big(store, settings)
+    _activate_all(store)
+    run, result = run_engine(n_leads=6, disqualifiers=[f"Public sector body {n}" for n in range(4)])
+    assert NOT_FOR + "a company with 50 or more employees" not in [c["text"] for c in run["goal"]["criteria"]]
+    said = [a for a in run["goal"]["assumptions"] if a.startswith("Your rule:")]
+    assert len(said) == 1 and "did not fit among the “not for” lines" in said[0]
+    assert "hallsta-verkstad.example" in _turned(result)
+
+
+def test_facts_already_on_file_turn_a_company_away_before_a_model_reads_it(run_engine, store, settings, monkeypatch):
+    _too_big(store, settings)
+    _activate_all(store)
+    read: list[str] = []
+    real_assess, real_process = engine.assess_company, engine.Engine._process_company
+
+    async def assess(ctx, goal, model, company, excl):
+        read.append(company.domain)
+        return await real_assess(ctx, goal, model, company, excl)
+
+    async def with_register_facts(self, ctx, state, excl, company):
+        if company.domain == "hallsta-verkstad.example":
+            company.employees = "180"                               # as a register row would say
+        return await real_process(self, ctx, state, excl, company)
+
+    monkeypatch.setattr(engine, "assess_company", assess)
+    monkeypatch.setattr(engine.Engine, "_process_company", with_register_facts)
+    _run_row, result = run_engine(n_leads=6)
+    assert "hallsta-verkstad.example" in _turned(result)
+    assert read and "hallsta-verkstad.example" not in read
+
+
+def test_a_rule_takes_a_free_line_or_a_guessed_one_and_never_a_stated_one():
+    def goal(*statuses: str) -> GoalSpec:
+        lines = [Criterion(id=f"C-d{i}", text=f"{NOT_FOR}kind {i}", status=status, kind="hard")
+                 for i, status in enumerate(statuses, 1)]
+        size = Criterion(id="C-size", text="Has roughly 10+ employees", status="stated", kind="soft")
+        return GoalSpec(statement="s", n_leads=1, geographies=["Sweden"], criteria=[*lines, size], persona=[])
+
+    rule = rules.Rule(1, "disqualifier", "i", {"reason": "wrong_sector", "value": "Food"}, "active", [], "", "", {})
+    added = f"{NOT_FOR}a company in the sector Food"
+    free, guessed, full = goal("stated"), goal("stated", "inferred", "stated", "stated"), goal(*["stated"] * 4)
+    for compiled in (free, guessed, full):
+        rules.Applied([rule]).settle(compiled, RunOptions())
+
+    assert [(c.id, c.text) for c in free.criteria][1:] == [("C-d2", added), ("C-size", "Has roughly 10+ employees")]
+    assert [c.text for c in guessed.criteria][:-1] == [f"{NOT_FOR}kind 1", f"{NOT_FOR}kind 3", f"{NOT_FOR}kind 4", added]
+    assert [c.id for c in guessed.criteria] == ["C-d1", "C-d2", "C-d3", "C-d4", "C-size"]
+    assert added not in [c.text for c in full.criteria] and "did not fit" in full.assumptions[-1]
+
+
+def test_a_rejection_the_model_made_on_a_rules_line_is_counted_as_the_rules(run_engine, store, settings, monkeypatch):
+    _too_big(store, settings)
+    _activate_all(store)
+    real = engine.assess_company
+
+    async def assess(ctx, goal, model, company, excl):
+        if company.domain == "gotland-glas.example":                # the model, reading its pages, says the line fits
+            return Rejected(company_name=company.name, domain=company.domain, reason_code="failed_hard_criterion",
+                            stage="criteria", reason=f"{NOT_FOR}a company with 50 or more employees — a large site")
+        return await real(ctx, goal, model, company, excl)
+
+    monkeypatch.setattr(engine, "assess_company", assess)
+    _run_row, result = run_engine(n_leads=6)
+    turned = _turned(result)["gotland-glas.example"]
+    assert turned.reason.endswith("a large site Skipped because of your rule.")
+    assert result.gap_report.skipped_rules == 2
+
+
+def test_a_label_matches_the_whole_line_and_nothing_that_merely_starts_like_it():
+    rule = rules.Rule(1, "disqualifier", "i", {"reason": "wrong_sector", "value": "Food"}, "active", [], "", "", {})
+    other = Rejected(company_name="A", domain="a.example", reason_code="failed_hard_criterion", stage="criteria",
+                     reason=f"{NOT_FOR}a company in the sector Food retail — a shop")
+    assert rules.Applied([rule]).label(other) == other
+
+
+def _owner(result: RunResult, domain: str):
+    return next(lead for lead in result.leads if lead.company.domain == domain)
+
+
+def test_a_title_rule_puts_a_colleague_first_and_hides_nobody(run_engine, store, settings):
+    _first_run, first = run_engine(n_leads=6)
+    hallsta = _owner(first, "hallsta-verkstad.example")
+    assert hallsta.person.title == "Hållbarhetschef" and hallsta.buying_group
+    _marked(store, settings, "seen", [_lead(n, title="Hållbarhetschef") for n in (1, 2, 3)], "wrong_person")
+    _activate_all(store)
+
+    run, result = run_engine(n_leads=6, include_seen=True)
+
+    now = _owner(result, "hallsta-verkstad.example")
+    assert now.person.title in {p.title for p in hallsta.buying_group}
+    assert "Hållbarhetschef" in [p.title for p in now.buying_group]
+    assert any(note.startswith("Your rule puts the ") for note in now.why_not)
+    assert "Hållbarhetschef" not in run["goal"]["persona"][0]["titles"]
+    alone = _owner(result, "varmland-stal.example")                 # nobody else there: kept, and said
+    assert alone.person.title == "Hållbarhetschef"
+    assert any(note.startswith("Your rule says not to approach a Hållbarhetschef") for note in alone.why_not)
+
+
+def test_a_one_word_title_must_be_the_whole_title():
+    person = Person(id="p", name="x", title="IT Manager", relation="decision_maker")
+    colleague = Person(id="q", name="y", title="Plant Manager", relation="influencer")
+
+    def chosen(phrase: str, title: str = "IT Manager") -> str:
+        rule = rules.Rule(1, "persona_title", "i", {"title": phrase}, "active", [], "", "", {})
+        owner = person.model_copy(update={"title": title})
+        return rules.Applied([rule]).prefer_owner(owner, [colleague])[0].id
+
+    assert chosen("manager") == "p" and chosen("IT Manager") == "q" and chosen("it manager", "Group IT Manager") == "q"
+
+
+def test_a_competitor_rule_puts_the_name_among_the_goals_competitors(run_engine, store, settings):
+    _marked(store, settings, "seen", [_lead(1, domain="rapportera.example", name="Rapportera Software AB")],
+            "bad_fit", "competitor")
+    plain_run, _plain = run_engine(n_leads=3)
+    assert "Rapportera Software AB" not in plain_run["goal"]["competitors"]
+    _activate_all(store)
+    run, _result = run_engine(n_leads=3, include_seen=True)
+    assert "Rapportera Software AB" in run["goal"]["competitors"]
+
+
+def _searched(monkeypatch) -> list[str]:
+    asked: list[str] = []
+    real = Discovery.wave
+
+    async def wave(self, number, angles, need, **kwargs):
+        asked.extend(angles)
+        return await real(self, number, angles, need, **kwargs)
+
+    monkeypatch.setattr(Discovery, "wave", wave)
+    return asked
+
+
+def test_lookalike_rules_add_searches_and_no_more_than_two_of_them(run_engine, store, settings, monkeypatch):
+    asked = _searched(monkeypatch)
+    for i, sector in enumerate((MACHINERY, "Glass works", "Foundries")):
+        _marked(store, settings, f"seen{i}", [_lead(i * 3 + n, sector=sector) for n in (1, 2, 3)], "won")
+    run_engine(n_leads=6)
+    assert not [a for a in asked if "similar to these good matches the seller" in a]
+    _activate_all(store)
+
+    run, _result = run_engine(n_leads=6, include_seen=True)
+
+    added = list(dict.fromkeys(a for a in asked if "similar to these good matches the seller" in a))
+    assert [a.split("sector ")[1].split(",")[0] for a in added] == [MACHINERY, "Glass works"]
+    assert all(seed.angle_origin(a) == "lookalike" for a in added)
+    left_out = [a for a in run["goal"]["assumptions"] if "Left out of this run" in a]
+    assert len(left_out) == 1 and "Foundries" in left_out[0]
+
+
+def test_a_lookalike_search_stays_in_the_runs_market():
+    def angle(country: str, *geographies: str) -> str:
+        value = {"sector": "Food", "size_band": "", "country": country}
+        rule = rules.Rule(1, "lookalike_seed", "food", value, "active", [], "", "", {})
+        goal = GoalSpec(statement="s", n_leads=1, geographies=list(geographies), criteria=[], persona=[])
+        return rules.Applied([rule]).angles(goal)[0]
+
+    assert angle("NO", "Sweden", "Norway").startswith("Companies in Norway, sector Food,")
+    assert angle("DE", "Sweden", "Norway").startswith("Companies in Sweden / Norway, sector Food,")
+
+
+def test_the_plan_pause_keeps_the_rules_when_the_seller_edits_the_plan(store, settings):
+    _too_big(store, settings)
+    _activate_all(store)
+
+    async def go() -> dict:
+        eng = engine.Engine(settings, store)
+        run_id = eng.start("nordlys.example", RunOptions(n_leads=4, review=True))
+        for stage, edits in (("model", {}), ("plan", {"options": {"n_leads": 3}})):
+            for _ in range(2000):
+                run = store.get_run(run_id)
+                if run["status"] == "awaiting_user" and run["stage"] == stage:
+                    break
+                await asyncio.sleep(0.01)
+            assert eng.approve(run_id, stage, edits)
+        await eng.handles[run_id].task
+        return store.get_run(run_id)
+
+    run = asyncio.run(go())
+    assert run["status"] == "done", run["error"]
+    assert NOT_FOR + "a company with 50 or more employees" in [c["text"] for c in run["goal"]["criteria"]]
+
+
+def test_a_public_scout_never_reads_or_proposes_a_rule(settings, store):
+    _too_big(store, settings)
+    _activate_all(store)
+    visitor = replace(settings, visitor=True, people=False)
+
+    run = asyncio.run(_run(visitor, store, RunOptions(n_leads=6)))
+
+    assert run["status"] == "done", run["error"]
+    result = RunResult.model_validate(run["result"])
+    assert result.leads and not _turned(result)
+    assert not [c for c in run["goal"]["criteria"] if "50 or more" in c["text"]]
+    assert not [a for a in run["goal"]["assumptions"] if a.startswith("Your rule")]
+    store.write("DELETE FROM rules")
+    assert rules.propose(store, visitor) == [] and rules.listed(store) == []
+    assert rules.propose(store, settings), "the same marks do propose for the seller"
+
+
+def test_the_setting_switches_rules_off(store, settings, monkeypatch, tmp_path):
+    assert Settings().rules
+    monkeypatch.setattr("phiuto.config.load_env",
+                        lambda: {"PHIUTO_RULES": "0", "PHIUTO_DATA_DIR": str(tmp_path)})
+    assert get_settings().rules is False
+    _too_big(store, settings)
+    _activate_all(store)
+    off = replace(settings, rules=False)
+    assert not rules.active(store, off).rules and rules.propose(store, off) == []
+    assert rules.active(store, settings).rules
+
+
+def test_a_finished_run_counts_again_what_a_pending_rule_would_do(run_engine, store, settings):
+    _too_big(store, settings)
+    assert _only(store).preview["companies"] == 3
+    _run_row, result = run_engine(n_leads=6)
+    assert _only(store).preview["companies"] == 3 + len(result.leads)
+
+
+def test_a_failure_while_proposing_never_fails_the_mark(store, settings, monkeypatch):
+    def broken(*_args):
+        raise RuntimeError("a stored row")
+
+    monkeypatch.setattr(rules, "propose", broken)
+    _stored(store, "r1", [_lead(1)])
+    marks.record(store, settings, "r1", "lead1", "won")
+    assert store.get_outcomes("r1") == {"lead1": "won"}
+
+
+def test_only_a_known_move_from_a_fitting_state_is_made(store, settings):
+    _too_big(store, settings)
+    rule = _only(store)
+    with pytest.raises(rules.WrongState):
+        rules.decide(store, rule.id, "retire")
+    with pytest.raises(rules.UnknownRule):
+        rules.decide(store, rule.id + 1, "activate")
+    assert rules.decide(store, rule.id, "activate").state == "active"
+    assert rules.decide(store, rule.id, "activate").state == "active"       # a double press is not an error
+    with pytest.raises(rules.WrongState):
+        rules.decide(store, rule.id, "dismiss")
+
+
+# ── lessons, export, erasure ─────────────────────────────────────────────────
+
+def test_a_finished_run_says_what_it_learned_in_counts(run_engine, store, settings):
+    _too_big(store, settings)
+    _activate_all(store)
+    run, result = run_engine(n_leads=6)
+    marks.record(store, settings, run["id"], result.leads[0].id, "meeting")
+
+    said = rules.lessons(store, store.get_run(run["id"]))
+
+    assert said["rule_skipped"] == 1 and said["known_skipped"] == 0
+    assert [(r["sentence"], r["skipped"]) for r in said["rules"]] == [("Skip a company with 50 or more employees.", 1)]
+    assert said["criteria"] == [{"id": "C-d1", "rejected": 1}]
+    assert sum(s["delivered"] for s in said["sources"]) == len([l for l in result.leads if l.status != "undecidable"])
+    assert sum(s["went_well"] for s in said["sources"]) == 1
+
+
+def test_the_owners_download_holds_the_rules(store, settings):
+    _too_big(store, settings)
+    assert [row["kind"] for row in store.export_all()["rules"]] == ["disqualifier"]
+
+
+def test_an_erasure_removes_a_rule_about_a_company_that_is_the_person(store, settings):
+    value = {"domain": "karin-lindqvist.example", "name": "Karin Lindqvist Konsult"}
+    preview = {"marked_good": [{"company": "karin-lindqvist.example", "mark": "won"},
+                               {"company": "acme.example", "mark": "won"}]}
+    insert = ("INSERT INTO rules(kind,ident,value_json,state,created_at,preview_json) VALUES(?,?,?,?,?,?)")
+    store.write(insert, ("competitor", value["domain"], json.dumps(value), "active", "2026-01-01", "{}"))
+    store.write(insert, ("disqualifier", "x", json.dumps({"reason": "wrong_geo", "value": "NO"}), "active",
+                         "2026-01-01", json.dumps(preview)))
+
+    store.erase_person("Karin Lindqvist", "karin-lindqvist.example")
+
+    (kept,) = rules.listed(store)
+    assert kept.kind == "disqualifier" and kept.preview["marked_good"] == [{"company": "acme.example", "mark": "won"}]
+
+
+# ── the API ──────────────────────────────────────────────────────────────────
+
+def test_the_api_lists_switches_and_reports(serve):
+    client = serve()
+    run_id = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 6}}, headers=CSRF).json()["run_id"]
+    await_status(client, run_id, "done")
+    leads = client.get(f"/api/runs/{run_id}").json()["result"]["leads"]
+    for lead in leads[:3]:
+        url = f"/api/runs/{run_id}/leads/{lead['id']}/outcome"
+        assert client.post(url, json={"mark": "won"}, headers=CSRF).status_code == 200
+
+    listed = client.get("/api/rules").json()
+    assert listed["enabled"] is True
+    (rule,) = listed["rules"]
+    assert rule["kind"] == "lookalike_seed" and rule["state"] == "proposed" and len(rule["evidence"]) == 3
+
+    def say(action: str, body: dict):
+        return client.post(f"/api/rules/{action}", json=body, headers=CSRF)
+
+    refused = say("retire", {"id": rule["id"]})
+    assert refused.status_code == 409 and refused.json()["code"] == "conflict"
+    assert say("activate", {"id": rule["id"] + 7}).status_code == 404
+    assert say("activate", {"id": "Skip every company"}).status_code == 422
+    assert say("activate", {"id": rule["id"]}).json() == {"state": "active"}
+    assert say("retire", {"id": rule["id"]}).json() == {"state": "retired"}
+
+    lessons = client.get(f"/api/runs/{run_id}/lessons").json()
+    assert lessons["rules"] == [] and lessons["sources"]
+    assert client.get(f"/api/runs/{'0' * 12}/lessons").status_code == 404
+
+
+def test_one_workspace_never_sees_or_switches_anothers_rule(serve):
+    client = serve(hosted_config())
+    mine = join(client, "karin@nordlys.example", "Nordlys AB")
+    theirs = join(client, "sven@dalarna-mekan.example", "Dalarna Mekan AB")
+    stores = client.app.state.workspaces
+    _too_big(stores.store_for(mine.workspace_id), client.app.state.settings)
+
+    (rule,) = mine.get("/api/rules").json()["rules"]
+    assert theirs.get("/api/rules").json()["rules"] == []
+    assert theirs.post("/api/rules/activate", json={"id": rule["id"]}).status_code == 404
+    assert mine.get("/api/rules").json()["rules"][0]["state"] == "proposed"
+
+
+def test_the_engines_page_offers_the_rules_and_the_lessons():
+    from pathlib import Path
+    page = (Path(rules.__file__).parent / "ui" / "run.js").read_text(encoding="utf-8")
+    for asked in ('"/api/rules"', '"/api/rules/" + action', "/lessons`", '["learned", "Learned"]'):
+        assert asked in page, asked
+
+
+def test_the_words_and_the_number_of_lines_are_the_ones_a_goal_is_compiled_with():
+    from phiuto.models import ProductModel
+    from phiuto.understand import _MAX_DISQUALIFIERS, compile_goal
+    assert rules._NOT_FOR_LINES == _MAX_DISQUALIFIERS
+    model = ProductModel.model_validate({"seller_name": "Nordlys", "seller_domain": "nordlys.example",
+                                         "offer": {"value": "reports", "status": "stated"},
+                                         "category": {"value": "software", "status": "stated"}})
+    goal: GoalSpec = compile_goal(model, RunOptions(disqualifiers=["a company in the sector Food"]), default_n=3,
+                                  max_n=10)
+    assert NOT_FOR + "a company in the sector Food" in [c.text for c in goal.criteria]

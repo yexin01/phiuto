@@ -17,6 +17,7 @@ const REASON = {
   person_not_publicly_identifiable: "No person publicly identifiable", unresolvable_entity: "Could not be resolved to a company site",
   not_attempted: "Not attempted", duplicate: "Duplicate",
   already_delivered: "Delivered by an earlier run", already_known: "Known to you: a customer, dismissed or snoozed",
+  rule: "Skipped because of your rules",
 };
 // why a lead was a bad fit: the engine's closed list (outcomes.REASONS), in words
 const BAD_FIT_REASONS = {
@@ -137,9 +138,11 @@ function renderRun() {
   const at = stageIndex(run);
   const live = !TERMINAL.includes(run.status);
   const tabs = [["leads", `Leads (${result.leads.length})`], ["grid", "By criterion"], ["model", "What I understood"], ["playbook", "Playbook"], ["plan", "Plan"],
-    ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"], ["known", "Known companies"]];
+    ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"], ["known", "Known companies"],
+    ["learned", "Learned"]];
   const named = result.leads.filter((l) => l.person).length;
   const known = result.rejected.filter((r) => r.stage === "memory").length;     // remembered from earlier runs, skipped
+  const ruled = result.rejected.filter((r) => r.stage === "rule").length;       // turned away by a rule the seller switched on
   const docs = run.documents || [];
   const pause = run.status === "awaiting_user" ? reviewPause(run) : null;
   if (!pause) state.pause = null;
@@ -180,7 +183,7 @@ function renderRun() {
       h("div", { style: { minWidth: "0" } },
         h("div", { class: "tabs", role: "tablist", "aria-label": "Run views" }, tabs.map(([key, label]) => h("button", { type: "button", role: "tab", id: "tab-" + key, "aria-controls": "panel",
           "aria-selected": String(state.tab === key), tabindex: state.tab === key ? "0" : "-1",
-          on: { click: () => { state.tab = key; state.known = null; renderRun(); const t = document.getElementById("tab-" + key); if (t) t.focus(); }, keydown: tabKeys } }, label))),
+          on: { click: () => { state.tab = key; state.known = state.learned = null; renderRun(); const t = document.getElementById("tab-" + key); if (t) t.focus(); }, keydown: tabKeys } }, label))),
         h("div", { class: "panel", role: "tabpanel", id: "panel", "aria-labelledby": "tab-" + state.tab }, safePanel(state.tab, run, result))),
       h("aside", { class: "side", "aria-label": "Run summary" },
         h("h2", {}, "So far"),
@@ -188,6 +191,7 @@ function renderRun() {
         [["Leads asked for", run.goal ? run.goal.n_leads : "…"], ["Leads with a named person", named], ["Ready to reach", result.leads.filter((l) => l.status === "qualifying").length],
           ["Company only", result.leads.filter((l) => l.status === "company_only").length], ["Rejected, with a reason", result.rejected.length - known],
           known ? ["Already known, skipped", known] : null,
+          ruled ? ["Skipped by your rules", ruled] : null,
           ["Estimated cost", cost]].filter(Boolean).map(([k, v]) => h("div", { class: "stat" }, h("span", {}, k), h("b", {}, v))),
         costNote ? h("p", { class: "src", id: "cost-note" }, costNote) : null,
         h("h2", { style: { marginTop: "18px" } }, live ? "Live" : "Ledger"),
@@ -472,13 +476,18 @@ const PANELS = {
   rejected(run, result) {
     if (!result.rejected.length) return h("p", { class: "empty" }, "Nothing has been rejected yet.");
     const groups = {};
-    for (const r of result.rejected) (groups[r.reason_code] = groups[r.reason_code] || []).push(r);
+    for (const r of result.rejected) {
+      const code = r.stage === "rule" ? "rule" : r.reason_code;
+      (groups[code] = groups[code] || []).push(r);
+    }
     return h("div", {}, h("p", { class: "src" }, "Everything excluded is here with its reason. If one reason dominates, the criterion behind it is probably wrong — not the companies."),
       Object.entries(groups).map(([code, rows]) => h("div", { class: "card" }, h("h3", {}, (REASON[code] || code) + " (" + rows.length + ")"),
         rows.map((r) => h("div", { class: "claim" }, h("b", {}, r.company_name), r.domain ? h("span", { class: "src" }, "  " + r.domain) : null, h("div", {}, r.reason), evidence(r.evidence))))));
   },
 
   known() { return knownCard(); },
+
+  learned() { return learnedCard(); },
 
   report(run, result) {
     const g = result.gap_report;
@@ -666,6 +675,74 @@ function knownCard() {
       : skipped.length ? skipped.map(row) : h("p", { class: "empty" }, "No company is remembered yet."));
   }).catch((e) => mount(body, h("p", { class: "notice", role: "alert" }, e.message)));
   return el;
+}
+
+/* The rules the marks suggest, the ones switched on, and what this run learned (docs/adr/0031). Built when the tab is
+ * opened and kept in state.learned, like the known companies; built again once the run ends and has lessons to show. */
+function learnedCard() {
+  const runId = state.runId, run = state.run, ended = TERMINAL.includes(run.status);
+  if (state.learned && state.learned.runId === runId && state.learned.ended === ended) return state.learned.el;
+  const rulesBox = h("div", {}, h("p", { class: "empty" }, "Loading…"));
+  const lessonsBox = h("div", {});
+  const el = h("div", {}, h("div", { class: "card" }, h("h3", {}, "What the scout learned"),
+    h("p", { class: "src" }, "Marks that agree are proposed as rules. Nothing changes until you switch a rule on, the next search reads the rules that are on, and switching one off undoes it."), rulesBox), lessonsBox);
+  state.learned = { runId, ended, el };
+  const failed = (box) => (e) => mount(box, h("p", { class: "notice", role: "alert" }, e.message));
+  const load = () => api("/api/rules").then((r) => mount(rulesBox, ruleList(r, load))).catch(failed(rulesBox));
+  load();
+  if (ended) api(`/api/runs/${runId}/lessons`).then((l) => mount(lessonsBox, lessonsCard(l, run))).catch(failed(lessonsBox));
+  return el;
+}
+
+/* What a rule would have done to past results, as counted when it was proposed. The companies the seller marked well
+ * are named: they are what the rule would cost. */
+function rulePreview(rule) {
+  const p = rule.preview || {};
+  if (rule.kind === "competitor") return [h("p", { class: "src" }, "Turns nobody away: it tells the next search who you compete with.")];
+  const effect = rule.kind === "lookalike_seed" ? `${p.affected} of ${p.companies} past companies are like these.`
+    : rule.kind === "persona_title" ? `At ${p.affected} of ${p.companies} past companies it concerns the contact that was chosen.`
+    : `It would have turned away ${p.affected} of ${p.companies} past companies, ${p.marked_bad_count} of them marked by you as wrong.`;
+  return [h("p", {}, effect),
+    p.marked_good_count && rule.kind !== "lookalike_seed" ? h("p", { class: "notice", role: "alert" }, h("b", {}, "Careful. "),
+      `It would also have touched ${plural(p.marked_good_count, "company", "companies")} you marked well: `,
+      (p.marked_good || []).map((g) => g.company + " (" + g.mark + ")").join(", ")) : null,
+    p.too_few ? h("p", { class: "src" }, `Too few to tell how often it would be right: ${plural(p.judged, "marked company", "marked companies")} so far.`) : null];
+}
+
+function ruleList(data, reload) {
+  if (!data.enabled) return h("p", { class: "notice" }, "Learned rules are switched off (PHIUTO_RULES): nothing is proposed or applied.");
+  if (!data.rules.length) return h("p", { class: "empty" }, "No rule yet. One is proposed once several companies are marked the same way.");
+  const act = (rule, action, said) => async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try { await api("/api/rules/" + action, { method: "POST", body: { id: rule.id } }); say(said); await reload(); }
+    catch (err) { say(err.message); button.disabled = false; }
+  };
+  const press = (label, rule, action, said, attrs) => h("button", Object.assign({ class: "btn ghost small", type: "button",
+    id: `rule-${action}-${rule.id}`, on: { click: act(rule, action, said) } }, attrs), label);
+  const marked = (m) => (m.company || "a company") + " (" + (BAD_FIT_REASONS[m.reason] || m.mark.replace(/_/g, " ")) + ")";
+  const row = (rule) => h("div", { class: "claim" }, h("b", {}, rule.sentence),
+    rule.evidence.length ? h("p", { class: "src" }, "From your marks: " + rule.evidence.map(marked).join(", ")) : null,
+    rulePreview(rule),
+    rule.state === "proposed" ? h("p", {},
+      press("Switch on", rule, "activate", "Switched on. The next search applies it.", {}), " ",
+      press("Dismiss", rule, "dismiss", "Dismissed. It will not be proposed again.", {}))
+    : h("p", {}, press(rule.state === "active" ? "On" : "Off", rule, rule.state === "active" ? "retire" : "activate",
+      rule.state === "active" ? "Switched off." : "Switched on.", { role: "switch", "aria-checked": String(rule.state === "active"), "aria-label": rule.sentence })));
+  return [["proposed", "Proposed"], ["active", "Switched on"], ["retired", "Set aside"]].map(([wanted, title]) => {
+    const rows = data.rules.filter((r) => r.state === wanted);
+    return rows.length ? [h("h4", {}, title), rows.map(row)] : null;
+  });
+}
+
+function lessonsCard(l, run) {
+  const criterion = (id) => (((run.goal && run.goal.criteria) || []).find((c) => c.id === id) || {}).text || id;
+  return h("div", { class: "card" }, h("h3", {}, "What this run learned"), h("ul", { class: "clean" },
+    h("li", {}, plural(l.known_skipped, "company you already know was", "companies you already know were") + " skipped."),
+    l.rules.length ? l.rules.map((r) => h("li", {}, "Rule applied: " + r.sentence + (r.skipped ? ` It turned away ${r.skipped}.` : "")))
+      : h("li", {}, "No rule was switched on for this run."),
+    l.criteria.map((c) => h("li", {}, plural(c.rejected, "company", "companies") + " failed: " + criterion(c.id))),
+    l.sources.map((s) => h("li", {}, `From ${s.origin.replace(/_/g, " ")}: ${s.delivered} delivered` + (s.went_well ? `, ${s.went_well} of them you took further.` : ".")))));
 }
 
 /* The marks of one lead: one is current, and pressing it again takes it back. "bad_fit" also asks why, from the
@@ -862,7 +939,7 @@ function openDossier(l, opener) {
     l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
     mapsCheck(l, run),
     // a mark is kept with the company's facts, and tells the next search not to deliver the company again (ADR-0024)
-    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Later searches skip a company you were given or marked (see Known companies); a mark changes nothing else about how companies are found or scored."),
+    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Later searches skip a company you were given or marked (see Known companies). Marks that agree may be proposed as a rule (see Learned); a mark changes nothing about how companies are found until you switch one on."),
       outcomeControls(run, l)));
   $drawer.setAttribute("aria-labelledby", "dossier-title");
   $drawer.removeAttribute("aria-label");

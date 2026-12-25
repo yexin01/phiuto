@@ -112,6 +112,11 @@ def _erase_watches(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]
     return watch.erase(db, scrub, domains)
 
 
+def _erase_rules(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import rules         # at call time, as above
+    return rules.erase(db, scrub, domains)
+
+
 def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """Everything the fetcher remembers about hosts goes on any erasure: a robots.txt path can spell a name in ways no
     text match is sure to find, and all of it can be read again."""
@@ -192,6 +197,15 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what runs cost and what each source yielded (history.py) --
 
     # -- rules the seller approved (rules.py) --
+    FeatureTable(
+        name="rules", owner="rules",
+        ddl="CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, "
+            "ident TEXT NOT NULL, value_json TEXT NOT NULL, state TEXT NOT NULL, "
+            "source_mark_ids TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, "
+            "decided_at TEXT NOT NULL DEFAULT '', preview_json TEXT NOT NULL DEFAULT '{}'); "
+            "CREATE UNIQUE INDEX IF NOT EXISTS rules_ident ON rules(kind, ident)",
+        holds="One rule the seller was offered, switched on or set aside, with the marks it was read from.",
+        retention="standing", exported=True, erase=_erase_rules),
 
     # -- the companies a run found, so that a stopped run can be continued (continuation.py) --
     FeatureTable(

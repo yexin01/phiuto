@@ -7,17 +7,19 @@ No key and no network: registers, search and pages are stand-ins, and the model'
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
 from typing import Any
 
 import httpx
 import pytest
 
-from phiuto import registers_se
+from phiuto import places_osm, registers_se
 from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.context import Ctx
 from phiuto.discover import Discovery, Sources
 from phiuto.models import BuyingRole, GoalSpec, Icp, ModelField, ProductModel
+from phiuto.places_osm import BANDS, OVERPASS_HOST, OsmPlaces, Sector, overpass_query, rows_from
 from phiuto.querypacks import pack, places_in
 from phiuto.registers import Brreg, CompanyRecord, Prh, RegisterHit, RegisterPage, RegisterQuery
 from phiuto.registers_customers import MAX_NAMES, lookup_names, match_customers
@@ -437,3 +439,83 @@ def test_a_wave_the_free_queries_fill_asks_no_paid_search(settings, store, monke
                           plan=_plan(queries=_PLAN_QUERIES[:1], local_terms=terms))
         _waves(disc, 2, angles=["angle"])
     assert seeded == [["angle"]]                                         # bought only by the run with nothing to ask
+
+
+# ── OpenStreetMap: who a place is, and another part of the map next time ─────
+
+
+def _place(n: int, name: str, site: str, key: str = "website") -> dict[str, Any]:
+    return {"type": "node", "id": n, "tags": {"name": name, "office": "it", key: site}}
+
+
+def test_two_tenants_of_a_platform_are_two_places_and_a_persons_own_is_left_out():
+    hits = rows_from({"elements": [
+        _place(1, "Krogen Torget", "https://krogentorget.hemsida24.se"), _place(2, "Romalund", "https://romalund.hemsida24.se"),
+        _place(3, "Eins", "https://eins.co.at"), _place(4, "Zwei", "https://zwei.co.at"), _place(5, "Drei", "https://drei.co.at"),
+        _place(6, "Krogen Glimten", "https://erik-lindqvist.hemsida24.se")]}, "SE", [Sector("x", ("x",), (("office", "it"),))])
+    assert [h.name for h in hits] == ["Krogen Torget", "Romalund", "Eins", "Zwei", "Drei"]
+
+
+def test_the_url_tag_is_asked_for_and_read():
+    law = Sector("law firm", ("law",), (("office", "lawyer"),))
+    assert '["office"="lawyer"]["url"];' in overpass_query("SE", [law])
+    hits = rows_from({"elements": [_place(1, "Via Url", "https://via-url.example", key="url")]}, "SE", [law])
+    assert [h.website for h in hits] == ["https://via-url.example"]
+
+
+def test_a_band_narrows_every_statement_to_one_latitude_range_of_the_country():
+    it = Sector("IT company", ("it",), (("office", "it"),))
+    south, north = BANDS["SE"][1:3]
+    query = overpass_query("SE", [it], 50, band=1)
+    assert query.count(f"({south},-180,{north},180)") == query.count("nwr(area.a)") == 3
+    assert all(list(edges) == sorted(edges) and len(edges) > 2 for edges in BANDS.values())
+
+
+class _Overpass:
+    def __init__(self, rows: int) -> None:
+        self.queries: list[str] = []
+        self.rows = rows
+
+    def api(self) -> ApiClient:
+        def handler(request: httpx.Request) -> httpx.Response:
+            asked = dict(request.url.params)["data"]
+            self.queries.append(asked)
+            n = len(self.queries)
+            return httpx.Response(200, json={"elements": [
+                _place(n * 100 + i, f"Firma {n} {i} AB", f"https://firma-{n}-{i}.example") for i in range(self.rows)]})
+        return ApiClient({OVERPASS_HOST}, user_agent="test", min_interval_s=0, transport=httpx.MockTransport(handler))
+
+
+def _asked_band(query: str) -> str:
+    found = re.search(r"\]\(([\d.]+),-180,([\d.]+),180\)", query)
+    return f"{found[1]}-{found[2]}" if found else "whole"
+
+
+def test_a_repeat_run_reads_another_part_of_a_country_that_fills_the_cap(store, monkeypatch):
+    monkeypatch.setattr(places_osm, "_week", lambda: 0)
+    places_osm._NEXT_OK[0] = 0.0
+    service = _Overpass(rows=3)
+    q = RegisterQuery(country="SE", industry_terms=("software",), limit=2)
+
+    async def one_run() -> list[str]:
+        osm = OsmPlaces(service.api(), store, max_rows=3)
+        first = [h.name for h in (await osm.enumerate(q)).hits]
+        await osm.enumerate(RegisterQuery(country="SE", industry_terms=("software",), limit=2, page=1))
+        return first
+
+    pages = [asyncio.run(one_run()) for _ in range(3)]
+    assert [_asked_band(query) for query in service.queries] == ["whole", "55.2-57.0", "57.0-58.6"]
+    assert len({tuple(page) for page in pages}) == 3                # each run got other companies, one request each
+
+
+def test_the_map_turns_with_the_week_and_stays_whole_where_it_never_fills_the_cap(store, monkeypatch):
+    places_osm._NEXT_OK[0] = 0.0
+    q = RegisterQuery(country="SE", industry_terms=("software",), limit=2)
+    monkeypatch.setattr(places_osm, "_week", lambda: 2)
+    capped = _Overpass(rows=3)
+    asyncio.run(OsmPlaces(capped.api(), None, max_rows=3).enumerate(q))
+    assert [_asked_band(query) for query in capped.queries] == ["whole", "57.0-58.6"]
+    short = _Overpass(rows=2)
+    for _ in range(2):
+        asyncio.run(OsmPlaces(short.api(), store, max_rows=3).enumerate(q))
+    assert [_asked_band(query) for query in short.queries] == ["whole"]

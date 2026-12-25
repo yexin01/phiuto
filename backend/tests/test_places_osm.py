@@ -107,7 +107,9 @@ def test_the_query_is_the_tables_and_a_country_code_and_nothing_else():
     assert query == (
         '[out:json][timeout:25];area["ISO3166-1"="SE"][admin_level=2]->.a;('
         'nwr(area.a)["office"~"^(lawyer|notary)$"]["website"];nwr(area.a)["office"~"^(lawyer|notary)$"]["contact:website"];'
-        'nwr(area.a)["office"="it"]["website"];nwr(area.a)["office"="it"]["contact:website"];);out center tags 50;')
+        'nwr(area.a)["office"~"^(lawyer|notary)$"]["url"];'
+        'nwr(area.a)["office"="it"]["website"];nwr(area.a)["office"="it"]["contact:website"];'
+        'nwr(area.a)["office"="it"]["url"];);out center tags 50;')
 
 
 @pytest.mark.parametrize("country", ["", "S", "SWE", "se", 'SE"];', "S E", "SE\n"])

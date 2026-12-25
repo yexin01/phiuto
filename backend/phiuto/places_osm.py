@@ -28,6 +28,9 @@ What it is, as deliberately:
 * **Light on a free public service** (its policy: under 10 000 queries and 1 GB a day, a User-Agent that says who we are, a
   pause after HTTP 429): one query per country and sector set, the whole answer kept for the week and paged from memory, a
   25 s query timeout, one shared cool-down after any 429/504, and no retry.
+* **A repeat run is not handed the same objects.** An answer that fills its row cap is the same first rows every time, so
+  such a country is then asked one latitude band at a time (:data:`BANDS`), the band turning with the week and with each
+  run that asked — one more query a run, each kept for the week like the whole answer, and never a larger row cap.
 * **ODbL.** Every row carries the licence and its object's address (``https://www.openstreetmap.org/node/123``), so wherever
   a lead's source is shown, its attribution travels with it (© OpenStreetMap contributors). Taking a substantial part of the
   map into a database of one's own triggers the licence's share-alike duty: the rows kept here are the cached query answers of
@@ -40,10 +43,12 @@ carries ``center`` instead of ``lat``/``lon``, and no geometry is requested).
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urlsplit
 
 from . import namesafe
@@ -64,6 +69,19 @@ LICENCE = "ODbL 1.0 — © OpenStreetMap contributors"
 _NEXT_OK: list[float] = [0.0]       # process-wide, like apiclient._LAST_REQUEST: one egress IP, one shared "slow down"
 _COUNTRY = re.compile(r"[A-Z]{2}")
 _SAFE = re.compile(r"[a-z_]+(?:\|[a-z_]+)*")        # a tag key or a value (or an alternation of values) of the table below
+_SITE_KEYS = ("website", "contact:website", "url")       # the tags an object states its website with, in the order read
+# Latitude edges of the bands a capped country is asked in, southern edge first: mainland only, cut narrower where more
+# people live. A country that is not here is asked whole.
+BANDS: dict[str, tuple[float, ...]] = {
+    "SE": (55.2, 57.0, 58.6, 59.5, 69.1), "NO": (57.9, 59.5, 60.2, 61.5, 71.2), "FI": (59.7, 60.5, 61.6, 63.0, 70.1),
+    "DK": (54.5, 55.5, 56.2, 57.8), "DE": (47.2, 48.8, 50.2, 51.4, 52.6, 55.1), "NL": (50.7, 51.8, 52.3, 53.6),
+    "BE": (49.4, 50.6, 51.0, 51.6), "AT": (46.3, 47.3, 48.0, 49.1), "CH": (45.8, 46.8, 47.4, 47.9),
+    "FR": (41.3, 44.5, 47.0, 48.7, 51.1), "GB": (49.8, 51.4, 52.6, 54.0, 60.9),
+}
+
+
+def _week() -> int:
+    return date.today().isocalendar()[1]
 
 
 @dataclass(frozen=True)
@@ -161,20 +179,25 @@ def overpass_endpoint(url: str = "") -> tuple[str, str]:
     return url, host
 
 
-def overpass_query(country: str, sectors: list[Sector], limit: int = MAX_ROWS) -> str:
+def overpass_query(country: str, sectors: list[Sector], limit: int = MAX_ROWS, band: int | None = None) -> str:
     """The Overpass QL for ``sectors`` in ``country``: every map object (node, way or relation) carrying one of the tags and
-    a website tag, name and town only. Built from the table above and a validated country code; raises on anything else, so
-    no text from outside this file reaches the server."""
+    a website tag, name and town only — in one of the country's latitude bands when ``band`` says which. Built from the
+    tables above and a validated country code; raises on anything else, so no text from outside this file reaches the
+    server."""
     if not _COUNTRY.fullmatch(country):
         raise ValueError("not an ISO 3166-1 alpha-2 country code")
+    within = ""
+    if band is not None:
+        south, north = BANDS[country][band:band + 2]
+        within = f"({south},-180,{north},180)"
     statements: list[str] = []
     for sector in sectors:
         for key, value in sector.tags:
             if not (_SAFE.fullmatch(key) and _SAFE.fullmatch(value)):
                 raise ValueError("a tag outside the table's alphabet")
             match = f'["{key}"~"^({value})$"]' if "|" in value else f'["{key}"="{value}"]'
-            for site in ("website", "contact:website"):
-                statements.append(f'nwr(area.a){match}["{site}"];')
+            for site in _SITE_KEYS:
+                statements.append(f'nwr(area.a){match}["{site}"]{within};')
     return (f'[out:json][timeout:{QUERY_TIMEOUT_S}];area["ISO3166-1"="{country}"][admin_level=2]->.a;'
             f'({"".join(statements)});out center tags {int(limit)};')
 
@@ -198,23 +221,50 @@ class OsmPlaces(_Cached):
         return None
 
     async def _all(self, country: str, sectors: list[Sector]) -> RegisterPage:
-        """The whole answer for a country and sector set — asked once, kept in memory for the run and in the payload store for
-        a week, and paged by :meth:`_enumerate`."""
+        """What one run reads for a country and sector set, kept in memory so that :meth:`_enumerate` pages through one
+        answer: the whole country's, or — where that fills the cap and so never changes — one band's."""
         key = f"register://{self.code}?country={country}&rows={self.max_rows}&sectors=" + ",".join(sorted(s.label for s in sectors))
         if key in self._answers:
             return self._answers[key]
-        page = self._cache_get(key)
-        if page is None:
-            page = await self._ask(country, sectors)
-            self._cache_put(key, page)
+        page = await self._kept(key, country, sectors)
+        if page.total is None and country in BANDS:
+            slot = self._turn(country, sectors) % len(BANDS[country])        # len(edges) - 1 bands, and the whole
+            if slot:
+                try:
+                    page = await self._kept(f"{key}&band={slot - 1}", country, sectors, band=slot - 1)
+                except ApiUnavailable as exc:
+                    log.info("a band of the map was not read, the whole answer stands: %s", type(exc).__name__)
         self._answers[key] = page
         return page
 
-    async def _ask(self, country: str, sectors: list[Sector]) -> RegisterPage:
+    async def _kept(self, key: str, country: str, sectors: list[Sector], band: int | None = None) -> RegisterPage:
+        """One answer, from the payload store while it is a week old or less, else asked and kept."""
+        page = self._cache_get(key)
+        if page is None:
+            page = await self._ask(country, sectors, band)
+            self._cache_put(key, page)
+        return page
+
+    def _turn(self, country: str, sectors: list[Sector]) -> int:
+        """Which part of a capped country this run reads: it moves on with the week, and with every run that asked
+        while the count of them is still kept (the store's retention drops it after a quiet week)."""
+        if self.store is None:
+            return _week()
+        key = f"register://{self.code}/turn?country={country}&sectors=" + ",".join(sorted(s.label for s in sectors))
+        row = self.store.get_payload(key)
+        try:
+            asked = int(json.loads(row["body"])["asked"]) if row else 0
+        except (ValueError, TypeError, KeyError):
+            asked = 0
+        self.store.put_payload(key, key, 200, "application/json", json.dumps({"asked": asked + 1}))
+        return _week() + asked
+
+    async def _ask(self, country: str, sectors: list[Sector], band: int | None = None) -> RegisterPage:
         if time.monotonic() < _NEXT_OK[0]:
             raise ApiUnavailable(f"{self.host}: cooling down after a refusal")
         try:
-            data = await self.api.get_json(self.endpoint, {"data": overpass_query(country, sectors, self.max_rows)},
+            data = await self.api.get_json(self.endpoint,
+                                           {"data": overpass_query(country, sectors, self.max_rows, band)},
                                            timeout_s=QUERY_TIMEOUT_S + 5)
             if "runtime error" in str(data.get("remark") or "").lower():
                 # HTTP 200 with a half answer: the server ran out of time or memory. Not an empty list, and not kept.
@@ -255,7 +305,8 @@ def rows_from(data: dict, country: str, sectors: list[Sector]) -> list[RegisterH
             continue
         name = " ".join(str(tags.get("name") or "").split())
         site = _site(str(tags.get("website") or tags.get("contact:website") or tags.get("url") or ""))
-        domain = isolated_site(site) if site else ""        # one row per company: not one per hosting platform
+        # keyed as discovery keys a company: two tenants of one platform are two sites, and one of them may be a person's
+        domain = isolated_site(site) if site else ""
         if not name or not domain or domain in seen or namesafe.looks_personal(name, domain):
             continue
         sector = _sector_of(tags, sectors)

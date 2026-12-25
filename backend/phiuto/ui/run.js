@@ -16,6 +16,12 @@ const REASON = {
   failed_hard_criterion: "Failed a hard criterion", excluded_by_seller: "Excluded by your own list",
   person_not_publicly_identifiable: "No person publicly identifiable", unresolvable_entity: "Could not be resolved to a company site",
   not_attempted: "Not attempted", duplicate: "Duplicate",
+  already_delivered: "Delivered by an earlier run", already_known: "Known to you: a customer, dismissed or snoozed",
+};
+// why a lead was a bad fit: the engine's closed list (outcomes.REASONS), in words
+const BAD_FIT_REASONS = {
+  wrong_sector: "Wrong sector", too_small: "Too small", too_big: "Too big", wrong_geo: "Wrong place",
+  competitor: "A competitor", already_customer: "Already a customer", other: "Something else",
 };
 const STAGES = [["understand", "Understand", "read your site and documents"], ["playbook", "Playbook", "segments, triggers, recipes"],
   ["plan", "Plan", "and a cheap probe"], ["find", "Find", "companies, people, signals"], ["deliver", "Deliver", "dossiers"]];
@@ -130,8 +136,9 @@ function renderRun() {
   const at = stageIndex(run);
   const live = !TERMINAL.includes(run.status);
   const tabs = [["leads", `Leads (${result.leads.length})`], ["model", "What I understood"], ["playbook", "Playbook"], ["plan", "Plan"],
-    ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"]];
+    ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"], ["known", "Known companies"]];
   const named = result.leads.filter((l) => l.person).length;
+  const known = result.rejected.filter((r) => r.stage === "memory").length;     // remembered from earlier runs, skipped
   const docs = run.documents || [];
   const pause = run.status === "awaiting_user" ? reviewPause(run) : null;
   if (!pause) state.pause = null;
@@ -153,6 +160,8 @@ function renderRun() {
       h("div", { class: "start" },
         live ? h("button", { class: "btn ghost small", type: "button", on: { click: () => api(`/api/runs/${run.id}/cancel`, { method: "POST", body: {} }).then(() => refresh()).catch((e) => say(e.message)) } }, "Cancel") : null,
         run.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(run.id) } }, "Run again") : null,
+        run.status === "done" ? h("button", { class: "btn small", type: "button", title: "A new run with the same options, documents and ceilings. Companies you already know are skipped.",
+          on: { click: (e) => findMore(run, e.currentTarget) } }, "Find more like this run") : null,
         run.result ? ["csv", "json", "html"].map((fmt) => h("a", { class: "btn ghost small", href: `/api/runs/${run.id}/export/${fmt}`, download: true }, fmt.toUpperCase())) : null)),
     h("ol", { class: "rail", "aria-label": "Stages" }, STAGES.map(([key, name, sub], i) => h("li", { class: i < at ? "done" : i === at ? "on" : "", "aria-current": i === at ? "step" : null }, name,
       h("small", {}, key === "playbook" && i < at && !run.strategy ? "skipped, no playbook this run" : sub)))),
@@ -164,14 +173,15 @@ function renderRun() {
       h("div", { style: { minWidth: "0" } },
         h("div", { class: "tabs", role: "tablist", "aria-label": "Run views" }, tabs.map(([key, label]) => h("button", { type: "button", role: "tab", id: "tab-" + key, "aria-controls": "panel",
           "aria-selected": String(state.tab === key), tabindex: state.tab === key ? "0" : "-1",
-          on: { click: () => { state.tab = key; renderRun(); const t = document.getElementById("tab-" + key); if (t) t.focus(); }, keydown: tabKeys } }, label))),
+          on: { click: () => { state.tab = key; state.known = null; renderRun(); const t = document.getElementById("tab-" + key); if (t) t.focus(); }, keydown: tabKeys } }, label))),
         h("div", { class: "panel", role: "tabpanel", id: "panel", "aria-labelledby": "tab-" + state.tab }, safePanel(state.tab, run, result))),
       h("aside", { class: "side", "aria-label": "Run summary" },
         h("h2", {}, "So far"),
         // two counts, not "7 / 3": the engine may deliver more leads than were asked for, and a fraction would read as progress
         [["Leads asked for", run.goal ? run.goal.n_leads : "…"], ["Leads with a named person", named], ["Ready to reach", result.leads.filter((l) => l.status === "qualifying").length],
-          ["Company only", result.leads.filter((l) => l.status === "company_only").length], ["Rejected, with a reason", result.rejected.length],
-          ["Estimated cost", cost]].map(([k, v]) => h("div", { class: "stat" }, h("span", {}, k), h("b", {}, v))),
+          ["Company only", result.leads.filter((l) => l.status === "company_only").length], ["Rejected, with a reason", result.rejected.length - known],
+          known ? ["Already known, skipped", known] : null,
+          ["Estimated cost", cost]].filter(Boolean).map(([k, v]) => h("div", { class: "stat" }, h("span", {}, k), h("b", {}, v))),
         costNote ? h("p", { class: "src", id: "cost-note" }, costNote) : null,
         h("h2", { style: { marginTop: "18px" } }, live ? "Live" : "Ledger"),
         h("div", { class: "log", id: "log", tabindex: "0", role: "log", "aria-label": "Run log" }, state.log.map((ev) => h("div", { class: ev.kind },
@@ -405,6 +415,8 @@ const PANELS = {
         rows.map((r) => h("div", { class: "claim" }, h("b", {}, r.company_name), r.domain ? h("span", { class: "src" }, "  " + r.domain) : null, h("div", {}, r.reason), evidence(r.evidence))))));
   },
 
+  known() { return knownCard(); },
+
   report(run, result) {
     const g = result.gap_report;
     if (!g) return h("div", {}, h("p", { class: "empty" }, "The gap report is written when the run finishes."), eraseCard());
@@ -419,6 +431,84 @@ const PANELS = {
       eraseCard());
   },
 };
+
+/* The same search again: same website, options, documents and ceilings. What earlier runs delivered is skipped. */
+async function findMore(run, button) {
+  button.disabled = true;
+  try {
+    const ex = run.extras || {};
+    let ids = Array.isArray(ex.document_ids) ? ex.document_ids : [];
+    if (ids.length) {                               // one deleted since is left out rather than refusing the start
+      const here = new Set((await api("/api/documents")).map((d) => d.id));
+      ids = ids.filter((id) => here.has(id));
+    }
+    const body = { website: run.website, options: { ...(run.options || {}), include_seen: false }, document_ids: ids,
+      strategy: ex.strategy || "auto", refresh: false };
+    const { run_id } = await api("/api/runs", { method: "POST", body, key: keyFromBrowser() });
+    go("#/run/" + run_id);
+  } catch (e) { say(e.message); button.disabled = false; }
+}
+
+/* The companies this workspace remembers and a later search will skip, each with a way back. Built when the tab is
+ * opened and kept in state.known, so a live run's refreshes do not reload it under the reader's hand. */
+function knownCard() {
+  if (state.known && state.known.runId === state.runId) return state.known.el;
+  const body = h("div", {}, h("p", { class: "empty" }, "Loading…"));
+  const el = h("div", { class: "card" }, h("h3", {}, "Known companies"),
+    h("p", { class: "src" }, "Companies you were given, marked or dismissed, in any run. A later search skips them unless you restore them."), body);
+  state.known = { runId: state.runId, el };
+  const row = (c) => {
+    const item = h("div", { class: "claim" }, h("b", {}, c.name || c.company_key), h("span", { class: "src" }, "  " + c.company_key), " ",
+      chip(c.state === "snoozed" ? "snoozed until " + c.until : c.state), " ",
+      h("button", { class: "btn ghost small", type: "button", "aria-label": "Restore " + (c.name || c.company_key), on: { click: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        try {
+          await api("/api/memory/forget", { method: "POST", body: { company_key: c.company_key } });
+          item.remove();
+          say("Restored. A later search may find it again.");
+        } catch (err) { say(err.message); button.disabled = false; }
+      } } }, "Restore"));
+    return item;
+  };
+  api("/api/memory").then((m) => {
+    const skipped = m.companies.filter((c) => c.skipped);
+    mount(body, !m.enabled ? h("p", { class: "notice" }, "Company memory is switched off (PHIUTO_MEMORY): no search skips anything.")
+      : skipped.length ? skipped.map(row) : h("p", { class: "empty" }, "No company is remembered yet."));
+  }).catch((e) => mount(body, h("p", { class: "notice", role: "alert" }, e.message)));
+  return el;
+}
+
+/* The marks of one lead: one is current, and pressing it again takes it back. "bad_fit" also asks why, from the
+ * engine's closed list; answering is optional. */
+function outcomeControls(run, l) {
+  const url = `/api/runs/${run.id}/leads/${l.id}/outcome`;
+  const why = h("select", { id: "why-" + l.id }, h("option", { value: "" }, "No reason given"),
+    Object.entries(BAD_FIT_REASONS).map(([code, text]) => h("option", { value: code }, text)));
+  const whyRow = h("label", { class: "f inline why", for: "why-" + l.id, hidden: run.outcomes[l.id] !== "bad_fit" }, "Why is it a bad fit?", why);
+  const remember = (mark) => {
+    for (const r of [run, state.run]) {
+      if (!r || r.id !== run.id || !r.outcomes) continue;
+      if (mark) r.outcomes[l.id] = mark; else delete r.outcomes[l.id];
+    }
+  };
+  why.addEventListener("change", () => api(url, { method: "POST", body: { mark: "bad_fit", reason: why.value } })
+    .then(() => say("Reason saved.")).catch((e) => say(e.message)));
+  const buttons = state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(run.outcomes[l.id] === m), on: { click: async (e) => {
+    const pressed = e.currentTarget, off = pressed.getAttribute("aria-pressed") === "true";
+    try {
+      await api(url, off ? { method: "DELETE" } : { method: "POST", body: { mark: m } });
+      remember(off ? "" : m);
+      // in place: rebuilding the sheet would reset its scroll and move the keyboard to Close
+      for (const b of pressed.parentNode.querySelectorAll("button")) b.setAttribute("aria-pressed", String(!off && b === pressed));
+      why.value = "";
+      whyRow.hidden = off || m !== "bad_fit";
+      say(off ? "Took back " + m + "." : "Marked " + m + ".");
+    }
+    catch (err) { say(err.message); }
+  } } }, m));
+  return [h("div", { class: "marks" }, buttons), whyRow];
+}
 
 /* Built once per run and kept in state.erase, like the review pause: a refresh (a live run refreshes
  * on its events) must not empty what the seller is typing. */
@@ -574,20 +664,9 @@ function openDossier(l, opener) {
     l.raise_confidence.length ? sec("What would raise confidence", list(l.raise_confidence)) : null,
     l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
     mapsCheck(l, run),
-    // store.get_outcomes feeds the run view and the JSON exports only: no stage reads a mark back
-    sec("What happened?", h("p", { class: "src" }, "One click. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Phiuto does not yet use it to change later searches."),
-      h("div", { class: "marks" }, state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(mark === m), on: { click: async (e) => {
-        const pressed = e.currentTarget;
-        try {
-          await api(`/api/runs/${run.id}/leads/${l.id}/outcome`, { method: "POST", body: { mark: m } });
-          run.outcomes[l.id] = m;
-          if (state.run && state.run !== run && state.run.id === run.id && state.run.outcomes) state.run.outcomes[l.id] = m;
-          // in place: rebuilding the sheet would reset its scroll and move the keyboard to Close
-          for (const b of pressed.parentNode.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === pressed));
-          say("Marked " + m + ".");
-        }
-        catch (err) { say(err.message); }
-      } } }, m)))));
+    // a mark is kept with the company's facts, and tells the next search not to deliver the company again (ADR-0024)
+    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Later searches skip a company you were given or marked (see Known companies); a mark changes nothing else about how companies are found or scored."),
+      outcomeControls(run, l)));
   $drawer.setAttribute("aria-labelledby", "dossier-title");
   $drawer.removeAttribute("aria-label");
   mount($drawer, sheet);

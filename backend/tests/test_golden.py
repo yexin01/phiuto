@@ -174,7 +174,8 @@ def test_erasure_tombstones_stored_values_and_blocks_recollection(run_engine, st
     run_engine(n_leads=4)
     assert store.erase_person("Karin Lindqvist-Testperson", "hallsta-verkstad.example") == 1
     assert store.is_erased("karin  lindqvist-testperson", "HALLSTA-VERKSTAD.example")
-    _run, again = run_engine(n_leads=4)
+    _run, again = run_engine(n_leads=4, include_seen=True)      # or her employer is skipped as already delivered
+    assert "Hallsta Verkstad AB" in by_company(again)
     assert "Karin" not in json.dumps([l.model_dump() for l in again.leads], ensure_ascii=False)
 
 

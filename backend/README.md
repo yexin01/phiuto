@@ -328,6 +328,7 @@ always win.
 | `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run |
 | `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run |
 | `PHIUTO_N_LEADS` | `10` | Default target; max 50 |
+| `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
 | `PHIUTO_PORT` | `8000` | |
 | `PHIUTO_ALLOW_LAN` | off | Local mode answers **this machine only**: another device gets 403, even if it reaches the port (the container image listens on every address). `1` opens it to your network — on a network you trust, and remember there is no sign-in in local mode |
 | `PHIUTO_DATA_DIR` | `backend/var/` | Holds personal data once run live — gitignored |
@@ -428,6 +429,10 @@ hash so that **no workspace delivers them again**. What it does not reach, and t
 matching, are listed in `docs/legal/E6-legitimate-interest-assessment.DRAFT.md` §10; one of them is
 that a later run can still fetch the employer's page that names the person before the suppression
 list is checked.
+
+**Marks and company memory** are kept 730 days, longer than a run's result: each mark with a few facts about the
+company (no person, no page's words), and the companies the workspace was given or marked, so that a later run does not
+deliver them again. A sole trader's company name can be a person's name; an erasure removes it.
 
 **Retention.** In hosted mode, cached page bodies and old results are swept at boot and every 24 hours
 (`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — nothing reads a cached page after 24 hours, so keeping

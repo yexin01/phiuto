@@ -87,6 +87,9 @@ RejectReason = Literal[
     "unresolvable_entity",
     "not_attempted",
     "duplicate",
+    # turned away because the workspace remembers the company (docs/adr/0024); never in a public scout
+    "already_delivered",
+    "already_known",
 ]
 Termination = Literal[
     "goal_satisfied",
@@ -473,6 +476,7 @@ class GapReport(BaseModel):
     funnel: list[FunnelStep] = []
     source_yield: list[FunnelStep] = []
     cost_note: str = ""     # operator-only (V6): what a counted lead cost this run; the public view never carries it
+    skipped_known: int = 0  # remembered companies this run turned away (docs/adr/0024)
 
 
 class CostLine(BaseModel):
@@ -595,5 +599,6 @@ class RunOptions(BaseModel):
     language: str = ""
     review: bool = False
     thorough: bool = False      # opt-in: OpenAI's long-running agentic search for the universe
+    include_seen: bool = False  # search remembered companies again instead of skipping them (ADR-0024)
     budget_eur: float | None = None
     max_minutes: float | None = None

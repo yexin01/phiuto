@@ -84,9 +84,38 @@ class FeatureTable:
         return said
 
 
+KNOWN_DAYS = 730        # marks and company memory outlive the result of the run they came from (docs/adr/0024)
+
+
+def _erase_marks(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import marks         # at call time: the store imports this module, and ``marks`` imports the store
+    return marks.erase(db, scrub, domains)
+
+
+def _erase_memory(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import memory        # at call time, as above
+    return memory.erase(db, scrub, domains)
+
+
 # One block per feature, under a comment that names the feature and its module; a blank line between blocks.
 FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what the seller marked on a lead, and the companies a workspace already knows (marks.py, memory.py) --
+    FeatureTable(
+        name="mark_events", owner="marks",
+        ddl="CREATE TABLE IF NOT EXISTS mark_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, "
+            "run_id TEXT NOT NULL, lead_id TEXT NOT NULL, company_key TEXT NOT NULL DEFAULT '', mark TEXT NOT NULL, "
+            "reason TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL DEFAULT '', facts_json TEXT NOT NULL DEFAULT '{}', "
+            "manifest TEXT NOT NULL DEFAULT ''); "
+            "CREATE INDEX IF NOT EXISTS mark_events_lead ON mark_events(run_id, lead_id, id)",
+        holds="One thing the seller said about a lead (a mark, or taking it back), with the company facts it was about.",
+        retention="days", keep_days=KNOWN_DAYS, exported=True, erase=_erase_marks),
+    FeatureTable(
+        name="company_memory", owner="memory",
+        ddl="CREATE TABLE IF NOT EXISTS company_memory (company_key TEXT PRIMARY KEY, state TEXT NOT NULL, "
+            "until TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', first_run_id TEXT NOT NULL DEFAULT '', "
+            "last_run_id TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL, source_mark_id INTEGER NOT NULL DEFAULT 0)",
+        holds="One company this workspace was already given, or has said something about.",
+        retention="days", keep_days=KNOWN_DAYS, ts_column="last_seen", exported=True, erase=_erase_memory),
 
     # -- a lead's Google Maps place ID, and the count of requests made (places_google.py) --
     FeatureTable(

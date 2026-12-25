@@ -72,6 +72,7 @@ def test_running_the_company_signals_beside_the_people_search_changes_no_lead(se
     """D6: with the gate off, the overlap alone must deliver the same leads with the same signals and the same calls."""
     settings.spine_admission = False
     settings.candidate_prior = False
+    settings.memory = False                 # or the second run skips what the first delivered (ADR-0024)
 
     def shape(result):
         return (sorted((lead.company.domain, lead.status, tuple(sorted(s.type for s in lead.signals))) for lead in result.leads),

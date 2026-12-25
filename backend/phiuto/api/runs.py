@@ -13,9 +13,10 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from .. import auth, documents, keycheck, tenancy
+from .. import auth, documents, keycheck, marks, tenancy
 from ..auth import Principal
 from ..models import ProductModel, RunOptions
+from ..outcomes import REASONS, reason_allowed
 from ..policy import recruiting_refusal
 from ..store import OUTCOME_MARKS, Store
 from ..tenancy import RunRefused
@@ -24,6 +25,7 @@ from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstora
 from .deps import ENGINE_ID, audit, document_or_404, enforce, require_principal, run_or_404, store_of
 from .errors import Problem, from_refusal
 from .exports import crm_export, run_export
+from .memory import lead_id_or_404
 from .registry import Routes
 from .responses import JSONResponse, text_bytes
 from .streams import MAX_SEQ
@@ -301,9 +303,14 @@ def set_outcome(request: Request, run_id: str, lead_id: str, body: OutcomeBody,
     run_or_404(store, run_id)
     if body.mark not in OUTCOME_MARKS:
         raise Problem(400, f"mark must be one of {', '.join(sorted(OUTCOME_MARKS))}.", code="bad_mark")
-    if not 0 < len(lead_id) <= 64 or not lead_id.isascii() or not lead_id.isprintable():
-        raise Problem(404, "There is no such lead in this run.", code="not_found")
-    store.set_outcome(run_id, lead_id, body.mark)
+    if not reason_allowed(body.mark, body.reason):
+        allowed = ", ".join(REASONS.get(body.mark, ())) or "none"
+        raise Problem(400, f"reason for {body.mark} must be one of: {allowed}.", code="bad_reason")
+    try:
+        marks.record(store, request.app.state.settings, run_id, lead_id_or_404(lead_id), body.mark, reason=body.reason,
+                     actor=principal.user_id)
+    except marks.UnknownLead:
+        raise Problem(404, "There is no such lead in this run.", code="not_found") from None
     return {"ok": True}
 
 

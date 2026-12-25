@@ -1,0 +1,205 @@
+"""The companies a workspace already knows, so that a later run finds new ones (docs/adr/0024).
+
+A company is remembered by its registrable domain (the table ``company_memory``). It is written at delivery, from a run's
+FINAL leads, and when the seller says something about it (``marks``). A later run takes none of them up: they are turned
+away before anything is paid to assess them, and listed in its rejected set with why. The memory is one workspace's own,
+never pooled, and a public scout neither reads nor writes it. A row holds a company's name and domain: no person, and no
+organisation number.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from collections.abc import Iterable, Mapping
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from .config import Settings
+from .models import Lead, Rejected, RunOptions, now_iso
+from .redact import without_personnummer
+from .store import Store
+from .tables import KNOWN_DAYS, Scrub
+from .urls import registrable_domain
+
+log = logging.getLogger("phiuto.memory")
+
+STATES = ("delivered", "customer", "dismissed", "snoozed")
+# What a mark says about its company, by (mark, reason); a reason of "" is the mark whatever its reason. A mark that is
+# not listed leaves the company "delivered": it is known, and that is all.
+MARK_STATE: Mapping[tuple[str, str], str] = {
+    ("won", ""): "customer",
+    ("bad_fit", "already_customer"): "customer",
+    ("bad_fit", ""): "dismissed",
+    ("skip", ""): "dismissed",
+}
+# how a skipped company is reported: the rejected set's reason code and its sentence
+_SKIPPED = {
+    "delivered": ("already_delivered", "An earlier run already delivered this company to you."),
+    "customer": ("already_known", "You marked this company as a customer."),
+    "dismissed": ("already_known", "You dismissed this company."),
+    "snoozed": ("already_known", "You snoozed this company until {until}."),
+}
+_NAME_CHARS = 200
+
+
+def state_of(mark: str, reason: str = "") -> str:
+    """The state a mark puts its company in (``MARK_STATE``)."""
+    return MARK_STATE.get((mark, reason)) or MARK_STATE.get((mark, ""), "delivered")
+
+
+def company_key(domain_or_url: str) -> str:
+    """What a company is remembered by: its registrable domain, or "" when there is none."""
+    key = registrable_domain(domain_or_url or "").casefold()
+    return key if "." in key else ""
+
+
+def remembers(settings: Settings) -> bool:
+    """Whether this server, for this run, keeps and reads company memory at all: never for a public visitor."""
+    return settings.memory and not settings.visitor
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _name(name: str) -> str:
+    return without_personnummer(" ".join(name.split())[:_NAME_CHARS])
+
+
+def companies(store: Store, today: date | None = None) -> list[dict[str, Any]]:
+    """Every remembered company, the latest heard of first. ``skipped``: whether a run started today would turn it away
+    (false only for a snooze that has run out)."""
+    day = (today or _today()).isoformat()
+    rows = store.rows("SELECT company_key,name,state,until,first_run_id,last_run_id,last_seen FROM company_memory "
+                      "ORDER BY last_seen DESC, company_key")
+    return [{**dict(row), "skipped": row["state"] != "snoozed" or row["until"] > day} for row in rows]
+
+
+class KnownDomains(set):
+    """The registrable domains a run has taken up, which also answers for the companies the workspace remembers.
+
+    Discovery asks ``domain in known`` before it takes a company up, on every path (search, register, list page, the
+    seller's target list), so this is the one place a remembered company is turned away, before anything is paid to
+    assess it. Such a domain is answered "known" without being added: it counts neither as a candidate nor towards the
+    number discovery still has to find."""
+
+    def __init__(self, seller_domain: str, remembered: Mapping[str, Mapping[str, Any]] | None = None) -> None:
+        super().__init__((seller_domain,))
+        self._remembered = dict(remembered or {})
+        self._met: dict[str, Mapping[str, Any]] = {}       # in the order the run met them
+
+    def __contains__(self, domain: object) -> bool:
+        if super().__contains__(domain):
+            return True
+        row = self._remembered.get(domain) if isinstance(domain, str) else None
+        if row is None:
+            return False
+        self._met[str(domain)] = row
+        return True
+
+    def skipped(self) -> list[Rejected]:
+        """The remembered companies this run met and turned away, as entries of its rejected set."""
+        out = []
+        for domain, row in self._met.items():
+            code, said = _SKIPPED.get(row["state"], _SKIPPED["delivered"])
+            out.append(Rejected(company_name=row["name"] or domain, domain=domain, reason_code=code,  # type: ignore[arg-type]
+                                reason=said.format(until=row["until"]), stage="memory"))
+        return out
+
+
+def known_companies(store: Store, settings: Settings, options: RunOptions, seller_domain: str) -> KnownDomains:
+    """The set a run starts its discovery with: the seller's own domain, and every remembered company unless the run
+    asks to see them again (``include_seen``), memory is switched off, or the run is a public scout's."""
+    remembered: dict[str, Mapping[str, Any]] = {}
+    if remembers(settings) and not options.include_seen:
+        remembered = {row["company_key"]: row for row in companies(store) if row["skipped"]}
+    return KnownDomains(seller_domain, remembered)
+
+
+def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iterable[Lead]) -> int:
+    """Remembers the companies a run delivered, and returns how many. A state the seller gave a company stays; a snooze
+    that has run out ends here. Never raises a database error: a run that found its leads is not failed by the note
+    about them."""
+    if not remembers(settings):
+        return 0
+    now, day, written = now_iso(), _today().isoformat(), 0
+    try:
+        with store.tx():
+            for lead in leads:
+                key = company_key(lead.company.domain)
+                if not key:
+                    continue
+                written += store.write(
+                    "INSERT INTO company_memory"
+                    "(company_key,state,until,name,first_run_id,last_run_id,last_seen,source_mark_id) "
+                    "VALUES(?,'delivered','',?,?,?,?,0) ON CONFLICT(company_key) DO UPDATE SET name=excluded.name, "
+                    "last_run_id=excluded.last_run_id, last_seen=excluded.last_seen, "
+                    "state=CASE WHEN state='snoozed' AND until<=? THEN 'delivered' ELSE state END, "
+                    "until=CASE WHEN state='snoozed' AND until<=? THEN '' ELSE until END",
+                    (key, _name(lead.company.name), run_id, run_id, now, day, day))
+    except sqlite3.Error as exc:
+        log.error("the delivered companies were not remembered: %s", type(exc).__name__)
+        return 0
+    return written
+
+
+def note_mark(store: Store, *, key: str, name: str, run_id: str, mark: str, reason: str, event_id: int,
+              ts: str) -> None:
+    """The latest thing the seller said about a company decides its state. For ``marks``, inside its transaction."""
+    store.write(
+        "INSERT INTO company_memory(company_key,state,until,name,first_run_id,last_run_id,last_seen,source_mark_id) "
+        "VALUES(?,?,'',?,?,?,?,?) ON CONFLICT(company_key) DO UPDATE SET state=excluded.state, until='', "
+        "last_seen=excluded.last_seen, source_mark_id=excluded.source_mark_id, "
+        "name=CASE WHEN excluded.name='' THEN name ELSE excluded.name END",
+        (key, state_of(mark, reason), _name(name), run_id, run_id, ts, event_id))
+
+
+def note_withdrawal(store: Store, *, key: str, event_ids: list[int], ts: str) -> None:
+    """A withdrawn mark takes back what it said: the company is "delivered" again. Only where one of ``event_ids`` set
+    the state, so a snooze since, or a company restored since, is left as it is. For ``marks``."""
+    if event_ids:
+        store.write("UPDATE company_memory SET state='delivered', until='', last_seen=?, source_mark_id=0 "
+                    f"WHERE company_key=? AND source_mark_id IN ({','.join('?' * len(event_ids))})",
+                    (ts, key, *event_ids))
+
+
+def forget(store: Store, domain: str) -> bool:
+    """Restores a company: a later run may find it again. False when it is not remembered."""
+    return store.write("DELETE FROM company_memory WHERE company_key=?", (company_key(domain),)) > 0
+
+
+def snooze(store: Store, domain: str, until: date) -> bool:
+    """Skips a remembered company until ``until``, from which day a run may find it again. False when it is not
+    remembered; ``ValueError`` for a day that is not ahead, or further ahead than the memory is kept."""
+    today = _today()
+    if not today < until <= today + timedelta(days=KNOWN_DAYS):
+        raise ValueError(f"a snooze ends on a day after today and within {KNOWN_DAYS} days")
+    return store.write("UPDATE company_memory SET state='snoozed', until=?, last_seen=?, source_mark_id=0 "
+                       "WHERE company_key=?", (until.isoformat(), now_iso(), company_key(domain))) > 0
+
+
+def spells_name(key: str, scrub: Scrub) -> bool:
+    """Whether a domain's own words are the erased name ("karin-lindqvist.example")."""
+    words = " ".join(re.split(r"[-_]+", key.split(".", 1)[0]))
+    return bool(words) and scrub(words) != words
+
+
+def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    """``company_memory``'s erasure hook (``tables``). The name loses the erased person's. A company that IS that person
+    (their own domain, named after them: a sole trader) is forgotten whole, and its mark history loses the domain and
+    the facts: there is no company left to remember once the person is out of it."""
+    changed = 0
+    for row in db.execute("SELECT company_key, name FROM company_memory").fetchall():
+        key, name = row["company_key"], row["name"]
+        cleaned = scrub(name)
+        if key in domains and (cleaned != name or spells_name(key, scrub)):
+            db.execute("DELETE FROM company_memory WHERE company_key=?", (key,))
+            db.execute("UPDATE mark_events SET company_key='', facts_json='{}' WHERE company_key=?", (key,))
+        elif cleaned != name:
+            db.execute("UPDATE company_memory SET name=? WHERE company_key=?", (cleaned, key))
+        else:
+            continue
+        changed += 1
+    return changed

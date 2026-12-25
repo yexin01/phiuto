@@ -6,8 +6,10 @@ went (``replied``, ``meeting``, ``opportunity``, ``won``, ``lost``); three say w
 ``wrong_person``, ``no_route``). Only the last two groups are evidence about a score, and only about the dial they touch:
 a lost DEAL does not show that the company was the wrong kind, so ``lost`` labels nothing.
 
-One mark per lead is kept (a later one replaces the earlier), so a lead cannot be both ``wrong_person`` and ``meeting``.
-Pure: no I/O. ``store`` and the API import the set from here.
+One mark per lead is current (a later one replaces the earlier), so a lead cannot be both ``wrong_person`` and
+``meeting``; the marks before it are kept as history (``marks``). Some marks may carry a reason — also one word from a
+closed set, never free text, which is where a person's name would end up. Pure: no I/O. ``store``, ``marks`` and the API
+import the sets from here.
 """
 
 from __future__ import annotations
@@ -18,6 +20,11 @@ ACTIONS = frozenset({"contact", "skip"})
 PROGRESS = frozenset({"replied", "meeting", "opportunity", "won", "lost"})
 FEEDBACK = frozenset({"bad_fit", "wrong_person", "no_route"})
 MARKS = ACTIONS | PROGRESS | FEEDBACK
+
+# the reasons a mark may carry; a mark not listed here takes none
+REASONS: Mapping[str, tuple[str, ...]] = {
+    "bad_fit": ("wrong_sector", "too_small", "too_big", "wrong_geo", "competitor", "already_customer", "other"),
+}
 
 # per dial of a lead's confidence: the marks that count as the score having been right, and as wrong. Anything else
 # labels nothing for that dial.
@@ -32,6 +39,11 @@ NEGATIVE: Mapping[str, frozenset[str]] = {
     "person_identification": frozenset({"wrong_person"}),
     "route": frozenset({"no_route"}),
 }
+
+
+def reason_allowed(mark: str, reason: str) -> bool:
+    """Whether ``mark`` may carry ``reason``; "" (none given) is always allowed."""
+    return not reason or reason in REASONS.get(mark, ())
 
 
 def label(dial: str, mark: str) -> bool | None:

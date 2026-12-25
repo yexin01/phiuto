@@ -6,6 +6,7 @@ under a cap of its own (:func:`json_object`)."""
 from __future__ import annotations
 
 import json
+from datetime import date
 from functools import lru_cache
 from typing import Any, Literal, get_args
 from urllib.parse import urlparse
@@ -260,6 +261,15 @@ class ApproveBody(BaseModel):
 
 class OutcomeBody(BaseModel):
     mark: str = Field(max_length=40)
+    reason: str = Field(default="", max_length=40)       # one of ``outcomes.REASONS[mark]``
+
+
+class CompanyBody(BaseModel):
+    company_key: str = Field(max_length=300)             # the domain a remembered company is listed by
+
+
+class SnoozeBody(CompanyBody):
+    until: date
 
 
 class EraseBody(BaseModel):
@@ -288,7 +298,8 @@ def known_fields() -> frozenset[str]:
     that is NOT one of these (or an index) is the client's own text — a dict key — and is not repeated."""
     found, seen = {"body", "query", "path", "header", "cookie", "name", "kind", "after"}, set()
     models: list[Any] = [SignupBody, LoginBody, PasswordBody, ResetBody, WorkspacePatch, DeleteWorkspaceBody, KindBody,
-                         StartBody, ApproveBody, OutcomeBody, EraseBody, RunOptions, ProductModel, PublicStartBody]
+                         StartBody, ApproveBody, OutcomeBody, CompanyBody, SnoozeBody, EraseBody, RunOptions,
+                         ProductModel, PublicStartBody]
     try:
         from ..strategy import GtmStrategy
         models.append(GtmStrategy)

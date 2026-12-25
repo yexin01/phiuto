@@ -1,0 +1,45 @@
+# ADR-0024 — A mark is kept with the facts it was about, and a workspace remembers its companies
+
+**Status:** Accepted (2026-12-25) — built and tested offline. The retention of 730 days is a proposal the owner is asked to confirm.
+**Decided:** 2026-12-25
+**Review trigger:** a row that has to name a person; memory or marks leaving their workspace; or a company that has to be told apart by something other than its domain (two firms on one domain, one firm on several).
+
+## Context
+
+A seller's mark on a lead was one row in `outcomes`, replaced by the next one, with nothing about the lead. The run's result, which said what the mark was about, is swept after 180 days, and a mark could name a lead that was in no run. Nothing carried from one run to the next either: the same search delivered, and billed for, the same companies again.
+
+## Decision
+
+1. **Marks are history.** `mark_events` is appended to: a mark, a later mark and taking one back are each a row, and the newest row of a lead is its current mark. A mark needs a lead of the run, or an earlier mark on it (a deal won after the result was swept). `bad_fit` may carry one reason from a closed set (`outcomes.REASONS`). There is no free text.
+2. **Each row carries company-level facts** taken when the mark was made: the three confidence dials and the formula's version, origin, playbook segment id, sector, head-count class, country and the ids of the criteria that failed. No name, title or address of a person, no organisation number, and no sentence a page or a model wrote. The sector is the one value that may come from a model's reading; it is kept only as a short label that names nobody. The formula's version and the engine's manifest hash are those of the server that took the mark, which may be newer than the run.
+3. **`outcomes` stays, written in the same transaction.** Calibration joins it to stored results, the run view and the export read it, and marks made before the history exist only there. Serving those reads from the history would have meant changing each reader and migrating old rows.
+4. **Companies are remembered** in `company_memory`, one row per registrable domain: `delivered`, `customer`, `dismissed` or `snoozed`. It is written from a run's final leads and by marks. What a mark means is one table in code (`memory.MARK_STATE`): `won`, or `bad_fit` because already a customer, gives `customer`; `bad_fit` or `skip` gives `dismissed`; anything else leaves the company `delivered`. The newest statement wins, a delivery never overrides what the seller said, and a snooze that has run out ends.
+5. **A remembered company is skipped before anything is paid to assess it.** The run's set of taken-up domains answers for the memory too (`memory.KnownDomains`), so search, registers, list pages and the seller's target list all pass through one check, and a skipped company does not count towards what discovery still has to find. It is listed in the rejected set as `already_delivered` or `already_known` with why, and counted in the gap report. It is not counted in what re-planning and discovery learn from, because it says nothing about the criteria or the search. The run option `include_seen` searches them again.
+6. **One workspace, never a visitor.** A public scout neither reads nor writes the memory, and no route of it is under `/api/public/`. `PHIUTO_MEMORY=0` switches the memory off; marks are still recorded.
+
+## Retention and personal data
+
+Both tables are kept **730 days** (`days` in the registry, ADR-0021), and both are in the owner's download. A result is kept 180 days because it names people. These rows name companies, and they are only useful if they outlast it: a sales cycle can be longer than half a year, and "do not show me this again" should not lapse with the result. Two years bounds it. In local mode the sweep runs only when asked (`python -m phiuto admin sweep`).
+
+A company can be a person (a sole trader). An erasure takes the name out of remembered company names and stored facts. A company on the erased person's own domain, named after them, is forgotten whole, and its history loses the domain and the facts. **Limit:** this is recognised from the stored company name, or from a domain that spells the name as separate words. A domain that runs the words together, or drops accents, under a company name that does not hold the person's name, is not recognised. As before, the erasure index still keeps the person from being collected again.
+
+## Limits
+
+* The domain is the company. A firm found again under another domain, or through a redirect to a remembered one, is assessed again; firms that share a domain are skipped together.
+* Only delivery remembers. What a cancelled, failed or interrupted run had found can be delivered by the next one.
+* Restoring a company removes its memory row; its mark history stays.
+* The command-line `run` has no option for `include_seen`; `PHIUTO_MEMORY=0` does the same for a whole process.
+
+## Not built
+
+Rules proposed from marks, priors, lookalike seeding from won customers, standing scouts and memory of yield or cost. The engine's page lists and restores companies; snoozing one is in the API only.
+
+## Key files
+
+| Path | Why it matters here |
+|---|---|
+| [`../../backend/phiuto/marks.py`](../../backend/phiuto/marks.py) | The history, the facts and the `outcomes` row beside them |
+| [`../../backend/phiuto/memory.py`](../../backend/phiuto/memory.py) | The states, the mark mapping, the skip and the delivery write |
+| [`../../backend/phiuto/api/memory.py`](../../backend/phiuto/api/memory.py) | Taking a mark back; listing, restoring and snoozing companies |
+| [`../../backend/phiuto/tables.py`](../../backend/phiuto/tables.py) | Retention, export and erasure of both tables |
+| [`0021-feature-tables-declared-once.md`](0021-feature-tables-declared-once.md) | The registry both tables are declared in |

@@ -2228,6 +2228,13 @@ body:has(main > .authbox) {
   background: var(--color-text);
   border-color: var(--color-text);
 }
+label.f.inline.why {
+  margin-top: 12px;
+}
+.claim > .chip + .btn,
+.claim > .btn {
+  margin-left: 8px;
+}
 
 /* ── hover, only where there is a pointer to hover with ───────────────────── */
 

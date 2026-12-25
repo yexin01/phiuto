@@ -285,7 +285,8 @@ def test_a_free_source_with_a_bug_in_it_costs_a_tier_never_the_run(run_ladder):
 
     for sources in (Sources(registers=[BrokenCount([_hit(*s) for s in SITES], {"2562": 7})]),
                     Sources(registers=[BrokenEnumerate([], {"2562": 7})], web=RunSearch(BrokenSearch({})))):
-        run, result, _llm = run_ladder(sources, {"plan.discovery": PLAN}, n_leads=4)
+        # both kinds of bug run on one store, and each is to find the same companies (include_seen, ADR-0024)
+        run, result, _llm = run_ladder(sources, {"plan.discovery": PLAN}, n_leads=4, include_seen=True)
         assert run["status"] == "done" and result.gap_report.termination == "goal_satisfied"
         assert "seed.search" in {c.seam for c in result.costs}                   # the last rung carried it
         assert any(e["kind"] == "warn" and ("skipped" in e["message"] or "falling back" in e["message"])
@@ -353,7 +354,7 @@ def test_after_an_erasure_a_later_run_does_not_keep_the_pages_that_name_the_pers
     assert cached_bodies_naming("Karin Lindqvist-Testperson")                   # the team page is cached, as designed
     assert store.erase_person("Karin Lindqvist-Testperson", "hallsta-verkstad.example") == 1
     assert cached_bodies_naming("Karin Lindqvist-Testperson") == []             # erasure purges the cache
-    _run, again = run_engine(n_leads=4)                                         # …and a re-run re-fetches the page
+    _run, again = run_engine(n_leads=4, include_seen=True)                      # …and a re-run re-fetches the page
     assert "Karin" not in json.dumps([l.model_dump() for l in again.leads], ensure_ascii=False)
     assert cached_bodies_naming("Karin Lindqvist-Testperson") == []             # …but does not keep it
     assert store.get_payload("https://hallsta-verkstad.example/") is not None    # other pages stay cached

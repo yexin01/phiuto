@@ -109,7 +109,8 @@ def hosted(settings: Settings):
         runs = Runs(ws, settings, hosting, engine_factory=Capturing)
         out: list[dict[str, Any]] = []
         for more in ({}, {}, {"refresh": True}):
-            run_id = runs.start(WS, SITE, RunOptions(n_leads=4), extras={**extras, **more})
+            # the later runs ask for the same companies again, which the workspace would otherwise skip (ADR-0024)
+            run_id = runs.start(WS, SITE, RunOptions(n_leads=4, include_seen=bool(out)), extras={**extras, **more})
             await runs.wait(run_id)
             run = store.get_run(run_id)
             assert run is not None

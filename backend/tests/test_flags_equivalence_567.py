@@ -6,6 +6,13 @@ OFF = {"early_stop": "off", "deficit_replan": False, "angle_dedupe": False, "llm
        "crm_triage_columns": False, "draft_claim_check": "off", "draft_cap": False, "gap_cost_note": False}
 
 
+@pytest.fixture(autouse=True)
+def _every_run_sees_the_same_world(settings):
+    """These tests run the engine twice on one store and compare: company memory (ADR-0024) would have the second run
+    skip what the first delivered."""
+    settings.memory = False
+
+
 def _apply(settings, **values):
     for name, value in {**OFF, **values}.items():
         setattr(settings, name, value)

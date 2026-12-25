@@ -8,6 +8,13 @@ BASELINE_CALLS = {"company.assess": 8, "signals.research": 7, "approach.draft": 
                   "people.explore": 2, "seed.search": 4}
 
 
+@pytest.fixture(autouse=True)
+def _every_run_sees_the_same_world(settings):
+    """These tests run the engine twice on one store and compare: company memory (ADR-0024) would have the second run
+    skip what the first delivered."""
+    settings.memory = False
+
+
 def steps_5_to_7_off(settings):
     """The steps 5–7 refinements (docs/PIPELINE-STEP-5-6-7-…) off: the old evaluator, templates and one draft per candidate."""
     settings.early_stop = "off"

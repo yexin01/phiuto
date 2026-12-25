@@ -18,7 +18,7 @@ from fastapi import FastAPI
 def install(app: FastAPI) -> None:
     """Every route of every area, in this order (the routes of one area keep the order they were declared in). Imported
     here, not at the top, so importing the package for one of its leaves loads no route module."""
-    from . import accounts, booking, documents, places, public, runs, session, workspace
+    from . import accounts, booking, documents, memory, places, public, runs, session, workspace
 
-    for area in (session, accounts, workspace, documents, runs, public, booking, places):
+    for area in (session, accounts, workspace, documents, runs, memory, public, booking, places):
         area.install(app)

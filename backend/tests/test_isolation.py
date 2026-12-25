@@ -35,6 +35,7 @@ MATRIX: dict[tuple[str, str], dict] = {
     ("POST", "/api/runs/{run_id}/approve"): {"json": {"stage": "model", "options": {"n_leads": 1}}},
     ("POST", "/api/runs/{run_id}/cancel"): {},
     ("POST", "/api/runs/{run_id}/leads/{lead_id}/outcome"): {"json": {"mark": "won"}},
+    ("DELETE", "/api/runs/{run_id}/leads/{lead_id}/outcome"): {},
     ("POST", "/api/runs/{run_id}/leads/{lead_id}/maps-check"): {},      # off when hosted: the owner gets a 409
     ("DELETE", "/api/runs/{run_id}/leads/{lead_id}/maps-check"): {},
     ("GET", "/api/runs/{run_id}/export/{fmt}"): {},
@@ -133,7 +134,8 @@ PUBLIC = {("GET", "/"), ("GET", "/healthz"), ("GET", "/api/session"), ("GET", "/
 SCOPED = {("GET", "/api/runs"), ("POST", "/api/runs"), ("GET", "/api/documents"), ("PUT", "/api/documents"),
           ("GET", "/api/workspace"), ("PATCH", "/api/workspace"), ("DELETE", "/api/workspace"),
           ("GET", "/api/workspace/export"), ("GET", "/api/strategy"), ("GET", "/api/strategy/export.md"),
-          ("POST", "/api/erase"), ("POST", "/api/auth/password")}
+          ("POST", "/api/erase"), ("POST", "/api/auth/password"),
+          ("GET", "/api/memory"), ("POST", "/api/memory/forget"), ("POST", "/api/memory/snooze")}
 
 
 def test_every_route_without_an_id_is_public_or_acts_on_the_callers_own_workspace_only(pair):

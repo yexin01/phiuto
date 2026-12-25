@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from . import extras, namesafe, techdetect
+from . import extras, memory, namesafe, techdetect
 from .config import BACKEND_DIR, Settings
 from .admission import DeepGate, Ticket
 from .concurrency import Background
@@ -508,7 +508,8 @@ class Engine:
 
         goal = compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads, people=s.people)
         rejected: list[Rejected] = []
-        known: set[str] = {model.seller_domain}
+        # the seller's own domain, plus the companies the workspace remembers: every discovery path asks this set first
+        known = memory.known_companies(store, ctx.s, options, model.seller_domain)
         await self._store_shown(ctx, goal_json=goal)
         store.update_run(run_id, stage="plan")
         ctx.emit("stage", "Planning — and probing cheaply before committing", stage="plan")
@@ -601,7 +602,8 @@ class Engine:
                      stage="find")
             pool = pool + await deep_seed(ctx, goal, model, known, rejected)
         state = _FindState(goal=goal, model=model, rejected=rejected, candidates=len(pool), people=s.people,
-                           studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)))
+                           studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)),
+                           known=known)
         excl = Exclusions(goal)
         termination = "goal_satisfied"
         wave, queue, pending_angles = 1, pool, angles[1:]
@@ -729,6 +731,7 @@ class Engine:
             await self._moderate(ctx, {"result": {"leads": [l.model_dump() for l in leads],
                                                   "studies": {k: v.model_dump() for k, v in state.studies.items()}}})
         self._snapshot(ctx, state, termination=termination, final=True)
+        memory.remember_delivery(store, ctx.s, run_id, leads)     # before "done": whoever sees it can rely on the memory
         store.update_run(run_id, status="done", stage="done")
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
@@ -1116,7 +1119,9 @@ class Engine:
         leads = list(state.leads)
         if not final:
             leads = rank([l.model_copy() for l in leads])
-        rejected = list(state.rejected)
+        # kept out of ``state.rejected``: a remembered company says nothing about the criteria or the search
+        skipped = state.known.skipped() if state.known is not None else []
+        rejected = [*state.rejected, *skipped]
         if ctx.s.visitor:
             # progress Rulings 47, 61 and 62, once more over everything this result stores, with every name the run's
             # card grids have shown it by now: a colleague listed on a later company's page strips an earlier one's
@@ -1130,7 +1135,7 @@ class Engine:
             # counted over every rejection, listed or not: what the report counts must not move with what is shown
             gap_report=gap_report(state.goal, leads, state.rejected, termination or "goal_satisfied",
                                   state.candidates, state.fetched_ok,
-                                  people=ctx.s.people, visitor=ctx.s.visitor,
+                                  people=ctx.s.people, visitor=ctx.s.visitor, skipped_known=len(skipped),
                                   cost=(cost_note(ctx.llm.meter.total_eur, state.counted, state.goal.n_leads, state.stop_note)
                                         if ctx.s.gap_cost_note and not ctx.s.visitor else "")) if final else None,
             **_totals(ctx), people=ctx.s.people, studies=_studies(state, leads), stack_summary=_stack_summary(leads),
@@ -1346,6 +1351,8 @@ class _FindState:
     # each fit company's GLEIF group result (``gleif.GroupResult``) by ``company.id``, as find_signals' extras found
     # it, for the deliver-time roll-up (INTEGRATION-extras §2.2)
     groups: dict[str, Any] = field(default_factory=dict)
+    # the run's taken-up domains, which also hold which remembered companies it turned away (docs/adr/0024)
+    known: memory.KnownDomains | None = None
     # the deliver-time roll-up's inputs: the seller's customers' and its own group keys (``extras.customer_group_keys``;
     # empty while no customers document reaches a public scout) — and its output for the rejected set's name net: the
     # kept company's name by the domain of each company merged into it, which its reason names (deliver §8)

@@ -351,6 +351,11 @@ def store_of(request: Request, principal: Principal) -> Store:
         raise Problem(401, "Sign in to continue.", code="sign_in") from None
 
 
+def app_settings(request: Request) -> Settings:
+    """The server's own settings, never one run's."""
+    return request.app.state.settings
+
+
 def audit(request: Request, workspace_id: str, actor: str, action: str, detail: dict[str, Any] | None = None) -> None:
     """Identifiers and counts only (``identity/12`` §6.4). Local mode keeps no audit log: there is one
     user, and the machine is theirs."""

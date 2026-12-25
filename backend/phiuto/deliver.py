@@ -494,7 +494,7 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
         counts = {step.label: step.count for step in stored.funnel}
         report = gap_report(GoalSpec(statement="", n_leads=stored.requested), parsed.leads, parsed.rejected,
                             stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0),
-                            cost=stored.cost_note)
+                            cost=stored.cost_note, skipped_known=stored.skipped_known)
         out["gap_report"] = report.model_dump()
     return out
 
@@ -878,7 +878,7 @@ def cost_note(spent_eur: float, counted: int, wanted: int, early_stop: str = "")
 
 def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], termination: str,
                candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
-               cost: str = "") -> GapReport:
+               cost: str = "", skipped_known: int = 0) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more."""
@@ -908,6 +908,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if failed:
         parts.append(f"{failed} {'was' if failed == 1 else 'were'} rejected for failing a hard criterion — open the "
                      "rejected set to check your criteria are right.")
+    if skipped_known:
+        parts.append(f"Skipped {_plural(skipped_known, 'company', 'companies')} you already know (delivered, marked or "
+                     "snoozed before); the rejected set lists each with why.")
     why = {
         "goal_satisfied": "The goal was met.",
         "diminishing_returns": "Stopped on diminishing returns: a whole search wave added no new fitting company.",
@@ -957,7 +960,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
-                     next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost)
+                     next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
+                     skipped_known=skipped_known)
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")

@@ -9,6 +9,7 @@ def _drafts(result):
 def test_without_the_gate_the_cap_holds_the_drafts_to_the_goal_and_the_slack(settings, run_engine):
     settings.spine_admission = False                 # everyone is researched: seven leads for a goal of three
     settings.draft_cap = False
+    settings.memory = False                          # two runs of one world: the second skips nothing (ADR-0024)
     _r, legacy = run_engine(n_leads=3)
     settings.draft_cap = True
     _r, capped = run_engine(n_leads=3)

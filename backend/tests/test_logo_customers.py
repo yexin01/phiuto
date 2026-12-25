@@ -85,6 +85,22 @@ def test_the_sellers_own_name_is_not_a_customer_even_as_a_longer_or_shorter_form
     assert model.named_customers == ["Volvo"]
 
 
+def test_a_seller_on_a_hosting_platform_is_known_by_its_own_name_there():
+    # discovery asks its known set with a company's own address (urls.isolated_site): a seller recorded as the platform
+    # would find itself among its own leads, and its neighbours on the platform would be the ones left out
+    from phiuto.schemas import ProductModelOut
+    from phiuto import understand
+    import json
+    from pathlib import Path
+    raw = json.loads((Path(__file__).parent / "fixtures" / "llm" / "product_model.json").read_text())
+    page = _page_at("https://nordlys.wixsite.com/", "<h1>Nordlys</h1>" + "x " * 300)
+    hosted = understand._assemble(ProductModelOut.model_validate(raw), "https://nordlys.wixsite.com/", [page],
+                                  understand._Listed(), people=True)
+    own = understand._assemble(ProductModelOut.model_validate(raw), "https://www.acme.se/om-oss", [page],
+                               understand._Listed(), people=True)
+    assert (hosted.seller_domain, own.seller_domain) == ("nordlys.wixsite.com", "acme.se")
+
+
 def test_a_customer_name_must_stand_as_a_word_of_its_own_on_a_page():
     from phiuto.schemas import ProductModelOut
     from phiuto import understand

@@ -1121,7 +1121,9 @@ async def _read_model(ctx: Ctx, website: str, pages: list[FetchResult], options:
 def _assemble(out: ProductModelOut, website: str, site_and_documents: list[FetchResult],
               listed: _Listed, *, people: bool = True) -> ProductModel:
     pages = _Corpus(site_and_documents)
-    domain = registrable_domain(website)
+    # as discovery keys a company (``Company.domain``): the run's known set starts with it, so a seller whose site is a
+    # hosting platform's customer is itself there, and neither the platform nor every other customer of it
+    domain = isolated_site(website)
     model = ProductModel(
         seller_name=out.seller_name.strip() or domain,
         seller_domain=domain,

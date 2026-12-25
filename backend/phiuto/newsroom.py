@@ -31,9 +31,9 @@ Two facts shape the reading. The gateway accepts ``application/xml`` and ``text/
 for ``application/rss+xml`` and ``application/atom+xml`` — the type WordPress serves every feed with — so a feed
 that is refused falls back to the press page the site links, read by :func:`parse_press_page` (dated cards only).
 And a newsroom page offers a feed of its press CONTACTS beside its news: that one is people and is never read.
-A host that answered "slow down" (429/403), timed out, refused by robots.txt or sent too much is not asked a
-second time; a second source is read only after "nothing here" (404/410, a refused type, an empty or unreadable
-document) or on another host.
+A host that answered "slow down" (a 429, or a robots.txt that could not be read this time), walled the request,
+timed out or sent too much is not asked a second time; a second source is read only after "nothing here" (404/410,
+a refused type, an empty or unreadable document, a path its robots.txt disallows) or on another host.
 
 Personal data: a newsroom names people — authors, press contacts, the person appointed. Only three fields of an
 item are ever read: title, link, date. ``author``, ``dc:creator``, ``managingEditor``, ``description``, content,
@@ -1663,6 +1663,7 @@ class _Read:
     newsroom_url: str = ""          # the same, only when it is a page a visitor may be sent to: a press page or a room
     fetched_at: str = ""
     garbled: int = 0
+    transient: bool = False         # refused for now only (the gateway's word): not "nothing here"
 
 
 def _parse_body(text: str, final: str, company_domain: str, max_items: int,
@@ -1695,6 +1696,7 @@ async def _read(gw: _Fetches, url: str, *, company_domain: str, max_items: int, 
         got.outcome = "error"
         return got
     got.outcome, got.status, got.fetched_at = fetched.outcome, fetched.status, fetched.fetched_at
+    got.transient = fetched.transient
     if not fetched.ok:
         return got
     final = _clean_url(fetched.final_url or url)
@@ -2026,13 +2028,15 @@ def _neg_date(iso: str) -> int:
 # After these outcomes the host has said "nothing here", so a second source on it may be read. robots.txt is one: it
 # is per path (WordPress SEO plugins often disallow /feed/ and nothing else), it was already fetched, and no request
 # reached the host for the refused path (review round 2, NR2-8; the gateway refuses the next path too if it is
-# disallowed). After any other — 429/403 "blocked", a timeout, too large, a server error — the same host is not
-# asked again (review round 1, NR-ROB-8); another host (the company's own site after its newsroom host) still may be.
+# disallowed). After any other — a bot wall ("blocked"), a plain 429 or server error ("http_error": not just now,
+# which is not a refusal), a robots.txt that could not be read this time, a timeout, too large — the same host is
+# not asked again (review round 1, NR-ROB-8); another host (the company's own after its newsroom host) still may be.
 _NOTHING_HERE = frozenset({"not_html", "unreadable", "off_site", "ok", "robots_refused"})
 
 
 def _may_fall_back(previous: _Read, url: str) -> bool:
-    if previous.outcome in _NOTHING_HERE or (previous.outcome == "http_error" and previous.status in (404, 410)):
+    nothing_here = previous.outcome in _NOTHING_HERE and not previous.transient
+    if nothing_here or (previous.outcome == "http_error" and previous.status in (404, 410)):
         return True
     return registrable_domain(_host(previous.url)) != registrable_domain(_host(url))
 

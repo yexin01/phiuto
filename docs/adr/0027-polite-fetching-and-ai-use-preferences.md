@@ -4,7 +4,7 @@
 **Decided:** 2026-12-25
 **Review trigger:** an RFC from the IETF AIPREF working group, or a change to any signal listed under *Decision* 6; a site owner who says Phiuto read what they asked it not to; a model seam added that reads a candidate's pages.
 
-> **Update 2026-12-25: the preference is now asked wherever a fetched page's words would reach a model.** This replaces the first item under *Not built*.
+> **Update 2026-12-25: the preference is now asked wherever a fetched page's words would reach a model.** This replaces the first item under *Not built* and what *Decision* 6 says about where the consequence lives.
 > One question, `politeness.may_be_read_by_a_model`, answers it everywhere. It covers the company assessment and its second look, the people search and its exploration agent, signal extraction and the quote check, the playbook's study pages and discovery's list pages. A name, a title or a published address that code took from such a page is also left out of the prompts that would carry it: the role judgement, the signal research and the approach draft. A page or its words kept back is a row in the run's source ledger (`gateway_refused`, `meta.stage` `ai_preference`, `meta.seam` the step), not counted as one more page. The seller's own site is still read, and `PHIUTO_HONOUR_AI_PREFERENCES=0` keeps nothing back.
 > Out of scope, because they are not pages this system fetched: search-result snippets, the model provider's own web search, and register and API records.
 > Code reads every page as before: technology detection, postings a careers page declares for machines, e-mail and contact routes, the card and mark-up people parsers, a company's name from its own page, the newsroom, timeline, site-facts and job-board readers, and organisation numbers. A number read that way is a checked public register number, and the assessment's hints still state it.
@@ -41,14 +41,14 @@ Evasion stays off (ADR-0009). Nothing here makes the client look like something 
 
    A robots.txt group naming our product token speaks for us, else `*` (RFC 9309 §2.2.1); the longest matching path decides, and a refusal wins a tie. A line outside any group says nothing. The documents above could not be re-read while this was built (no network); the two AIPREF ones are drafts and may change.
 
-   The consequence is in one place, `qualify.assess_company`: a candidate whose home page is refused is set aside before any model, the Jev screen included, with reason code `not_attempted`, stage `ai_preference`, "Their site asks not to be read by AI systems, so it was not given to a model." A refused about page or second-look page is kept from the model too. Code still reads organisation numbers from them. The seller's own site is exempt: the seller asked for it to be read.
+   For a company the consequence is in `qualify.assess_company`: a candidate whose home page is refused is set aside before any model, the Jev screen included, with reason code `not_attempted`, stage `ai_preference`, "Their site asks not to be read by AI systems, so it was not given to a model." A refused about page or second-look page is kept from the model too. Code still reads organisation numbers from them. The seller's own site is exempt: the seller asked for it to be read.
 7. **Smaller repairs.** Only HTML is rendered. A candidate's sitemap is read by the same function as the seller's, `Sitemap:` lines included. The seller spider follows no redirect itself: each target is queued like a link, after the gateway's policy and robots.txt have allowed it.
 
 No new reason code or public key: the public view carries `not_attempted`, the sentence and the stage as it does for any rejection.
 
 ## Not built
 
-* **The other readers of pages do not look at the verdict.** People search and exploration, signal reading, research, strategy study pages and discovery's list pages fetch for themselves, so a page that is itself refused can still reach a model there. (A company whose home page is refused is set aside in `qualify`, before the per-company stages that follow it.) `FetchResult.ai_use` is there for them.
+* *Superseded by the update above:* the other readers of pages now ask the same question before a model sees a page.
 * Not treated as a refusal: `ai-train=no` and `train-ai=n` (Phiuto trains nothing), `search`, `use=`, `noimageai`, `noarchive`, `none`, a `Content-Signal` response header, a `Disallow` aimed at another company's crawler, `llms.txt` and `ai.txt`.
 * `/.well-known/tdmrep.json` is not fetched: one more request to every host.
 * The headers of a browser's own navigation are not read; the plain HTTP answer's stand, and the rendered page's `<meta>` tags are read.
@@ -67,10 +67,10 @@ No new reason code or public key: the public view carries `not_attempted`, the s
 
 | Path | Why it matters here |
 |---|---|
-| `backend/phiuto/politeness.py` | `Retry-After`, pacing, the AI-use signals, `host_memory` |
+| `backend/phiuto/politeness.py` | `Retry-After`, pacing, the AI-use signals and what they keep from a model, `host_memory` |
 | `backend/phiuto/gateway.py` | retry, revalidation, coalescing, slots, `permits` |
 | `backend/phiuto/scraping.py` | `looks_blocked` |
-| `backend/phiuto/qualify.py` | the one engine-side consequence; "not attempted" for 429 and 5xx |
+| `backend/phiuto/qualify.py` | a company set aside for its preference; "not attempted" for 429 and 5xx |
 | `backend/phiuto/crawl.py` | the seller spider's redirects |
 | `backend/phiuto/tables.py` | the `host_memory` entry (ADR-0030) |
 | `backend/tests/test_politeness.py` | every rule above |

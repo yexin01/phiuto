@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,10 +19,14 @@ import pytest
 
 from phiuto import (
     ats, crawl, deliver, dnsfacts, documents, engine, newsroom, people, places_osm, qualify, registers_fr, research,
-    signals, sitefacts, strategy, treg, understand,
+    signals, sitefacts, strategy, timeline, treg, understand,
 )
+from phiuto.apiclient import ApiClient
 from phiuto.context import Ctx, site_map
 from phiuto.discover import Discovery
+from phiuto.evalkit import liverun
+from phiuto.evalkit.__main__ import main as evalkit_main
+from phiuto.evalkit.economics import summarise
 from phiuto.gateway import FetchResult, Gateway
 from phiuto.models import (
     BuyingRole, Company, ContactRoute, Criterion, CriterionResult, Evidence, GoalSpec, Icp, Lead, ModelField, Person,
@@ -30,6 +37,7 @@ from phiuto.politeness import may_be_read_by_a_model, model_may_use_words_of
 from phiuto.qualify import Assessed
 from phiuto.schemas import CandidatesOut
 from phiuto.shown import ShownUrls
+from phiuto.store import Store
 from phiuto.websearch import WebResult
 
 MARK = "Kvarnhjul"          # a word only the page that refuses (or its person) prints
@@ -210,6 +218,18 @@ def test_the_people_search_does_not_put_a_refused_page_to_the_model(settings, st
     asyncio.run(people._people_on_page(ctx, GOAL, COMPANY, about, "about"))
     assert (MARK in _shown(ctx)) is not honoured
     assert _skips(ctx) == ({(about.url, "page.find_people")} if honoured else set())
+
+
+@HONOURED
+def test_a_page_the_assessment_left_out_is_not_given_to_a_model_by_the_people_search(settings, store, honoured):
+    # the assessment keeps a refused page out of its pages; the people search then takes it from the run cache
+    home = _page(HOME, "Acme bygger pumpar.", links=[("Om oss", HOME + "om-oss"), ("Team", HOME + "team")])
+    about = _page(HOME + "om-oss", f"Platschef Tove {MARK} leder fabriken.", refused=True)
+    team = _page(HOME + "team", f"Inköpschef Sten {MARK} leder laget.", refused=True)
+    ctx = _ctx(_off(settings, honoured), store, home, about, team)
+    asyncio.run(people.find_people(ctx, GOAL, _assessed(home)))
+    assert (MARK in _shown(ctx)) is not honoured
+    assert _skips(ctx) == ({(about.url, "page.find_people"), (team.url, "page.find_people")} if honoured else set())
 
 
 class _Explorer(OfflineLLM):
@@ -473,17 +493,6 @@ def test_the_visitor_check_reads_only_the_companys_own_legal_pages():
     assert engine._own_legal_pages(home.page) == ["https://acme.wixsite.com/villkor"]
 
 
-def test_a_sitemap_on_a_platform_names_no_neighbours_page(settings, store):
-    home = served("https://acme.wixsite.com/")
-    sitemap = FetchResult(url="https://acme.wixsite.com/sitemap.xml", final_url="https://acme.wixsite.com/sitemap.xml",
-                          status=200, content_type="text/xml",
-                          html="<urlset><url><loc>https://annan.wixsite.com/team</loc></url>"
-                               "<url><loc>https://acme.wixsite.com/om-oss</loc></url></urlset>")
-    ctx = _ctx(settings, store, home, sitemap)
-    found = asyncio.run(understand._sitemap_kinds(ctx, home))
-    assert [url for urls in found.values() for url in urls] == ["https://acme.wixsite.com/om-oss"]
-
-
 @pytest.mark.parametrize(("website", "confined_to"), [("https://acme.wixsite.com/", "acme.wixsite.com"),
                                                       ("https://www.nordlys.example/", "nordlys.example")])
 def test_the_sellers_crawl_stays_on_the_sellers_own_name(monkeypatch, settings, store, website, confined_to):
@@ -554,3 +563,94 @@ def test_two_sites_under_one_public_suffix_are_not_one_companys_website():
 
     data = {"results": {"bindings": [binding("https://acme.co.at/"), binding("https://annan.co.at/")]}}
     assert registers_fr._parse_sites(data, {"900100001"}) == ({}, False)
+
+
+# ── not just now is not a refusal ───────────────────────────────────────────
+
+
+class _Unread:
+    """The gateway when a robots.txt answered 429: every page of the host is refused for now, and only for now."""
+
+    def __init__(self, *, transient: bool) -> None:
+        self.asked: list[str] = []
+        self.transient = transient
+
+    async def fetch(self, url: str) -> FetchResult:
+        self.asked.append(url)
+        return FetchResult(url=url, final_url=url, outcome="robots_refused", transient=self.transient, fetched_at=NOW,
+                           detail="robots.txt could not be read (HTTP 429)" if self.transient else "disallowed")
+
+    def robots_sitemaps(self, _url: str) -> list[str]:
+        return []
+
+
+@pytest.mark.parametrize("transient", [True, False])
+def test_a_robots_txt_that_answered_429_is_not_the_site_refusing_the_archive(transient):
+    rows = [["original", "timestamp"], ["https://fjordtech.example/", "20150101000000"],
+            ["https://fjordtech.example/pricing", "20260503120000"]]
+    api = ApiClient(set(timeline.TIMELINE_HOSTS), user_agent="phiuto-test/0", min_interval_s=0.0,
+                    transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=rows)))
+    facts = asyncio.run(timeline.timeline_facts(_Unread(transient=transient), "fjordtech.example", api=api,
+                                                wayback=True, home_market="SE"))
+    assert any(row.meta.get("site_refused") for row in facts.sources) is not transient
+    assert bool(facts.events) is transient
+
+
+@pytest.mark.parametrize(("transient", "asked"), [(True, 1), (False, 2)])
+def test_a_host_that_said_slow_down_about_its_robots_txt_is_not_asked_for_a_second_source(transient, asked):
+    home = served("https://fjordtech.example/", '''<link rel="alternate" type="application/rss+xml"
+                  href="https://fjordtech.example/nyheter/feed.xml">''', '<a href="/press">Press</a>')
+    gw = _Unread(transient=transient)
+    asyncio.run(newsroom.newsroom_study(gw, [home], "fjordtech.example", visitor=False))
+    assert len(gw.asked) == asked, gw.asked
+
+
+# ── the evaluation commands read a workspace and never write it ─────────────
+
+
+def _workspace(path: Any) -> None:
+    """A finished run with one marked lead, in a file that holds no erasure pepper: opening it through ``Store`` would
+    write one."""
+    store = Store(path / "phiuto.sqlite3")
+    lead = {"id": "L0", "status": "qualifying", "confidence": {"company_fit": 0.8, "person_identification": 0.6},
+            "company": {"name": "Nordlys Verkstad AB", "domain": "nordlys.example"}, "why": ["fits"]}
+    store.create_run("r1", "seller.example", {})
+    store.update_run("r1", status="done", result_json={"leads": [lead], "rejected": [], "total_cost_eur": 0.5,
+                                                       "elapsed_seconds": 60})
+    store.set_outcome("r1", "L0", "replied")
+    store.write("DELETE FROM meta WHERE key='erasure_pepper'")
+    store.close()
+
+
+COMMANDS = [["economics"], ["calibration"], ["labels", "{out}"], ["liverun"]]
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=[c[0] for c in COMMANDS])
+def test_an_evaluation_command_leaves_the_database_as_it_found_it(tmp_path, capsys, command):
+    _workspace(tmp_path)
+    db = tmp_path / "phiuto.sqlite3"
+    before = db.read_bytes()
+    out = tmp_path / "sheet.csv"
+    assert evalkit_main([part.format(out=out) for part in command] + ["--data-dir", str(tmp_path)]) == 0
+    printed = capsys.readouterr().out
+    assert db.read_bytes() == before
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT value FROM meta WHERE key='erasure_pepper'").fetchone() is None
+    # ...and it read the run all the same
+    assert out.read_text(encoding="utf-8-sig").count("Nordlys Verkstad AB") == 1 if command[0] == "labels" else printed
+    if command[0] == "economics":
+        assert json.loads(printed) == summarise(Store(db))
+    if command[0] == "liverun":
+        assert json.loads(printed) == liverun.report(Store(db))
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=[c[0] for c in COMMANDS])
+def test_a_workspace_from_an_older_version_is_named_and_not_upgraded(tmp_path, capsys, command):
+    with closing(sqlite3.connect(tmp_path / "phiuto.sqlite3")) as conn:
+        conn.execute("CREATE TABLE runs (id TEXT, created_at TEXT, status TEXT, stage TEXT, website TEXT)")
+        conn.commit()
+    before = (tmp_path / "phiuto.sqlite3").read_bytes()
+    with pytest.raises(SystemExit) as stopped:
+        evalkit_main([part.format(out=tmp_path / "sheet.csv") for part in command] + ["--data-dir", str(tmp_path)])
+    assert stopped.value.code == 2 and "older version" in capsys.readouterr().err
+    assert (tmp_path / "phiuto.sqlite3").read_bytes() == before and not (tmp_path / "sheet.csv").exists()

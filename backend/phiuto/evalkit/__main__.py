@@ -57,6 +57,20 @@ def _from_database(parser: argparse.ArgumentParser, path: Path, read: Callable[[
         parser.error(str(exc))
 
 
+def _workspace(parser: argparse.ArgumentParser, data_dir: Path | None) -> Store:
+    """The configured (or ``--data-dir``) workspace, opened read-only; what is wrong with it is a usage error."""
+    settings = _settings(parser)
+    db = (data_dir / settings.db_path.name) if data_dir else settings.db_path
+    if not db.is_file():
+        parser.error(f"no store at {db}")
+    try:
+        return dbread.ReadOnlyStore(db)
+    except sqlite3.Error as exc:
+        parser.error(f"{db} could not be read ({type(exc).__name__})")
+    except ValueError as exc:
+        parser.error(str(exc))
+
+
 def _labels(conn: sqlite3.Connection) -> scorecard.Labels:
     rows = dbread.marks(conn)
     return scorecard.labels_of(rows, dbread.runs_by_id(conn, {run_id for run_id, _lead, _mark in rows}))
@@ -146,27 +160,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "economics":
-        settings = _settings(parser)
-        db = (args.data_dir / settings.db_path.name) if args.data_dir else settings.db_path
-        if not db.exists():
-            parser.error(f"no store at {db}")
-        print(json.dumps(summarise(Store(db)), indent=2, ensure_ascii=False))
+        print(json.dumps(summarise(_workspace(parser, args.data_dir)), indent=2, ensure_ascii=False))
     elif args.command == "calibration":
-        settings = _settings(parser)
-        db = (args.data_dir / settings.db_path.name) if args.data_dir else settings.db_path
-        if not db.exists():
-            parser.error(f"no store at {db}")
+        store = _workspace(parser, args.data_dir)
         from ..calibration import report
-        store = Store(db)
         print(json.dumps({dial: asdict(report(store.calibration_pairs(dial), dial))
                           for dial in ("company_fit", "person_identification")}, indent=2, ensure_ascii=False))
     elif args.command in ("labels", "liverun"):
         from . import liverun
-        settings = _settings(parser)
-        db = (args.data_dir / settings.db_path.name) if args.data_dir else settings.db_path
-        if not db.exists():
-            parser.error(f"no store at {db}")
-        store = Store(db)
+        store = _workspace(parser, args.data_dir)
         if args.command == "labels":
             try:
                 count = liverun.write_sheet(liverun.label_rows(store, args.run_id, args.rejected), args.out)

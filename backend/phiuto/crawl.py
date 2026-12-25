@@ -8,7 +8,7 @@ The spider fetches outside :class:`phiuto.gateway.Gateway`, so the policy is res
 configuration rather than assumed:
 
 * the start URL has already been fetched **through the gateway** (SSRF rules, deny-list, robots),
-  and the crawl is confined to that one registrable domain (``allowed_domains`` + ``LinkExtractor``);
+  and the crawl is confined to that one site (``allowed_domains`` + ``LinkExtractor``);
 * ``robots_txt_obey = True`` — Scrapling honours ``Disallow``, ``Crawl-delay`` and ``Request-rate``;
 * the session is the **honest** one: ``impersonate=None``, ``stealthy_headers=False``, our own
   User-Agent; it follows no redirect itself (``follow_redirects=False``): a redirect's target is asked for

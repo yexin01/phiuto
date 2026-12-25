@@ -104,8 +104,8 @@ HTML soft-404) does not end the rung, at most :data:`MAX_ROOT_TRIES` files are t
 sitemap is a gap. A page listed more than once, with different dates, is one page dated by its EARLIEST listing (a
 conflict is read against recency, whichever listing comes first). Three or more pages of one file dated within a day
 of the fetch are a generation stamp (a sitemap rendered per request, ``lastModified: new Date()``) and carry no date:
-"today" is the sitemap's clock, not the page's. A site that told Phiuto to keep out (a ``robots_refused`` or
-``blocked`` on a file of its own) is reported as refusing: the Internet Archive's facts about it are set aside (the
+"today" is the sitemap's clock, not the page's. A site that told Phiuto to keep out (a ``robots_refused`` that
+is not transient, or ``blocked``, on a file of its own; a plain 429 is neither) is reported as refusing: the Internet Archive's facts about it are set aside (the
 question is asked at the same time as the site's robots.txt is read, so its host name has already gone to the Archive;
 only the answer is dropped).
 
@@ -1362,7 +1362,9 @@ async def _read_sitemaps(gw: _Fetcher, site: _Site, cutoff: date, today: date, b
             mark(index, "error")
             return "failed"
         outcome = str(getattr(res, "outcome", "") or "error")
-        if outcome in ("robots_refused", "blocked"):      # the site told automated clients to keep out
+        # the site told automated clients to keep out. A robots.txt that could not be read THIS time (a 429, a 503)
+        # is "not just now": nothing the site said about them.
+        if outcome == "blocked" or (outcome == "robots_refused" and not getattr(res, "transient", False)):
             reading.refused = True
         ok = bool(getattr(res, "ok", False))
         if ok:

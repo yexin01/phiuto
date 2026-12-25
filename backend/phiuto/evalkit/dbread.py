@@ -2,18 +2,20 @@
 
 The evaluation commands look at a client's results, so they open the file with SQLite's ``mode=ro``: opening it through
 ``Store`` would create missing tables, migrate columns and write an erasure pepper. What is read here: finished runs,
-the seller's marks and the Jev decisions of the event ledger."""
+the seller's marks and the Jev decisions of the event ledger; :class:`ReadOnlyStore` gives the commands that use the
+store's own readers the same guarantee."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from ..store import TERMINAL
+from ..store import _RUN_JSON, TERMINAL, Store
 from .liverun import UnknownRuns
 
 
@@ -30,6 +32,20 @@ def open_readonly(path: Path) -> sqlite3.Connection:
         conn.close()
         raise ValueError(f"{path} is not a Phiuto workspace database: it has no table of runs")
     return conn
+
+
+class ReadOnlyStore(Store):
+    """The store's own readers (the same queries, so the same output) over :func:`open_readonly`. ``Store.__init__`` is
+    deliberately not run. A file an older version wrote is named and left as it is: upgrading it is a write."""
+
+    def __init__(self, path: Path) -> None:
+        self._db = open_readonly(path)
+        self._path, self._lock, self._closed = path, threading.RLock(), False
+        columns = {row["name"] for row in self._db.execute("PRAGMA table_info(runs)")}
+        if not {*_RUN_JSON, "extras_json"} <= columns or not _has_table(self._db, "outcomes"):
+            self._db.close()
+            raise ValueError(f"{path} was written by an older version of Phiuto: start the server on it once, "
+                             "which upgrades it")
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:

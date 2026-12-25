@@ -1,8 +1,8 @@
 """The ONLY way anything leaves a public server (ledger Rulings 15, 20-22, 25, 30, 45, 47, 59, 62; B2 REVISIONS 3-10):
 the run view, every event frame, every export and every sources row an anonymous visitor can read passes through a
 function of this module. Pure functions over what the store returned — no I/O, no engine import beyond ``models``,
-the two text classifiers (``namesafe``, ``keycheck``), the provenance record's lanes and what each may show
-(``store``, ``lanes``) and the booking links' own rules (``booking``, K1): a booking answer is a projection like any
+the two text classifiers (``namesafe``, ``keycheck``), company identity (``urls``), the provenance record's lanes and
+what each may show (``store``, ``lanes``) and the booking links' own rules (``booking``, K1): a booking answer is a projection like any
 other (:func:`public_booking`, :func:`public_book`, :func:`booking_export`). The extras' own projections
 (``extras.public_lead``, ``public_group``, ``public_market``, ``public_moderation``: whitelists of the site's wire
 types, X1) are imported where they are called: the facade reaches the engine's clients, which a module every route
@@ -46,6 +46,7 @@ from .booking import BookingLink, BookingLinkError
 from .lanes import LANE_POLICY
 from .models import SIGNALS, GateStop, StackKind
 from .store import SOURCE_LANES
+from .urls import isolated_site
 
 if TYPE_CHECKING:
     from .publicplane import Booking, OpenedPage
@@ -312,13 +313,18 @@ def _evidences(value: Any, s: _Screen) -> list[dict[str, Any]]:
 
 
 def _company(co: dict[str, Any], s: _Screen) -> dict[str, Any]:
+    # a company from an open dataset is shown with the dataset's name, link and the licence note its adapter set
+    # (OpenStreetMap and Overture require it). A search or a list page sets no licence, and is not named here.
+    licence = _str(co.get("licence"))
     return {"id": _str(co.get("id")), "name": _str(co.get("name")), "domain": _str(co.get("domain")),
             "website": s.url(co.get("website")), "orgnr": _str(co.get("orgnr")), "country": _str(co.get("country")),
             "city": _str(co.get("city")), "sector": s.model(co.get("sector")),
             "employees": _str(co.get("employees")), "description": s.model(co.get("description")),
             "origin": _str(co.get("origin")), "origin_note": s.model(co.get("origin_note")),
             "register_name": _str(co.get("register_name")), "register_url": s.url(co.get("register_url")),
-            "register_country": _str(co.get("register_country")), "evidence": _evidences(co.get("evidence"), s)}
+            "register_country": _str(co.get("register_country")), "evidence": _evidences(co.get("evidence"), s),
+            "source_name": _str(co.get("source_name")) if licence else "",
+            "source_url": s.url(co.get("source_url")) if licence else "", "licence": licence}
 
 
 _MAILBOX_SEPARATORS = re.compile(r"[._+\-]+")
@@ -493,12 +499,19 @@ def _study(study: dict[str, Any], s: _Screen) -> dict[str, Any]:
             "themes": [theme for theme in themes if theme["theme"]], "top": top}
 
 
-def _result(result: dict[str, Any], model: dict[str, Any], goal: dict[str, Any]) -> dict[str, Any]:
+def _left_out_by_visitor(rejected: dict[str, Any], theirs: frozenset[str]) -> bool:
+    return (_str(rejected.get("reason_code")) == "excluded_by_seller"
+            and isolated_site(_str(rejected.get("domain"))) in theirs)
+
+
+def _result(result: dict[str, Any], model: dict[str, Any], goal: dict[str, Any],
+            theirs: frozenset[str] = frozenset()) -> dict[str, Any]:
     s = _Screen(_allow(model, goal))
     gap = result.get("gap_report")
     out: dict[str, Any] = {
         "leads": [_lead(lead, model, goal) for lead in _dicts(result.get("leads"))],
-        "rejected": [_rejected(r, model, goal) for r in _dicts(result.get("rejected"))],
+        "rejected": [_rejected(r, model, goal) for r in _dicts(result.get("rejected"))
+                     if not _left_out_by_visitor(r, theirs)],
         "gap_report": _gap_report(gap, s) if isinstance(gap, dict) else None,
         "elapsed_seconds": _num(result.get("elapsed_seconds")),
         **{name: _int(result.get(name)) for name in ("fetches", "cache_hits", "renders", "blocked", "stealth_used")},
@@ -545,12 +558,14 @@ def _criterion(c: dict[str, Any], s: _Screen) -> dict[str, Any]:
     return {**out, "evidence": _evidences(c.get("evidence"), s)} if "evidence" in c else out
 
 
-def _goal(goal: dict[str, Any], s: _Screen, persona: _Screen) -> dict[str, Any]:
+def _goal(goal: dict[str, Any], s: _Screen, persona: _Screen,
+          theirs: frozenset[str] = frozenset()) -> dict[str, Any]:
     return {"statement": s.mixed(goal.get("statement")), "n_leads": _int(goal.get("n_leads")),
             "geographies": s.model_lines(goal.get("geographies")),
             "criteria": [_criterion(c, s) for c in _dicts(goal.get("criteria"))],
             "persona": [_role(role, persona) for role in _dicts(goal.get("persona"))],
-            "exclusions": s.names(goal.get("exclusions")), "competitors": _strs(goal.get("competitors")),
+            "exclusions": s.names([e for e in _strs(goal.get("exclusions")) if isolated_site(e) not in theirs]),
+            "competitors": _strs(goal.get("competitors")),
             "signal_focus": s.model_lines(goal.get("signal_focus")),
             "capacity_per_week": _int(goal.get("capacity_per_week")), "language": _str(goal.get("language")),
             "target_list": _strs(goal.get("target_list")), "assumptions": s.mixed_lines(goal.get("assumptions"))}
@@ -672,7 +687,8 @@ def _options(options: Any, market: list[str]) -> dict[str, Any]:
     ``geographies`` are :func:`_market`'s list, ``market``: the view names one set of places (C1 review M-2)."""
     options = _dict(options)
     return {"n_leads": _opt_int(options.get("n_leads")), "geographies": list(market),
-            **{name: _strs(options.get(name)) for name in _OPTION_LISTS},
+            # what a visitor left out is theirs, and the link is shared: never echoed
+            **{name: [] if name == "exclusions" else _strs(options.get(name)) for name in _OPTION_LISTS},
             "capacity_per_week": _opt_int(options.get("capacity_per_week")),
             "brief": withhold(options.get("brief"), HARD), "language": _str(options.get("language")),
             "review": _bool(options.get("review")), "thorough": _bool(options.get("thorough")),
@@ -810,16 +826,18 @@ def public_view(run: dict[str, Any], *, token: str) -> dict[str, Any]:
     s = _Screen(_allow(model, goal))
     stopped = _public_error(run.get("error"), _str(run.get("status")))
     market = _market(run.get("options"))
+    # the domains the visitor left out, typed or carried over from their earlier scout: the link's readers are not told
+    theirs = frozenset(isolated_site(e) for e in _strs(_dict(run.get("options")).get("exclusions"))) - {""}
     return _scrubbed({
         "id": token, "created_at": _str(run.get("created_at")), "updated_at": _str(run.get("updated_at")),
         "status": _str(run.get("status")), "stage": _str(run.get("stage")), "website": _str(run.get("website")),
         "error": stopped[1] if stopped else None, "error_help": {"code": stopped[0]} if stopped else None,
         "options": _options(run.get("options"), market), "market": market,
         "model": _projected(run.get("model"), _seller_model, s),
-        "goal": _projected(run.get("goal"), _goal, s, _persona_screen(model, goal)),
+        "goal": _projected(run.get("goal"), _goal, s, _persona_screen(model, goal), theirs),
         "plan": _projected(run.get("plan"), _plan, s),
         "strategy": _projected(run.get("strategy"), _playbook, model, goal),
-        "result": _projected(run.get("result"), _result, model, goal),
+        "result": _projected(run.get("result"), _result, model, goal, theirs),
     })
 
 
@@ -864,8 +882,11 @@ def public_event(event: dict[str, Any]) -> dict[str, Any] | None:
         said = ""
     else:
         said = withhold(message, STRICT)
+    data = _dict(event.get("data"))
+    if kind == "rejected" and data.get("reason") == "excluded_by_seller":
+        data = {**data, "domain": ""}       # it can be one the visitor left out: the stream says only that one was
     return _scrubbed({"seq": _int(event.get("seq")), "ts": _str(event.get("ts")), "kind": kind, "message": said,
-                      "data": _event_data(_counted(kind, _dict(event.get("data"))))})
+                      "data": _event_data(_counted(kind, data))})
 
 
 def _visitor_label(value: Any) -> str:

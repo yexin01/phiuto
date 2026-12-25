@@ -59,6 +59,7 @@ from .models import (
     ValueProp,
 )
 from .schemas import FieldOut, ProductModelOut
+from .scoutbrief import SIZE_BANDS
 from .strategy import (
     FALLBACK_MARKET, NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX, GtmStrategy, attribute_segment, choose_mode,
     content_key, derive_strategy, enrich_model, load_strategy, market, recipe_sources, seller_evidence,
@@ -1577,7 +1578,8 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
         lo, hi = model.icp.size_min or 1, model.icp.size_max
         band = f"{lo}–{hi}" if hi else f"{lo}+"
         criteria.append(Criterion(id="C-size", kind="soft",
-                                  status="stated" if "size" in model.icp.seller_stated else model.icp.status,
+                                  status="stated" if options.size_band in SIZE_BANDS or "size" in model.icp.seller_stated
+                                  else model.icp.status,
                                   text=f"Has roughly {band} employees",
                                   test_hint="headcount stated on the site; most sites do not state it"))
     else:

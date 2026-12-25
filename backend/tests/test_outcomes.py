@@ -7,9 +7,10 @@ from phiuto.outcomes import ACTIONS, DIALS, FEEDBACK, MARKS, NEGATIVE, POSITIVE,
 from phiuto.store import OUTCOME_MARKS, Store
 
 
-def test_the_vocabulary_is_the_old_seven_plus_three_kinds_of_feedback():
+def test_the_vocabulary_is_the_old_seven_plus_four_kinds_of_feedback():
     assert {"contact", "skip", "replied", "meeting", "opportunity", "won", "lost"} <= MARKS
-    assert FEEDBACK == {"bad_fit", "wrong_person", "no_route"} and MARKS == ACTIONS | PROGRESS | FEEDBACK
+    assert FEEDBACK == {"good_fit", "bad_fit", "wrong_person", "no_route"} and MARKS == ACTIONS | PROGRESS | FEEDBACK
+    assert label("company_fit", "good_fit") is True and label("route", "good_fit") is None    # it judges the company
     assert OUTCOME_MARKS == set(MARKS)
 
 

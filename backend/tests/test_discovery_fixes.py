@@ -424,8 +424,11 @@ def test_exports_carry_the_source_and_its_attribution():
     for preset in ("hubspot", "pipedrive", "nordic"):
         header, row = _table(to_crm_csv(_result(**source), preset, triage=True))
         assert header[-3:] == list(CRM_SOURCE_HEADERS[preset]) and row[-3:] == list(source.values())
-    # a public scout's file is the public wire's to shape, and a result with no source gains no columns
-    assert "licence" not in _table(to_csv(_result(**source), public=True))[0]
+    # a public scout's file carries a licensed dataset's attribution and names no unlicensed source; a result with no
+    # source gains no columns
+    header, row = _table(to_csv(_result(**source), public=True))
+    assert header[-3:] == ["source", "source_link", "licence"] and row[-3:] == list(source.values())
+    assert "licence" not in _table(to_csv(_result(source_name="web search (x)"), public=True))[0]
     assert "source_link" not in _table(to_csv(_result()))[0]
     assert "Phiuto licence" not in _table(to_crm_csv(_result(), "hubspot"))[0]
 

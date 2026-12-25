@@ -1097,9 +1097,9 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
               "orgnr", "domain",
               # then what the company's own pages load (competitor spec C2), the vendors "; "-joined
               "stack"]
-    # where the company came from and on what licence (OpenStreetMap's attribution travels with the row): only when a
-    # lead has it, and never in a public scout's file, whose shape is the public wire's to decide
-    sourced = not public and _has_sources(result)
+    # where the company came from and on what licence (OpenStreetMap's and Overture's attribution travels with the row):
+    # only when a lead has it. A public scout's file names a licensed dataset only, as its page does
+    sourced = any(l.company.licence for l in result.leads) if public else _has_sources(result)
     # when each source was read, in the order of "sources": what a claim rests on has an age. The owner's file only
     header += [] if public else ["sources_read_on"]
     header += list(_SOURCE_HEADERS) if sourced else []
@@ -1131,7 +1131,7 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
             _http_url(l.person.profile_url) if l.person else "", _orgnr_cell(l.company.orgnr), l.company.domain,
             "; ".join(item.vendor for item in l.stack),
             *([] if public else [" ".join(read_on[url] for url in sources if url)]),
-            *(_source_cells(l.company) if sourced else [])])
+            *(_source_cells(l.company, public=public) if sourced else [])])
     return buf.getvalue()
 
 
@@ -1144,7 +1144,9 @@ def _has_sources(result: RunResult) -> bool:
     return any(l.company.source_url or l.company.licence for l in result.leads)
 
 
-def _source_cells(company: Company) -> list[str]:
+def _source_cells(company: Company, *, public: bool = False) -> list[str]:
+    if public and not company.licence:          # a search or a list page: a visitor's file does not name it
+        return ["", "", ""]
     return [company.source_name, _http_url(company.source_url), company.licence]
 
 
@@ -1281,6 +1283,10 @@ def to_html(website: str, model: dict, goal: dict, result: RunResult, *, show_co
                  "customer</small></p><ul>"
                  + "".join(f"<li>{e(i.vendor)} <small>{e(i.category)}: {e(i.basis)}, on {_site_link(i.url)}"
                            "</small></li>" for i in l.stack) + "</ul>") if l.stack else ""
+        # the open dataset a company came from, with its licence note: asked for wherever its data is shown
+        link = f", {_site_link(l.company.source_url)}" if l.company.source_url else ""
+        source = (f"<p><small>Found through {e(l.company.source_name)}{link}. Licence: {e(l.company.licence)}"
+                  "</small></p>") if l.company.licence else ""
         rows.append(
             f"<section><h3>{l.rank}. {e(l.company.name)} <small>{e(_label(STATUS_LABEL, l.status))}"
             + (f" · {e(_label(ROUTE_LABEL, l.routing.route))}" if l.routing else "")
@@ -1289,7 +1295,7 @@ def to_html(website: str, model: dict, goal: dict, result: RunResult, *, show_co
             f"<p>{who} · <b>Route</b> {route}</p>"
             f"<p><b>Why</b></p><ul>{''.join(f'<li>{e(x)}</li>' for x in l.why)}</ul>"
             f"<p><b>Why not / uncertain</b></p><ul>{''.join(f'<li>{e(x)}</li>' for x in l.why_not)}</ul>{stack}{opener}"
-            "</section>")
+            f"{source}</section>")
     gr = result.gap_report
     cost = f"Estimated model cost €{result.total_cost_eur:.2f} · " if show_cost else ""
     dump = e(json.dumps(model, indent=2, ensure_ascii=False)) if show_model else ""

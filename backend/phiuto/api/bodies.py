@@ -19,6 +19,8 @@ from .. import booking, documents, geo, namesafe, redact, untrusted
 from ..gateway import GatewayRefused, check_url_shape, normalise_url
 from ..control import storable
 from ..models import ProductModel, RunOptions, registrable_domain
+from ..outcomes import REASONS
+from ..scoutbrief import MAX_EXCLUDE, CompanyInputs, LeadCount, NotFor, SizeBand, exclude_domain
 from ..urls import ascii_host
 from .errors import Problem
 from .responses import JSONResponse
@@ -57,6 +59,8 @@ PUBLIC_BRIEF_TOO_MANY = "Give at most five personas and five signals."
 MAX_PUBLIC_PERSONA_CHARS = 80
 PUBLIC_BRIEF_NOT_ROLES = ("Describe what you sell and the roles you sell to. Leave out names, contact details, links "
                           "and instructions.")
+PUBLIC_EXCLUDE_TOO_MANY = f"Leave out at most {MAX_EXCLUDE} websites."
+PUBLIC_EXCLUDE_INVALID = "Give each company to leave out as its website's domain, like company.com."
 
 
 class PublicStartBody(BaseModel):
@@ -67,6 +71,32 @@ class PublicStartBody(BaseModel):
     offer: str | None = None
     personas: list[str] = Field(default_factory=list)
     signals: list[PUBLIC_SIGNAL_TYPES] = Field(default_factory=list)
+    # the company-shaped part: each closed or shape-checked (``scoutbrief``), none a free line
+    exclude: list[str] = Field(default_factory=list)
+    not_for: list[NotFor] = Field(default_factory=list)
+    size_band: SizeBand | None = None
+    n_leads: LeadCount | None = None
+    # "scout again": the share token of the caller's earlier scout, honoured only beside that scout's delete token
+    based_on: str | None = Field(default=None, max_length=64)
+
+
+class PublicFeedbackBody(BaseModel):
+    """The owner's mark on one company of their scout: closed words only, and "clear" takes it back."""
+
+    mark: Literal["good_fit", "bad_fit", "clear"]
+    reason: Literal[REASONS["bad_fit"]] | None = None      # type: ignore[valid-type]  # the one list, expanded
+
+
+def company_inputs_or_400(body: PublicStartBody) -> CompanyInputs:
+    """The company-shaped part of the brief. The codes are checked by the body's own types, the domains here; a
+    refusal never repeats what was typed."""
+    if len(body.exclude) > MAX_EXCLUDE:
+        raise Problem(400, PUBLIC_EXCLUDE_TOO_MANY, code="exclude_too_many")
+    domains = [exclude_domain(value) for value in body.exclude]
+    if not all(domains):
+        raise Problem(400, PUBLIC_EXCLUDE_INVALID, code="exclude_invalid")
+    return CompanyInputs(exclude=tuple(dict.fromkeys(domains)), not_for=tuple(dict.fromkeys(body.not_for)),
+                         size_band=body.size_band or "", n_leads=body.n_leads)
 
 
 def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str]]:
@@ -91,9 +121,13 @@ def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str
     return (f"Offer: {offer}" if offer else ""), list(dict.fromkeys(personas)), list(dict.fromkeys(body.signals))
 
 
-def public_brief_readback(body: PublicStartBody, market: list[str]) -> dict[str, Any]:
+def public_brief_readback(body: PublicStartBody, market: list[str], *, most_leads: int) -> dict[str, Any]:
+    """What the service understood. ``most_leads``: the operator's own count, above which no visitor's choice goes."""
     brief, personas, signals = public_brief_or_400(body)
+    company = company_inputs_or_400(body)
     offer = brief.removeprefix("Offer: ")
+    narrowing = {"exclude": list(company.exclude), "not_for": list(company.not_for), "size_band": company.size_band,
+                 "n_leads": None if company.n_leads is None else min(company.n_leads, most_leads)}
     return {
         "version": 1,
         "offer": {"value": offer, "status": "stated" if offer else "unknown"},
@@ -103,6 +137,7 @@ def public_brief_readback(body: PublicStartBody, market: list[str]) -> dict[str,
         "unknowns": [label for label, present in (("offer", bool(offer)), ("market", bool(market)),
                                                        ("personas", bool(personas)), ("signals", bool(signals))) if not present],
         "plan_summary": "Scout will read the public evidence behind the selected brief and show gaps where it cannot verify a fit.",
+        **{name: value for name, value in narrowing.items() if value},      # only what the visitor chose
     }
 
 
@@ -321,8 +356,8 @@ def known_fields() -> frozenset[str]:
     found, seen = {"body", "query", "path", "header", "cookie", "name", "kind", "after"}, set()
     models: list[Any] = [SignupBody, LoginBody, PasswordBody, ResetBody, WorkspacePatch, DeleteWorkspaceBody, KindBody,
                          StartBody, ApproveBody, OutcomeBody, CompanyBody, SnoozeBody, EraseBody, RunOptions,
-                         WatchBody, WatchTermsBody, ConfirmBody,
-                         ProductModel, PublicStartBody]
+                          WatchBody, WatchTermsBody, ConfirmBody,
+                          ProductModel, PublicStartBody, PublicFeedbackBody]
     try:
         from ..strategy import GtmStrategy
         models.append(GtmStrategy)

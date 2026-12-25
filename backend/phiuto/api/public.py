@@ -1,6 +1,7 @@
 """The anonymous scout's routes, ``/api/public/*`` (the v1.0 plan; ledger Rulings 16-17, 21, 30, 32, 42, 45;
 architecture plan §5). No cookie, no principal: a scout is opened by its share token (32 hex, in the path) and
-deleted only with the delete token the browser that started it keeps (``X-Phiuto-Delete``).
+deleted only with the delete token the browser that started it keeps (``X-Phiuto-Delete``). That token is the
+owner's: it also marks a company of the scout and starts the next one from it ("scout again").
 
 Each handler is the same few lines: body or token (``deps.scout_handle``, the only reader of a token) → the plane
 (``publicplane.PublicPlane``, the only state they touch) → the one serializer (``publicview``) → the answer. The gate
@@ -15,13 +16,13 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from .. import publicview
+from .. import publicview, scoutbrief
 from ..publicplane import ScoutBusy, ScoutGone
 from ..tenancy import RunRefused
 from . import deps, streams, views
-from .bodies import (PublicStartBody, market_or_400, public_brief_or_400, public_brief_readback, refuse_unstorable,
-                     website_or_400)
-from .errors import from_refusal
+from .bodies import (PublicFeedbackBody, PublicStartBody, company_inputs_or_400, market_or_400, public_brief_or_400,
+                     public_brief_readback, refuse_unstorable, website_or_400)
+from .errors import Problem, from_refusal
 from .exports import FORMATS, run_export
 from .registry import Routes
 from .responses import JSONResponse
@@ -42,30 +43,50 @@ async def read_brief(request: Request, body: PublicStartBody) -> JSONResponse:
         return refused
     website_or_400(body.website, public=True)
     market = market_or_400(body.market)
-    return JSONResponse(public_brief_readback(body, market), headers={"Cache-Control": "no-store"})
+    readback = public_brief_readback(body, market, most_leads=request.app.state.settings.default_n_leads)
+    return JSONResponse(readback, headers={"Cache-Control": "no-store"})
 
 
 @public_routes.post("/api/public/runs", status_code=201)
-async def start_scout(request: Request, body: PublicStartBody) -> JSONResponse:
-    """A scout of the website, where the visitor said to look (C1: canonical place names only), and nothing else the
-    body says (Ruling 12). The address, then the market, are checked BEFORE a start is charged, the hour's and the
-    day's starts are charged together, and a refusal — or a failure of ours — hands both back: nothing was started,
-    so it costs the visitor nothing (Ruling 17 REVISED). 201 ``{id, delete_token}``, once. Text SQLite cannot bind (a lone
-    surrogate, ``"\\ud800"`` in JSON) is a 422 at the door: past it, the store raised after the start was charged, the
-    refund handed the tokens back, and one address could make the server log a traceback 300 times a minute."""
+async def start_scout(request: Request, body: PublicStartBody,
+                      delete_token: str = Header(default="", alias="X-Phiuto-Delete")) -> JSONResponse:
+    """A scout of the website, where the visitor said to look (C1: canonical place names only), narrowed by the short
+    brief and the closed company inputs, and nothing else the body says (Ruling 12). Every field, the address first, is
+    checked BEFORE a start is charged, the hour's and the day's starts are charged together, and a refusal — or a
+    failure of ours — hands both back: nothing was started, so it costs the visitor nothing (Ruling 17 REVISED).
+    201 ``{id, delete_token}``, once. Text SQLite cannot bind (a lone surrogate, ``"\\ud800"`` in JSON) is a 422 at
+    the door: past it, the store raised after the start was charged, the refund handed the tokens back, and one address
+    could make the server log a traceback 300 times a minute.
+
+    ``based_on`` ("scout again"): the caller's earlier scout, for the holder of its delete token only — else the one
+    404. The SERVER reads what that scout showed and how its companies were marked (``scoutbrief.again``): the shown
+    companies are left out, the reasons of the "not a fit" marks become fixed sentences, and the market, brief and
+    choices are kept where this request gives none. Caps, budget and admission are any scout's."""
     if refused := refuse_unstorable(body.model_dump(), "body"):
         return refused
     website = website_or_400(body.website, public=True)
     market = market_or_400(body.market)
     brief, personas, signals = public_brief_or_400(body)
+    company = company_inputs_or_400(body)
+    earlier = None if body.based_on is None else await deps.scout_owner(request, body.based_on, delete_token)
     ip = deps.client_ip(request)
     receipt = deps.charge_all(request, ("run_start.ip", ip), ("run_start_daily.ip", ip))
     try:
         plane = deps.get_plane(request)
-        if brief or personas or signals:
-            scout = await plane.start(website, client_ip=ip, market=market, brief=brief, personas=personas, signals=signals)
-        else:
-            scout = await plane.start(website, client_ip=ip, market=market)
+        if earlier is not None:
+            before = await plane.previous(earlier)
+            company = scoutbrief.again(company, before)
+            market = list(before.market) if body.market is None else market
+            if not (brief or personas or signals):
+                brief, personas = before.brief, list(before.personas)
+        asked: dict[str, Any] = (
+            {"brief": brief, "personas": personas, "signals": signals} if brief or personas or signals else {})
+        if company != scoutbrief.CompanyInputs():
+            asked["company"] = company
+        scout = await plane.start(website, client_ip=ip, market=market, **asked)
+    except ScoutGone:                       # the earlier scout went between the ownership check and the read
+        receipt.refund()
+        raise deps.scout_not_found(request) from None
     except BaseException as exc:
         receipt.refund()
         if isinstance(exc, RunRefused):
@@ -175,6 +196,27 @@ async def export_scout(request: Request, token: str, fmt: str) -> Response:
 def _export_stem(run: dict[str, Any]) -> str:
     day = str(run.get("created_at") or "")[:10]
     return f"scout-{day}" if _DAY.fullmatch(day) else "scout"
+
+
+@public_routes.post("/api/public/runs/{token}/leads/{lead_id}/feedback", status_code=204)
+async def mark_lead(request: Request, token: str, lead_id: str, body: PublicFeedbackBody,
+                    delete_token: str = Header(default="", alias="X-Phiuto-Delete")) -> Response:
+    """The owner's mark on one company of their scout — "good_fit", "bad_fit" with an optional closed reason, or
+    "clear" to take it back. Kept in the scout's own workspace, so deleting or expiring the scout removes it, and never
+    part of what the link shows. A wrong or missing delete token, an unknown scout and a company the result does not
+    hold are the same 404."""
+    ref = await deps.scout_owner(request, token, delete_token)
+    if body.reason is not None and body.mark != "bad_fit":
+        raise Problem(400, "Only a company marked as not a fit takes a reason.", code="bad_reason")
+    spent = deps.charge(request, "public_feedback.run", deps.scout_key(token))
+    try:
+        with deps.refunded_if_busy(spent):
+            marked = await deps.get_plane(request).mark(ref, lead_id, body.mark, body.reason or "")
+    except ScoutGone:
+        raise deps.scout_not_found(request) from None
+    if not marked:
+        raise deps.scout_not_found(request)
+    return Response(status_code=204)
 
 
 @public_routes.delete("/api/public/runs/{token}", status_code=204)

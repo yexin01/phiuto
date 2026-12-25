@@ -733,7 +733,8 @@ def test_a_full_public_scope_forgets_its_oldest_visitor_while_the_sign_in_scopes
     limiter = auth.RateLimiter(clock, max_buckets=3, sweep_every=10_000)
     assert set(auth.PUBLIC_RATE_LIMITS) == {"run_start.ip", "run_start_daily.ip", "public_erase.ip", "public_miss.ip",
                                             "public_events.ip", "public_events.run", "public_read.run",
-                                            "public_export.run", "public_sources.run", "book_view.ip",
+                                            "public_export.run", "public_sources.run", "public_feedback.run",
+                                            "book_view.ip",
                                             "book_report.ip", "book_report.page", "booking_owner.ip",
                                             "booking_verify.ip", "booking_verify.run", "booking_verify.calls"}
     for scope, (limit, per) in auth.PUBLIC_RATE_LIMITS.items():

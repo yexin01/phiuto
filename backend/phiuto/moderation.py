@@ -151,8 +151,8 @@ POLICY: dict[str, tuple[str, ...]] = {
     # what the scout read from the VISITOR-SUPPLIED site: the seller model (stored as run["model"]), the goal and
     # the plan that compile_goal / build_plan copy from it (criteria text embeds the attributes, disqualifiers
     # and sectors; the persona is the buying group; seed queries embed sectors and category), and the playbook
-    # (run["strategy"]: the summary, the segments and the 30/60/90 actions the page shows under "Worked out from
-    # your site")
+    # (run["strategy"]: the summary, the segments with their "not for" lines, and the 30/60/90 actions the page
+    # shows under "Worked out from your site")
     #   The sentence compile_goal builds from the goal's places, its first persona's function and the seller's name
     #   (``goal.statement``) is the first paragraph of the HTML export every visitor can download, so it is a text of
     #   its own and its components are checked too (``model.seller_name``: a hostile site chooses it, and it reaches
@@ -169,7 +169,7 @@ POLICY: dict[str, tuple[str, ...]] = {
                       "goal.criteria.*.text", "goal.persona.*.function", "goal.persona.*.titles.*",
                       "goal.statement", "plan.seed_queries.*",
                       "strategy.summary", "strategy.segments.*.name", "strategy.segments.*.rationale",
-                      "strategy.plan_30_60_90.*.action"),
+                      "strategy.segments.*.disqualifiers.*.text", "strategy.plan_30_60_90.*.action"),
     # what each lead's page says about why: the criteria as the dossier renders them (text is a verbatim copy of
     # the goal's, so it is answered from the cache; reason is model-written), the competitor reading, and the
     # model-written why / why_not sentences (the export carries them; the dossier itself does not)

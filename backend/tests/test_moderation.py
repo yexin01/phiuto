@@ -538,7 +538,7 @@ def _full_run_dict() -> dict:
     """``_run_dict`` plus every other place the policy reads, each built from the real models: the compiled goal
     and the plan, the playbook, a lead's criteria, its competitor reading and its channel, and a study's posts."""
     from phiuto.models import GoalSpec, Criterion, CompetitorView, Plan
-    from phiuto.strategy import GtmStrategy, PlanStep, Segment
+    from phiuto.strategy import Claim, GtmStrategy, PlanStep, Segment
 
     run = _run_dict()
     # the places the headline "You sell {offer} to {sectors} in {places}" reads (V-1), and the competitors named
@@ -550,7 +550,8 @@ def _full_run_dict() -> dict:
     run["plan"] = Plan(seed_queries=["dairy packaging suppliers Sweden"]).model_dump()
     run["strategy"] = GtmStrategy(
         mode="full", summary="They sell packaging lines to dairies.",
-        segments=[Segment(id="s1", name="Dairies", rationale="They run filling lines")],
+        segments=[Segment(id="s1", name="Dairies", rationale="They run filling lines",
+                          disqualifiers=[Claim(text="Consultancies")])],
         plan_30_60_90=[PlanStep(day=30, segment_id="s1", action="Call the plant managers", target="t")]).model_dump()
     lead = run["result"]["leads"][0]
     lead["criteria"] = [CriterionResult(criterion_id="C-geo", text="Is based in Sweden", kind="hard", verdict="pass",
@@ -577,7 +578,7 @@ def test_the_policy_names_the_four_groups_and_every_path_exists_in_the_models():
     # VER-1: the sentence the HTML export prints as its first paragraph, and the seller name it is built around
     for path in ("goal.statement", "model.seller_name"):
         assert path in POLICY["understanding"], path
-    assert len(CHECKED_PATHS) == 41                                     # INTEGRATION-moderation.md said 40; + signals.*.summary (mod-01)
+    assert len(CHECKED_PATHS) == 42                 # + signals.*.summary (mod-01) and a segment's "not for" lines
     got = collect(_full_run_dict())
     for path in CHECKED_PATHS:
         pattern = re.escape(path).replace(r"\*", r"[^.]+")

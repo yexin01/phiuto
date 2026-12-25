@@ -692,3 +692,4 @@ class RunOptions(BaseModel):
     include_seen: bool = False  # search remembered companies again instead of skipping them (ADR-0024)
     budget_eur: float | None = None
     max_minutes: float | None = None
+    size_band: str = ""      # the company size the seller chose (``scoutbrief.SIZE_BANDS``); "": as read from the site

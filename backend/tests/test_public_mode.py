@@ -446,12 +446,14 @@ def test_each_public_scout_gets_a_workspace_of_its_own_that_its_token_opens(smal
 
 
 def test_a_public_scout_takes_the_services_envelope_and_never_parks(small):
-    """Ruling 12, enforced where the options enter the run: ``start_public`` takes none but the market (C1:
-    canonical place names only, re-checked there — tests/test_public_market.py), so no other field a client
-    sent — a brief, a language, a lead count, a budget — has a way in. A review pause would hold a run slot
-    for an approval no public route can give, the thorough search spends on the operator's key, and a budget
-    the caller chose would break the € gate's sum."""
-    assert list(inspect.signature(Runs.start_public).parameters) == ["self", "website", "client_ip", "market", "brief", "personas", "signals"]
+    """Ruling 12, enforced where the options enter the run: ``start_public`` takes only the market (C1:
+    canonical place names only, re-checked there — tests/test_public_market.py), the short brief with its roles
+    and signals, and ``company`` (closed codes, bare domains and a count never above the operator's, re-checked
+    there — tests/test_public_feedback.py), so no other field a client sent — a language, a budget — has a way in.
+    A review pause would hold a run slot for an approval no public route can give, the thorough search spends on
+    the operator's key, and a budget the caller chose would break the € gate's sum."""
+    assert list(inspect.signature(Runs.start_public).parameters) == ["self", "website", "client_ip", "market", "brief",
+                                                                    "personas", "signals", "company"]
 
     async def body() -> None:
         seen: list[Settings] = []
@@ -1219,6 +1221,7 @@ def test_the_public_rate_scopes_are_per_address_and_the_deployment_sets_the_star
                                        "public_events.ip": (20, 60.0), "public_events.run": (120, 60.0),
                                        "public_read.run": (120, 60.0), "public_export.run": (20, 60.0),
                                        "public_sources.run": (120, 60.0),
+                                       "public_feedback.run": (60, 600.0),     # the owner's marks, per scout
                                        # booking links (K1)
                                        "book_view.ip": (60, 60.0), "book_report.ip": (10, 3600.0),
                                        "book_report.page": (5, 3600.0), "booking_owner.ip": (30, 3600.0),

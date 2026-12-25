@@ -314,6 +314,8 @@ AMENDED_RATE_LIMITS: dict[str, tuple[int, float]] = {
 #                        the name net, on the projections' two threads, which a few addresses paging one scout could
 #                        otherwise hold ahead of every run view (B2f review m-12). The site pages a live scout about
 #                        every four seconds a viewer (about eight viewers), and a finished one's once per viewer.
+#   public_feedback.run — the owner's marks on one scout's companies, keyed as above: each is a row in the scout's own
+#                        workspace and a read of its result. Only the delete token's holder gets this far.
 # Booking links (K1, ledger Ruling 77); a guessed page token costs public_miss.ip like a guessed share token:
 #   book_view.ip       — opening booking pages: each marks its page opened and reads its scout's kept projection
 #                        (a projection it has to make is charged to its scout's public_read.run as well; K1g M2).
@@ -336,6 +338,7 @@ PUBLIC_RATE_LIMITS: dict[str, tuple[int, float]] = {
     "run_start.ip": (5, 3600.0), "run_start_daily.ip": (20, 86_400.0), "public_erase.ip": (10, 3600.0),
     "public_miss.ip": (30, 600.0), "public_events.ip": (20, 60.0), "public_events.run": (120, 60.0),
     "public_read.run": (120, 60.0), "public_export.run": (20, 60.0), "public_sources.run": (120, 60.0),
+    "public_feedback.run": (60, 600.0),
     "book_view.ip": (60, 60.0), "book_report.ip": (10, 3600.0), "book_report.page": (5, 3600.0),
     "booking_owner.ip": (30, 3600.0), "booking_verify.ip": (6, 3600.0), "booking_verify.run": (6, 3600.0),
     "booking_verify.calls": (60, 60.0),

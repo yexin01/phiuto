@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import continuation, extras, memory, namesafe, techdetect, watch
+from . import continuation, extras, memory, namesafe, scoutbrief, techdetect, watch
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -641,6 +641,7 @@ class Engine:
         # a public scout's content check (moderation §4; None for every other run, and offline)
         ctx.moderation = extras.moderation_run(ctx)
         await self._store_shown(ctx, model_json=model)
+        await self._screen_playbook(ctx)
         ctx.emit("model", f"Product Model derived for {model.seller_name}: {model.offer.value}",
                  stated=sum(1 for f in [model.offer, model.category] if f.status == "stated"))
         # the understanding gate (ledger Ruling 66(a)), before anything is searched: a visitor's scout stops on it, an
@@ -665,6 +666,7 @@ class Engine:
                 options = options.model_copy(update=edits["options"])
                 self._apply_envelope(ctx, options)
 
+        model = scoutbrief.sized(model, options.size_band)  # a size the seller chose; model_json stays as read
         goal = compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads, people=s.people)
         rejected: list[Rejected] = []
         # the seller's own domain, plus the companies the workspace remembers: every discovery path asks this set first
@@ -1635,15 +1637,23 @@ class Engine:
         dropped = set(by_id) - set(roll.kept)
         return [l for l in leads if l.company.id not in dropped]
 
+    async def _screen_playbook(self, ctx: Ctx) -> None:
+        """The playbook was stored while the seller's site was being read, before the run had a content check: a public
+        scout's passes it here, as its model does (moderation §4 A). Whoever reads it after this, the engine included,
+        reads what was stored."""
+        stored = ctx.store.run_strategy(ctx.run_id) if ctx.moderation is not None else None
+        if stored is not None:
+            await self._store_shown(ctx, strategy_json=stored)
+
     @staticmethod
     async def _store_shown(ctx: Ctx, **parts: Any) -> None:
-        """Write the model, the goal or the plan (``model_json`` / ``goal_json`` / ``plan_json``) as a visitor may read
-        them: a public scout's content check withholds a flagged line (moderation §4 A, A2). The engine keeps working
-        with what it was given — a display net, not a gate on what a seller sells. A check that fails stores the text
-        as before (fail open): it was never name-netted here, so nothing a net would block gets through by it. A public
-        scout is fail CLOSED (what nobody checked is not shown), so when its own screening breaks the lines are stored
-        blank instead."""
-        dumped = {column: value.model_dump() for column, value in parts.items()}
+        """Write the model, the goal, the plan or the playbook (``model_json``, ``goal_json``, ``plan_json``,
+        ``strategy_json``) as a visitor may read them: a public scout's content check withholds a flagged line
+        (moderation §4 A, A2). The engine keeps working with what it was given — a display net, not a gate on what a
+        seller sells. A check that fails stores the text as before (fail open): it was never name-netted here, so
+        nothing a net would block gets through by it. A public scout is fail CLOSED (what nobody checked is not shown),
+        so when its own screening breaks the lines are stored blank instead."""
+        dumped = {column: value if isinstance(value, dict) else value.model_dump() for column, value in parts.items()}
         if ctx.moderation is not None:
             view = {column.removesuffix("_json"): value for column, value in dumped.items()}
             try:

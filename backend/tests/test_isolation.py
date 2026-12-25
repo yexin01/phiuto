@@ -289,6 +289,8 @@ PUBLIC_MATRIX: dict[tuple[str, str], dict] = {
     ("GET", "/api/public/runs/{token}/export/{fmt}"): {},
     ("GET", "/api/public/runs/{token}/sources"): {},
     ("DELETE", "/api/public/runs/{token}"): {},
+    # the owner's mark on a company of the scout
+    ("POST", "/api/public/runs/{token}/leads/{lead_id}/feedback"): {"json": {"mark": "good_fit"}},
     # booking links (K1): the owner's three, the share link's one — the share token's family, /runs/{token} (K1f) —
     # and a booking page's two, each by its own token
     ("GET", "/api/public/runs/{token}/booking"): {},
@@ -325,14 +327,14 @@ def test_every_public_route_that_takes_a_token_answers_one_404_to_a_token_that_i
     strangers = ("not-a-token", "a" * 32, victim["delete_token"], other["delete_token"])
     for (method, path), request in PUBLIC_MATRIX.items():
         for n, token in enumerate(strangers):
-            url = path.format(token=token, btoken=token, fmt="json")
+            url = path.format(token=token, btoken=token, fmt="json", lead_id="a" * 12)
             answer = client.request(method, url, headers={**CSRF, "X-Test-Client": f"192.0.2.{n + 10}",
                                                           "X-Phiuto-Delete": victim["delete_token"]}, **request)
             assert (answer.status_code, answer.content) == (404, NO_SUCH_SCOUT), (method, url)
         # the victim's own token with ANOTHER scout's delete token: the one wrong-credential case left
-        if method == "DELETE":
-            url = path.format(token=victim["id"])
-            answer = client.request(method, url, headers={**CSRF, "X-Phiuto-Delete": other["delete_token"]})
+        if method == "DELETE" or path.endswith("/feedback"):
+            url = path.format(token=victim["id"], lead_id="a" * 12)
+            answer = client.request(method, url, headers={**CSRF, "X-Phiuto-Delete": other["delete_token"]}, **request)
             assert (answer.status_code, answer.content) == (404, NO_SUCH_SCOUT), url
     assert snapshot() == before, "a stranger's request changed the victim's scout"
     assert client.app.state.runs.public_lookup(victim["id"]) is not None
@@ -344,9 +346,9 @@ def test_no_public_route_answers_on_a_hosted_server(pair):
     client, victim, _stranger = pair
     public = [(method, route.path) for route in client.app.routes if isinstance(route, APIRoute)
               and route.path.startswith("/api/public/") for method in sorted(route.methods - {"HEAD", "OPTIONS"})]
-    assert len(public) == 13, public
+    assert len(public) == 14, public
     for method, path in public:
-        url = path.format(token="a" * 32, btoken="a" * 32, fmt="json")
+        url = path.format(token="a" * 32, btoken="a" * 32, fmt="json", lead_id="a" * 12)
         answer = victim.tenant.request(method, url, json={"website": SITE}, headers={"X-Phiuto-Delete": "b" * 32})
         assert (answer.status_code, answer.json()) == (404, {"detail": "This service does not serve public scouts.",
                                                              "code": "not_public"}), (method, path)

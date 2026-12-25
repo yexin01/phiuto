@@ -78,6 +78,7 @@ from .models import RunOptions
 # imported them from here keeps working
 from .publicplane import AdmissionReason, PublicScout
 from .publicview import PUBLIC_VOCAB
+from .scoutbrief import CompanyInputs
 from .store import TERMINAL, WORKSPACE_LEDGER, Store
 from .urls import registrable_domain
 
@@ -1020,18 +1021,22 @@ class Runs:
             raise
         return run_id
 
-    def start_public(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
+    def start_public(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "",
+                     personas: Sequence[str] = (), signals: Sequence[str] = (),
+                     company: CompanyInputs | None = None) -> PublicScout:
         """An anonymous scout (public mode): a workspace of its own, minted here, and a share token for it —
         whose SHA-256 the control plane keeps against the run — as the only way back to it, with a separate
         delete token (ledger Ruling 16 REVISED). The engine's run id stays internal.
 
-        The run's options are built HERE, and there is no parameter a client's could arrive through
-        (ledger Ruling 12) but ``market`` — where the visitor said to look (C1) — which becomes the run's
-        geographies only as canonical names of ``geo.MARKETS`` (at most ``geo.MAX_MARKETS``, duplicates
-        merged, :func:`_market_places`). The route has already refused anything else in words; it is checked
-        again here, first, so a caller that skipped that check cannot put a visitor's text in a prompt. Empty is
-        the scout of before: the model reads where the site sells. Otherwise the default envelope, with no
-        review pause (no public route could approve it, and it would hold a run slot until it timed out) and
+        The run's options are built HERE (ledger Ruling 12): what a visitor said reaches them only through these
+        parameters. ``brief`` and ``personas`` are the short offer and role titles the route checked, normalised and
+        capped here. ``market`` — where the visitor said to look (C1) — becomes the run's geographies only as
+        canonical names of ``geo.MARKETS`` (at most ``geo.MAX_MARKETS``, duplicates merged, :func:`_market_places`).
+        ``company`` is bare domains to leave out, codes of closed lists that become sentences written in code, a size
+        band, and a lead count that is never above the operator's (:class:`~phiuto.scoutbrief.CompanyInputs`). The
+        route has already refused anything else in words; ``market`` and ``company`` are checked again here, first,
+        so a caller that skipped that check cannot put a visitor's text in a prompt. An empty one is the scout of
+        before: the model reads where the site sells. Otherwise the default envelope, with no review pause (no public route could approve it, and it would hold a run slot until it timed out) and
         no thorough search, sized by the operator's settings under the service's ceilings. No documents; the
         playbook in ``auto`` mode (ledger Ruling 59), which ``strategy.choose_mode`` bounds by the budget. That
         extra is the service's own ask: a run with no extras at all is understand.py's mode "off" (the CLI's,
@@ -1048,6 +1053,8 @@ class Runs:
         fails once the workspace exists removes it and releases its reservation (:meth:`_discard`)."""
         asyncio.get_running_loop()      # RuntimeError here, not a "queued" row with no task behind it
         geographies = _market_places(market)
+        narrowing = (company or CompanyInputs()).checked()     # as the market: ValueError before anything exists
+        count = None if narrowing.n_leads is None else min(narrowing.n_leads, self.base.default_n_leads)
         public_personas = list(dict.fromkeys(" ".join(value.split()) for value in personas if value.strip()))[:5]
         public_signals = list(dict.fromkeys(str(value) for value in signals if str(value).strip()))[:5]
         # the brief is capped at 500 characters, and it is the OFFER that gives way: the signals are what the visitor
@@ -1080,7 +1087,9 @@ class Runs:
             run_id = self._launch(ws_id, ws_dir, store, website,
                                   RunOptions(
                                       review=False, thorough=False, geographies=geographies,
-                                      brief=public_brief, persona_titles=public_personas),
+                                      brief=public_brief, persona_titles=public_personas,
+                                      exclusions=list(narrowing.exclude), disqualifiers=narrowing.disqualifiers(),
+                                      size_band=narrowing.size_band, n_leads=count),
                                   safety_id=safety_identifier("public", visitor), extras={"strategy": "auto"},
                                   then=record, visitor=visitor)
         except BaseException:

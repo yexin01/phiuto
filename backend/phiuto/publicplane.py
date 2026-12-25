@@ -37,6 +37,7 @@ Rate limits are not the plane's: they stay in the request layer (``api/deps.py``
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import sqlite3
@@ -49,6 +50,7 @@ from . import booking
 from .booking import BookingLink
 
 if TYPE_CHECKING:
+    from .scoutbrief import CompanyInputs, PreviousScout
     from .store import Store
     from .tenancy import Runs, Workspaces
 
@@ -184,10 +186,23 @@ class ScoutReader(Protocol):
 
 
 class PublicPlane(Protocol):
-    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
+    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "",
+                    personas: Sequence[str] = (), signals: Sequence[str] = (),
+                    company: CompanyInputs | None = None) -> PublicScout:
         """Admit and start a scout, or raise ``tenancy.RunRefused`` before anything of it exists. ``market``: where to
-        look (C1), at most ``geo.MAX_MARKETS`` canonical names of ``geo.MARKETS`` — the run's geographies; any other
-        value is a caller's mistake (``ValueError``), never a visitor's text passed on. Empty: the site says."""
+        look (C1), at most ``geo.MAX_MARKETS`` canonical names of ``geo.MARKETS`` — the run's geographies; ``company``:
+        the closed narrowing of ``scoutbrief``. Any value outside those sets is a caller's mistake (``ValueError``),
+        never a visitor's text passed on. Empty: the site says."""
+        ...
+
+    async def previous(self, ref: ScoutRef) -> PreviousScout:
+        """What "scout again" carries over from this scout: what it showed, its marks and its closed choices. Raises
+        :class:`ScoutGone` when the scout went since the lookup, :class:`ScoutBusy` as everywhere."""
+        ...
+
+    async def mark(self, ref: ScoutRef, lead_id: str, mark: str, reason: str) -> bool:
+        """The owner's mark on a company of the stored result (``"clear"`` withdraws it), kept in the scout's own
+        workspace and removed with it; False when the result holds no such lead. Raises as :meth:`previous` does."""
         ...
 
     async def lookup(self, token: str) -> ScoutRef | None:
@@ -321,9 +336,44 @@ class LocalPublicPlane:
         # mid-revocation. A scout's lock lives while a write holds or awaits it — weakly kept, so none is kept past.
         self._booking_locks: weakref.WeakValueDictionary[ScoutRef, asyncio.Lock] = weakref.WeakValueDictionary()
 
-    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "", personas: Sequence[str] = (), signals: Sequence[str] = ()) -> PublicScout:
+    async def start(self, website: str, *, client_ip: str, market: Sequence[str] = (), brief: str = "",
+                    personas: Sequence[str] = (), signals: Sequence[str] = (),
+                    company: CompanyInputs | None = None) -> PublicScout:
         # loop-affine, like the whole supervisor
-        return self._runs.start_public(website, client_ip=client_ip, market=market, brief=brief, personas=personas, signals=signals)
+        return self._runs.start_public(website, client_ip=client_ip, market=market, brief=brief, personas=personas,
+                                       signals=signals, company=company)
+
+    async def previous(self, ref: ScoutRef) -> PreviousScout:
+        # here, not at the top: ``hosting`` imports this module, and marks reaches back to it
+        from . import marks
+        from .scoutbrief import previous_scout
+
+        def read() -> PreviousScout:
+            with self._workspaces.reading(ref.workspace_id) as store:
+                row = store.get_run(ref.run_id)
+                if row is None:
+                    raise ValueError("the scout's run is gone")
+                return previous_scout(row, marks.current(store, ref.run_id))
+        return await _in_workspace(read)
+
+    async def mark(self, ref: ScoutRef, lead_id: str, mark: str, reason: str) -> bool:
+        from . import marks         # as in :meth:`previous`
+
+        # a visitor's settings: company memory is off for them, so a mark is a row of this scout and nothing else
+        settings = dataclasses.replace(self._runs.base, visitor=True)
+
+        def write() -> bool:
+            with self._workspaces.reading(ref.workspace_id) as store:
+                leads = ((store.get_run(ref.run_id) or {}).get("result") or {}).get("leads") or []
+                if not any(lead.get("id") == lead_id for lead in leads):
+                    return False
+                if mark == "clear":
+                    marks.withdraw(store, settings, ref.run_id, lead_id)
+                else:
+                    marks.record(store, settings, ref.run_id, lead_id, mark, reason=reason)
+                return True
+        async with self._scout_lock(ref):
+            return await _in_workspace(write)
 
     async def lookup(self, token: str) -> ScoutRef | None:
         try:

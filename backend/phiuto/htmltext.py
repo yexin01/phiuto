@@ -13,10 +13,12 @@ page can *say* anything, but it cannot make us record something it did not say.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from email.utils import parsedate_to_datetime
@@ -54,11 +56,14 @@ _MAX_DATES = 50
 # and feeds use (RFC 2822, "Tue, 10 Nov 2026 09:00:00 +0100"). Anything else is kept as written.
 _COMPACT_DATE = re.compile(r"(\d{4})(\d{2})(\d{2})(?=$|[T ])")
 _RFC2822_DATE = re.compile(r"(?:[A-Za-z]{3,9},\s*)?\d{1,2}[\s-]+[A-Za-z]{3,9}[\s-]+\d{4}\s+\d{1,2}:\d{2}")
-# JSON-LD is a stranger's data: a bounded number of bounded blocks, and only its two date keys are taken, by a pattern
-# rather than a parser (nothing is built, so no nesting or size can cost more than one pass over the block)
+# JSON-LD is a stranger's data: a bounded number of bounded blocks and of nodes in each, and only the two date keys of
+# what the page is about are taken — an object at the top of a block or of its @graph, or such an object's mainEntity. A
+# date further in (a list of related articles, a comment, a review) is something else's.
 _LD_TYPE = "application/ld+json"
-_LD_MAX_BLOCKS, _LD_MAX_CHARS = 8, 128_000
-_LD_DATE = re.compile(r'"(datePublished|dateModified)"\s*:\s*"([^"\\\n]{1,64})"')
+_LD_MAX_BLOCKS, _LD_MAX_CHARS, _LD_MAX_NODES = 8, 128_000, 200
+_LD_PAGE_TYPES = ("article", "posting", "page", "report", "release", "creativework")      # the ends of their names
+# a modification dates the page only as a correction of what it published: later, it is an editor's or a template's touch
+_LD_CORRECTION_DAYS = 31
 # A consent banner is what a visitor clicks away, not what the company says: left out of what models read. Matched on
 # id and class names, the common consent tools' among them
 _BANNER_MARKS = ("cookie", "consent", "onetrust", "cybot", "didomi", "usercentrics", "cmplz", "cky-")
@@ -166,8 +171,12 @@ class _Extractor(HTMLParser):
     def _structured_dates(self) -> None:
         if self._ld is None or self._ld_size > _LD_MAX_CHARS:     # a block over the cap is not read at all
             return
-        for key, value in _LD_DATE.findall("".join(self._ld)):
-            self._date(value, published=key == "datePublished")
+        for node in _ld_main_objects("".join(self._ld)):
+            published, modified = (_machine_date(v) if isinstance(v, str) else ""
+                                   for v in (node.get("datePublished"), node.get("dateModified")))
+            self._date(published, published=True)
+            if _corrects(published, modified):
+                self._date(modified)
             if len(self.page.dates) >= _MAX_DATES:
                 return
 
@@ -330,6 +339,39 @@ def _machine_date(value: str) -> str:
     except (TypeError, ValueError, IndexError, OverflowError):
         pass
     return value[:40]
+
+
+def _ld_main_objects(block: str) -> Iterator[dict[str, object]]:
+    """The objects of one JSON-LD block that the page can be about; none when the block cannot be read."""
+    block = block.strip()
+    start = block.find("[" if block.startswith("[") else "{")        # past a CDATA or comment wrapper
+    if start < 0:
+        return
+    try:
+        stack = [json.JSONDecoder(strict=False).raw_decode(block, start)[0]]
+    except (ValueError, RecursionError):        # a broken or absurdly nested block dates nothing
+        return
+    budget = _LD_MAX_NODES
+    while stack and budget:
+        node = stack.pop()
+        budget -= 1
+        if isinstance(node, list):
+            stack.extend(reversed(node[:budget]))
+        elif isinstance(node, dict):
+            stack.append(node.get("@graph"))
+            kinds = node.get("@type") or ""
+            if any(not k or str(k).casefold().endswith(_LD_PAGE_TYPES)
+                   for k in (kinds if isinstance(kinds, list) else [kinds])):
+                stack.append(node.get("mainEntity"))
+                yield node
+
+
+def _corrects(published: str, modified: str) -> bool:
+    try:
+        days = (date.fromisoformat(modified[:10]) - date.fromisoformat(published[:10])).days
+    except ValueError:
+        return False
+    return 0 <= days <= _LD_CORRECTION_DAYS
 
 
 def _is_banner(attrs: dict[str, str]) -> bool:

@@ -5,10 +5,11 @@ people only."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
-from phiuto import dom, people, understand
+from phiuto import dom, people, research, signals, understand
 from phiuto.gateway import FetchResult
 from phiuto.qualify import Assessed
 from tests.test_people_extraction import ACME, DOMAIN, GOAL, Model, card, context, grid, page, read, said
@@ -201,3 +202,47 @@ def test_the_people_stage_never_reads_another_sites_team_page(settings):
     result = asyncio.run(people.find_people(ctx, GOAL, assessed))
     assert result.owner is None and result.buying_group == [] and result.pages_checked == 1
     assert web.asked == [moved]                       # asked for on their own site, and dropped where it led elsewhere
+
+
+# ── a page's date is the date of what the page is about ──────────────────────
+
+NEWS_URL = "https://press.example/a"
+BODY = "<main><h1>Acme opens a new factory</h1><p>The investment in Borås was decided long ago.</p></main>"
+
+
+def _dated(*blocks: object) -> FetchResult:
+    scripts = "".join(f'<script type="application/ld+json">{b if isinstance(b, str) else json.dumps(b)}</script>'
+                      for b in blocks)
+    return _served(NEWS_URL, f"<html><head>{scripts}</head><body>{BODY}</body></html>")
+
+
+OTHER_NEWS = {"@type": "NewsArticle", "headline": "Other news", "datePublished": "2026-12-22"}
+
+
+@pytest.mark.parametrize("block", [
+    {"@type": "ItemList", "itemListElement": [OTHER_NEWS]},
+    {"@graph": [{"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "item": OTHER_NEWS}]}]},
+    {"@type": "Organization", "name": "Acme", "datePublished": "2026-12-22"},
+    {"@type": "WebPage", "hasPart": [OTHER_NEWS], "comment": {"@type": "Comment", "datePublished": "2026-12-22"}},
+    {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "datePublished": "2026-12-22"}]},
+    {"@type": "WebPage", "datePublished": "2023-02-01", "dateModified": "2026-12-22"},     # a template's touch
+    {"@type": "WebPage", "dateModified": "2026-12-22"},
+])
+def test_a_related_articles_date_or_a_late_touch_is_not_the_pages(block):
+    fetched = _dated(block)
+    assert "2026-12-22" not in fetched.page.dates + fetched.page.published
+    assert not signals._date_on_page("2026-12-22", fetched.page)
+    assert "2026-12-22" not in research._published(fetched, {})
+
+
+@pytest.mark.parametrize("block", [
+    {"@type": "NewsArticle", "datePublished": "2026-12-22"},
+    {"@graph": [{"@type": "ItemList", "itemListElement": []}, {"@type": ["Article"], "datePublished": "2026-12-22"}]},
+    {"@type": "WebPage", "mainEntity": {"@type": "BlogPosting", "datePublished": "2026-12-22"}},
+    [{"@type": "JobPosting", "datePublished": "2026-12-22"}],
+    '//<![CDATA[\n{"@type": "Article", "datePublished": "2026-12-22"}\n//]]>',
+    '{"@type": "Article", "headline": "two\nlines", "datePublished": "2026-12-22"}',
+    {"@type": "Article", "datePublished": "2026-12-20", "dateModified": "2026-12-22"},      # a correction
+])
+def test_the_main_objects_date_is_still_the_pages(block):
+    assert signals._date_on_page("2026-12-22", _dated(block).page)

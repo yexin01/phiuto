@@ -926,7 +926,10 @@ def _stored_model(ctx: Ctx, key: str, site: str, pages: list[FetchResult]) -> Se
                          "reused, at no model cost. Tick “refresh” to derive it again.", reused="product_model")
         return SellerRead(key=key, model=model)
     # not grounded again: what the seller approved stands, their own competitor angles included
-    if stored.get("content_key") == key:
+    if not stored.get("content_key"):     # approved by keeping a run scouting, which filed no key (watch.py)
+        ctx.emit("info", f"The Product Model you approved on {date} is used as you left it, at no model cost.",
+                 reused="product_model")
+    elif stored.get("content_key") == key:
         ctx.emit("info", f"Your site and documents read the same as when you approved the Product Model on {date}: it "
                          "is used as you left it, at no model cost. Tick “refresh” to read them again.",
                  reused="product_model")

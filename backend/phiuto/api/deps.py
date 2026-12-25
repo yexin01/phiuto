@@ -18,6 +18,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AsyncExitStack, contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 import httpx
@@ -29,7 +30,7 @@ from ..config import Settings
 from ..control import ControlPlane, is_public_token          # the handle's one shape (control.py owns it)
 from ..publicplane import OpenedPage, PublicPlane, ScoutBusy, ScoutGone, ScoutReader, ScoutRef, StoredRun
 from ..store import Store
-from ..tenancy import production_user_agent
+from ..tenancy import Runs, production_user_agent
 from .errors import Problem, problem_response
 from .projections import Projections
 from .responses import JSONResponse
@@ -106,6 +107,24 @@ async def public_only(request: Request) -> None:
     in every mode, and answers this 404 on a server that is not public — before it reads anything."""
     if not request.app.state.hosting.public:
         raise Problem(404, NOT_PUBLIC, code="not_public")
+
+
+async def local_only(request: Request) -> None:
+    """The gate of the local demo's own routes (standing scouts, docs/adr/0025): 404 on an internet-facing server,
+    before anything is read."""
+    if request.app.state.hosting.internet_facing:
+        raise Problem(404, "Standing scouts run on your own machine only (local mode).", code="not_found")
+
+
+def app_runs(request: Request) -> Runs:
+    """The process's run supervisor."""
+    return request.app.state.runs
+
+
+def app_moment(request: Request) -> datetime:
+    """Now, on the server's clock (``app.state.clock`` where one is set)."""
+    clock = request.app.state.clock
+    return clock() if clock else datetime.now(timezone.utc)
 
 
 def get_plane(request: Request) -> PublicPlane:

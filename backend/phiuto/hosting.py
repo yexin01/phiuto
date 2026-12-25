@@ -373,6 +373,9 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
     if env.get("GOOGLE_MAPS_API_KEY", "").strip() or env_flag(env, "PHIUTO_GOOGLE_MAPS_CHECK"):
         problems.append(f"GOOGLE_MAPS_API_KEY and PHIUTO_GOOGLE_MAPS_CHECK must NOT be set in {mode} mode: the Google Maps "
                         "check is the local demo's, on the operator's own Google account and terms (docs/adr/0022).")
+    if env_flag(env, "PHIUTO_SCHEDULER"):
+        problems.append(f"PHIUTO_SCHEDULER must NOT be set in {mode} mode: standing scouts run on the local demo only; whose "
+                        "key would pay for an unattended run here is not decided (docs/adr/0025).")
     for name in ("LINKUP_API_KEY", "MOJEEK_API_KEY"):
         if env.get(name, "").strip():
             problems.append(f"{name} must NOT be set in {mode} mode: a keyed search provider receives the run's search "

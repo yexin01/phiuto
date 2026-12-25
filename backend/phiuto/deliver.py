@@ -912,7 +912,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                source_failures: dict[str, int] | None = None,
                source_candidates: dict[str, int] | None = None, retried: int = 0, recovered: int = 0,
                criteria_funnel: list[CriterionStep] | None = None, looked_again: int = 0,
-               criteria_settled: int = 0, market_estimate: MarketEstimate | None = None) -> GapReport:
+               criteria_settled: int = 0, market_estimate: MarketEstimate | None = None,
+               nothing_new: bool = False) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more. ``source_failures``: the searches and checks that failed on our side, by
@@ -1001,6 +1002,11 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if u:
         steps.append(f"For the {_plural(u, 'unreachable lead, the employer', 'unreachable leads, the employers')} "
                      "published no route; that is a fact about them, not a gap in the search.")
+    narrative = " ".join(parts) + " " + why
+    if nothing_new and termination == "diminishing_returns":
+        # a standing scout's search with nobody to assess: not a finding about the market, and nothing to widen
+        narrative, steps = ("Nothing new: the search found no company you have not already been given, marked or had "
+                            "turned away, so none was assessed."), []
     funnel = [
         FunnelStep(label="Candidate companies", count=candidates, note="from search, lookalikes and your list"),
         FunnelStep(label="Usable website", count=fetched_ok),
@@ -1032,7 +1038,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
         source_yield = yield_by_source(leads, source_candidates, people=people) or source_yield
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
-                     termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
+                     termination=termination, narrative=narrative,  # type: ignore[arg-type]
                      next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
                      skipped_known=skipped_known, source_failures=dict(source_failures or {}),
                      retried=retried, recovered=recovered,

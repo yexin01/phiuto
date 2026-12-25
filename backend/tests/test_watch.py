@@ -1,0 +1,780 @@
+"""Standing scouts (``watch.py``, docs/adr/0025): approval, ceilings, claims, settling, what a repeat run delivers, the
+local routes and the command line. Clocks are passed in; nothing waits for one. The unit tests stand in for the admission
+path with a ``Starter`` that writes run rows; the end-to-end ones run the real engine on the synthetic web."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import phiuto.config as config
+import phiuto.hosting as hosting_module
+from phiuto import localprofile, watch
+from phiuto.__main__ import main
+from phiuto.doctor import _optional
+from phiuto.engine import Engine
+from phiuto.hosting import Hosting, HostingConfigError, load_hosting
+from phiuto.models import ModelField, ProductModel, RunOptions
+from phiuto.store import Store
+from phiuto.tenancy import LOCAL, RunRefused, Runs, claim_run, open_tenancy, release_run, with_saved_defaults
+from tests.conftest import CSRF, SITE, await_status, hosted_config, join, service_secret, wait_until
+
+NOW = datetime(2030, 1, 10, 9, 0, tzinfo=timezone.utc)
+WEEK = timedelta(days=7)
+SITE_URL = "https://nordlys.example/"
+TERMS = watch.Terms(cadence_days=7, budget_eur=2.0, max_minutes=10.0, month_cap_eur=10.0)
+
+
+def product_model(offer: str = "CSRD reporting software") -> ProductModel:
+    return ProductModel(seller_name="Nordlys", seller_domain="nordlys.example", offer=ModelField(value=offer),
+                        category=ModelField(value="software"))
+
+
+def save_profile(settings, profile: dict) -> None:
+    """The local workspace's saved run defaults, as the account page leaves them."""
+    localprofile.write_private(localprofile.workspace_file(settings), json.dumps({"profile": profile}).encode())
+
+
+def finished_run(store: Store, run_id: str = "a1b2c3d4e5f6", *, options: RunOptions | None = None,
+                 extras: dict | None = None, rejected: tuple = ()) -> str:
+    store.create_run(run_id, SITE_URL, (options or RunOptions()).model_dump())
+    store.update_run(run_id, status="done", model_json=product_model().model_dump(),
+                     result_json={"leads": [], "rejected": list(rejected)})
+    if extras:
+        store.set_run_extras(run_id, extras)
+    return run_id
+
+
+def scout(store: Store, settings, run_id: str = "a1b2c3d4e5f6", terms: watch.Terms = TERMS, **run) -> str:
+    """A scout on a synthetic finished run, due one cadence after ``NOW``."""
+    finished_run(store, run_id, **run)
+    return watch.create(store, settings, run_id, terms, confirm=True, now=NOW)
+
+
+class Starter:
+    """The admission path's stand-in: writes a live run row and remembers what it was asked."""
+
+    def __init__(self, store: Store, delay_s: float = 0.0) -> None:
+        self.store, self.delay_s, self.calls = store, delay_s, []
+
+    def __call__(self, website, options, extras) -> str:
+        run_id = f"{len(self.calls) + 1:012x}"
+        self.calls.append((run_id, website, options, extras))
+        threading.Event().wait(self.delay_s)
+        self.store.create_run(run_id, website, options.model_dump())
+        self.store.set_run_extras(run_id, extras)
+        self.store.update_run(run_id, status="running")
+        return run_id
+
+    def end(self, run_id: str, status: str = "done", *, leads: int = 1, cost: float = 1.0,
+            termination: str = "target_met") -> None:
+        self.store.update_run(run_id, status=status, result_json={
+            "leads": [{}] * leads, "rejected": [], "total_cost_eur": cost, "gap_report": {"termination": termination}})
+        watch.run_ended(self.store, run_id, cost)
+
+
+def tick(store: Store, settings, starter: Starter, moment: datetime) -> list[str]:
+    return [t.outcome for t in watch.run_due(store, settings, starter, now=moment)]
+
+
+def row(store: Store, watch_id: str) -> dict:
+    return dict(store.row("SELECT * FROM watches WHERE id=?", (watch_id,)))
+
+
+def slots(store: Store) -> list[dict]:
+    return [dict(r) for r in store.rows("SELECT * FROM watch_runs ORDER BY scheduled_at, watch_id")]
+
+
+def refused(code: str, call) -> str:
+    with pytest.raises(watch.WatchRefused) as caught:
+        call()
+    assert caught.value.code == code, str(caught.value)
+    return str(caught.value)
+
+
+# ── approval ─────────────────────────────────────────────────────────────────
+
+
+def test_keeping_a_run_scouting_needs_a_finished_run_and_an_explicit_confirmation(store, settings):
+    def keep(run_id: str, confirm: bool = True):
+        return watch.create(store, settings, run_id, TERMS, confirm=confirm, now=NOW)
+
+    refused("not_found", lambda: keep("ffffffffffff"))
+    for n, status in enumerate(("running", "awaiting_user", "failed", "cancelled", "interrupted")):
+        run_id = finished_run(store, f"{n + 1:012d}")
+        store.update_run(run_id, status=status)
+        refused("not_finished", lambda: keep(run_id))
+
+    run_id = finished_run(store)
+    said = refused("confirm_needed", lambda: keep(run_id, confirm=False))
+    for part in ("every 7 days", "€2.00", "10 minutes", "€10.00 in a calendar month", "€20.00", "sends nothing"):
+        assert part in said
+    assert store.row("SELECT COUNT(*) AS n FROM watches")["n"] == 0
+    assert store.latest_seller_model(status="approved") is None, "asking for the terms approved nothing"
+
+    watch_id = keep(run_id)
+    stored = row(store, watch_id)
+    assert stored["state"] == "active" and stored["next_due_at"] == (NOW + WEEK).isoformat()
+    assert stored["source_run_id"] == run_id and stored["model_id"]
+    refused("already_watched", lambda: keep(run_id))
+
+
+@pytest.mark.parametrize("over", [
+    {"cadence_days": 3}, {"budget_eur": 0.1}, {"budget_eur": 30.0, "month_cap_eur": 20.0},
+    {"budget_eur": float("nan")}, {"max_minutes": 0}, {"max_minutes": 999}, {"month_cap_eur": 1.0},
+    {"month_cap_eur": 21.0}, {"month_cap_eur": float("inf")},
+])
+def test_terms_outside_their_bounds_are_refused(store, settings, over):
+    run_id = finished_run(store)
+    refused("bad_terms", lambda: watch.create(store, settings, run_id, replace(TERMS, **over), confirm=True, now=NOW))
+
+
+def test_what_was_left_out_of_the_terms_comes_from_the_run_and_the_ceiling(settings):
+    run = {"options": {"budget_eur": 3.0, "max_minutes": 12.0}}
+    assert watch.default_terms(settings, run) == watch.Terms(7, 3.0, 12.0, 15.0)
+    assert watch.default_terms(settings, None, 1).month_cap_eur == settings.unattended_month_eur
+
+
+def test_a_workspace_holds_only_so_many_and_memory_must_be_on(store, settings):
+    scout(store, replace(settings, watch_max=1))
+    second = finished_run(store, "b" * 12)
+    refused("too_many", lambda: watch.create(store, replace(settings, watch_max=1), second, TERMS, confirm=True, now=NOW))
+    refused("memory_off", lambda: watch.create(store, replace(settings, memory=False), second, TERMS, confirm=True,
+                                               now=NOW))
+
+
+def test_keeping_a_run_approves_what_it_searched_with_only_where_nothing_was_approved(store, settings):
+    watch_id = scout(store, settings)
+    approved = store.latest_seller_model(status="approved", site="nordlys.example")
+    assert approved and approved["offer"]["value"] == "CSRD reporting software"
+    assert row(store, watch_id)["model_id"] == approved["id"]
+
+    store.save_seller_model("k", {**product_model("Something else").model_dump(), "seller_site": "nordlys.example"},
+                            status="approved")
+    second = finished_run(store, "b" * 12)
+    other = watch.create(store, settings, second, TERMS, confirm=True, now=NOW)
+    latest = store.latest_seller_model(status="approved", site="nordlys.example")
+    assert latest["offer"]["value"] == "Something else", "the run's own model was not approved over the seller's"
+    assert row(store, other)["model_id"] == latest["id"]
+
+
+# ── claims and ceilings ──────────────────────────────────────────────────────
+
+
+def test_nothing_runs_before_it_is_due_and_a_slot_runs_once(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK - timedelta(seconds=1)) == []
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    assert tick(store, settings, starter, NOW + WEEK) == []
+    starter.end("000000000001")
+    assert tick(store, settings, starter, NOW + WEEK) == [] and len(starter.calls) == 1
+
+    # even a due date put back to a slot that already ran starts nothing
+    store.write("UPDATE watches SET next_due_at=? WHERE id=?", ((NOW + WEEK).isoformat(), watch_id))
+    assert tick(store, settings, starter, NOW + WEEK) == [] and len(starter.calls) == 1
+    assert row(store, watch_id)["running_run_id"] == "" and len(slots(store)) == 1
+
+
+def test_two_tickers_at_once_start_one_run(store, settings, monkeypatch):
+    scout(store, settings)
+    starter = Starter(store, delay_s=0.2)
+    both, outcomes = threading.Barrier(2), []
+
+    def about_to_claim(_store) -> bool:
+        both.wait(10)                   # both have seen the scout due before either claims it
+        return False
+
+    monkeypatch.setattr(watch, "_busy", about_to_claim)
+
+    def ticker() -> None:
+        own = Store(settings.db_path)
+        outcomes.extend(tick(own, settings, starter, NOW + WEEK))
+        own.close()
+
+    threads = [threading.Thread(target=ticker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert outcomes == ["started"] and len(starter.calls) == 1 and len(slots(store)) == 1
+
+
+def test_the_reservation_stands_before_the_start_and_is_replaced_by_what_the_run_cost(store, settings):
+    watch_id = scout(store, settings)
+    seen = []
+    starter = Starter(store)
+
+    def looking(website, options, extras):
+        seen.append([(s["reserved_eur"], s["settled"]) for s in slots(store)])
+        return starter(website, options, extras)
+
+    assert [t.outcome for t in watch.run_due(store, settings, looking, now=NOW + WEEK)] == ["started"]
+    assert seen == [[(2.0, 0)]], "the whole budget was reserved before anything was started"
+    assert watch.listing(store, settings, NOW + WEEK)["month_spent_eur"] == 2.0
+    starter.end("000000000001", leads=3, cost=0.75)
+    view = watch.listing(store, settings, NOW + WEEK)
+    assert view["month_spent_eur"] == 0.75
+    assert view["watches"][0]["last_new_count"] == 3 and view["watches"][0]["last_outcome"] == "done"
+    assert row(store, watch_id)["last_run_id"] == "000000000001" and row(store, watch_id)["running_run_id"] == ""
+    watch.run_ended(store, "000000000001", 9.0)                  # said twice: settled once
+    assert watch.listing(store, settings, NOW + WEEK)["month_spent_eur"] == 0.75
+
+
+def test_a_month_cap_skips_the_slot_and_the_next_month_starts_again(store, settings):
+    watch_id = scout(store, settings, terms=replace(TERMS, month_cap_eur=3.0))
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    starter.end("000000000001", cost=1.5)
+    assert tick(store, settings, starter, NOW + 2 * WEEK) == ["month_cap"]       # 1.5 spent + 2.0 asked > 3.0
+    assert len(starter.calls) == 1 and row(store, watch_id)["running_run_id"] == ""
+    skipped = slots(store)[-1]
+    assert (skipped["outcome"], skipped["reserved_eur"], skipped["settled"]) == ("month_cap", 0.0, 1)
+    assert row(store, watch_id)["state"] == "active" and row(store, watch_id)["failures"] == 0
+    assert tick(store, settings, starter, NOW + 4 * WEEK) == ["started"], "February has its own ceiling"
+
+
+def test_all_scouts_together_stay_under_the_unattended_ceiling(store, settings):
+    tight = replace(settings, unattended_month_eur=3.0)
+    terms = replace(TERMS, month_cap_eur=3.0)
+    scout(store, tight, terms=terms)
+    scout(store, tight, "b" * 12, terms=terms)
+    starter = Starter(store)
+    assert tick(store, tight, starter, NOW + WEEK) == ["started", "busy"], "one standing run at a time"
+    starter.end("000000000001", cost=1.5)
+    assert tick(store, tight, starter, NOW + WEEK) == ["workspace_cap"]
+    assert len(starter.calls) == 1
+    assert sum(s["cost_eur"] for s in slots(store)) == 1.5
+
+
+def test_a_tick_that_dies_keeps_the_reservation_and_frees_the_scout_after_its_lease(store, settings):
+    watch_id = scout(store, settings)
+
+    def dies(*_args):
+        raise KeyboardInterrupt          # not an Exception: as if the process ended here
+
+    with pytest.raises(KeyboardInterrupt):
+        watch.run_due(store, settings, dies, now=NOW + WEEK)
+    assert row(store, watch_id)["running_run_id"].startswith("claim:")
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK + timedelta(seconds=60)) == []
+    assert slots(store)[0]["settled"] == 0, "inside its lease the claim is left alone"
+    assert watch.listing(store, settings, NOW + WEEK)["month_spent_eur"] == 2.0
+
+    watch.reconcile(store, NOW + WEEK + timedelta(seconds=300))
+    slot = slots(store)[0]
+    assert (slot["outcome"], slot["settled"], slot["cost_eur"]) == ("abandoned", 1, 2.0)
+    assert row(store, watch_id)["running_run_id"] == "" and row(store, watch_id)["failures"] == 1
+    assert tick(store, settings, starter, NOW + WEEK + timedelta(seconds=300)) == [], "that slot is spent"
+    assert tick(store, settings, starter, NOW + 2 * WEEK) == ["started"]
+
+
+def test_a_run_nobody_works_on_is_closed_after_its_lease_and_one_somebody_holds_is_not(store, settings):
+    scout(store, settings)
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    past = NOW + WEEK + timedelta(hours=3)
+
+    held = claim_run(store.path.parent, "000000000001")
+    watch.reconcile(store, past)
+    assert store.get_run("000000000001")["status"] == "running" and slots(store)[0]["settled"] == 0
+    release_run(store.path.parent, "000000000001", held)
+
+    watch.reconcile(store, NOW + WEEK + timedelta(minutes=5))
+    assert slots(store)[0]["settled"] == 0, "inside its lease it may not have claimed its run yet"
+    watch.reconcile(store, past)
+    assert store.get_run("000000000001")["status"] == "interrupted"
+    assert (slots(store)[0]["outcome"], slots(store)[0]["cost_eur"]) == ("interrupted", 2.0)
+
+
+def test_a_run_that_is_still_live_is_not_settled_by_a_shutdown(store, settings):
+    scout(store, settings)
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    watch.run_ended(store, "000000000001", 0.1)          # the row still says running: its ending is not written
+    assert slots(store)[0]["settled"] == 0
+
+
+def test_three_failures_in_a_row_pause_the_scout_and_a_good_run_starts_the_count_again(store, settings):
+    watch_id = scout(store, settings, terms=replace(TERMS, cadence_days=1, budget_eur=0.5, month_cap_eur=20.0))
+    starter = Starter(store)
+
+    def once(day: int, **ending) -> None:
+        assert tick(store, settings, starter, NOW + timedelta(days=day)) == ["started"]
+        starter.end(starter.calls[-1][0], cost=0.1, **ending)
+
+    once(1, status="failed")
+    once(2, status="interrupted")
+    once(3, leads=0)                                     # nothing new is no failure
+    assert row(store, watch_id)["failures"] == 0 and slots(store)[-1]["outcome"] == "nothing_new"
+    once(4, status="failed")
+    once(5, status="cancelled")                          # somebody's choice: neither counts nor resets
+    once(6, leads=0, termination="error")                # "done", but the engine says its own side broke
+    assert row(store, watch_id)["state"] == "active" and row(store, watch_id)["failures"] == 2
+    once(7, status="failed")
+    stored = row(store, watch_id)
+    assert (stored["state"], stored["reason"]) == ("paused", "failures")
+    assert tick(store, settings, starter, NOW + timedelta(days=8)) == []
+    watch.resume(store, watch_id, NOW + timedelta(days=8))
+    assert row(store, watch_id)["failures"] == 0
+    assert tick(store, settings, starter, NOW + timedelta(days=8)) == ["started"]
+
+
+def test_a_start_that_fails_counts_and_costs_nothing(store, settings):
+    watch_id = scout(store, settings)
+
+    def broken(*_args):
+        raise OSError("disk")
+
+    assert [t.outcome for t in watch.run_due(store, settings, broken, now=NOW + WEEK)] == ["failed"]
+    assert (slots(store)[0]["outcome"], slots(store)[0]["cost_eur"]) == ("not_started", 0.0)
+    assert row(store, watch_id)["failures"] == 1 and row(store, watch_id)["running_run_id"] == ""
+
+
+def test_a_busy_workspace_gives_the_slot_back(store, settings):
+    watch_id = scout(store, settings)
+    due = row(store, watch_id)["next_due_at"]
+
+    def full(*_args):
+        raise RunRefused("workspace_busy", "one at a time")
+
+    assert [t.outcome for t in watch.run_due(store, settings, full, now=NOW + WEEK)] == ["busy"]
+    assert slots(store) == [] and row(store, watch_id)["next_due_at"] == due
+    assert row(store, watch_id)["running_run_id"] == "" and row(store, watch_id)["failures"] == 0
+
+    # a run of this workspace somebody is executing (the server's, seen by a cron tick) holds the scout back too
+    store.create_run("c" * 12, SITE_URL, {})
+    held = claim_run(store.path.parent, "c" * 12)
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["busy"] and starter.calls == [] and slots(store) == []
+    release_run(store.path.parent, "c" * 12, held)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+
+
+def test_without_a_key_nothing_is_claimed(store, settings):
+    watch_id = scout(store, settings)
+    assert watch.run_due(store, replace(settings, offline=False, openai_api_key=""), Starter(store),
+                         now=NOW + WEEK) == []
+    assert slots(store) == [] and row(store, watch_id)["next_due_at"] == (NOW + WEEK).isoformat()
+
+
+def test_missed_slots_are_not_made_up_one_by_one(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    late = NOW + 5 * WEEK + timedelta(days=2)
+    assert tick(store, settings, starter, late) == ["started"]
+    starter.end("000000000001")
+    assert tick(store, settings, starter, late) == []
+    assert row(store, watch_id)["next_due_at"] == (NOW + 6 * WEEK).isoformat()
+
+
+# ── what changes need the seller ─────────────────────────────────────────────
+
+
+def test_a_newly_approved_version_or_a_missing_one_waits_for_a_new_approval(store, settings):
+    watch_id = scout(store, settings)
+    store.save_seller_model("k", {**product_model("New offer").model_dump(), "seller_site": "nordlys.example"},
+                            status="approved")
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["needs_approval"]
+    assert starter.calls == [] and slots(store) == []
+    assert (row(store, watch_id)["state"], row(store, watch_id)["reason"]) == ("needs_approval", "versions_changed")
+    said = refused("confirm_needed", lambda: watch.approve(store, settings, watch_id, confirm=False, now=NOW + WEEK))
+    assert "you approved last" in said
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW + WEEK)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    starter.end("000000000001")
+
+    store.write("DELETE FROM seller_models WHERE status='approved'")
+    assert tick(store, settings, starter, NOW + 2 * WEEK) == ["needs_approval"]
+    refused("no_model", lambda: watch.approve(store, settings, watch_id, confirm=True, now=NOW + 2 * WEEK))
+
+
+def test_raising_waits_for_approval_lowering_applies_and_pause_is_no_way_around_it(store, settings):
+    watch_id = scout(store, settings)
+    watch.change(store, settings, watch_id, budget_eur=1.0, cadence_days=14, month_cap_eur=5.0)
+    assert row(store, watch_id)["state"] == "active" and row(store, watch_id)["budget_eur"] == 1.0
+
+    for raised in ({"budget_eur": 1.5}, {"max_minutes": 11.0}, {"month_cap_eur": 6.0}, {"cadence_days": 7}):
+        other = scout(store, settings, f"{len(raised)}{next(iter(raised))[:11]:0<11}"[:12])
+        watch.change(store, settings, other, budget_eur=1.0, cadence_days=14, month_cap_eur=5.0, max_minutes=10.0)
+        watch.change(store, settings, other, **raised)
+        assert (row(store, other)["state"], row(store, other)["reason"]) == ("needs_approval", "ceiling_raised"), raised
+        watch.remove(store, other)
+
+    watch.change(store, settings, watch_id, budget_eur=2.0)
+    watch.pause(store, watch_id)
+    assert row(store, watch_id)["state"] == "needs_approval"
+    refused("needs_approval", lambda: watch.resume(store, watch_id, NOW))
+    refused("not_active", lambda: watch.run_now(store, watch_id, NOW))
+    assert tick(store, settings, Starter(store), NOW + 3 * WEEK) == []
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW)
+    assert row(store, watch_id)["state"] == "active"
+    refused("nothing_to_approve", lambda: watch.approve(store, settings, watch_id, confirm=True, now=NOW))
+
+
+def test_pause_resume_run_now_and_remove(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    watch.pause(store, watch_id)
+    assert tick(store, settings, starter, NOW + WEEK) == []
+    refused("not_active", lambda: watch.run_now(store, watch_id, NOW))
+    watch.resume(store, watch_id, NOW + 2 * WEEK)
+    refused("not_paused", lambda: watch.resume(store, watch_id, NOW))
+    watch.run_now(store, watch_id, NOW + 2 * WEEK)
+    assert tick(store, settings, starter, NOW + 2 * WEEK) == ["started"]
+    refused("running", lambda: watch.run_now(store, watch_id, NOW + 2 * WEEK))
+    assert watch.remove(store, watch_id) == "000000000001"
+    refused("not_found", lambda: watch.pause(store, watch_id))
+    starter.end("000000000001", cost=0.4)
+    assert watch.listing(store, settings, NOW + 2 * WEEK)["month_spent_eur"] == 0.4, "what it spent stays counted"
+
+
+def test_memory_switched_off_or_a_recruiting_profile_pauses_it(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    assert tick(store, replace(settings, memory=False), starter, NOW + WEEK) == ["paused"]
+    assert row(store, watch_id)["reason"] == "memory_off"
+    watch.resume(store, watch_id, NOW + WEEK)
+    save_profile(settings, {"brief": "Find candidates to hire for our sales team"})
+    assert tick(store, settings, starter, NOW + WEEK) == ["paused"] and starter.calls == []
+    assert row(store, watch_id)["reason"] == "acceptable_use"
+
+
+# ── what a run is given ──────────────────────────────────────────────────────
+
+
+def test_saved_defaults_fill_only_what_was_not_said():
+    profile = {"n_leads": 7, "geographies": ["Sweden"], "exclusions": ["Acme"], "brief": "industry"}
+    merged = with_saved_defaults(profile, RunOptions(exclusions=[], brief="", budget_eur=2.0))
+    assert (merged.n_leads, merged.geographies, merged.exclusions, merged.brief, merged.budget_eur) == \
+        (7, ["Sweden"], [], "", 2.0)
+    assert with_saved_defaults({"n_leads": "many"}, RunOptions(n_leads=3)).n_leads == 3
+
+
+def test_a_run_gets_the_saved_profile_the_lists_as_they_are_now_and_no_review_pause(store, settings):
+    save_profile(settings, {"geographies": ["Norway"], "review": True})
+    targets = store.add_document(name="targets.csv", kind="targets", doc_type="csv", sha256="0" * 64,
+                                 text="hallsta-verkstad.example\nvarmland-stal.example")
+    merged = RunOptions(n_leads=4, target_list=["typed.example", "hallsta-verkstad.example", "varmland-stal.example"],
+                        review=True, include_seen=True)
+    watch_id = scout(store, settings, options=merged, extras={"document_ids": [targets["id"], "gone"]})
+    assert json.loads(row(store, watch_id)["options_json"]) == {"n_leads": 4, "target_list": ["typed.example"]}
+
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    _run_id, website, options, extras = starter.calls[0]
+    assert website == SITE_URL and options.geographies == ["Norway"] and options.n_leads == 4
+    assert options.target_list == ["typed.example", "hallsta-verkstad.example", "varmland-stal.example"]
+    assert (options.review, options.thorough, options.include_seen) == (False, False, False)
+    assert (options.budget_eur, options.max_minutes) == (2.0, 10.0)
+    assert extras == {"watch_id": watch_id, "document_ids": [targets["id"]], "strategy": "off", "refresh": False}
+    starter.end("000000000001")
+
+    store.delete_document(targets["id"])
+    assert store.latest_seller_model(status="approved"), "the model was not read from a list of targets"
+    tick(store, settings, starter, NOW + 2 * WEEK)
+    assert starter.calls[1][2].target_list == ["typed.example"], "a deleted list takes its names with it"
+
+
+def test_what_an_earlier_run_turned_away_is_not_taken_up_again_for_ninety_days(store, settings):
+    turned = ({"company_name": "Nordic Consult", "domain": "consult.example", "reason_code": "failed_hard_criterion"},
+              {"company_name": "Queued AB", "domain": "queued.example", "reason_code": "not_attempted"})
+    watch_id = scout(store, settings, rejected=turned)
+    now = datetime.now(timezone.utc)
+    assert watch._turned_away(store, watch_id, now) == {"consult.example": "Nordic Consult"}
+    assert watch._turned_away(store, watch_id, now + timedelta(days=91)) == {}
+
+    known = watch.known_companies(store, settings, RunOptions(), "nordlys.example", watch_id)
+    assert "consult.example" in known and "queued.example" not in known
+    assert [(r.domain, r.stage, r.reason_code) for r in known.skipped()] == [("consult.example", "standing",
+                                                                               "not_attempted")]
+    assert "consult.example" not in watch.known_companies(store, settings, RunOptions(), "nordlys.example", "")
+
+
+# ── the workspace's own records ──────────────────────────────────────────────
+
+
+def test_each_workspace_sees_only_its_own_scouts(store, settings, tmp_path):
+    watch_id = scout(store, settings)
+    other = Store(tmp_path / "other" / "phiuto.sqlite3")
+    assert watch.listing(other, settings, NOW)["watches"] == []
+    refused("not_found", lambda: watch.pause(other, watch_id))
+    refused("not_found", lambda: watch.create(other, settings, "a1b2c3d4e5f6", TERMS, confirm=True, now=NOW))
+    starter = Starter(other)
+    assert watch.run_due(other, settings, starter, now=NOW + WEEK) == [] and starter.calls == []
+
+
+def test_scouts_are_exported_kept_by_the_sweep_and_an_erased_name_leaves_their_options(store, settings):
+    watch_id = scout(store, settings, options=RunOptions(brief="Ask for Karin Lindqvist-Testperson at Hallsta"))
+    tick(store, settings, Starter(store), NOW + WEEK)
+    exported = store.export_all()
+    assert [w["id"] for w in exported["watches"]] == [watch_id] and len(exported["watch_runs"]) == 1
+    store.sweep(payload_days=14, result_days=180, now=NOW + timedelta(days=500))
+    assert len(store.export_all()["watches"]) == 1 and store.export_all()["watch_runs"] == []
+    store.erase_person("Karin Lindqvist-Testperson", "hallsta-verkstad.example")
+    assert "Lindqvist" not in row(store, watch_id)["options_json"]
+
+
+def test_the_environment_sets_the_scheduler_and_its_ceiling_within_bounds(monkeypatch, tmp_path):
+    env = {"PHIUTO_DATA_DIR": str(tmp_path), "PHIUTO_SCHEDULER": "1", "PHIUTO_UNATTENDED_MONTH_EUR": "5000",
+           "PHIUTO_WATCH_MAX": "2"}
+    monkeypatch.setattr(config, "load_env", lambda: dict(env))
+    got = config.get_settings()
+    assert (got.scheduler, got.unattended_month_eur, got.watch_max) == (True, 1000.0, 2)
+    assert [c.name for c in _optional(got) if c.name == "Standing scouts"]
+    assert not [c for c in _optional(replace(got, scheduler=False)) if c.name == "Standing scouts"]
+
+
+# ── the real engine ──────────────────────────────────────────────────────────
+
+
+def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_assessment(settings, monkeypatch):
+    studied: list[str] = []
+    for name in ("_study", "_start_market"):            # what a run buys beside its search for companies
+        real = getattr(Engine, name)
+        monkeypatch.setattr(Engine, name, staticmethod(
+            lambda ctx, *args, real=real, name=name: studied.append(f"{name} {ctx.run_id}") or real(ctx, *args)))
+
+    async def go():
+        _control, workspaces = open_tenancy(settings, Hosting())
+        runs, store = Runs(workspaces, settings, Hosting()), workspaces.store_for(LOCAL)
+
+        async def finish(run_id: str) -> dict:
+            await runs.wait(run_id)
+            await asyncio.sleep(0)                       # the claim is released by the task's done callback
+            run = store.get_run(run_id)
+            assert run["status"] == "done", run["error"]
+            return {**run, "events": store.events_after(run_id, 0)}
+
+        first = await finish(runs.start(LOCAL, SITE, RunOptions(n_leads=4)))
+        watch_id = watch.create(store, settings, first["id"], watch.default_terms(settings, first), confirm=True,
+                                now=NOW)
+        later = []
+        for week in (1, 2):
+            [ticked] = watch.run_due(store, settings, watch.starter(runs), now=NOW + week * timedelta(days=8))
+            assert ticked.outcome == "started"
+            later.append(await finish(ticked.run_id))
+        spent = slots(store)
+        view = watch.listing(store, settings, NOW + 2 * timedelta(days=8))
+        await runs.shutdown()
+        return first, later, spent, view, watch_id
+
+    first, (second, third), spent, view, watch_id = asyncio.run(go())
+    domains = lambda run: {lead["company"]["domain"] for lead in run["result"]["leads"]}
+    assert domains(first) and domains(second) and not domains(second) & domains(first)
+    assert not domains(third)
+    assert second["extras"]["watch_id"] == watch_id and second["options"]["review"] is False
+    assert any(e["message"].startswith("Standing scout") for e in second["events"])
+    assert not any(e["message"].startswith("Standing scout") for e in first["events"])
+    assert not any("changed since you approved" in e["message"] for e in second["events"])
+
+    turned = {r["domain"] for r in first["result"]["rejected"] if r["reason_code"] == "failed_hard_criterion"}
+    again = [r for r in second["result"]["rejected"] + third["result"]["rejected"] if r["domain"] in turned]
+    assert turned and all(r["stage"] == "standing" for r in again), again
+
+    gap = third["result"]["gap_report"]
+    assert gap["termination"] == "diminishing_returns" and gap["narrative"].startswith("Nothing new")
+    assert gap["next_steps"] == []
+    assert {c["seam"] for c in third["result"]["costs"]} == {"seed.search"}, "nobody was assessed, nothing studied"
+    assert "company.assess" in {c["seam"] for c in first["result"]["costs"]}
+    assert {entry.split()[1] for entry in studied} == {first["id"]}, "a scout's run buys no market study"
+    assert second["result"]["gap_report"]["skipped_known"] == sum(
+        r["stage"] == "memory" for r in second["result"]["rejected"])
+
+    assert [s["outcome"] for s in spent] == ["done", "nothing_new"]
+    assert [s["cost_eur"] for s in spent] == [second["result"]["total_cost_eur"], third["result"]["total_cost_eur"]]
+    assert view["watches"][0]["last_new_count"] == 0 and view["watches"][0]["failures"] == 0
+
+
+def test_a_model_approved_without_a_content_key_is_not_called_changed(settings):
+    async def go():
+        _control, workspaces = open_tenancy(settings, Hosting())
+        runs, store = Runs(workspaces, settings, Hosting()), workspaces.store_for(LOCAL)
+        store.save_seller_model("", {**product_model().model_dump(), "seller_site": "nordlys.example"},
+                                status="approved")
+        run_id = runs.start(LOCAL, SITE, RunOptions(n_leads=1), extras={"document_ids": [], "strategy": "off"})
+        await runs.wait(run_id)
+        events = [e["message"] for e in store.events_after(run_id, 0)]
+        await runs.shutdown()
+        return events
+
+    events = asyncio.run(go())
+    assert any("is used as you left it" in m for m in events)
+    assert not any("changed since you approved" in m for m in events)
+
+
+# ── the server ───────────────────────────────────────────────────────────────
+
+
+def _finished(client) -> str:
+    started = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 2}}, headers=CSRF)
+    assert started.status_code == 200, started.text
+    await_status(client, started.json()["run_id"], "done")
+    return started.json()["run_id"]
+
+
+def test_the_local_routes_create_change_run_and_delete_a_scout(serve):
+    client = serve()
+    run_id = _finished(client)
+    post = lambda url, body=None: client.post(url, json=body or {}, headers=CSRF)
+
+    asked = post("/api/watches", {"run_id": run_id})
+    assert asked.status_code == 409 and asked.json()["code"] == "confirm_needed"
+    assert "€4.00" in asked.json()["detail"] and client.get("/api/watches").json()["watches"] == []
+    made = post("/api/watches", {"run_id": run_id, "confirm": True, "budget_eur": 2, "month_cap_eur": 9})
+    assert made.status_code == 201, made.text
+    watch_id = made.json()["id"]
+    view = client.get("/api/watches").json()
+    assert view["month_ceiling_eur"] == 20.0 and view["watches"][0]["month_cap_eur"] == 9.0
+
+    assert post("/api/watches", {"run_id": "nothing", "confirm": True}).status_code == 404
+    bad = client.patch(f"/api/watches/{watch_id}", json={"cadence_days": 2}, headers=CSRF)
+    assert bad.status_code == 422 and bad.json()["code"] == "bad_terms"
+    assert post(f"/api/watches/{watch_id}/pause").json()["watches"][0]["state"] == "paused"
+    assert post(f"/api/watches/{watch_id}/run").json()["code"] == "not_active"
+    assert post(f"/api/watches/{watch_id}/resume").json()["watches"][0]["state"] == "active"
+    raised = client.patch(f"/api/watches/{watch_id}", json={"budget_eur": 3}, headers=CSRF).json()
+    assert raised["watches"][0]["state"] == "needs_approval"
+    assert post(f"/api/watches/{watch_id}/approve").json()["code"] == "confirm_needed"
+    assert post(f"/api/watches/{watch_id}/approve", {"confirm": True}).json()["watches"][0]["state"] == "active"
+
+    ran = post(f"/api/watches/{watch_id}/run").json()
+    assert ran["outcome"] == "started", ran
+    await_status(client, ran["run_id"], "done")
+    listed = {r["id"]: r.get("standing", False) for r in client.get("/api/runs").json()}
+    assert listed == {run_id: False, ran["run_id"]: True}
+    wait_until(lambda: client.get("/api/watches").json()["watches"][0]["last_run_id"] == ran["run_id"])
+
+    assert client.delete(f"/api/watches/{watch_id}", headers=CSRF).json() == {"ok": True}
+    assert client.get("/api/watches").json()["watches"] == []
+    assert post(f"/api/watches/{watch_id}/pause").status_code == 404
+
+
+def test_the_server_merges_the_saved_profile_into_a_started_run(serve, settings):
+    client = serve()
+    save_profile(settings, {"geographies": ["Sweden"], "exclusions": ["Acme"]})
+    started = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 1, "exclusions": []}},
+                          headers=CSRF)
+    options = client.get(f"/api/runs/{started.json()['run_id']}").json()["options"]
+    assert options["geographies"] == ["Sweden"] and options["exclusions"] == []
+
+    save_profile(settings, {"brief": "Find candidates to hire for our sales team"})
+    refusal = client.post("/api/runs", json={"website": SITE}, headers=CSRF)
+    assert refusal.status_code == 400 and refusal.json()["code"] == "acceptable_use"
+
+
+def test_hosted_and_public_refuse_the_routes_and_the_scheduler(serve, settings):
+    client = serve(hosted_config())
+    tenant = join(client, "karin@nordlys.example")
+    for answered in (tenant.get("/api/watches"), tenant.post("/api/watches", json={"run_id": "a", "confirm": True})):
+        assert answered.status_code == 404 and answered.json()["code"] == "not_found"
+
+    base = {"PHIUTO_SECRET": service_secret(), "PHIUTO_PUBLIC_URL": "https://app.phiuto.example",
+            "PHIUTO_SCHEDULER": "1"}
+    for mode in ("hosted", "public"):
+        with pytest.raises(HostingConfigError) as caught:
+            load_hosting({**base, "PHIUTO_MODE": mode})
+        assert "PHIUTO_SCHEDULER must NOT be set" in str(caught.value)
+    assert load_hosting({"PHIUTO_SCHEDULER": "1"}).mode == "local"
+
+
+def test_the_server_clears_stale_claims_at_boot_and_ticks_only_when_asked(serve, settings):
+    seeded = Store(settings.db_path)
+    watch_id = scout(seeded, settings)
+    later = NOW + WEEK
+
+    with pytest.raises(KeyboardInterrupt):
+        watch.run_due(seeded, settings, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt), now=later)
+    client = serve(clock=lambda: later + timedelta(hours=1))
+    assert slots(seeded)[0]["outcome"] == "abandoned" and row(seeded, watch_id)["running_run_id"] == ""
+    assert client.get("/api/runs").json()[0]["id"] == "a1b2c3d4e5f6", "nothing was started"
+    assert len(client.get("/api/runs").json()) == 1
+
+    ticking = serve(settings_=replace(settings, scheduler=True), clock=lambda: NOW + 2 * WEEK)
+    wait_until(lambda: len(ticking.get("/api/runs").json()) == 2)
+    started = ticking.get("/api/runs").json()
+    assert [r.get("standing", False) for r in started] in ([True, False], [False, True])
+    wait_until(lambda: row(seeded, watch_id)["last_run_id"] != "")
+
+
+# ── the command line ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def shell(monkeypatch, tmp_path, capsys):
+    """``main(argv)`` in a local, offline environment and nothing from the developer's own."""
+    env = {"PHIUTO_DATA_DIR": str(tmp_path), "PHIUTO_OFFLINE": "1"}
+    monkeypatch.setattr(config, "load_env", lambda: dict(env))
+    monkeypatch.setattr(hosting_module, "load_env", lambda: dict(env))
+
+    def run(*argv: str) -> tuple[int, str, str]:
+        code = main(list(argv))
+        out = capsys.readouterr()
+        return code, out.out, out.err
+
+    run.env = env
+    return run
+
+
+def test_the_command_line_keeps_lists_runs_and_removes_a_scout(shell, settings, store, monkeypatch):
+    finished_run(store)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+    code, out, _err = shell("watch", "add", "a1b2c3d4e5f6", "--every", "7", "--budget", "2")
+    assert code == 1 and "€2.00" in out and "Nothing was saved" in out and store.rows("SELECT 1 FROM watches") == []
+    code, out, _err = shell("watch", "add", "a1b2c3d4e5f6", "--every", "7", "--budget", "2", "--yes")
+    assert code == 0 and "Standing scout " in out
+    watch_id = store.row("SELECT id FROM watches")["id"]
+
+    assert watch_id in shell("watch", "list")[1]
+    assert shell("watch", "run-due")[:2] == (0, "  Nothing is due.\n")
+    store.write("UPDATE watches SET next_due_at=?", ("2020-01-01T00:00:00+00:00",))
+    code, out, err = shell("watch", "run-due")
+    assert code == 0 and f"{watch_id}  started" in out and " new  " in out, out + err
+    assert slots(store)[0]["settled"] == 1 and row(store, watch_id)["last_new_count"] > 0
+
+    assert shell("watch", "pause", watch_id)[0] == 0 and row(store, watch_id)["state"] == "paused"
+    assert shell("watch", "resume", watch_id)[0] == 0 and row(store, watch_id)["state"] == "active"
+    assert shell("watch", "set", watch_id, "--budget", "3")[0] == 0
+    assert row(store, watch_id)["state"] == "needs_approval"
+    assert shell("watch", "approve", watch_id, "--yes")[0] == 0 and row(store, watch_id)["state"] == "active"
+    assert shell("watch", "rm", watch_id)[0] == 0
+    code, _out, err = shell("watch", "pause", watch_id)
+    assert code == 1 and "no such standing scout" in err
+
+
+def test_the_command_line_refuses_standing_scouts_outside_local_mode(shell):
+    shell.env.update(PHIUTO_MODE="hosted", PHIUTO_SECRET=service_secret(),
+                     PHIUTO_PUBLIC_URL="https://app.phiuto.example", OPENAI_API_KEY="sk-" + "x" * 40)
+    for argv in (("watch", "list"), ("watch", "run-due")):
+        code, _out, err = shell(*argv)
+        assert code == 2 and "nothing runs unattended" in err
+
+
+def test_run_at_a_terminal_shows_the_plan_and_asks_before_it_searches(shell, store, monkeypatch):
+    asked: list[str] = []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or "n")
+    code, out, _err = shell("run", SITE, "-n", "2", "--minutes", "9", "--brief", "industry", "--exclude", "Acme")
+    assert code == 0 and "Plan:" in out and "Estimated cost" in out and "Nothing was searched" in out
+    assert len(asked) == 1
+    run = store.get_run(store.list_runs()[0]["id"])
+    assert run["status"] == "cancelled" and run["result"] is None
+    assert (run["options"]["max_minutes"], run["options"]["brief"], run["options"]["exclusions"]) == \
+        (9.0, "industry", ["Acme"])
+
+    asked.clear()
+    code, out, _err = shell("run", SITE, "-n", "2", "--plan-only")
+    assert code == 0 and "Nothing was searched" in out and asked == []
+    code, out, _err = shell("run", SITE, "-n", "2", "--yes")
+    assert code == 0 and "watch add" in out and asked == []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    code, out, _err = shell("run", SITE, "-n", "2")
+    assert code == 0 and "watch add" in out and asked == [], "a script runs on as before"
+    code, _out, err = shell("run", SITE, "--brief", "Find candidates to hire for our sales team")
+    assert code == 2 and err

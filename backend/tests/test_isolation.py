@@ -42,7 +42,15 @@ MATRIX: dict[tuple[str, str], dict] = {
     ("GET", "/api/runs/{run_id}/export/{fmt}"): {},
     ("GET", "/api/runs/{run_id}/export/crm/{preset}"): {},
     ("GET", "/api/runs/{run_id}/sources"): {},
+    ("PATCH", "/api/watches/{watch_id}"): {"json": {"budget_eur": 1}},
+    ("DELETE", "/api/watches/{watch_id}"): {},
+    ("POST", "/api/watches/{watch_id}/approve"): {"json": {"confirm": True}},
+    ("POST", "/api/watches/{watch_id}/pause"): {},
+    ("POST", "/api/watches/{watch_id}/resume"): {},
+    ("POST", "/api/watches/{watch_id}/run"): {},
 }
+# local mode only: on a hosted server the owner gets the same 404 (tests/test_watch.py holds their isolation by file)
+OFF_WHEN_HOSTED = {route for route in MATRIX if route[1].startswith("/api/watches")}
 
 
 def upload(tenant: Tenant, name: str, data: bytes, kind: str = "material") -> dict:
@@ -108,11 +116,13 @@ def test_every_route_that_takes_an_id_answers_404_to_a_stranger_and_changes_noth
     before = victim.snapshot()
     for (method, path), request in MATRIX.items():
         for run_id in (victim.parked, victim.finished):
-            url = path.format(run_id=run_id, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json", preset="hubspot")
+            url = path.format(run_id=run_id, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json", preset="hubspot",
+                              watch_id="0123456789ab")
             answer = stranger.tenant.request(method, url, **request)
             assert answer.status_code == 404, (method, url, answer.status_code, answer.text)
             assert answer.json()["code"] == "not_found" and victim.id not in answer.text
-        url = path.format(run_id=victim.finished, doc_id=victim.customers["id"], lead_id=victim.lead, fmt="csv", preset="hubspot")
+        url = path.format(run_id=victim.finished, doc_id=victim.customers["id"], lead_id=victim.lead, fmt="csv",
+                          preset="hubspot", watch_id="0123456789ab")
         assert stranger.tenant.request(method, url, **request).status_code == 404, (method, url)
     assert victim.snapshot() == before, "a stranger's request changed the victim's workspace"
     assert client.app.state.runs.live_run_ids(victim.id) == [victim.parked], "the victim's run is still parked"
@@ -121,6 +131,8 @@ def test_every_route_that_takes_an_id_answers_404_to_a_stranger_and_changes_noth
     for (method, path), request in MATRIX.items():
         if method == "DELETE" or path.endswith("/cancel"):
             continue                                                  # kept for last: they end what the others need
+        if (method, path) in OFF_WHEN_HOSTED:
+            continue
         url = path.format(run_id=victim.finished, doc_id=victim.pdf["id"], lead_id=victim.lead, fmt="json", preset="hubspot")
         assert victim.tenant.request(method, url, **request).status_code in {200, 409}, (method, url)
     assert victim.tenant.post(f"/api/runs/{victim.parked}/cancel").json() == {"ok": True}
@@ -138,6 +150,8 @@ SCOPED = {("GET", "/api/runs"), ("POST", "/api/runs"), ("GET", "/api/documents")
           ("POST", "/api/erase"), ("POST", "/api/auth/password"),
           ("GET", "/api/memory"), ("POST", "/api/memory/forget"), ("POST", "/api/memory/snooze"),
           ("GET", "/api/spend")}
+# the local demo's own routes: a hosted server answers them 404 to everybody, signed in or not
+LOCAL_ONLY = {("GET", "/api/watches"), ("POST", "/api/watches")}
 
 
 def test_every_route_without_an_id_is_public_or_acts_on_the_callers_own_workspace_only(pair):
@@ -147,9 +161,13 @@ def test_every_route_without_an_id_is_public_or_acts_on_the_callers_own_workspac
     client, victim, stranger = pair
     plain = [(method, route.path) for route in client.app.routes if isinstance(route, APIRoute) and "{" not in route.path
              for method in sorted(route.methods - {"HEAD", "OPTIONS"})]
-    unlisted = [route for route in plain if route not in PUBLIC | SCOPED]
+    listed = PUBLIC | SCOPED | LOCAL_ONLY
+    unlisted = [route for route in plain if route not in listed]
     assert not unlisted, f"new routes without an id are neither public nor listed as workspace-scoped: {unlisted}"
-    assert not [route for route in PUBLIC | SCOPED if route not in plain], "a listed route no longer exists"
+    assert not [route for route in listed if route not in plain], "a listed route no longer exists"
+    for method, path in sorted(LOCAL_ONLY):
+        for who in (Tenant(client), stranger.tenant):
+            assert who.request(method, path, json={"run_id": victim.finished}).status_code == 404, (method, path)
     for method, path in sorted(SCOPED):                               # none of them answers without a session
         assert Tenant(client).request(method, path, json={}).status_code == 401, (method, path)
 

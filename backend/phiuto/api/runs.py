@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import auth, documents, keycheck, marks, matrix, tenancy
+from .. import auth, documents, keycheck, marks, matrix, tenancy, watch
 from ..auth import Principal
 from ..continuation import NotContinuable
 from ..models import ProductModel, RunOptions
@@ -31,6 +31,7 @@ from .exports import crm_export, run_export
 from .memory import lead_id_or_404
 from .registry import Routes
 from .responses import JSONResponse, text_bytes
+from .session import workspace_view
 from .streams import MAX_SEQ
 from .streams import STREAM_MAX_S
 from .streams import TICK_S as _STREAM_TICK_S
@@ -107,7 +108,9 @@ def _run_documents(store: Store, asked: list[str] | None) -> list[dict[str, Any]
 
 @routes.get("/api/runs")
 def list_runs(request: Request, principal: Principal = Depends(require_principal)) -> list[dict[str, Any]]:
-    return store_of(request, principal).list_runs()
+    store = store_of(request, principal)
+    standing = watch.standing_run_ids(store)        # a standing scout's runs are labelled as such (watch.py)
+    return [{**run, "standing": True} if run["id"] in standing else run for run in store.list_runs()]
 
 
 @routes.post("/api/runs")
@@ -119,12 +122,13 @@ async def start_run(request: Request, body: StartBody,
     if refused:
         return refused
     website = website_or_400(body.website)
-    refusal = recruiting_refusal(body.options.brief)
+    # the workspace's saved defaults where this request said nothing, before the lists are merged in
+    options = tenancy.with_saved_defaults(workspace_view(request, principal)["profile"], body.options)
+    refusal = recruiting_refusal(options.brief)
     if refusal:
         raise Problem(400, refusal, code="acceptable_use")
     store = store_of(request, principal)
     docs = _run_documents(store, body.document_ids)
-    options = body.options
     # the stored text of a list IS its company list (documents.storable_text): read back, never re-parsed
     def companies(doc: dict[str, Any]) -> list[str]:
         return documents.stored_companies((store.get_document(doc["id"], with_text=True) or {}).get("text") or "")

@@ -22,6 +22,7 @@ const state = {
   pause: null,              // the review pause's DOM, kept across re-renders so edits survive a refresh
   reviewStale: null,        // {key, message}: a 409 review_stale sentence for ONE pause, run+stage keyed
   erase: null,              // the erase card's DOM, kept the same way: {runId, el}
+  keep: null,               // the keep-scouting card's DOM, kept the same way: {runId, el}
   returnTo: "",             // where to go after signing in
   prefill: null,            // "Run again": what the start screen starts from
   keyReport: null,          // the last KeyReport for the key in this browser (never the key itself)

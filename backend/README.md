@@ -59,6 +59,55 @@ uv run python -m phiuto run yourcompany.com -n 10 --geo Sweden --budget 3
 # writes leads.json, leads.csv and a standalone report.html under var/run-<id>/
 ```
 
+At a terminal, `run` shows the plan and its estimated cost and asks before it searches; `--yes` skips the question,
+`--plan-only` stops after the plan (reading your site and probing the search has then already cost something), and a
+script with no terminal runs as before. `--minutes`, `--brief "…"` and `--exclude <company>` (repeatable) do what the
+same fields of the start screen do.
+
+## Standing scouts
+
+An approved search that runs again, unattended, and delivers only companies you do not already have
+([`docs/adr/0025`](../docs/adr/0025-standing-scouts.md)). Local mode only. Nothing is sent to anyone.
+
+```bash
+uv run python -m phiuto watch add <run id> --every 7 --budget 3 --month-cap 12   # shows the terms, then asks
+uv run python -m phiuto watch list
+uv run python -m phiuto watch pause <id>  |  resume <id>  |  rm <id>
+uv run python -m phiuto watch set <id> --budget 5      # spending more waits for:  watch approve <id>
+uv run python -m phiuto watch run-due                  # run what is due, then exit
+```
+
+In the browser: **Keep scouting** on a finished run, and **Standing scouts** on the start page.
+
+Something has to look for what is due. Either put `run-due` on a timer, or start the server with
+`PHIUTO_SCHEDULER=1` and it looks every five minutes while it is running. With cron (every hour at :17):
+
+```cron
+17 * * * *  cd /path/to/backend && uv run python -m phiuto watch run-due >> var/watch.log 2>&1
+```
+
+With a systemd user timer (`~/.config/systemd/user/`, then `systemctl --user enable --now phiuto-watch.timer`):
+
+```ini
+# phiuto-watch.service
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/backend
+ExecStart=/usr/bin/env uv run python -m phiuto watch run-due
+
+# phiuto-watch.timer
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
+What holds it in: one run's whole budget is reserved against the scout's monthly ceiling and against
+`PHIUTO_UNATTENDED_MONTH_EUR` (all scouts together) before the run starts; a slot that does not fit is skipped. Three
+failed runs in a row pause a scout. A raised ceiling, or a newly approved Product Model or playbook for the site,
+waits for your approval. A slot missed while nothing was ticking runs once, not once for every slot missed.
+
 ## Run it for clients
 
 Read [`DEPLOY.md`](DEPLOY.md). In short: one container behind Caddy on a host you control in the EU,
@@ -359,6 +408,9 @@ always win.
 | `PHIUTO_N_LEADS` | `10` | Default target; 1–50 |
 | `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
 | `PHIUTO_SECOND_LOOK_MAX` | `20` | Extra pages one run may read to decide a hard criterion the first pages could not: at most 2 per company, only pages the company's own site links to, never a search, shared by rank. 0–100; `0` reads none |
+| `PHIUTO_SCHEDULER` | `0` | `1` = the running server starts due [standing scouts](#standing-scouts) itself, every five minutes. Local mode only; hosted and public refuse to boot with it |
+| `PHIUTO_UNATTENDED_MONTH_EUR` | `20` | The most all unattended runs of a calendar month (UTC) may spend together, above each scout's own ceiling (0–1000, estimated cost) |
+| `PHIUTO_WATCH_MAX` | `5` | How many standing scouts a workspace may hold (0–50) |
 | `PHIUTO_COMPANY_CONCURRENCY`, `PHIUTO_LLM_CONCURRENCY`, `PHIUTO_FETCH_CONCURRENCY` | `6`, `6`, `16` | Throughput inside one run: companies worked at once, model calls and page fetches in flight. Clamped to 1–12, 1–16, 1–32 |
 | `PHIUTO_CACHE_TTL_HOURS` | `24` | How long a fetched page is reused (1–24 hours) |
 | `PHIUTO_PORT` | `8000` | |
@@ -444,8 +496,9 @@ A 403 or 429 from Google stops the check until Phiuto is restarted. Nothing is r
 - **Guess an email address.** A route is delivered only if a fetched page prints it *and* it is on the
   company's own domain. "Not published" is a delivered fact.
 - **Send anything.** Openers are drafts. There is no sending feature and no `sent` state.
-- **Store a client's OpenAI key.** Not on disk, not in a database, a log or a backup. Scheduled or
-  monitored runs, which would need it while the client is away, are therefore not offered.
+- **Store a client's OpenAI key.** Not on disk, not in a database, a log or a backup.
+- **Run anything unattended for a client.** Standing scouts are the local demo's, on your own key; whose key would pay
+  for a hosted run while the client is away is not decided ([`docs/adr/0025`](../docs/adr/0025-standing-scouts.md)).
 - **Keep an uploaded file.** What is kept is the reduced text; list uploads keep company names only.
 - **Get past a bot wall** — unless you set `PHIUTO_STEALTH=1`, which is local mode only.
 - **Use a register that needs an account.** Sweden, Norway and Finland have free, open ones, and

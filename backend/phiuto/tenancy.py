@@ -303,6 +303,18 @@ def clamp_options(options: RunOptions, hosting: Hosting, base: Settings | None =
     return options.model_copy(update=update)
 
 
+def with_saved_defaults(profile: Mapping[str, Any] | None, options: RunOptions) -> RunOptions:
+    """``options`` with the workspace's saved defaults where the request said nothing: what a request did say wins,
+    an empty list or text included. A saved profile that no longer validates is set aside whole (by its type only)."""
+    if not profile:
+        return options
+    try:
+        return RunOptions.model_validate({**profile, **options.model_dump(include=options.model_fields_set)})
+    except ValidationError as exc:
+        log.error("the saved run defaults no longer validate and were not applied: %s", type(exc).__name__)
+        return options
+
+
 def _ceiling(value: float, cap: float) -> float | None:
     """NaN is a legal JSON-ish literal to Starlette and a legal float to pydantic, and it compares
     false with everything: ``min``/``max`` hand it back, and every ``spent >= budget`` and

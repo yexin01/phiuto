@@ -107,6 +107,11 @@ def _erase_candidates(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[s
     return continuation.erase(db, scrub, domains)
 
 
+def _erase_watches(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import watch         # at call time, as above
+    return watch.erase(db, scrub, domains)
+
+
 def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """Everything the fetcher remembers about hosts goes on any erasure: a robots.txt path can spell a name in ways no
     text match is sure to find, and all of it can be read again."""
@@ -163,6 +168,26 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what discovery resolved or mined before (discover.py) --
 
     # -- standing scouts and their runs (watch.py) --
+    FeatureTable(
+        name="watches", owner="watch", retention="standing", exported=True, erase=_erase_watches,
+        holds="One search the seller approved to run again: the site, the options typed for it, how often, under what "
+              "ceilings, and which approved versions it was approved with.",
+        ddl="CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, state TEXT NOT NULL, "
+            "reason TEXT NOT NULL DEFAULT '', website TEXT NOT NULL, options_json TEXT NOT NULL, "
+            "documents_json TEXT NOT NULL DEFAULT '[]', source_run_id TEXT NOT NULL, model_id TEXT NOT NULL, "
+            "strategy_id TEXT NOT NULL DEFAULT '', cadence_days INTEGER NOT NULL, budget_eur REAL NOT NULL, "
+            "max_minutes REAL NOT NULL, month_cap_eur REAL NOT NULL, next_due_at TEXT NOT NULL, "
+            "running_run_id TEXT NOT NULL DEFAULT '', lease_until TEXT NOT NULL DEFAULT '', "
+            "failures INTEGER NOT NULL DEFAULT 0, last_run_id TEXT NOT NULL DEFAULT '', last_new_count INTEGER)"),
+    FeatureTable(
+        name="watch_runs", owner="watch", retention="days", keep_days=400, ts_column="scheduled_at", exported=True,
+        holds="One scheduled slot of a standing scout: the run it started, the euros reserved and spent, how it ended.",
+        erase_note="ids, dates, euro amounts, counts and words from a closed vocabulary",
+        ddl="CREATE TABLE IF NOT EXISTS watch_runs (watch_id TEXT NOT NULL, scheduled_at TEXT NOT NULL, "
+            "run_id TEXT NOT NULL, month TEXT NOT NULL, reserved_eur REAL NOT NULL, cost_eur REAL NOT NULL DEFAULT 0, "
+            "settled INTEGER NOT NULL DEFAULT 0, new_count INTEGER, outcome TEXT NOT NULL DEFAULT '', "
+            "PRIMARY KEY (watch_id, scheduled_at)); "
+            "CREATE INDEX IF NOT EXISTS watch_runs_run ON watch_runs(run_id)"),
 
     # -- what runs cost and what each source yielded (history.py) --
 

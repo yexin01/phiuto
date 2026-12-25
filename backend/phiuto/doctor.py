@@ -231,6 +231,9 @@ def _optional(settings: Settings) -> list[Check]:
     if settings.typesafe_api_key and settings.use_jev:
         out.append(Check(WARN, "TypeSafe (Jev)", "ON: page excerpts, company names and signal summaries are sent to TypeSafe. "
                                                  "Its processor terms are not signed yet; do not use it for anyone's data but your own"))
+    if settings.scheduler:
+        out.append(Check(WARN, "Standing scouts", "ON: the server starts due searches by itself and spends your OpenAI key "
+                                                  f"unattended, at most €{settings.unattended_month_eur:.2f} a month (estimated)"))
     if settings.scb_api_key and settings.scb_lookup_cap > 0:
         out.append(Check(OK, "SCB business register", f"ON: the organisation number of a Swedish company the register could not size "
                                                        f"is sent to SCB, up to {settings.scb_lookup_cap} a run (employee-size class only is read)"))

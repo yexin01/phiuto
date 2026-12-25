@@ -3,6 +3,11 @@
     uv run python -m phiuto                 # serve the UI (local: http://127.0.0.1:8000)
     uv run python -m phiuto run <website>   # one run in the terminal, report written to var/ (local mode only)
     PHIUTO_OFFLINE=1 uv run python -m phiuto run nordlys.example   # no key, synthetic web
+    uv run python -m phiuto run <website> --plan-only     # the plan and its estimated cost, nothing searched
+
+    uv run python -m phiuto watch add <run id> --every 7  # standing scouts (local mode, docs/adr/0025)
+    uv run python -m phiuto watch list | pause <id> | resume <id> | approve <id> | set <id> … | rm <id>
+    uv run python -m phiuto watch run-due                 # run what is due, then exit: for cron or a timer
 
     uv run python -m phiuto admin invite --name "Nordlys AB"       # prints a one-use sign-up link
     uv run python -m phiuto admin reset-link karin@nordlys.example # prints a one-use password-reset link
@@ -169,7 +174,38 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
-async def _run_once(website: str, options: RunOptions) -> int:
+def _yes(question: str) -> bool:
+    """A question at the terminal; anything but yes, the end of input included, is no."""
+    try:
+        return input(f"  {question} [y/N] ").strip().lower() in {"y", "yes"}
+    except EOFError:
+        return False
+
+
+def _answer_review(store, engine, run_id: str, *, plan_only: bool) -> bool:
+    """Answer the pause a terminal run is waiting at, if it is at one. False once the answer was to stop."""
+    handle = engine.handles[run_id]
+    for stage, waiting in list(handle.approvals.items()):
+        if waiting.done():
+            continue
+        if stage != "plan":
+            engine.approve(run_id, stage, {})       # what was read is in the lines above; the question is the spend
+            return True
+        run = store.get_run(run_id)
+        preview, options = (run.get("plan") or {}).get("preview") or {}, run.get("options") or {}
+        ceiling = options.get("budget_eur")
+        print(f"\n  Plan: {preview.get('narrative', '')}\n  Estimated cost €{preview.get('est_cost_eur', 0.0):.2f}, about "
+              f"{preview.get('est_minutes', 0.0):g} minutes"
+              + (f"; hard ceiling €{ceiling:.2f}." if ceiling is not None else "."))
+        if not plan_only and _yes("Search now?"):
+            engine.approve(run_id, stage, {})
+            return True
+        engine.cancel(run_id)
+        return False
+    return True
+
+
+async def _run_once(website: str, options: RunOptions, *, plan_only: bool = False) -> int:
     from .deliver import to_csv, to_html
     from .engine import Engine
     from .models import RunResult
@@ -190,6 +226,7 @@ async def _run_once(website: str, options: RunOptions) -> int:
     # the run as "interrupted" while it is still going (tenancy.claim_run)
     claim = claim_run(settings.data_dir, run_id)
     seen = 0
+    stopped_at_plan = False
     handle = engine.handles[run_id]
     try:
         while handle.task and not handle.task.done():
@@ -197,6 +234,8 @@ async def _run_once(website: str, options: RunOptions) -> int:
             for ev in store.events_after(run_id, seen):
                 seen = ev["seq"]
                 print(f"  [{ev['kind']:<8}] {ev['message']}")
+            if options.review and not stopped_at_plan:
+                stopped_at_plan = not _answer_review(store, engine, run_id, plan_only=plan_only)
     finally:
         if handle.task and not handle.task.done():
             handle.task.cancel()                    # Ctrl-C: the engine closes the row as cancelled…
@@ -205,6 +244,9 @@ async def _run_once(website: str, options: RunOptions) -> int:
     for ev in store.events_after(run_id, seen):
         print(f"  [{ev['kind']:<8}] {ev['message']}")
     run = store.get_run(run_id)
+    if stopped_at_plan and run and run["status"] == "cancelled":
+        print("\n  Nothing was searched.")
+        return 0
     if not run or run["status"] != "done":
         print(f"\nRun ended: {run['status'] if run else 'unknown'} — {run.get('error') if run else ''}", file=sys.stderr)
         return 1
@@ -222,7 +264,8 @@ async def _run_once(website: str, options: RunOptions) -> int:
     if result.gap_report:
         print(f"  {result.gap_report.narrative}")
     print(f"  ≈€{result.total_cost_eur:.2f} · {result.elapsed_seconds:.0f}s · {len(result.rejected)} rejected (all listed in the report)")
-    print(f"  Report: {out / 'report.html'}\n")
+    print(f"  Report: {out / 'report.html'}")
+    print(f"  Keep it scouting: python -m phiuto watch add {run_id}\n")
     return 0
 
 
@@ -236,8 +279,136 @@ def _run(args: argparse.Namespace) -> int:
         print(f"The run command belongs to the local demo. In {hosting.mode} mode every run is started through the "
               "API, in a workspace of its own. Unset PHIUTO_MODE to run locally.", file=sys.stderr)
         return 2
-    options = RunOptions(n_leads=args.leads, geographies=args.geo, budget_eur=args.budget)
-    return asyncio.run(_run_once(args.website, options))
+    from .policy import recruiting_refusal
+
+    refusal = recruiting_refusal(args.brief)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    # the plan is shown and asked about where there is somebody to ask; a script's run goes on as it always did
+    options = RunOptions(n_leads=args.leads, geographies=args.geo, budget_eur=args.budget, max_minutes=args.minutes,
+                         brief=args.brief, exclusions=args.exclude,
+                         review=args.plan_only or (not args.yes and sys.stdin.isatty()))
+    return asyncio.run(_run_once(args.website, options, plan_only=args.plan_only))
+
+
+def _watch(args: argparse.Namespace) -> int:
+    from . import watch
+    from .store import Store
+
+    hosting = _hosting_or_exit()
+    if hosting is None:
+        return 2
+    if hosting.internet_facing:
+        print(f"Standing scouts belong to the local demo: in {hosting.mode} mode nothing runs unattended "
+              "(docs/adr/0025). Unset PHIUTO_MODE to run locally.", file=sys.stderr)
+        return 2
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
+    if args.watch_cmd == "run-due":
+        if not settings.has_key:
+            print("OPENAI_API_KEY is not set (backend/.env). Or use PHIUTO_OFFLINE=1.", file=sys.stderr)
+            return 2
+        return asyncio.run(_watch_run_due(settings, hosting))
+    store = Store(settings.db_path)
+    try:
+        return _watch_command(args, settings, store)
+    except watch.WatchRefused as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    finally:
+        store.close()
+
+
+def _watch_command(args: argparse.Namespace, settings: Settings, store) -> int:
+    from . import watch
+
+    now = datetime.now(timezone.utc)
+    ceiling = settings.unattended_month_eur
+    if args.watch_cmd == "add":
+        terms = watch.default_terms(settings, store.get_run(args.run_id), args.every, args.budget, args.minutes,
+                                    args.month_cap)
+        try:
+            watch_id = watch.create(store, settings, args.run_id, terms, confirm=False, now=now)
+        except watch.WatchRefused as exc:
+            if exc.code != "confirm_needed":
+                raise
+            print(f"  {exc}")
+            if not (args.yes or _yes("Keep this search scouting?")):
+                print("  Nothing was saved.")
+                return 1
+            watch_id = watch.create(store, settings, args.run_id, terms, confirm=True, now=now)
+        print(f"  Standing scout {watch_id}. Run `python -m phiuto watch run-due` on a timer (see the README), or start "
+              "the server with PHIUTO_SCHEDULER=1.")
+    elif args.watch_cmd == "approve":
+        try:
+            watch.approve(store, settings, args.id, confirm=False, now=now)
+        except watch.WatchRefused as exc:
+            if exc.code != "confirm_needed":
+                raise
+            print(f"  {exc}")
+            if not (args.yes or _yes("Approve these terms?")):
+                print("  Nothing was changed.")
+                return 1
+            watch.approve(store, settings, args.id, confirm=True, now=now)
+        print("  Approved.")
+    elif args.watch_cmd == "set":
+        watch.change(store, settings, args.id, cadence_days=args.every, budget_eur=args.budget,
+                     max_minutes=args.minutes, month_cap_eur=args.month_cap)
+        print("  Changed. A raised ceiling waits for `python -m phiuto watch approve`.")
+    elif args.watch_cmd == "pause":
+        watch.pause(store, args.id)
+    elif args.watch_cmd == "resume":
+        watch.resume(store, args.id, now)
+    elif args.watch_cmd == "rm":
+        if watch.remove(store, args.id):
+            print("  A run it started is still going; it ends under its own ceilings.")
+    else:
+        view = watch.listing(store, settings, now)
+        for w in view["watches"]:
+            new = "" if w["last_new_count"] is None else f", {w['last_new_count']} new last time"
+            due = f", next {w['next_due_at']}" if w["next_due_at"] else ""
+            print(f"  {w['id']}  {w['state']:<14} every {w['cadence_days']}d  €{w['budget_eur']:.2f} a run  "
+                  f"€{w['month_spent_eur']:.2f} of €{w['month_cap_eur']:.2f} this month  {w['website']}{new}{due}"
+                  + (f"\n      {w['reason']}" if w["reason"] else ""))
+        print(f"  {len(view['watches'])} standing scout(s); unattended spend this month €{view['month_spent_eur']:.2f} "
+              f"of €{ceiling:.2f}.")
+    return 0
+
+
+async def _watch_run_due(settings: Settings, hosting: Hosting) -> int:
+    """Start what is due through the same admission a server's run takes, one at a time, and wait for each."""
+    from . import watch
+    from .tenancy import LOCAL, Runs, open_tenancy
+
+    _control, workspaces = open_tenancy(settings, hosting)
+    runs = Runs(workspaces, settings, hosting)
+    store = workspaces.store_for(LOCAL)
+    code, said = 0, False
+    try:
+        while True:
+            ticks = watch.run_due(store, settings, watch.starter(runs), now=datetime.now(timezone.utc))
+            for tick in ticks:
+                said = True
+                print(f"  {tick.watch_id}  {tick.outcome}" + (f"  run {tick.run_id}" if tick.run_id else ""))
+                code = 1 if tick.outcome == "failed" else code
+            started = [tick.run_id for tick in ticks if tick.outcome == "started"]
+            if not started:
+                break
+            for run_id in started:
+                await runs.wait(run_id)
+                run = store.get_run(run_id) or {}
+                result = run.get("result") or {}
+                print(f"  run {run_id}  {run.get('status')}  {len(result.get('leads') or [])} new  "
+                      f"≈€{result.get('total_cost_eur') or 0.0:.2f}")
+                code = 1 if run.get("status") != "done" else code
+    finally:
+        await runs.shutdown()
+        workspaces.close_all()
+    if not said:
+        print("  Nothing is due.")
+    return code
 
 
 # ── admin: the operator's commands (spec §9) ─────────────────────────────────
@@ -1027,6 +1198,32 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("-n", "--leads", type=int, default=None)
     run.add_argument("--geo", action="append", default=[])
     run.add_argument("--budget", type=float, default=None, help="hard ceiling in EUR")
+    run.add_argument("--minutes", type=float, default=None, help="hard wall-clock ceiling in minutes")
+    run.add_argument("--brief", default="", help="anything else the search should know, in your words")
+    run.add_argument("--exclude", action="append", default=[], help="a company never to return (name or domain; repeatable)")
+    run.add_argument("--plan-only", action="store_true", help="show the plan and its estimated cost, and search nothing")
+    run.add_argument("--yes", action="store_true", help="search without being asked first")
+
+    watching = sub.add_parser("watch", help="standing scouts: an approved search that runs again on a schedule (local mode)")
+    wsub = watching.add_subparsers(dest="watch_cmd", required=True)
+    add = wsub.add_parser("add", help="keep a finished run scouting")
+    add.add_argument("run_id")
+    approve = wsub.add_parser("approve", help="approve a scout that waits for it")
+    approve.add_argument("id")
+    for command in (add, approve):
+        command.add_argument("--yes", action="store_true", help="say yes to the printed terms without being asked")
+    change = wsub.add_parser("set", help="change a scout's terms; spending more waits for approve")
+    change.add_argument("id")
+    for command, every in ((add, 7), (change, None)):
+        command.add_argument("--every", type=int, choices=(1, 7, 14, 30), default=every, help="days between two runs")
+        command.add_argument("--budget", type=float, default=None, help="ceiling in EUR for one run")
+        command.add_argument("--minutes", type=float, default=None, help="wall-clock ceiling for one run")
+        command.add_argument("--month-cap", type=float, default=None, help="ceiling in EUR for a calendar month")
+    wsub.add_parser("list", help="every scout, what it did last and what it spent this month")
+    for name, text in (("pause", "stop a scout being due"), ("resume", "make a paused scout due again"),
+                       ("rm", "delete a scout")):
+        wsub.add_parser(name, help=text).add_argument("id")
+    wsub.add_parser("run-due", help="run what is due now, then exit (for cron or a systemd timer)")
 
     doctor = sub.add_parser("doctor", help="check this machine and its settings before the first run; --online also tries the key")
     doctor.add_argument("--online", action="store_true", help="one tiny call on your own key: does it work, may it use moderation")
@@ -1123,6 +1320,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "run":
         return _run(args)
+    if args.cmd == "watch":
+        return _watch(args)
     if args.cmd == "test-jev":
         return _test_jev(args)
     if args.cmd == "doctor":

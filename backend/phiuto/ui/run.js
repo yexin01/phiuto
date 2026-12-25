@@ -163,9 +163,14 @@ function renderRun() {
         run.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(run.id) } }, "Run again") : null,
         run.status === "done" ? h("button", { class: "btn small", type: "button", title: "A new run with the same options, documents and ceilings. Companies you already know are skipped.",
           on: { click: (e) => findMore(run, e.currentTarget) } }, "Find more like this run") : null,
+        run.status === "done" && !hosted() ? h("button", { class: "btn ghost small", type: "button", title: "This search again on a schedule, under ceilings you approve first.",
+          "aria-expanded": String(!!(state.keep && state.keep.runId === run.id)),
+          on: { click: () => { state.keep = state.keep && state.keep.runId === run.id ? null : { runId: run.id, el: keepCard(run) }; renderRun(); } } }, "Keep scouting") : null,
         run.result ? ["csv", "json", "html"].map((fmt) => h("a", { class: "btn ghost small", href: `/api/runs/${run.id}/export/${fmt}`, download: true }, fmt.toUpperCase())) : null)),
     h("ol", { class: "rail", "aria-label": "Stages" }, STAGES.map(([key, name, sub], i) => h("li", { class: i < at ? "done" : i === at ? "on" : "", "aria-current": i === at ? "step" : null }, name,
       h("small", {}, key === "playbook" && i < at && !run.strategy ? "skipped, no playbook this run" : sub)))),
+    run.extras && run.extras.watch_id ? h("p", { class: "src" }, chip("Standing scout run"), " Started on its schedule. It holds only companies you did not already have.") : null,
+    state.keep && state.keep.runId === run.id && run.status === "done" ? state.keep.el : null,
     run.status === "failed" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "The run stopped. "), run.error_help ? run.error_help.message : run.error || "") : null,
     run.status === "cancelled" ? h("div", { class: "notice" }, h("b", {}, "Cancelled. "), run.result ? "What it found before it was stopped is below." : "It was stopped before it found anything.") : null,
     run.status === "interrupted" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "Interrupted. "), run.error || "The server restarted while this run was in progress.", run.result ? " What it found so far stays exportable." : " It had not found anything to export yet.", " “Run again” fills in the start screen; pages already fetched are cached", keyFromBrowser() ? ", and the key is asked for again if this browser no longer holds it." : ".") : null,
@@ -391,7 +396,9 @@ const fld = (f) => (f ? h("div", {}, f.value, " ", statusChip(f.status), evidenc
 
 const PANELS = {
   leads(run, result) {
-    if (!result.leads.length) return h("p", { class: "empty" }, run.status === "done" ? "No company fit the criteria. The Rejected tab shows why — that is usually where the fix is." : "Companies flow through one at a time; leads appear here as each one finishes.");
+    // a standing scout's empty run usually means nothing was new, not that nothing fits: its report says which
+    const standing = run.extras && run.extras.watch_id && result.gap_report ? result.gap_report.narrative : "";
+    if (!result.leads.length) return h("p", { class: "empty" }, run.status === "done" ? standing || "No company fit the criteria. The Rejected tab shows why — that is usually where the fix is." : "Companies flow through one at a time; leads appear here as each one finishes.");
     return h("div", { class: "tablewrap", role: "region", "aria-label": "Leads, scrolls sideways", tabindex: "0" }, h("table", {},
       h("caption", { class: "sr" }, "Leads, best first. Open a row for its dossier."),
       h("thead", {}, h("tr", {}, ["#", "Company", "Person", "Status", "Do what", "Confidence", "Timing"].map((t) => h("th", { scope: "col" }, t)))),
@@ -543,6 +550,43 @@ function marketCard(m) {
 }
 
 /* The same search again: same website, options, documents and ceilings. What earlier runs delivered is skipped. */
+/* "Keep scouting": this finished search again on a schedule. The terms are shown in words before they can be approved,
+ * and what is approved is exactly what was shown (watch.py, docs/adr/0025). Kept in state.keep so a refresh of the run
+ * view does not throw away what was typed. */
+function keepCard(run) {
+  const own = run.options || {}, d = state.session.defaults;
+  const every = h("select", {}, [[1, "every day"], [7, "every week"], [14, "every 2 weeks"], [30, "every 30 days"]]
+    .map(([v, l]) => h("option", { value: v, selected: v === 7 }, l)));
+  const number = (value, placeholder) => h("input", { type: "number", step: "any", min: "0", inputmode: "decimal", value: value == null ? "" : value, placeholder });
+  const budget = number(own.budget_eur != null ? own.budget_eur : d.budget_eur);
+  const minutes = number(own.max_minutes != null ? own.max_minutes : d.max_minutes);
+  const cap = number(null, "a month of runs");
+  const terms = h("div", { "aria-live": "polite" });
+  const err = errorBox();
+  const ask = h("button", { class: "btn small", type: "button" }, "Show the terms");
+  const body = (confirm) => ({ run_id: run.id, cadence_days: Number(every.value), budget_eur: num(budget),
+    max_minutes: num(minutes), month_cap_eur: num(cap), confirm });
+  for (const input of [every, budget, minutes, cap]) input.addEventListener("input", () => mount(terms));
+  ask.addEventListener("click", () => submit(ask, err, async () => {
+    const shown = body(false);
+    try { await api("/api/watches", { method: "POST", body: shown }); }
+    catch (e) {
+      if (!(e instanceof ApiError && e.code === "confirm_needed")) throw e;
+      const yes = h("button", { class: "btn accent small", type: "button" }, "Approve and keep scouting");
+      yes.addEventListener("click", () => submit(yes, err, async () => {
+        await api("/api/watches", { method: "POST", body: { ...shown, confirm: true } });
+        mount(terms, h("p", { class: "src" }, "Saved. It is listed under Standing scouts on the start page."));
+      }));
+      mount(terms, h("p", {}, e.message), yes);
+    }
+  }));
+  return h("section", { class: "card", "aria-label": "Keep scouting" }, h("h2", {}, "Keep scouting"),
+    h("p", { class: "src" }, "This search runs again on a schedule and returns only companies you do not already have."),
+    h("div", { class: "grid" }, field("How often", every), field("Budget for one run, €", budget), field("Minutes for one run", minutes),
+      field("Ceiling for a month, €", cap)),
+    h("div", { class: "actions" }, ask), err, terms);
+}
+
 async function findMore(run, button) {
   button.disabled = true;
   try {

@@ -351,6 +351,11 @@ class Settings:
     typesafe_base_url: str = "https://api.typesafe.ai/v1/systemone"
     typesafe_timeout_s: float = 10.0
     use_jev: bool = True
+    # Standing scouts (watch.py, docs/adr/0025), local mode only: the server ticks them itself only when asked to, and
+    # all unattended runs of one calendar month together stay under the ceiling, above each scout's own.
+    scheduler: bool = False
+    unattended_month_eur: float = 20.0
+    watch_max: int = 5              # how many standing scouts a workspace may hold
 
     @property
     def jev_api_key(self) -> str:
@@ -484,6 +489,9 @@ def get_settings() -> Settings:
     s.draft_claim_check = claim if claim in {"off", "numbers", "full"} else "numbers"
     s.draft_cap = env_flag(env, "PHIUTO_DRAFT_CAP", True)
     s.gap_cost_note = env_flag(env, "PHIUTO_GAP_COST_NOTE", True)
+    s.scheduler = env_flag(env, "PHIUTO_SCHEDULER", False)
+    s.unattended_month_eur = env_float(env, "PHIUTO_UNATTENDED_MONTH_EUR", 20.0, low=0.0, high=1000.0)
+    s.watch_max = env_int(env, "PHIUTO_WATCH_MAX", 5, low=0, high=50)
     from .extras import ExtrasFlags         # here, not at the top: extras → llm → config is a cycle
     s.extras_flags = ExtrasFlags.from_env(env)
     if env.get("PHIUTO_DATA_DIR"):

@@ -47,6 +47,7 @@ import asyncio
 import logging
 from collections import Counter
 from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
@@ -55,7 +56,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, api, auth, keycheck, redact, tenancy
+from . import __version__, api, auth, keycheck, redact, tenancy, watch
 from .api.bodies import validation_problem
 from .api.errors import http_problem
 from .api.middleware import Guards, _RefusalLog, refusal_ticks
@@ -144,6 +145,30 @@ def _crawler_headers_sendable(settings: Settings, hosting: Hosting) -> None:
             raise RuntimeError(_UNSENDABLE.format(mode=hosting.mode.capitalize()))
 
 
+WATCH_TICK_S = 300        # how often a server with PHIUTO_SCHEDULER looks for standing scouts that are due
+
+
+def _tick_standing(app: FastAPI, *, reconcile_only: bool = False) -> None:
+    """Local mode's standing scouts (watch.py): clear the claims nothing stands behind and, unless told only to do
+    that, start what is due. A fault is logged by its type: the server starts, and the next tick tries again."""
+    state = app.state
+    try:
+        now = state.clock() if state.clock else datetime.now(timezone.utc)
+        store = state.workspaces.store_for(tenancy.LOCAL)
+        if reconcile_only:
+            watch.reconcile(store, now)
+        else:
+            watch.run_due(store, state.settings, watch.starter(state.runs), now=now)
+    except Exception as exc:  # noqa: BLE001 — see the docstring
+        log.error("the standing scouts could not be looked after: %s", type(exc).__name__)
+
+
+async def _standing_scouts(app: FastAPI) -> None:
+    while True:
+        _tick_standing(app)
+        await asyncio.sleep(WATCH_TICK_S)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     state = app.state
@@ -158,6 +183,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                     "PHIUTO_ACK_UNSANDBOXED_CHROMIUM=1): this server renders pages it did not choose in a Chromium "
                     "without its sandbox (DEPLOY.md step 10).")
     sweeper: asyncio.Task[None] | None = None
+    scouts: asyncio.Task[None] | None = None
     # internet-facing (hosted, public): control.sqlite3 + Stores on the secret-derived pepper and the
     # global erasure index; local: no control plane, and the one Store keeps the pepper its own file holds
     state.control, state.workspaces = tenancy.open_tenancy(settings, hosting, clock=state.clock)
@@ -190,11 +216,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # retention at boot, then daily (identity/12 §6.4), in the background (_sweep_daily); a sweep that fails is
         # logged and never keeps every tenant offline (_sweep does not raise)
         sweeper = asyncio.create_task(_sweep_daily(app))
+    else:
+        _tick_standing(app, reconcile_only=True)        # after the runs' own reconcile: stale claims go at boot
+        if settings.scheduler:
+            scouts = asyncio.create_task(_standing_scouts(app))
     ticker = asyncio.create_task(refusal_ticks(state.refusals))
     try:
         yield
     finally:
-        for task in (sweeper, ticker):
+        for task in (sweeper, scouts, ticker):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):

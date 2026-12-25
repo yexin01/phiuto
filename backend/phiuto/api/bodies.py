@@ -272,6 +272,28 @@ class SnoozeBody(CompanyBody):
     until: date
 
 
+class WatchBody(BaseModel):
+    """Keep a finished run scouting (watch.py). What is left out is filled from the run; ``confirm`` is the seller's yes."""
+
+    run_id: str = Field(max_length=32)
+    cadence_days: int | None = None
+    budget_eur: float | None = None
+    max_minutes: float | None = None
+    month_cap_eur: float | None = None
+    confirm: bool = False
+
+
+class WatchTermsBody(BaseModel):
+    cadence_days: int | None = None
+    budget_eur: float | None = None
+    max_minutes: float | None = None
+    month_cap_eur: float | None = None
+
+
+class ConfirmBody(BaseModel):
+    confirm: bool = False
+
+
 class EraseBody(BaseModel):
     name: str = Field(max_length=200)
     domain: str = Field(max_length=300)
@@ -299,6 +321,7 @@ def known_fields() -> frozenset[str]:
     found, seen = {"body", "query", "path", "header", "cookie", "name", "kind", "after"}, set()
     models: list[Any] = [SignupBody, LoginBody, PasswordBody, ResetBody, WorkspacePatch, DeleteWorkspaceBody, KindBody,
                          StartBody, ApproveBody, OutcomeBody, CompanyBody, SnoozeBody, EraseBody, RunOptions,
+                         WatchBody, WatchTermsBody, ConfirmBody,
                          ProductModel, PublicStartBody]
     try:
         from ..strategy import GtmStrategy

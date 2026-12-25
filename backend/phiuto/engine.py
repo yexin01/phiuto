@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import continuation, extras, memory, namesafe, techdetect
+from . import continuation, extras, memory, namesafe, techdetect, watch
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -509,6 +509,8 @@ class Engine:
             self.store.add_event(handle.run_id, "error",
                                  f"The run stopped on an internal error ({kind}). What was found so far is kept.", {})
         finally:
+            # a standing scout's run settles what it reserved, at what the meter counted (watch.py)
+            watch.run_ended(self.store, handle.run_id, ctx.llm.meter.total_eur if ctx else 0.0)
             if ctx:
                 try:
                     await self._stop_market(handle, ctx)
@@ -622,6 +624,9 @@ class Engine:
         # a run that continues a stopped one starts from that run's approved model and plan and carries what it judged:
         # nothing is read, planned or looked up a second time (continuation.py). None for every other run
         resume = continuation.load(store, run_id)
+        standing = watch.standing_id(store, run_id)     # the standing scout that started this run, "" for any other
+        if standing:
+            ctx.emit("info", "Standing scout: started on its schedule, under the ceilings you approved.")
         ctx.emit("stage", f"Continuing run {resume.continues} — its approved model and plan are used again" if resume
                  else "Understanding the seller — reading their own website", stage="understand")
         pages, cut = ([], False) if resume else await _in_time(ctx, crawl_seller(ctx, website), [])
@@ -663,7 +668,7 @@ class Engine:
         goal = compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads, people=s.people)
         rejected: list[Rejected] = []
         # the seller's own domain, plus the companies the workspace remembers: every discovery path asks this set first
-        known = memory.known_companies(store, ctx.s, options, model.seller_domain)
+        known = watch.known_companies(store, ctx.s, options, model.seller_domain, standing)
         # before anything is asked of ``known``: what the stopped run judged is not "already delivered" to the run that
         # carries it; what it found and never read is this run's to read first
         held_over = resume.take_up(known) if resume else []
@@ -734,13 +739,14 @@ class Engine:
 
         # the market card's study (INTEGRATION-extras §2.2): only here are the target countries and the register's
         # classes final; it runs beside the studies and the search and is ended at delivery (or by ``_guarded``)
-        handle.market = None if resume else self._start_market(ctx, goal, model, disc)
+        handle.market = None if resume or standing else self._start_market(ctx, goal, model, disc)
 
         # ── studies of the market (plan workstream E): once per run, beside the lead search, by the one runner
         # (phiuto.studies). Optional: a failure, a budget or a clock stop costs a study, never the run; a refused key
         # (LLMFatal) still ends it, as anywhere
         studies: dict[str, Study] = dict(resume.studies) if resume else {}
-        handle.studies = None if resume else asyncio.create_task(self._study(ctx, model, goal, studies))
+        # a continued run carries the stopped run's studies, and a scout's run is for new companies: neither buys any
+        handle.studies = None if resume or standing else asyncio.create_task(self._study(ctx, model, goal, studies))
 
         # ── find ──
         store.update_run(run_id, stage="find")
@@ -813,6 +819,10 @@ class Engine:
                 state.time_hit |= cut
                 queue = queue + searched
             state.candidates = len(known) - 1
+            if standing and wave == 1 and not queue and not (state.time_hit or ctx.out_of_time or ctx.llm.meter.exhausted):
+                # nobody new to assess, and no ceiling to blame: a scout stops here, having paid for the search alone
+                termination, state.nothing_new = "diminishing_returns", True
+                break
             fit_before = state.fit_count
             try:
                 await self._process_wave(ctx, state, excl, queue)
@@ -1547,7 +1557,8 @@ class Engine:
             # counted over every rejection, listed or not: what the report counts must not move with what is shown
             gap_report=gap_report(state.goal, leads, state.rejected, termination or "goal_satisfied",
                                   state.candidates, state.fetched_ok,
-                                  people=ctx.s.people, visitor=ctx.s.visitor, skipped_known=len(skipped),
+                                  people=ctx.s.people, visitor=ctx.s.visitor,
+                                  skipped_known=sum(r.stage == "memory" for r in skipped), nothing_new=state.nothing_new,
                                   cost=(cost_note(ctx.llm.meter.total_eur, state.counted - state.carried,
                                                   state.goal.n_leads - state.carried, state.stop_note)
                                         if ctx.s.gap_cost_note and not ctx.s.visitor else ""),
@@ -1741,6 +1752,7 @@ class _FindState:
     candidates: int = 0
     leads: list[Lead] = field(default_factory=list)
     stop_note: str = ""             # why the evaluator ended the run early, in a sentence for the operator (V6)
+    nothing_new: bool = False       # a standing scout's first search turned up nobody to assess
     named: int = 0                  # leads whose owner was found — only ever moves when the run looks for people
     fit_count: int = 0
     fetched_ok: int = 0

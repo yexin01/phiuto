@@ -274,7 +274,9 @@ async function uploadFiles(files, kind, rerender) {
 /* ── the start screen ─────────────────────────────────────────────────────── */
 async function renderStart() {
   const s = state.session;
-  const [runs, docs, spend] = await Promise.all([api("/api/runs"), api("/api/documents"), api("/api/spend").catch(() => null)]);
+  const [runs, docs, spend, scouts] = await Promise.all([api("/api/runs"), api("/api/documents"),
+    api("/api/spend").catch(() => null),
+    hosted() ? null : api("/api/watches")]);           // standing scouts exist in local mode only
   state.docs = docs; state.uploads = [];
   state.docSelected = new Set(docs.filter(USABLE).map((d) => d.id));
   const pre = state.prefill; state.prefill = null;
@@ -301,6 +303,7 @@ async function renderStart() {
 
   const form = h("form", { on: { submit: (ev) => { ev.preventDefault(); if (btn.disabled) return; submit(btn, err, async () => {
     const options = opts.collect();
+    keepCleared(options, (s.workspace && s.workspace.profile) || {}, opts, s);
     const strategy = (radios.find((r) => r.checked) || {}).value || "auto";
     const body = { website: url.value.trim(), options, document_ids: Array.from(state.docSelected), strategy, refresh: refresh.checked };
     const { run_id } = await api("/api/runs", { method: "POST", body, key: keyFromBrowser() });
@@ -329,9 +332,11 @@ async function renderStart() {
       h("p", {}, "Phiuto reads your site and what you upload to understand what you sell and to whom, writes a playbook, plans a search, finds companies that fit and the person who owns the problem, checks every claim against a public page, and tells you why each lead might work, why it might not, and how to open."),
       form,
       spendLine(spend)),
-    runs.length ? h("section", { class: "runs", "aria-labelledby": "runs-heading" }, h("h2", { id: "runs-heading" }, "Earlier runs"),
+    runs.length || (scouts && scouts.watches.length) ? h("section", { class: "runs", "aria-labelledby": "runs-heading" },
+      scouts && scouts.watches.length ? scoutList(scouts) : null,
+      h("h2", { id: "runs-heading" }, "Earlier runs"),
       runs.map((r) => h("div", { class: "runrow" },
-        h("a", { href: "#/run/" + r.id, class: "runlink" }, h("span", {}, host(r.website) || r.website), h("span", { class: "src" }, runStatusText(r) + ", " + when(r.created_at) + " UTC")),
+        h("a", { href: "#/run/" + r.id, class: "runlink" }, h("span", {}, host(r.website) || r.website), h("span", { class: "src" }, (r.standing ? "standing scout, " : "") + runStatusText(r) + ", " + when(r.created_at) + " UTC")),
         r.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(r.id) } }, "Run again") : null))) : null);
   gate();
   url.focus();
@@ -343,6 +348,72 @@ function spendLine(spend) {
   const of = (spent, ceiling) => eur(spent) + (ceiling ? " of " + eur(ceiling) : " (no ceiling)");
   return h("p", { class: "src" }, `Spent today (UTC): ${of(spend.day_eur, spend.day_ceiling_eur)} · this month: ${of(spend.month_eur, spend.month_ceiling_eur)}`);
 }
+/* The server fills a field the request leaves out from the saved defaults, so one the seller emptied is sent as empty. */
+function keepCleared(options, saved, opts, session) {
+  for (const [key, value] of Object.entries(saved)) {
+    if (key in options || !(key in opts.f)) continue;
+    options[key] = Array.isArray(value) ? [] : typeof value === "string" ? "" : key === "n_leads" ? session.defaults.n_leads : null;
+  }
+}
+
+/* ── standing scouts: approved searches that run again (docs/adr/0025) ────── */
+const SCOUT_STATE = { active: "active", paused: "paused", needs_approval: "waits for your approval", stopped: "stopped" };
+function scoutList(first) {
+  const box = h("div", { class: "scouts" });
+  const refresh = async () => draw(await api("/api/watches"));
+  const button = (label, fn) => h("button", { class: "btn ghost small", type: "button", on: { click: (e) => {
+    e.currentTarget.disabled = true;
+    const el = e.currentTarget;
+    fn(el).catch((err) => say(err.message)).finally(() => { el.disabled = false; });
+  } } }, label);
+  const act = (w, what) => api(`/api/watches/${w.id}/${what}`, { method: "POST", body: {} }).then(draw);
+  const row = (w) => {
+    const ask = h("div", {});                             // where a second yes is asked for
+    const confirmed = (text, label, fn) => mount(ask, h("p", { class: "src" }, text), button(label, fn));
+    const facts = [SCOUT_STATE[w.state] || w.state,
+      w.running_run_id ? "running now" : null,
+      w.last_new_count == null ? (w.last_outcome ? "last run: " + w.last_outcome.replace(/_/g, " ") : "not run yet")
+        : plural(w.last_new_count, "new company", "new companies") + " last time",
+      w.next_due_at ? "next " + when(w.next_due_at) + " UTC" : null,
+      `${eur(w.month_spent_eur)} of ${eur(w.month_cap_eur)} this month`,
+      `every ${plural(w.cadence_days, "day", "days")}, ${eur(w.budget_eur)} a run`].filter(Boolean).join(" · ");
+    const run = w.running_run_id || w.last_run_id;
+    return h("div", { class: "scout" },
+      h("b", {}, host(w.website) || w.website), h("span", { class: "src" }, facts),
+      w.reason ? h("span", { class: "src" }, w.reason) : null,
+      h("div", { class: "actions" },
+        run ? h("a", { class: "btn ghost small", href: "#/run/" + run }, w.running_run_id ? "Watch the run" : "Last run") : null,
+        w.state === "active" && !w.running_run_id ? button("Run now", async () => {
+          const got = await api(`/api/watches/${w.id}/run`, { method: "POST", body: {} });
+          if (got.run_id) return go("#/run/" + got.run_id);
+          say("Nothing was started: " + got.outcome.replace(/_/g, " ") + ".");
+          await refresh();
+        }) : null,
+        w.state === "active" ? button("Pause", () => act(w, "pause")) : null,
+        w.state === "paused" ? button("Resume", () => act(w, "resume")) : null,
+        w.state === "needs_approval" ? button("Review and approve", async () => {
+          try { await api(`/api/watches/${w.id}/approve`, { method: "POST", body: { confirm: false } }); }
+          catch (e) {
+            if (!(e instanceof ApiError && e.code === "confirm_needed")) throw e;
+            confirmed(e.message, "Approve", async () => draw(await api(`/api/watches/${w.id}/approve`, { method: "POST", body: { confirm: true } })));
+          }
+        }) : null,
+        button("Delete", async () => confirmed("Delete this standing scout? Its earlier runs stay.", "Yes, delete it", async () => {
+          await api(`/api/watches/${w.id}`, { method: "DELETE" });
+          await refresh();
+        }))),
+      ask);
+  };
+  function draw(view) {
+    mount(box, h("h2", {}, "Standing scouts"),
+      h("p", { class: "src" }, `${eur(view.month_spent_eur)} of ${eur(view.month_ceiling_eur)} for unattended runs this month (estimated). `
+        + (view.scheduler ? "This server runs them when they are due." : "They run when “python -m phiuto watch run-due” runs, or with PHIUTO_SCHEDULER=1.")),
+      view.watches.map(row));
+  }
+  draw(first);
+  return box;
+}
+
 function runStatusText(r) {
   if (r.status === "interrupted") return "interrupted — the server restarted during the run";
   if (r.status === "awaiting_user") return "waiting for your review";

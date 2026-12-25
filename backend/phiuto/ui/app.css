@@ -2520,3 +2520,22 @@ label.f.inline.why {
     background-color: CanvasText;
   }
 }
+
+/* Standing scouts, in the margin with the earlier runs. */
+.scouts {
+  margin-bottom: 28px;
+}
+.scout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-hairline);
+}
+.scout .actions,
+.card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}

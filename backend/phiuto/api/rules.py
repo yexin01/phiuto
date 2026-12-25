@@ -29,17 +29,21 @@ def install(app: FastAPI) -> None:
 @routes.get("/api/rules")
 def list_rules(request: Request, principal: Principal = Depends(require_principal)) -> dict[str, Any]:
     """``enabled`` False: ``PHIUTO_RULES`` is off — nothing is proposed and no run applies a rule."""
-    store = store_of(request, principal)
-    return {"enabled": rules.enabled(app_settings(request)), "rules": rules.view(store)}
+    store, settings = store_of(request, principal), app_settings(request)
+    rules.propose_quietly(store, settings)      # marks taken back while rules were off have been read by nothing
+    return {"enabled": rules.enabled(settings), "rules": rules.view(store)}
 
 
 def _decide(request: Request, principal: Principal, rule_id: int, action: str) -> dict[str, str]:
+    store = store_of(request, principal)
     try:
-        rule = rules.decide(store_of(request, principal), rule_id, action)
+        rule = rules.decide(store, rule_id, action)
     except rules.UnknownRule:
         raise Problem(404, "There is no such rule in this workspace.", code="not_found") from None
     except rules.WrongState as exc:
         raise Problem(409, str(exc), code="conflict") from None
+    # what is still offered beside a rule depends on which are on
+    rules.propose_quietly(store, app_settings(request))
     return {"state": rule.state}
 
 

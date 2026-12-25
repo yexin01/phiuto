@@ -61,6 +61,7 @@ MIN_COMPETITOR = 1
 MAX_LOOKALIKE_ANGLES = 2
 _PREVIEW_RUNS = 50                  # the newest finished runs a preview replays
 _SHOWN = 20                         # companies a preview names one by one
+_ERASURES = "rules_erasures"        # in ``meta``: how many erasures have reached this table (``_stamp``)
 
 _DIMENSION = {"wrong_sector": "sector", "too_small": "size_band", "too_big": "size_band", "wrong_geo": "country"}
 _BANDS = ("1-9", "10-49", "50-249", "250+")
@@ -123,6 +124,13 @@ class Rule:
         where = f", in {canonical_market(self.value['country']) or self.value['country']}" if self.value.get("country") else ""
         return f"Search for more companies like those you took further: sector {self.value['sector']}{size}{where}."
 
+    @property
+    def reads_a_file_note(self) -> bool:
+        """Made from a register file's note that once stood where the industry goes (``marks.is_file_note``). No company
+        is of such a "sector", so no run reads the rule; it stays listed for the seller to switch off."""
+        sector = self.value.get("sector") or (self.value.get("value") if self.value.get("reason") == "wrong_sector" else "")
+        return marks.is_file_note(sector)
+
 
 def enabled(settings: Settings) -> bool:
     """A public scout neither proposes nor reads a rule, whatever ``PHIUTO_RULES`` says."""
@@ -159,14 +167,41 @@ def decide(store: Store, rule_id: int, action: str) -> Rule:
     return next(rule for rule in listed(store) if rule.id == rule_id)
 
 
+def _supports(rule: Rule, event: marks.MarkEvent) -> bool:
+    """Whether what the seller says now still counts towards ``rule``."""
+    if rule.kind == "persona_title":
+        return event.mark == "wrong_person"
+    if rule.kind == "lookalike_seed":
+        return event.mark in POSITIVE["company_fit"]
+    reason = "competitor" if rule.kind == "competitor" else rule.value.get("reason", "")
+    return event.mark == "bad_fit" and event.reason == reason
+
+
 def view(store: Store) -> list[dict[str, Any]]:
-    """Every rule as the page shows it, with the companies whose marks it was read from."""
-    events = {event.id: event for event in marks.history(store)}
+    """Every rule as the page shows it, with the companies whose marks it was read from, as they are marked now: a mark
+    taken back or changed to another word is no longer shown as a reason for it."""
+    ruled = listed(store)
+    if not ruled:
+        return []
+    events = marks.history(store)
+    by_id = {event.id: event for event in events}
+    companies = {_case_key(e): e for e in marks.judging_of(events, "company_fit")}
+    contacts = {(e.run_id, e.lead_id): e for e in marks.judging_of(events, "person_identification")}
+
+    def evidence(rule: Rule) -> list[dict[str, str]]:
+        out = []
+        for source in filter(None, (by_id.get(i) for i in rule.source_mark_ids)):
+            # a title is a matter of the one contact marked; the rest, of what was said of the company last
+            now = (contacts.get((source.run_id, source.lead_id)) if rule.kind == "persona_title"
+                   else companies.get(_case_key(source)))
+            if now is not None and _supports(rule, now):
+                out.append({"company": now.company_key, "mark": now.mark, "reason": now.reason})
+        return out
+
     return [{"id": rule.id, "kind": rule.kind, "state": rule.state, "sentence": rule.sentence, "value": rule.value,
              "created_at": rule.created_at, "decided_at": rule.decided_at, "preview": rule.preview,
-             "evidence": [{"company": e.company_key, "mark": e.mark, "reason": e.reason}
-                          for e in (events.get(i) for i in rule.source_mark_ids) if e]}
-            for rule in listed(store)]
+             "evidence": evidence(rule)}
+            for rule in ruled]
 
 
 # ── proposing ────────────────────────────────────────────────────────────────
@@ -200,10 +235,17 @@ def _case_key(event: marks.MarkEvent) -> str:
     return event.company_key or f"{event.run_id}/{event.lead_id}"
 
 
-def _latest(events: Sequence[marks.MarkEvent], dial: str) -> list[marks.MarkEvent]:
-    """Each company's newest mark that judges ``dial``, in whichever run: what was said of it last replaces what was said
-    before, and a later "contacted" says nothing about whether it fits."""
-    return list({_case_key(event): event for event in events if label(dial, event.mark) is not None}.values())
+def _latest(judged: Sequence[marks.MarkEvent]) -> list[marks.MarkEvent]:
+    """Of one dial's standing judgements (``marks.judging``), each company's newest, in whichever run: what was said of it
+    last replaces what was said before."""
+    return list({_case_key(event): event for event in judged}.values())
+
+
+def _fits(dial: str, event: marks.MarkEvent) -> bool:
+    """Whether a judgement speaks FOR the lead. "Already a customer" is a bad fit as a lead only: the company is the very
+    kind the seller sells to, so a rule that turns it away costs what turning away a good mark does (``history`` reads it
+    the same way)."""
+    return event.reason == "already_customer" or bool(label(dial, event.mark))
 
 
 def _screened(text: object) -> str:
@@ -288,40 +330,53 @@ def _disqualifiers(runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_
             events = [event for event in events if _says_against(runs, event.run_id, value)]
         else:
             events = [event for event in events if _can_filter(runs, event.run_id, reason, value)]
-        if len(events) < MIN_BAD_FIT:
+        rule = {"reason": reason, "value": value}
+        # a count makes a pattern only while it outweighs what was said the other way: the companies this rule would turn
+        # away that the seller judged fitting
+        if len(events) < MIN_BAD_FIT or len(events) <= sum(1 for e in latest
+                                                           if _fits("company_fit", e) and _excluded(rule, e.facts)):
             continue
-        yield _Candidate("disqualifier", f"{reason}:{key}", {"reason": reason, "value": value},
-                         [event.id for event in events])
+        yield _Candidate("disqualifier", f"{reason}:{key}", rule, [event.id for event in events])
 
 
-def _personas(runs: _Runs, events: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
+def _personas(runs: _Runs, judged: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
     groups: dict[str, dict[str, tuple[str, int]]] = {}
-    for event in events:
-        lead = runs.lead(event.run_id, event.lead_id) if event.mark == "wrong_person" else None
-        title = _job_title(lead) if lead else ""
-        if title:
+    right: list[tuple[str, str]] = []           # (title, company) of the contacts that turned out to be the right ones
+    for event in judged:
+        lead = runs.lead(event.run_id, event.lead_id)
+        if lead is None:
+            continue
+        if event.mark != "wrong_person":
+            right.append((str((lead.get("person") or {}).get("title") or ""), _case_key(event)))
+        elif title := _job_title(lead):
             groups.setdefault(_norm(title), {})[_case_key(event)] = (title, event.id)
     for ident, companies in groups.items():
-        if len(companies) >= MIN_WRONG_PERSON:
-            said = list(companies.values())
+        said = list(companies.values())
+        # outweighed where as many contacts the rule would pass over were the right ones
+        if (len(companies) >= MIN_WRONG_PERSON
+                and len(companies) > len({company for title, company in right if _matches(title, said[0][0])})):
             yield _Candidate("persona_title", ident, {"title": said[0][0]}, sorted(mark for _title, mark in said))
 
 
-def _lookalikes(latest: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
+def _lookalikes(latest: Sequence[marks.MarkEvent], skips: Sequence[dict[str, str]]) -> Iterable[_Candidate]:
     groups: dict[str, list[tuple[str, marks.MarkEvent]]] = {}
     for event in latest:
         sector = _screened(event.facts.get("sector")) if event.mark in POSITIVE["company_fit"] else ""
         if sector:
             groups.setdefault(sector.casefold(), []).append((sector, event))
     for ident, members in groups.items():
-        if len(members) < MIN_WON:
+        against = sum(1 for e in latest if e.mark == "bad_fit" and e.reason == "wrong_sector"
+                      and str(e.facts.get("sector") or "").casefold() == ident)
+        if len(members) < MIN_WON or len(members) <= against:
             continue
         shared = {}
         for fact in ("size_band", "country"):           # only what every one of them has in common
             found = {str(event.facts.get(fact) or "") for _sector, event in members}
             shared[fact] = found.pop() if len(found) == 1 else ""
-        yield _Candidate("lookalike_seed", ident, {"sector": members[0][0], **shared},
-                         [event.id for _sector, event in members])
+        value = {"sector": members[0][0], **shared}
+        # no paid search for companies a skip rule, on or offered beside it, would turn away
+        if not any(_excluded(skip, value) for skip in skips):
+            yield _Candidate("lookalike_seed", ident, value, [event.id for _sector, event in members])
 
 
 def _competitors(store: Store, runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
@@ -376,6 +431,23 @@ def _on_file(value: dict[str, str], facts: dict[str, Any]) -> str:
     return f"their head count on file is in the {facts['size_band']} band"
 
 
+def _leaves_something(runs: _Runs, candidate: _Candidate, events: Sequence[marks.MarkEvent],
+                      on: Sequence[dict[str, str]]) -> bool:
+    """Whether a skip rule, beside the ones already on, still leaves a size band and a country those runs searched.
+    One that does not would turn away every company whose size, or country, is on file."""
+    reason = candidate.value["reason"]
+    if reason == "wrong_sector":
+        return True
+    rules = [*on, candidate.value]
+    if reason == "wrong_geo":
+        behind = {event.run_id for event in events if event.id in candidate.mark_ids}
+        fact, values = "country", [code for run_id in behind for code in
+                                   target_countries(list((runs.run(run_id).get("goal") or {}).get("geographies") or []))]
+    else:
+        fact, values = "size_band", list(_BANDS)
+    return any(not any(_excluded(rule, {fact: value}) for rule in rules) for value in values)
+
+
 def _affects(kind: str, value: dict[str, str], facts: dict[str, Any], title: str) -> bool:
     if kind == "disqualifier":
         return _excluded(value, facts)
@@ -384,24 +456,28 @@ def _affects(kind: str, value: dict[str, str], facts: dict[str, Any], title: str
     if kind == "lookalike_seed":
         return (str(facts.get("sector") or "").casefold() == value["sector"].casefold()
                 and all(not value.get(k) or facts.get(k) == value[k] for k in ("size_band", "country")))
-    return False                    # a competitor rule turns nobody away
+    return False                    # a competitor rule leaves out the company it names, whatever the facts about it
+
+
+def _dial(kind: str) -> str:
+    """The dial whose marks a rule of this kind is read from and judged by."""
+    return "person_identification" if kind == "persona_title" else "company_fit"
 
 
 def preview_of(kind: str, value: dict[str, str], delivered: dict[str, dict[str, Any]],
-               events: Sequence[marks.MarkEvent]) -> dict[str, Any]:
-    """What the rule would have touched among the companies past runs delivered or the seller marked. The ones the
-    seller marked well are named one by one: they are what the rule would cost."""
-    dial = "person_identification" if kind == "persona_title" else "company_fit"
-    marked = {_case_key(event): event for event in _latest(events, dial)}
+               standing: Sequence[marks.MarkEvent]) -> dict[str, Any]:
+    """What the rule would have touched among the companies past runs delivered or the seller marked (``standing``: the
+    judgements of the rule's dial). The ones the seller marked well are named one by one: they are what the rule would
+    cost."""
+    dial = _dial(kind)
+    marked = {_case_key(event): event for event in standing}
     cases = {key: (marks.facts_of({}, lead), str((lead.get("person") or {}).get("title") or ""))
              for key, lead in delivered.items()}
     for key, event in marked.items():       # a marked company whose result was swept still has its facts
         cases.setdefault(key, (event.facts, ""))
     hit = [key for key, (facts, title) in cases.items() if _affects(kind, value, facts, title)]
-    # "already a customer" is a bad fit as a lead only: the company is the very kind the seller sells to, so a rule
-    # that turns it away costs what turning away a good mark does (``history`` reads it the same way)
     customers = {key for key, event in marked.items() if event.reason == "already_customer"}
-    judged = {key: key in customers or label(dial, event.mark) for key, event in marked.items()}
+    judged = {key: _fits(dial, event) for key, event in marked.items()}
     good = sorted(key for key in hit if judged.get(key) is True)
     return {"companies": len(cases), "affected": len(hit), "marked_good_count": len(good),
             "marked_good": [{"company": key, "mark": "already_customer" if key in customers else marked[key].mark}
@@ -410,36 +486,85 @@ def preview_of(kind: str, value: dict[str, str], delivered: dict[str, dict[str, 
             "judged": len(judged), "too_few": len(judged) < MIN_CASES_TO_JUDGE}
 
 
+@dataclass
+class _Draft:
+    """A proposal worked out and not yet written."""
+
+    stamp: tuple[Any, ...]                              # ``_stamp`` as it was before anything was read
+    known: dict[tuple[str, str], Rule]                  # the table as it was read, by (kind, ident)
+    found: dict[tuple[str, str], _Candidate]            # what the marks support now
+    previews: dict[tuple[str, str], dict[str, Any]]     # of what is pending and of what is on
+
+
+def _stamp(store: Store) -> tuple[Any, ...]:
+    """What may change under a proposal while it is worked out: the marks, the erasures that reached this table, and the
+    seller's word on each rule."""
+    marked = store.row("SELECT COUNT(*), MAX(id) FROM mark_events")
+    erasures = store.row("SELECT value FROM meta WHERE key=?", (_ERASURES,))
+    return (tuple(marked), erasures["value"] if erasures else "",
+            tuple((row["id"], row["state"]) for row in store.rows("SELECT id, state FROM rules ORDER BY id")))
+
+
+def _draft(store: Store) -> _Draft:
+    stamp = _stamp(store)
+    known = {(rule.kind, rule.ident): rule for rule in listed(store)}
+    runs, events = _Runs(store), marks.history(store)
+    standing = {dial: marks.judging_of(events, dial) for dial in ("company_fit", "person_identification")}
+    latest = _latest(standing["company_fit"])
+    on = [rule.value for rule in known.values()
+          if rule.state == ACTIVE and rule.kind == "disqualifier" and not rule.reads_a_file_note]
+    skips = [c for c in _disqualifiers(runs, latest) if _leaves_something(runs, c, events, on)]
+    # a skip rule the seller dismissed or switched off stands in nothing's way
+    offered = [c.value for c in skips
+               if (rule := known.get((c.kind, c.ident))) is None or rule.state == PROPOSED]
+    found = {(c.kind, c.ident): c for c in (*skips, *_personas(runs, standing["person_identification"]),
+                                            *_lookalikes(latest, [*on, *offered]),
+                                            *_competitors(store, runs, latest))}
+    wanted = {key: (c.kind, c.value) for key, c in found.items() if key not in known or known[key].state == PROPOSED}
+    wanted.update({key: (rule.kind, rule.value) for key, rule in known.items() if rule.state == ACTIVE})
+    delivered = _delivered(store) if wanted else {}
+    previews = {key: preview_of(kind, value, delivered, standing[_dial(kind)])
+                for key, (kind, value) in wanted.items()}
+    return _Draft(stamp, known, found, previews)
+
+
+def _write(db: sqlite3.Connection, draft: _Draft) -> None:
+    for key, rule in draft.known.items():
+        if rule.state == PROPOSED and key not in draft.found:
+            db.execute("DELETE FROM rules WHERE id=?", (rule.id,))
+    for key, preview in draft.previews.items():
+        counted = json.dumps(preview, ensure_ascii=False, sort_keys=True)
+        rule = draft.known.get(key)
+        if rule is not None and rule.state == ACTIVE:       # the rule stays as it is; what it touches is counted again
+            db.execute("UPDATE rules SET preview_json=? WHERE id=?", (counted, rule.id))
+            continue
+        c = draft.found[key]
+        db.execute("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                   "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,ident) DO UPDATE SET value_json=excluded.value_json, "
+                   "source_mark_ids=excluded.source_mark_ids, preview_json=excluded.preview_json",
+                   (c.kind, c.ident, json.dumps(c.value, ensure_ascii=False, sort_keys=True), PROPOSED,
+                    json.dumps(c.mark_ids), now_iso(), counted))
+
+
 def propose(store: Store, settings: Settings) -> list[Rule]:
-    """Brings the proposals up to date with the marks: a new pattern is proposed, a pending one is counted again, and
-    one the marks no longer support is withdrawn. A rule the seller has decided on is left alone, so one they dismissed
-    or switched off is not offered again. Returns the pending proposals."""
+    """Brings the rules up to date with the marks: a new pattern is proposed, a pending one is counted again, and one the
+    marks no longer support is withdrawn. A rule the seller has decided on keeps their decision, so one they dismissed
+    or switched off is not offered again; one that is on has what it touches counted again. Returns the pending
+    proposals."""
     if not enabled(settings):
         return []
     # nothing to say takes no write lock: this runs at the end of every run
-    if not marks.current(store) and not any(rule.state == PROPOSED for rule in listed(store)):
+    if all(rule.state == RETIRED for rule in listed(store)) and not marks.current(store):
         return []
-    # read and written in one transaction: an erasure rewrites these same tables, and a proposal worked out from what
-    # it has since taken a name out of must not be written back over it
+    # worked out from reads outside any transaction: parsing every marked run takes long enough to hold up a running
+    # engine's writes behind the lock
+    draft = _draft(store)
+    # and written in one, only over what it was worked out from: an erasure rewrites these same tables, and a proposal
+    # worked out from what it has since taken a name out of must not be written back over it
     with store.tx() as db:
-        runs = _Runs(store)
-        events = marks.current(store)
-        latest = _latest(events, "company_fit")
-        found = {(c.kind, c.ident): c for c in (*_disqualifiers(runs, latest), *_personas(runs, events),
-                                               *_lookalikes(latest), *_competitors(store, runs, latest))}
-        known = {(rule.kind, rule.ident): rule for rule in listed(store)}
-        pending = [c for key, c in found.items() if key not in known or known[key].state == PROPOSED]
-        delivered = _delivered(store) if pending else {}
-        for key, rule in known.items():
-            if rule.state == PROPOSED and key not in found:
-                db.execute("DELETE FROM rules WHERE id=?", (rule.id,))
-        for c in pending:
-            preview = preview_of(c.kind, c.value, delivered, events)
-            db.execute("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
-                       "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,ident) DO UPDATE SET value_json=excluded.value_json, "
-                       "source_mark_ids=excluded.source_mark_ids, preview_json=excluded.preview_json",
-                       (c.kind, c.ident, json.dumps(c.value, ensure_ascii=False, sort_keys=True), PROPOSED,
-                        json.dumps(c.mark_ids), now_iso(), json.dumps(preview, ensure_ascii=False, sort_keys=True)))
+        if _stamp(store) != draft.stamp:
+            draft = _draft(store)           # holding the lock this time, so nothing can arrive meanwhile
+        _write(db, draft)
     return [rule for rule in listed(store) if rule.state == PROPOSED]
 
 
@@ -462,6 +587,14 @@ class Applied:
 
     def _of(self, kind: str) -> list[Rule]:
         return [rule for rule in self.rules if rule.kind == kind]
+
+    def _turned_away(self, lookalike: Rule) -> bool:
+        """Whether a skip rule that is also on turns away what this one would search for."""
+        return any(_excluded(rule.value, lookalike.value) for rule in self._of("disqualifier"))
+
+    def _searching(self) -> list[Rule]:
+        """The lookalike rules that add a search to this run."""
+        return [rule for rule in self._of("lookalike_seed") if not self._turned_away(rule)][:MAX_LOOKALIKE_ANGLES]
 
     def options(self, options: RunOptions) -> RunOptions:
         """``options`` as ``compile_goal`` should read them. A copy for that one call: the run's stored options, and the
@@ -514,7 +647,7 @@ class Applied:
         for role in goal.persona if avoid else ():
             role.titles = [t for t in role.titles if _norm(t) in asked or not any(_matches(t, p) for p in avoid)]
         tested = {c.text.casefold() for c in goal.criteria if c.id.startswith(NOT_FOR_PREFIX)}
-        searching = {rule.id for rule in self._of("lookalike_seed")[:MAX_LOOKALIKE_ANGLES]}
+        searching = {rule.id for rule in self._searching()}
         for rule in self.rules:
             # a competitor is not named here: the note is also said in the run's events, which an erasure does not rewrite
             said = "A company you marked as a competitor is counted as one." if rule.kind == "competitor" else rule.sentence
@@ -529,7 +662,9 @@ class Applied:
             elif rule.kind == "persona_title" and any(_matches(t, rule.value["title"]) for t in self.asked):
                 note += " You asked for that title on this run, so it is still approached."
             elif rule.kind == "lookalike_seed" and rule.id not in searching:
-                note += f" Left out of this run: only {MAX_LOOKALIKE_ANGLES} such rules add a search."
+                why = ("another rule of yours skips such companies" if self._turned_away(rule)
+                       else f"only {MAX_LOOKALIKE_ANGLES} such rules add a search")
+                note += f" Left out of this run: {why}."
             if note not in goal.assumptions:
                 goal.assumptions.append(note)
             self._say_what_it_takes_away(goal, rule)
@@ -550,7 +685,7 @@ class Applied:
         """The search angles the lookalike rules add to the first wave. The words "similar to these good matches" are
         what ``seed.angle_origin`` files their yield under."""
         out = []
-        for rule in self._of("lookalike_seed")[:MAX_LOOKALIKE_ANGLES]:
+        for rule in self._searching():
             # their country, when this run searches it; never a market the run does not
             country = rule.value.get("country", "")
             where = (canonical_market(country) if country in whole_countries(goal.geographies) else None)
@@ -608,7 +743,7 @@ class Applied:
 def active(store: Store, settings: Settings) -> Applied:
     if not enabled(settings):
         return Applied()
-    return Applied([rule for rule in listed(store) if rule.state == ACTIVE])
+    return Applied([rule for rule in listed(store) if rule.state == ACTIVE and not rule.reads_a_file_note])
 
 
 # ── what a run learned ───────────────────────────────────────────────────────
@@ -639,7 +774,8 @@ def lessons(store: Store, run: dict[str, Any]) -> dict[str, Any]:
     delivered: Counter[str] = Counter(
         str((lead.get("company") or {}).get("origin") or "") for lead in result.get("leads") or []
         if lead.get("status") != "undecidable")
-    well: Counter[str] = Counter(str(event.facts.get("origin") or "") for event in marks.current(store, run["id"])
+    well: Counter[str] = Counter(str(event.facts.get("origin") or "")
+                                 for event in marks.judging(store, "company_fit", run["id"])
                                  if event.mark in POSITIVE["company_fit"])
     return {"known_skipped": sum(1 for r in rejected if r.get("stage") == "memory"),
             "rule_skipped": len(ruled), "rules": rules,
@@ -659,6 +795,9 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     def theirs(domain: str) -> bool:
         return registrable_domain(domain) in domains and memory.spells_name(domain, scrub)
 
+    # a proposal being worked out meanwhile reads this and starts over (``propose``)
+    db.execute("INSERT INTO meta(key,value) VALUES(?, '1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
+               (_ERASURES,))
     changed = 0
     for row in db.execute("SELECT id, value_json, preview_json FROM rules").fetchall():
         try:

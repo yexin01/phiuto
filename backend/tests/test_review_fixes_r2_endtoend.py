@@ -5,6 +5,7 @@ synthetic web."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -269,27 +270,25 @@ def _rivals_named(result: RunResult, domain: str) -> tuple[list[str], list[str]]
             [signal.summary for signal in lead.signals if signal.type == "competitor_footprint"])
 
 
-def test_a_company_switched_on_as_a_competitor_is_not_said_to_use_itself(run_engine, store, settings):
-    run, first = run_engine(n_leads=3)
-    target = next(lead for lead in first.leads if lead.company.domain == HALLSTA)
-    name = target.company.name
-    marks.record(store, settings, run["id"], target.id, "bad_fit", reason="competitor")
-    _activate_all(store)
+def test_a_company_switched_on_as_a_competitor_under_another_name_is_not_said_to_use_itself(run_engine, store):
+    # the rule knows them by their address; their own name is not the rule's, so nothing leaves them out by name
+    store.write("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                "VALUES('competitor',?,?,'active','[]','2026-01-01','{}')",
+                (HALLSTA, json.dumps({"domain": HALLSTA, "name": "Gruppen Nord"})))
 
-    run, result = run_engine(n_leads=3, include_seen=True)
+    run, result = run_engine(n_leads=3)
 
-    assert name in run["goal"]["competitors"], "it stays a competitor everywhere else"
+    assert "Gruppen Nord" in run["goal"]["competitors"], "it stays a competitor everywhere else"
     views, signals = _rivals_named(result, HALLSTA)
-    assert name not in views and "Reportly" in views
-    assert not any(name in said for said in signals)
+    assert "Gruppen Nord" not in views and "Reportly" in views
+    assert not any("Gruppen Nord" in said for said in signals)
 
 
-def test_a_competitor_the_seller_typed_is_not_said_to_use_itself_either(run_engine):
-    _run, result = run_engine(n_leads=3, competitors=["Hallsta Verkstad"])
+def test_a_competitor_the_seller_typed_is_left_out_like_one_the_site_names(run_engine):
+    run, result = run_engine(n_leads=3, competitors=["Hallsta Verkstad"])
 
-    views, signals = _rivals_named(result, HALLSTA)
-    assert "Hallsta Verkstad" not in views and "Reportly" in views
-    assert not any("Hallsta" in said for said in signals)
+    assert "Hallsta Verkstad" in run["goal"]["exclusions"] and "Reportly" in run["goal"]["exclusions"]
+    assert result.leads and HALLSTA not in {lead.company.domain for lead in result.leads}
 
 
 def test_a_competitor_is_known_by_its_address_under_whatever_name():

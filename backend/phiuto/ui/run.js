@@ -700,11 +700,11 @@ function learnedCard() {
   return el;
 }
 
-/* What a rule would have done to past results, as counted when it was proposed. The companies the seller marked well
- * are named: they are what the rule would cost. */
+/* What a rule would have done to past results: counted when it was proposed, and for one that is on, counted again as
+ * marks arrive. The companies the seller marked well are named: they are what the rule would cost. */
 function rulePreview(rule) {
   const p = rule.preview || {};
-  if (rule.kind === "competitor") return [h("p", { class: "src" }, "Turns nobody away: it tells the next search who you compete with.")];
+  if (rule.kind === "competitor") return [h("p", { class: "src" }, "Leaves that company out, and tells the next search who you compete with.")];
   const effect = rule.kind === "lookalike_seed" ? `${p.affected} of ${p.companies} past companies are like these.`
     : rule.kind === "persona_title" ? `At ${p.affected} of ${p.companies} past companies it concerns the contact that was chosen.`
     : `It would have turned away ${p.affected} of ${p.companies} past companies, ${p.marked_bad_count} of them marked by you as wrong.`;

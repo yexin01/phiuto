@@ -1663,12 +1663,13 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
         assumptions.append("No buying group derived — searching for general management as the fallback owner." if people
                            else "No buying group derived — general management is named as the role to reach.")
 
-    exclusions = list(dict.fromkeys(
-        [model.seller_name, model.seller_domain, *model.named_customers,
-         *[c.name for c in model.competitors], *[e.strip() for e in options.exclusions if e.strip()]]
-    ))
+    # a competitor the seller typed (or marked: a rule adds it here) is one as much as a competitor the site names
     competitors = list(dict.fromkeys([c.name for c in model.competitors]
                                      + [c.strip() for c in options.competitors if c.strip()]))
+    exclusions = list(dict.fromkeys(
+        [model.seller_name, model.seller_domain, *model.named_customers,
+         *competitors, *[e.strip() for e in options.exclusions if e.strip()]]
+    ))
     capacity = options.capacity_per_week or 20
     if not options.capacity_per_week:
         assumptions.append("Weekly capacity not given — assuming 20 conversations a week for routing.")

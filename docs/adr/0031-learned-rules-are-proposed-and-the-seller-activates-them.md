@@ -16,6 +16,21 @@
 > marks). A rule that is already on still applies to a run that asks for it, and the plan says so. A company is never
 > counted as its own competitor. A continuation puts the rules that are on to the leads it carries, as a new run would.
 
+> **Update 2026-12-25:** What was said the other way now counts. A skip or title rule is proposed only while the marks
+> against that value outnumber the marks for it (the companies, or contacts, it would turn away that the seller judged
+> fitting, "already a customer" included), and a search angle only while the good matches of a sector outnumber its
+> "wrong sector" marks. No size or country rule is offered that, with the rules already on, would leave no size band or
+> no searched country, and no search angle for companies a skip rule turns away; a run leaves such an angle out and says so.
+> A later "contacted" or "lost" on the same lead takes no judgement back, here, in a run's lessons, in the source history
+> and in the evaluation kit (`marks.judgements`). A rule shows as its evidence only the marks that still stand, a rule
+> that is on has its preview counted again, and the rules page brings the proposals up to date when it is opened.
+> A competitor, typed or switched on, is now also left out of the run by name, as one read from the site is, so the
+> `competitor` rule no longer turns nobody away. A register file's note ("SNI … class match (file of …)") was once kept
+> as a Swedish company's sector: it is a note now, and a rule already made from one matches nothing and can be switched
+> off. A proposal is worked out outside the write transaction and written only if no mark, erasure or decision arrived
+> meanwhile, else worked out again inside it. "Not built" below is wrong about priors: which sources found companies that
+> were later marked a bad fit does lower those sources for later runs (ADR-0029, `history.source_history`).
+
 ## Context
 
 A seller marks leads (ADR-0024), and apart from skipping the companies already known, the marks changed nothing about the next search. A seller who said "too big" three times was offered a fourth company of the same size. Changing the search behind their back would be worse: they could not tell why a result differed, or put it back.

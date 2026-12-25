@@ -608,6 +608,189 @@ def test_an_erasure_during_the_plan_pause_is_not_undone_by_the_edited_plan(store
     assert "Quorra" not in json.dumps(run["goal"])
 
 
+# ── what a later mark leaves standing ────────────────────────────────────────
+
+def test_a_later_contacted_or_lost_on_the_same_lead_keeps_the_judgement(store, settings):
+    leads = [_lead(n) for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "good_fit")
+    (before,) = _proposals(store)
+    _mark(store, settings, "r1", leads[:1], "contact")
+    _mark(store, settings, "r1", leads[1:2], "lost")
+    assert list(_proposals(store)) == [before]
+    assert [(e["company"], e["mark"]) for e in rules.view(store)[0]["evidence"]] == [
+        ("co1.example", "good_fit"), ("co2.example", "good_fit"), ("co3.example", "good_fit")]
+    assert rules.lessons(store, store.get_run("r1"))["sources"][0]["went_well"] == 3
+    marks.withdraw(store, settings, "r1", "lead1")          # taking the marks back takes back all of them
+    assert _proposals(store) == {}
+
+
+def test_a_title_said_to_be_wrong_stays_so_after_contacted(store, settings):
+    leads = [_lead(n, title="Controller") for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "wrong_person")
+    _mark(store, settings, "r1", leads, "contact")
+    assert list(_proposals(store)) == ["Do not approach people titled “Controller”."]
+
+
+def test_the_preview_still_counts_a_good_company_after_it_was_contacted(store, settings):
+    liked = [_lead(n) for n in (1, 2)]
+    _marked(store, settings, "r1", liked, "good_fit")
+    _mark(store, settings, "r1", liked, "contact")
+    _marked(store, settings, "r2", [_lead(n) for n in (3, 4, 5)], "bad_fit", "wrong_sector")
+    (rule,) = _proposals(store).values()
+    assert (rule.preview["marked_good_count"], rule.preview["judged"]) == (2, 5)
+
+
+# ── what was said the other way ──────────────────────────────────────────────
+
+def test_a_sector_most_marks_call_good_is_not_proposed_for_skipping(store, settings):
+    _marked(store, settings, "r1", [_lead(n) for n in range(1, 5)], "won")
+    _marked(store, settings, "r2", [_lead(n) for n in (11, 12, 13)], "bad_fit", "wrong_sector")
+    assert [rule.kind for rule in _proposals(store).values()] == ["lookalike_seed"]
+    # as many against as for: neither a skip rule nor a search for more of them
+    _marked(store, settings, "r3", [_lead(14)], "bad_fit", "wrong_sector")
+    assert _proposals(store) == {}
+    # one more, and what was said against outweighs what was said for
+    _marked(store, settings, "r4", [_lead(15)], "bad_fit", "wrong_sector")
+    assert list(_proposals(store)) == [f"Skip a company in the sector {MACHINERY}."]
+
+
+def test_already_a_customer_speaks_for_the_size_it_is(store, settings):
+    _marked(store, settings, "r1", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "already_customer")
+    _marked(store, settings, "r2", [_lead(n, employees="300") for n in (4, 5, 6)], "bad_fit", "too_big")
+    assert list(_proposals(store)) == ["Skip a company with 250 or more employees."]
+    _marked(store, settings, "r3", [_lead(n, employees="120") for n in (7, 8, 9)], "bad_fit", "too_big")
+    assert list(_proposals(store)) == ["Skip a company with 250 or more employees."]      # not "50 or more": 3 to 3
+
+
+def test_a_title_most_meetings_were_with_is_not_proposed_for_passing_over(store, settings):
+    wrong = [_lead(n, title="CEO") for n in (1, 2, 3)]
+    _marked(store, settings, "r1", [_lead(n, title="CEO") for n in (11, 12, 13)], "meeting")
+    _marked(store, settings, "r2", wrong, "wrong_person")
+    assert _proposals(store) == {} or all(rule.kind != "persona_title" for rule in _proposals(store).values())
+    _marked(store, settings, "r3", [_lead(4, title="CEO")], "wrong_person")
+    assert "Do not approach people titled “CEO”." in _proposals(store)
+
+
+def test_no_second_size_rule_is_offered_once_it_would_leave_no_size_at_all(store, settings):
+    _marked(store, settings, "small", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "too_small")
+    _marked(store, settings, "big", [_lead(n, employees="120", sector="Transport") for n in (4, 5, 6)],
+            "bad_fit", "too_big")
+    small, big = "Skip a company with fewer than 250 employees.", "Skip a company with 50 or more employees."
+    assert set(_proposals(store)) == {small, big}           # neither is on yet: each alone leaves some size
+    rules.decide(store, _proposals(store)[big].id, "activate")
+    rules.propose(store, settings)
+    assert _proposals(store) == {}
+
+
+def test_no_second_country_rule_is_offered_once_no_searched_country_would_be_left(store, settings):
+    _marked(store, settings, "se", [_lead(n, country="SE") for n in (1, 2, 3)], "bad_fit", "wrong_geo")
+    rules.decide(store, _only(store).id, "activate")
+    _marked(store, settings, "no", [_lead(n, country="NO", sector="Transport") for n in (4, 5, 6)],
+            "bad_fit", "wrong_geo")
+    assert _proposals(store) == {}
+    # a run that searched a third country has something left, so there the rule is offered
+    _marked(store, settings, "dk", [_lead(7, country="NO", sector="Transport")], "bad_fit", "wrong_geo",
+            geographies=("Sweden", "Norway", "Denmark"))
+    assert list(_proposals(store)) == ["Skip a company based in Norway."]
+
+
+def test_no_search_is_offered_for_companies_a_skip_rule_turns_away(run_engine, store, settings):
+    _marked(store, settings, "liked", [_lead(n, employees="120") for n in (1, 2, 3)], "won")
+    (lookalike,) = _proposals(store).values()
+    _marked(store, settings, "big", [_lead(n, employees="120", sector="Transport") for n in range(4, 11)],
+            "bad_fit", "too_big")
+    assert [rule.kind for rule in _proposals(store).values()] == ["disqualifier"]
+    # both switched on anyway (the first was on before the marks behind the second were made)
+    store.write("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                "VALUES(?,?,?,'active','[]','2026-01-01','{}')",
+                (lookalike.kind, lookalike.ident, json.dumps(lookalike.value)))
+    for rule in _proposals(store).values():
+        rules.decide(store, rule.id, "activate")
+    applied = rules.active(store, settings)
+    goal = GoalSpec(statement="s", n_leads=1, geographies=["Sweden"], persona=[], criteria=[])
+    applied.settle(goal, RunOptions())
+    assert applied.angles(goal) == []
+    assert any(note.endswith("Left out of this run: another rule of yours skips such companies.")
+               for note in goal.assumptions)
+
+
+# ── what a rule that is on shows ─────────────────────────────────────────────
+
+def test_a_rule_that_is_on_shows_the_marks_that_stand_and_what_it_touches_now(store, settings):
+    leads = [_lead(n) for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "bad_fit", "wrong_sector")
+    rules.decide(store, _only(store).id, "activate")
+    _mark(store, settings, "r1", leads[:1], "good_fit")             # changed to another word
+    marks.withdraw(store, settings, "r1", "lead2")
+    (shown,) = rules.view(store)
+    assert [e["company"] for e in shown["evidence"]] == ["co3.example"]
+    assert (shown["preview"]["marked_good_count"], shown["preview"]["marked_bad_count"]) == (1, 1)
+    _marked(store, settings, "r2", [_lead(n) for n in range(4, 9)], "won")
+    (shown, *_offered) = rules.view(store)
+    assert shown["state"] == "active" and shown["preview"]["marked_good_count"] == 6
+    for n in (1, 2, 3):
+        marks.withdraw(store, settings, "r1", f"lead{n}")
+    for n in range(4, 9):
+        marks.withdraw(store, settings, "r2", f"lead{n}")
+    (shown,) = rules.view(store)                                    # nothing marked at all: still counted again
+    assert shown["state"] == "active" and shown["evidence"] == [] and shown["preview"]["judged"] == 0
+
+
+# ── a register file's note is no industry ────────────────────────────────────
+
+NOTE = "SNI 2025 class match (file of 2026-09-21)"
+
+
+def test_a_register_note_kept_as_a_sector_makes_no_rule_and_a_stored_one_touches_nothing(store, settings):
+    _marked(store, settings, "r1", [_lead(n, sector=NOTE) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    _marked(store, settings, "r2", [_lead(n, sector=NOTE) for n in (4, 5, 6)], "won")
+    assert rules.listed(store) == []
+    stored = [("disqualifier", f"wrong_sector:{NOTE.casefold()}", {"reason": "wrong_sector", "value": NOTE}),
+              ("lookalike_seed", NOTE.casefold(), {"sector": NOTE, "size_band": "", "country": ""})]
+    for kind, ident, value in stored:
+        store.write("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                    "VALUES(?,?,?,'active','[1,2,3]','2026-09-21','{\"affected\": 3}')",
+                    (kind, ident, json.dumps(value)))
+    assert rules.active(store, settings).rules == []
+    rules.propose(store, settings)
+    assert [(shown["state"], shown["preview"]["affected"]) for shown in rules.view(store)] == [("active", 0)] * 2
+    for shown in rules.view(store):
+        assert rules.decide(store, shown["id"], "retire").state == "retired"      # and can be switched off
+
+
+# ── proposing beside the engine's writes ─────────────────────────────────────
+
+def test_a_proposal_reads_outside_the_write_lock_and_starts_over_when_a_mark_arrives(store, settings, monkeypatch):
+    _marked(store, settings, "r1", [_lead(n) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    _stored(store, "r2", [_lead(n) for n in range(11, 16)])
+    real, held = rules.preview_of, []
+
+    def meanwhile(*args):
+        if not held:
+            held.append(store._db.in_transaction)
+            other = threading.Thread(target=_mark, args=(store, replace(settings, rules=False), "r2",
+                                                         [_lead(n) for n in range(11, 16)], "won"))
+            other.start()
+            other.join(5.0)
+            held.append(other.is_alive())
+        return real(*args)
+
+    monkeypatch.setattr(rules, "preview_of", meanwhile)
+    rules.propose(store, settings)
+    assert held == [False, False], "no transaction while reading, and another thread could write"
+    assert [rule.kind for rule in _proposals(store).values()] == ["lookalike_seed"], "the later marks were read"
+
+
+def test_a_competitor_switched_on_is_left_out_of_the_next_run_by_name(run_engine, store, settings):
+    run, first = run_engine(n_leads=3)
+    target = next(lead for lead in first.leads if lead.company.domain == "hallsta-verkstad.example")
+    marks.record(store, settings, run["id"], target.id, "bad_fit", reason="competitor")
+    _activate_all(store)
+    later, second = run_engine(n_leads=3, include_seen=True)        # company memory aside: the rule alone
+    assert target.company.name in later["goal"]["exclusions"]
+    assert "hallsta-verkstad.example" not in {lead.company.domain for lead in second.leads}
+
+
 # ── the API ──────────────────────────────────────────────────────────────────
 
 def test_the_api_lists_switches_and_reports(serve):
@@ -669,3 +852,23 @@ def test_the_words_and_the_number_of_lines_are_the_ones_a_goal_is_compiled_with(
     goal: GoalSpec = compile_goal(model, RunOptions(disqualifiers=["a company in the sector Food"]), default_n=3,
                                   max_n=10)
     assert NOT_FOR + "a company in the sector Food" in [c.text for c in goal.criteria]
+
+
+def test_the_rules_page_offers_nothing_whose_marks_were_taken_back_while_rules_were_off(serve, settings):
+    client = serve()
+    store = client.app.state.workspaces.store_for("local")
+    leads = [_lead(n) for n in (1, 2, 3)]
+    _marked(store, settings, "r1", leads, "bad_fit", "wrong_sector")
+    for lead in leads:
+        marks.withdraw(store, replace(settings, rules=False), "r1", lead["id"])
+    assert client.get("/api/rules").json()["rules"] == []
+
+
+def test_switching_a_rule_on_withdraws_the_offer_that_would_leave_nothing(serve, settings):
+    client = serve()
+    store = client.app.state.workspaces.store_for("local")
+    _marked(store, settings, "small", [_lead(n) for n in (1, 2, 3)], "bad_fit", "too_small")
+    _marked(store, settings, "big", [_lead(n, sector="Transport") for n in (4, 5, 6)], "bad_fit", "too_big")
+    small, big = client.get("/api/rules").json()["rules"]
+    assert client.post("/api/rules/activate", json={"id": small["id"]}, headers=CSRF).status_code == 200
+    assert client.post("/api/rules/activate", json={"id": big["id"]}, headers=CSRF).status_code == 404

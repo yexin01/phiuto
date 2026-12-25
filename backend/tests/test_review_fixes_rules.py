@@ -66,14 +66,17 @@ def test_a_lookalike_search_does_not_widen_a_town_to_its_whole_country():
 
 
 def test_the_preview_names_an_existing_customer_as_one_the_rule_would_cost(store, settings):
-    _marked(store, settings, "r0", [_lead(n) for n in (1, 2, 3, 4, 5, 6)], "bad_fit", "already_customer")
+    _marked(store, settings, "r0", [_lead(n) for n in (1, 2)], "bad_fit", "already_customer")
     _marked(store, settings, "r1", [_lead(n) for n in (7, 8, 9)], "bad_fit", "too_big")
 
     preview = _proposals(store)["Skip a company with 50 or more employees."].preview
 
-    assert (preview["affected"], preview["marked_bad_count"], preview["marked_good_count"]) == (9, 3, 6)
+    assert (preview["affected"], preview["marked_bad_count"], preview["marked_good_count"]) == (5, 3, 2)
     assert preview["marked_good"][0] == {"company": "co1.example", "mark": "already_customer"}
-    assert preview["judged"] == 9
+    assert preview["judged"] == 5
+    # as many customers of that size as marks against it: the rule is not offered at all
+    _marked(store, settings, "r2", [_lead(3)], "bad_fit", "already_customer")
+    assert _proposals(store) == {}
 
 
 # ── what a rule turned away is no fault of ours ──────────────────────────────

@@ -419,12 +419,12 @@ always win.
 | `PHIUTO_CANDIDATE_MULTIPLIER` | `4` | How many companies a wave looks for per lead still wanted, before the run has its own figure (1–10) |
 | `PHIUTO_DAY_EUR`, `PHIUTO_MONTH_EUR` | `0`, `0` | **Ceilings per workspace** on estimated model spend in one UTC day and one UTC month; `0` = none. A run is refused unless its whole budget still fits; while it runs, and after a crash, it counts at that budget, then at what it spent. Reading an uploaded PDF outside a run counts and is refused the same way, held at the €0.50 one reading may cost. The start page shows both figures. A value that cannot be read stops the start-up. Runs started from the command line are not counted, and public mode keeps its own daily ceiling |
 | `PHIUTO_N_LEADS` | `10` | Default target; 1–50 |
-| `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
+| `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing; what you mark meanwhile is read into the memory when it is on again. A single run can ask to see them again with the option `include_seen` |
 | `PHIUTO_SECOND_LOOK_MAX` | `20` | Extra pages one run may read to decide a hard criterion the first pages could not: at most 2 per company, only pages the company's own site links to, never a search, shared by rank. 0–100; `0` reads none |
 | `PHIUTO_SCHEDULER` | `0` | `1` = the running server starts due [standing scouts](#standing-scouts) itself, every five minutes. Local mode only; hosted and public refuse to boot with it |
 | `PHIUTO_UNATTENDED_MONTH_EUR` | `20` | The most all unattended runs of a calendar month (UTC) may spend together, above each scout's own ceiling (0–1000, estimated cost) |
 | `PHIUTO_WATCH_MAX` | `5` | How many standing scouts a workspace may hold (0–50) |
-| `PHIUTO_RULES` | `1` | Marks are read for patterns and proposed as rules; a rule applies to later runs only after you switch it on, and switching it off undoes it ([`docs/adr/0031`](../docs/adr/0031-learned-rules-are-proposed-and-the-seller-activates-them.md)). `0` = propose nothing and apply none |
+| `PHIUTO_RULES` | `1` | Marks are read for patterns and proposed as rules; a rule applies to later runs only after you switch it on, and switching it off undoes it. None is proposed against what most of your marks say, and a competitor you name or mark is left out by name ([`docs/adr/0031`](../docs/adr/0031-learned-rules-are-proposed-and-the-seller-activates-them.md)). `0` = propose nothing and apply none |
 | `PHIUTO_HISTORY` | `1` | Per workspace, counts only: what runs cost per seam and which sources paid. After three runs the estimate you approve is priced from it, and discovery starts with what paid ([`docs/adr/0029`](../docs/adr/0029-cost-and-yield-memory.md)). `python -m phiuto history [workspace]` prints it. Kept 400 days; `0` = keep none. A public scout never reads or writes it |
 | `PHIUTO_COMPANY_CONCURRENCY`, `PHIUTO_LLM_CONCURRENCY`, `PHIUTO_FETCH_CONCURRENCY` | `6`, `6`, `16` | Throughput inside one run: companies worked at once, model calls and page fetches in flight. Clamped to 1–12, 1–16, 1–32 |
 | `PHIUTO_CACHE_TTL_HOURS` | `24` | How long a fetched page is reused (1–24 hours) |
@@ -542,6 +542,7 @@ company (no person, no page's words), and the companies the workspace was given 
 deliver them again. A sole trader's company name can be a person's name; an erasure removes it. A workspace written by a
 version that had no such memory is filled once, when it is first opened: from the leads of its finished runs that still
 have a result, and from its marks. That waits while `PHIUTO_MEMORY=0`, and a public scout's workspace is never filled.
+Marks made or taken back while the memory is off are read into it in the same way, when it is next opened with it on.
 
 **Retention.** In hosted mode, cached page bodies and old results are swept at boot and every 24 hours
 (`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — a cached page is served as it is for 24 hours, and after that only

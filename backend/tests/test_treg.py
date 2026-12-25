@@ -228,6 +228,32 @@ def test_failures_open_the_runs_circuit_and_the_message_kept_is_the_type_only():
     assert run.available is False and run.last_error == "ApiUnavailable" and TOKEN not in run.last_error
 
 
+def _lost(error):
+    def handler(request):
+        raise error("no answer", request=request)
+    return handler
+
+
+def _charged(**kw):
+    return httpx.Response(200, headers={"X-Treg-Cost-Micro": "90000"}, **kw)
+
+
+@pytest.mark.parametrize(("handler", "billed"), [
+    (lambda r: _charged(json=[]), 90000 / 1_000_000 * 0.92),                     # not an object
+    (lambda r: _charged(json={"output": ["x"]}), 90000 / 1_000_000 * 0.92),      # the wrong shape inside
+    (lambda r: _charged(content=b"<html>"), 90000 / 1_000_000 * 0.92),           # not JSON
+    (lambda r: httpx.Response(200, content=b"<html>"), 0.0083),                  # served, and no figure anywhere
+    (_lost(httpx.ReadTimeout), 0.0083),                                          # sent, never answered
+    (_lost(httpx.ConnectError), 0.0),                                            # never sent
+    (lambda r: httpx.Response(500, headers={"X-Treg-Cost-Micro": "90000"}), 0.0),       # refused: no answer to pay for
+], ids=["list", "shape", "not-json", "no-figure", "read-timeout", "never-sent", "refused"])
+def test_a_lookup_that_failed_after_treg_may_have_billed_it_is_still_booked(handler, billed):
+    """The meter booked nothing for an answer it could not read, though the charge header had arrived with it."""
+    run = RunPeople(_treg(handler), eur_per_hit=0.0083)
+    answer = asyncio.run(run.find("Co", DOMAIN, ["VD"]))
+    assert answer.answered is False and answer.hits == [] and answer.billed_eur == pytest.approx(billed, abs=1e-5)
+
+
 def test_a_token_is_required():
     with pytest.raises(ValueError):
         Treg(ApiClient({TREG_HOST}, user_agent="x"), "")

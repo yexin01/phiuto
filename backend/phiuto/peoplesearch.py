@@ -82,8 +82,9 @@ class RunPeople:
 
     ``eur_per_hit`` is what the operator's contract says one returned person costs; the caller books each answer's
     ``billed_eur`` on the run's meter, so the run's ceiling bounds this spend too — a miss included, which a provider may
-    bill; the operator's price per hit is only the fallback when the provider does not state its charge. The ceiling on a
-    run is then ``cap`` lookups at whatever the provider's own per-call limit allows; ADR-0013 states it."""
+    bill, and a lookup that failed after it may have been served; the operator's price per hit is only the fallback when
+    the provider does not state its charge. The ceiling on a run is then ``cap`` lookups at whatever the provider's own
+    per-call limit allows; ADR-0013 states it."""
 
     backend: PeopleSearch
     eur_per_hit: float          # required: a paid adapter that forgot its price would be invisible to the meter
@@ -116,7 +117,10 @@ class RunPeople:
             self.last_error = type(exc).__name__
             log.warning("people lookup failed (%s of %s before the circuit opens): %s",
                         self._consecutive, _CIRCUIT_OPENS_AFTER, self.last_error)
-            return Answer([], False)
+            billed = getattr(exc, "charged_eur", None)         # what the adapter still read of a charge (treg.py)
+            if billed is None:
+                billed = self.eur_per_hit if getattr(exc, "served", False) else 0.0
+            return Answer([], False, round(max(0.0, billed), 5))
         self._consecutive = 0
         charged = found.charged_eur if isinstance(found, Found) else None
         hits = list(found.hits if isinstance(found, Found) else found)[:limit]

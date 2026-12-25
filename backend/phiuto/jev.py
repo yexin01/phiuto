@@ -24,7 +24,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 import httpx
 
-from .llm import cost_scope
+from .llm import NEVER_SENT, cost_scope
 from .redact import mask_personnummer, scrub
 from .untrusted import withhold_instructions
 
@@ -222,6 +222,8 @@ class JevClient:
                     resp = await self._post(http_client, payload, headers)
             except httpx.RequestError as exc:   # transport, timeout, and a body that will not decode (DecodingError)
                 last_exc = exc
+                if not isinstance(exc, NEVER_SENT):     # sent and never read: TypeSafe may have billed it
+                    self._book({}, payload, meter)
             else:
                 status = resp.status_code
                 if status == 200:

@@ -31,9 +31,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import httpx
+
 from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .config import USD_TO_EUR
 from .gateway import DENY_HOSTS
+from .llm import NEVER_SENT
 from .peoplesearch import Found, PersonHit
 from .urls import isolated_site, registrable_domain
 
@@ -117,6 +120,18 @@ def _micro_usd(figure: Any) -> float | None:
     return micro if math.isfinite(micro) and micro >= 0 else None
 
 
+def _charged_eur(*figures: Any) -> float | None:
+    """What treg says it charged, in euro: the first of ``figures`` that reads as one (micro-USD: its header, then its
+    routed answer's own, also when the header is no finite, non-negative number). A vendor's own number is believed only
+    as far as it is a price (security plan int-04): NaN, infinity and a negative are no figure at all
+    (:func:`_micro_usd`), and an absurd one books the contract's estimate instead (peoplesearch: charged None)."""
+    micro = next((read for read in map(_micro_usd, figures) if read is not None), None)
+    if micro is None:
+        return None
+    charged = round(micro / 1_000_000 * USD_TO_EUR, 6)
+    return charged if 0.0 <= charged <= _MAX_CHARGE_EUR else None
+
+
 class Treg:
     name = "treg"
     host = TREG_HOST
@@ -139,28 +154,28 @@ class Treg:
         if len(country) == 2:
             body["country"] = country.upper()
         headers_in: dict[str, str] = {}
-        data = await self._api.post_json(
-            SEARCH_URL, body, headers={"X-Treg-Token": self._token, "X-Treg-Route-Max-Cost": f"{self._max_cost:.4f}",
-                                       "X-Treg-Route-Exclude": _EXCLUDE},
-            headers_into=headers_in)
-        with expected_shape("treg"):
-            if not isinstance(data, dict):
-                raise ApiUnavailable("treg: the response was not a JSON object")
-            output = data.get("output") or {}
-            meta = data.get("_treg")
-            meta = meta if isinstance(meta, dict) else {}      # a routing note that is no object is no note, not an outage
-            served_by = (headers_in.get("x-treg-served-by") or str(meta.get("served_by") or "")).lower()
-            hits = hits_from_rows(output.get("people"), domain, limit,
-                                  require_company=served_by.split(".")[0] in _NOT_COMPANY_SCOPED)
-            # what treg says it charged: its header first, its routed answer's own figure second (also when the header
-            # is no finite, non-negative number); micro-USD both
-            micro = _micro_usd(headers_in.get("x-treg-cost-micro"))
-            if micro is None:
-                micro = _micro_usd(meta.get("charged_micro"))
-            charged = round(micro / 1_000_000 * USD_TO_EUR, 6) if micro is not None else None
-            # a vendor's own number is believed only as far as it is a price (security plan int-04): NaN, infinity and a
-            # negative are no figure at all (_micro_usd), and an absurd one books the contract's estimate instead
-            # (peoplesearch: charged None)
-            if charged is not None and not (math.isfinite(charged) and 0.0 <= charged <= _MAX_CHARGE_EUR):
-                charged = None
+        try:
+            data = await self._api.post_json(
+                SEARCH_URL, body, headers={"X-Treg-Token": self._token,
+                                           "X-Treg-Route-Max-Cost": f"{self._max_cost:.4f}",
+                                           "X-Treg-Route-Exclude": _EXCLUDE},
+                headers_into=headers_in)
+            with expected_shape("treg"):
+                if not isinstance(data, dict):
+                    raise ApiUnavailable("treg: the response was not a JSON object")
+                output = data.get("output") or {}
+                meta = data.get("_treg")
+                meta = meta if isinstance(meta, dict) else {}      # a routing note that is no object is no note
+                served_by = (headers_in.get("x-treg-served-by") or str(meta.get("served_by") or "")).lower()
+                hits = hits_from_rows(output.get("people"), domain, limit,
+                                      require_company=served_by.split(".")[0] in _NOT_COMPANY_SCOPED)
+                charged = _charged_eur(headers_in.get("x-treg-cost-micro"), meta.get("charged_micro"))
+        except Exception as exc:
+            # a lookup that failed may still be billed, and the caller books it: what the header said where the 200
+            # arrived (before any body was read), and that it may have been served where it was sent and no status
+            # refused it
+            exc.charged_eur = _charged_eur(headers_in.get("x-treg-cost-micro"))
+            exc.served = bool(headers_in) or (isinstance(exc.__cause__, httpx.HTTPError)
+                                              and not isinstance(exc.__cause__, NEVER_SENT))
+            raise
         return Found(hits, charged)

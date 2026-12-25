@@ -156,6 +156,29 @@ def test_the_cost_booked_is_what_typesafe_billed_not_an_estimate():
     assert line.est_eur == pytest.approx(1000 * 0.042 / 1_000_000 * 0.92, abs=1e-5)       # $0.042 per million, in euro
 
 
+def test_small_calls_add_up_instead_of_each_rounding_to_nothing():
+    meter = Meter(budget_eur=5.0, settings=Settings())
+    for _ in range(400):
+        JevClient._book({"usage": {"input_tokens": 120}}, "a short state", meter)
+    assert meter.lines["jev.evaluate"].est_eur == pytest.approx(400 * 120 * 0.042 / 1_000_000 * 0.92)
+    assert meter.total_eur == pytest.approx(0.0019)
+    assert meter.lines["jev.evaluate"].model_dump()["est_eur"] == 0.00185, "rounded where it is stored and shown"
+
+
+@pytest.mark.parametrize(("lost", "billed"), [(httpx.ReadTimeout, 3), (httpx.ReadError, 3), (httpx.ConnectError, 0),
+                                              (httpx.ConnectTimeout, 0), (httpx.PoolTimeout, 0)])
+def test_a_request_that_was_sent_and_never_answered_is_booked_at_the_estimate(lost, billed: int):
+    def handler(request):
+        raise lost("no answer", request=request)
+
+    meter = Meter(budget_eur=5.0, settings=Settings())
+    with pytest.raises(JevUnavailable):
+        asyncio.run(_client(handler).evaluate("a short state", {"p": {"type": "noul", "instructions": "x"}},
+                                              meter=meter))
+    line = meter.lines.get("jev.evaluate")
+    assert (line.calls, line.est_eur > 0) == (billed, True) if billed else line is None
+
+
 def test_one_request_asks_every_proposition_and_each_comes_back_under_its_id():
     asked: list[dict] = []
 

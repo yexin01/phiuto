@@ -22,6 +22,10 @@ grid looks the same. So the page is also read for WHOSE VOICE a piece of it is
 references — by element, class, id, microdata or the heading over them — and each card says
 whether it stands in one. Which cards are believed is ``people``'s decision.
 
+Nor is such a grid always people at all: products, services, partners and offices are built the same way. The
+caller says which headings give a sign of a person's name, and a box of cards that mostly gives none is left to the
+model (:func:`_of_people`).
+
 Schema.org ``Person`` markup (:func:`schema_people`) is read here too: the employer's own
 statement of who holds which title, with no model and no guess about layout.
 """
@@ -118,9 +122,11 @@ def _card_for(hit: Any, title_re: Pattern[str]) -> Any | None:
     return None
 
 
-def _collect(similar: Iterable[Any], title_re: Pattern[str], voices: dict[Any, str] | None = None) -> list[Card]:
+def _collect(similar: Iterable[Any], title_re: Pattern[str], voices: dict[Any, str] | None = None,
+             nodes: dict[str, Any] | None = None) -> list[Card]:
     """One card per name among ``similar``. With ``voices`` (:func:`_voice_containers`) each card says whether it is
-    somebody else's voice; a name read both inside such a container and outside it is the one outside."""
+    somebody else's voice; a name read both inside such a container and outside it is the one outside. ``nodes`` is
+    filled with where each name's card stands."""
     out: dict[str, Card] = {}
     for element in similar:
         parsed = _parse(element, title_re)
@@ -133,6 +139,8 @@ def _collect(similar: Iterable[Any], title_re: Pattern[str], voices: dict[Any, s
         kept = out.get(parsed.name.casefold())
         if kept is None or (kept.quoted and not parsed.quoted):
             out[parsed.name.casefold()] = parsed
+            if nodes is not None:
+                nodes[parsed.name.casefold()] = _node(element)
     return list(out.values())
 
 
@@ -158,20 +166,47 @@ def _selector(html: str, url: str, storage_file: Path | None) -> Selector:
         return Selector(html, url=url, adaptive=True, storage_args={"storage_file": str(storage_file), "url": url})
 
 
-def _grid_cards(grid: Any, title_re: Pattern[str], voices: dict[Any, str] | None = None) -> list[Card]:
-    cards = _collect(grid.children, title_re, voices)
+def _grid_cards(grid: Any, title_re: Pattern[str], voices: dict[Any, str] | None = None,
+                nodes: dict[str, Any] | None = None) -> list[Card]:
+    cards = _collect(grid.children, title_re, voices, nodes)
     return cards if len(cards) >= 2 else []
 
 
+def _of_people(cards: list[Card], nodes: dict[str, Any],
+               person: Callable[[Card], bool]) -> tuple[list[Card], list[Card]]:
+    """``cards`` split into those that stand among people and the rest. A grid of products, services, partners or
+    offices is built like a staff grid ("Smart Flow — Energy Controller"), so each box of cards is judged by its
+    headings: where at least two in three give a sign of a person's name (``person``) the box is people and is kept
+    whole, an unusual name among them too; otherwise none of it is. A card's box is the nearest element around it
+    that holds another card: two grids built alike are one set to ``find_similar``, and the people in one must not
+    vouch for the products in the other."""
+    held: dict[Any, int] = {}                           # cards under each element, counted no further than three
+    for card in cards:
+        for a in nodes[card.name.casefold()].iterancestors():
+            held[a] = held.get(a, 0) + 1
+            if held[a] > 2:     # shared before this card, so is all above it: without this, depth times cards
+                break
+    boxes: dict[Any, list[Card]] = {}
+    for card in cards:
+        box = next((a for a in nodes[card.name.casefold()].iterancestors() if held[a] > 1), None)
+        boxes.setdefault(box, []).append(card)
+    people = {id(card) for box in boxes.values() if 3 * sum(map(person, box)) >= 2 * len(box) for card in box}
+    return [c for c in cards if id(c) in people], [c for c in cards if id(c) not in people]
+
+
 def people_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: Path | None = None,
-                 identifier: str = "", keep: Callable[[Card], bool] | None = None) -> list[Card]:
+                 identifier: str = "", keep: Callable[[Card], bool] | None = None,
+                 person: Callable[[Card], bool] | None = None, passed_over: list[Card] | None = None) -> list[Card]:
     """People from a card grid (``[]`` if the page has none). A lone card is not trusted — one name
     beside one title is as likely a testimonial or a byline, and telling those apart is the model
     path's job.
 
     ``keep`` chooses which cards are wanted: a grid is still recognised by all its cards, but the grid returned is
     the one with the most wanted cards, and only those — so a larger testimonial grid cannot hide the team below
-    it. Without ``keep`` every card of the largest grid is returned (the name filter wants them all)."""
+    it. Without ``keep`` every card of the largest grid is returned (the name filter wants them all).
+
+    ``person`` says whether a card's heading reads as a person's name; only cards that stand among such headings are
+    returned (:func:`_of_people`), and the wanted ones left out for lack of them are added to ``passed_over``."""
     page = _selector(html, url, storage_file)
     voices = None if keep is None else _voice_containers(page._root)
     best: list[Card] = []
@@ -190,10 +225,15 @@ def people_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: P
         scans += 1
         similar = [card, *card.find_similar()]
         covered.update(_node(e) for e in similar)
-        cards = _collect(similar, title_re, voices)
+        nodes: dict[str, Any] = {}
+        cards = _collect(similar, title_re, voices, nodes)
         if len(cards) < 2:
             continue
         wanted = cards if keep is None else [c for c in cards if keep(c)]
+        if person is not None:
+            wanted, rest = _of_people(wanted, nodes, person)
+            if passed_over is not None:
+                passed_over.extend(rest)
         if len(wanted) > len(best):
             best, best_card = wanted, card
     if best_card is None:
@@ -219,12 +259,13 @@ def _has_own_text(element: Any) -> bool:
 
 
 def relocate_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: Path, identifier: str,
-                   keep: Callable[[Card], bool] | None = None) -> list[Card]:
+                   keep: Callable[[Card], bool] | None = None, person: Callable[[Card], bool] | None = None,
+                   passed_over: list[Card] | None = None) -> list[Card]:
     """Adaptive re-find: the grid fingerprinted on an earlier run, located in today's markup even
     after a redesign. Relocation is a similarity match, so its answer is *validated* — the element
     (or one just inside it, when a wrapper was added) must really be a grid of people — and an
-    unconvincing match returns ``[]`` so the caller detects the grid afresh. ``keep`` as in
-    :func:`people_cards`: a match with no wanted card is no match."""
+    unconvincing match returns ``[]`` so the caller detects the grid afresh. ``keep``, ``person`` and
+    ``passed_over`` as in :func:`people_cards`: a match with no wanted card among people is no match."""
     page = _selector(html, url, storage_file)
     with _STORAGE_LOCK:
         fingerprint = page.retrieve(identifier)
@@ -233,9 +274,15 @@ def relocate_cards(html: str, url: str, title_re: Pattern[str], *, storage_file:
     voices = None if keep is None else _voice_containers(page._root)
     for candidate in list(page.relocate(fingerprint, selector_type=True) or [])[:3]:
         for grid in [candidate, *candidate.children]:
-            cards = _grid_cards(grid, title_re, voices)
+            nodes: dict[str, Any] = {}
+            cards = _grid_cards(grid, title_re, voices, nodes)
             wanted = cards if keep is None else [c for c in cards if keep(c)]
+            rest: list[Card] = []
+            if person is not None:
+                wanted, rest = _of_people(wanted, nodes, person)
             if wanted:
+                if passed_over is not None:
+                    passed_over.extend(rest)
                 return wanted
     return []
 

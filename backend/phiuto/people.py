@@ -12,6 +12,10 @@ a stored person, all deterministic:
    it, it is on the company's own domain *and* it names that person; a role mailbox is
    nobody's own. Nothing is ever guessed from a pattern.
 
+A grid of cards is not proof of people: products, services, partners and offices are laid out the same way. The
+card parser takes only a grid whose headings give a sign of being people's names (:func:`_heads_a_person`); any
+other is left to the model, as a page without a grid is.
+
 A page also names people who do not work there. A customer quoted on the home page is not
 this company's buyer, so a title that credits another organisation is refused, and so is a
 name the page only has inside its testimonial, review or customer blocks (``dom.page_voices``).
@@ -19,7 +23,7 @@ name the page only has inside its testimonial, review or customer blocks (``dom.
 A page is read by parsers first — a grid of cards, and schema.org ``Person`` markup on the
 company's team, about and contact pages — off the event loop, under a size cap and a time
 limit. The model reads the page unless it is a team page where those already named someone
-for the role. Team pages are read first; later pages are put to the model only while nobody
+for the role and no card was passed over. Team pages are read first; later pages are put to the model only while nobody
 matches the persona.
 
 One source is not a page: when an operator has wired a licensed people-data provider (``docs/adr/0013``), a company whose own
@@ -448,6 +452,7 @@ class _Read:
     hay: str                                                  # the page's text, normalised once
     voices: dom.Voices = field(default_factory=dom.Voices)    # normalised too
     cards: list[dom.Card] = field(default_factory=list)
+    passed_over: list[dom.Card] = field(default_factory=list)  # cards under headings that gave no sign of names
     schema: list[dom.SchemaPerson] = field(default_factory=list)
 
 
@@ -492,10 +497,40 @@ def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
     return kind in _STAFF_PAGES or any(on_company_site(e.rpartition("@")[2], company.domain) for e in card.emails)
 
 
+# Common Nordic given names ``namesafe`` does not hold: in running text several read as another word ("Åsa" folds to
+# Norway's company form "ASA"). A card's heading is not running text. Matched with their own letters, never folded.
+_CARD_GIVEN = frozenset("åsa dan maj pär örjan".split())
+
+
+def _persons_mailbox(name: str, email: str, company: Company) -> bool:
+    """Is ``email`` a mailbox of the company's own that spells ``name`` as a person's does: the two halves apart, or
+    an initial before the family name? A product's mailbox is its name run together ("smartflow@"), and a desk's or an
+    office's holds a role word ("kontor.norra@")."""
+    local, _at, host = email.rpartition("@")
+    if not on_company_site(host, company.domain) or any(map(_role_mailbox, (local, *_LOCAL_PART.split(local)))):
+        return False
+    return any((surname in parts and (given in parts or given[:1] in parts)) or f"{given[:1]}{surname}" in parts
+               for given, family, parts in _spelled_names(name, local)
+               for surname in family if surname not in _PARTICLES)
+
+
+def _heads_a_person(card: dom.Card, company: Company) -> bool:
+    """Does anything show this card's heading is a PERSON's name, not a product's, a partner's or an office's: a listed
+    given name beside a surname, a Nordic "-son" or "-sen" name, or the person's mailbox inside the card? A name that
+    shows none of these may well be a person's — it is left to the model. The longer family-name endings are not
+    asked: towns end that way too ("Kontor Varberg")."""
+    words = unicodedata.normalize("NFC", card.name).casefold().replace("-", " ").split()
+    last = namesafe.fold(card.name.split()[-1])
+    return (namesafe.looks_personal(card.name) or words[0] in _CARD_GIVEN
+            or (namesafe._family_name(last) and last.endswith(("son", "sen")))
+            or any(_persons_mailbox(card.name, email, company) for email in card.emails[:8]))
+
+
 def _grid_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str,
-                 hay: str) -> Callable[[], list[dom.Card]]:
+                 hay: str) -> Callable[[], tuple[list[dom.Card], list[dom.Card]]]:
     """The card parser's job for one page: deterministic first (``identity/13`` §5). A grid saved on an earlier run is
-    tried first, adaptively, so a redesigned site is re-found rather than re-learned."""
+    tried first, adaptively, so a redesigned site is re-found rather than re-learned. Returns the cards, and those
+    passed over because their headings gave no sign of being people's names."""
     pattern, url = title_pattern(goal), page.final_url
     # the registered name first: erasure deletes a company's fingerprints by it (``Store._forget_adaptive``), and must
     # reach a hosting platform's customer too, whose own name follows
@@ -503,16 +538,20 @@ def _grid_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, 
     tenant = "" if owner == company.domain else company.domain
     identifier = f"{owner}:{tenant}{urlparse(url).path or '/'}:people"
     storage, html = ctx.s.data_dir / "adaptive.sqlite3", page.html[:_PEOPLE_HTML_MAX]
-    keep = partial(_wanted, company=company, kind=kind)
+    keep, person = partial(_wanted, company=company, kind=kind), partial(_heads_a_person, company=company)
 
-    def job() -> list[dom.Card]:
+    def job() -> tuple[list[dom.Card], list[dom.Card]]:
+        passed: list[dom.Card] = []
         try:
-            cards = (dom.relocate_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep)
-                     or dom.people_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep))
+            cards = (dom.relocate_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep,
+                                        person=person, passed_over=passed)
+                     or dom.people_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep,
+                                         person=person, passed_over=passed))
         except Exception as exc:        # a parser surprise on one odd page falls through to the model path
             log.info("a page's card grid could not be read: %s", type(exc).__name__)
-            return []
-        return [c for c in cards[:_MAX_CARDS_PER_PAGE] if _named_in(c.name, c.title, hay)]     # the model path's gate
+            return [], []
+        return ([c for c in cards[:_MAX_CARDS_PER_PAGE] if _named_in(c.name, c.title, hay)],     # the model path's gate
+                passed[:_MAX_CARDS_PER_PAGE])
 
     return job
 
@@ -525,7 +564,7 @@ async def _read_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResu
     job = _grid_people(ctx, goal, company, page, kind, read.hay)
     try:
         running = asyncio.get_running_loop().run_in_executor(_PEOPLE_POOL, job)
-        read.cards = await asyncio.wait_for(running, _PEOPLE_SECONDS)
+        read.cards, read.passed_over = await asyncio.wait_for(running, _PEOPLE_SECONDS)
     except asyncio.TimeoutError:
         log.warning("reading a page's card grid took too long and was given up")
     return read
@@ -548,7 +587,8 @@ def _refused_as_outsider(ctx: Ctx, company: Company, name: str, title: str, page
                          kind: str) -> bool:
     """The page names this person, but not as this company's: counted, and said nowhere."""
     theirs = normalise(name)
-    own_page = _read_as_own_staff(kind, [c for c in read.cards if normalise(c.name) == theirs])
+    # a card passed over still shows how the page sets this name out: a label, not something said
+    own_page = _read_as_own_staff(kind, [c for c in (*read.cards, *read.passed_over) if normalise(c.name) == theirs])
     if (_names_other_org(title, company, own_page)
             or _credited_elsewhere(name, title, page.page.text, company, own_page)):
         count_refusal(ctx.llm, "people.other_organisation")
@@ -666,11 +706,12 @@ def _someone_for_the_role(people: Iterable[Person], goal: GoalSpec) -> bool:
 async def _people_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str | None = None,
                           ask_model: bool = True) -> list[Person]:
     """The people one page names. Parsers first. The model is skipped only on a team page where they already named
-    someone for the role (or the fallback owner): a grid elsewhere says nothing about who else the prose names."""
+    someone for the role (or the fallback owner) and passed no card over: a grid elsewhere says nothing about who else
+    the prose names."""
     kind = _page_kind(page, {}) if kind is None else kind
     read = await _read_page(ctx, goal, company, page, kind)
     found = _listed_people(ctx, goal, company, page, kind, read)
-    enough = kind == "team" and _someone_for_the_role(found.values(), goal)
+    enough = kind == "team" and not read.passed_over and _someone_for_the_role(found.values(), goal)
     if found and (enough or not ask_model):
         source, method = (("a card grid", "deterministic") if read.cards
                           else ("the page's own markup", "structured-data"))

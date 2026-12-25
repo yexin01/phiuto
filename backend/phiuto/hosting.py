@@ -80,9 +80,10 @@ class Hosting:
     max_documents: int = 40
     # retention classes (identity/12 §6.4): person-bearing results for months, page bodies for days
     retention_days: int = 180
-    # Cached page bodies. Nothing reads one after 24 hours (``Settings.cache_ttl_hours``), so keeping
-    # them for a fortnight was retention without a use — and a fetched page can name anybody. Cached
-    # REGISTER answers are company data and keep their own week (``store._REGISTER_CACHE_DAYS``).
+    # Cached page bodies. One is served as it is for 24 hours (``Settings.cache_ttl_hours``) and after that only
+    # when its site answers 304, so keeping them for a fortnight was retention with little use — and a fetched
+    # page can name anybody. Cached REGISTER answers are company data and keep their own week
+    # (``store._REGISTER_CACHE_DAYS``).
     payload_retention_days: int = 2
     chromium_sandbox: bool = False
     # Internet-facing modes, B1c REVISION 6: the operator booted a rendering server WITHOUT Chromium's sandbox by the

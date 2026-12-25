@@ -160,7 +160,8 @@ async def _spider_crawl(ctx: Ctx, home: FetchResult) -> list[FetchResult]:
     proxy = await ctx.gw.scraper.egress_proxy_url()      # the spider connects through the same pinning proxy as every tier
     items = await asyncio.wait_for(
         crawl_site(home.final_url, registrable_domain(home.final_url), user_agent=ctx.s.user_agent,
-                   max_pages=ctx.s.seller_crawl_pages, max_depth=2, timeout_s=ctx.s.fetch_timeout_s, proxy=proxy),
+                   max_pages=ctx.s.seller_crawl_pages, max_depth=2, timeout_s=ctx.s.fetch_timeout_s, proxy=proxy,
+                   allows=ctx.gw.permits),
         timeout=ctx.s.seller_crawl_seconds)
     pages = [home]
     seen = {normalise_url(home.final_url)}
@@ -267,11 +268,12 @@ def _www_variant(website: str) -> str:
 async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:
     """``site.map`` from the seller's own sitemap — robots.txt's ``Sitemap:`` lines first, then ``/sitemap.xml`` — for the
     kinds of page the crawl asks for, same registrable domain only. Every file goes through the gateway (robots, caps,
-    politeness); one level of sitemap index is followed, the ``pages`` files of it first. A candidate's version of this
-    (``qualify._add_from_sitemap``) looks for a people page only and asks for ``/sitemap.xml`` alone."""
+    politeness); one level of sitemap index is followed, the ``pages`` files of it first. A candidate's sitemap is read
+    by this too (``qualify._add_from_sitemap``)."""
     from urllib.parse import urljoin
     domain = registrable_domain(home.final_url)
-    roots = [u for u in ctx.gw.robots_sitemaps(home.final_url) if registrable_domain(u) == domain]
+    listed = getattr(ctx.gw, "robots_sitemaps", lambda _url: [])          # a stand-in may only fetch
+    roots = [u for u in listed(home.final_url) if registrable_domain(u) == domain]
     roots = list(dict.fromkeys([*roots, urljoin(home.final_url, "/sitemap.xml")]))[:_SITEMAP_FILES]
     urls: list[str] = []
     for fetched in await asyncio.gather(*(ctx.gw.fetch(u) for u in roots)):

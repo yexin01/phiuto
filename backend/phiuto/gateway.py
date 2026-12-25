@@ -10,7 +10,8 @@ owns egress and enforces, for every hop of every redirect:
 * **A deny-list** — social/profile hosts are never fetched. People are found from
   public evidence; profiles are not scraped (``01``, ``13`` §4).
 * **robots.txt**, per-domain politeness, a global concurrency cap, size and time
-  caps.
+  caps. A site is waited for before a slot is taken, ``Retry-After`` is kept, and a
+  host that says it is too busy is asked more slowly (:mod:`phiuto.politeness`).
 
 The fetching itself is Scrapling's (:mod:`phiuto.scraping`) — an escalation ladder that the
 policy above always runs *in front of*: honest HTTP → JavaScript rendering when a page is an
@@ -31,25 +32,30 @@ buyer-facing statement of the same.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import ipaddress
 import logging
 import re
+import sys
 import time
 import unicodedata
 import urllib.robotparser
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, AsyncIterator, Callable
 from urllib.parse import urljoin, urlparse
 
 import httpx
 
+from . import politeness
 from .config import Settings
 from .htmltext import MIN_READABLE_CHARS, Page, extract
 from .resolve import Resolver
 from .scraping import (
-    Fetched, Scraper, ScrapingUnavailable, connect_refused, is_public_address, is_public_network_target, looks_blocked,
+    READ_HEADERS, Fetched, Scraper, ScrapingUnavailable, connect_refused, is_public_address, is_public_network_target,
+    looks_blocked,
 )
 from .store import Store
 
@@ -79,14 +85,19 @@ _HTML_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "application/
 # The provenance record's fetch outcomes are the ones the live view and the explorer name (frontend FetchOutcome):
 # an HTTP error is an "error" there, with its status in the row's meta.
 _REPORTED_OUTCOME = {"http_error": "error"}
+_DOCUMENT_TYPES = ("", "text/html", "application/xhtml+xml")    # the only answers a browser can make anything more of
+_VALIDATOR = re.compile(r"[ -~]{1,200}\Z")       # an ETag or a date we will store and send back: printable, and short
+_RUN_CACHE_BYTES = 64 * 1024 * 1024              # page bodies one run holds in memory; older ones come from the store
 
 
-def _robots_disallow_all() -> urllib.robotparser.RobotFileParser:
-    """The answer to "we could not read this host's rules" (RFC 9309 §2.3.1.4). Expressed as a
-    parser rather than a sentinel so the caching and the ``can_fetch`` call stay one shape."""
-    rp = urllib.robotparser.RobotFileParser()
-    rp.parse(["User-agent: *", "Disallow: /"])
-    return rp
+def _validator(value: str) -> str:
+    return value if _VALIDATOR.match(value or "") else ""
+
+
+def _conditions(row: dict[str, Any]) -> dict[str, str]:
+    """The conditional-request headers (RFC 9110 §13) for a page we already hold; {} when its server gave no validator."""
+    asks = {"If-None-Match": _validator(row.get("etag", "")), "If-Modified-Since": _validator(row.get("last_modified", ""))}
+    return {name: value for name, value in asks.items() if value}
 
 
 def _exceeds_utf8(text: str, limit: int) -> bool:
@@ -130,6 +141,12 @@ class FetchResult:
     fetched_at: str = ""
     from_cache: bool = False
     _page: Page | None = field(default=None, repr=False)
+    # Not this time, and no statement about the site: busy, asked to wait, or its rules could not be read just now
+    transient: bool = False
+    ai_use: str = ""      # "" | "refused" — the site's published word that this page is not to be fed to an AI system
+    etag: str = ""        # the validators this answer can be asked about again with (honest HTTP tier only)
+    last_modified: str = ""
+    revalidated: bool = False     # the body is the copy we held: the server answered 304 Not Modified
 
     @property
     def ok(self) -> bool:
@@ -156,12 +173,38 @@ _DOMAIN_NEXT_SLOT: dict[str, float] = {}
 # The detail of a fetch refused because its domain's queue is full: the site is BUSY, not forbidden — so it is not counted or
 # reported as a refusal by rule, and not remembered for the rest of the run (a later stage may ask again once it drains).
 _QUEUE_FULL = "this site is already queued behind other fetches; not adding to its backlog"
+_ASKED_TO_WAIT = "this site asked us to wait before asking again"       # a Retry-After longer than a fetch sits out
+_BUSY = frozenset({_QUEUE_FULL, _ASKED_TO_WAIT})
+# When a request was last SENT to a domain: turns are reserved before a fetch slot is free, so they are checked again.
+_DOMAIN_LAST_SENT: dict[str, float] = {}
+_now = time.monotonic
 
 
 def _is_busy(result: "FetchResult") -> bool:
-    return result.outcome == "gateway_refused" and result.detail == _QUEUE_FULL
+    return result.outcome == "gateway_refused" and result.detail in _BUSY
+
+
 _MAX_POLITE_WAIT_S = 30.0       # the longest one fetch queues behind others on a domain; past it the backlog stops growing
 _DOMAIN_SLOTS_MAX = 5000
+# The running fetch's deadline, so that waiting for a turn can stand outside it
+_DEADLINE: contextvars.ContextVar[asyncio.Timeout | None] = contextvars.ContextVar("phiuto_fetch_deadline", default=None)
+
+
+@contextlib.asynccontextmanager
+async def _off_the_clock() -> AsyncIterator[None]:
+    """Waiting for our turn is not time the site took: the fetch's deadline stands still meanwhile."""
+    deadline = _DEADLINE.get()
+    due = None if deadline is None or deadline.expired() else deadline.when()
+    if deadline is None or due is None:
+        yield
+        return
+    loop = asyncio.get_running_loop()
+    left = due - loop.time()
+    deadline.reschedule(None)
+    try:
+        yield
+    finally:
+        deadline.reschedule(loop.time() + left)
 
 class GatewayRefused(Exception):
     """A policy decision: this URL is one the gateway will not fetch."""
@@ -255,7 +298,15 @@ class Gateway:
         self._sem = asyncio.Semaphore(settings.fetch_concurrency)
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
         self._robots_locks: dict[str, asyncio.Lock] = {}
+        self._robots_unread: dict[str, tuple[str, bool]] = {}     # origin -> (why its rules were not read, transient)
         self._run_cache: dict[str, FetchResult] = {}
+        self._run_cache_bytes = 0
+        self._inflight: dict[str, asyncio.Future[None]] = {}      # one read of one URL at a time
+        self._slow: dict[str, float] = {}      # domain -> the interval it is paced at since it said it was too busy
+        self._rest: dict[str, float] = {}      # domain -> not before (monotonic): a longer Retry-After
+        # what earlier runs of this workspace learned about hosts; the offline fixture web has none to learn
+        self._memory = None if trust_transport else politeness.HostMemory(store)
+        self._agent = politeness.agent_token(settings.user_agent)
         # the provenance seam (plan workstream D): told once for every answer ``fetch`` gives, whatever it is — the run's
         # sources table records it. None (a test, the CLI's own fetches) records nothing.
         self.on_fetch: Callable[[dict[str, Any]], None] | None = None
@@ -323,11 +374,15 @@ class Gateway:
         host = (urlparse(url).hostname or "").lower()
         if self._skip_dns:
             return
+        if self._memory is not None and self._memory.dns_dead(host):
+            raise DoesNotResolve(host)
         try:
             addresses = await self.resolver.addresses(host)
         except TimeoutError:                        # a name whose DNS does not answer in time: slow, not absent
             raise
         except OSError as exc:
+            if self._memory is not None and politeness.no_such_name(exc):
+                self._memory.save_dns_dead(host)
             raise DoesNotResolve(host) from exc
         for literal in addresses:
             if not is_public_address(literal):      # one definition, shared with the browser route guard
@@ -339,17 +394,25 @@ class Gateway:
         parsed = urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         lock = self._robots_locks.setdefault(origin, asyncio.Lock())
-        async with lock:
+        async with _off_the_clock():        # another fetch may be reading these rules: that is waiting our turn
+            await lock.acquire()
+        try:
             if origin in self._robots_unsafe:
                 raise GatewayRefused(self._robots_unsafe[origin])
             if origin in self._robots:
                 rp = self._robots[origin]
             else:
-                try:
-                    rp, durable = await self._fetch_robots(origin)
-                except GatewayRefused as exc:       # the connection-time check said no: a fact about the origin
-                    self._robots_unsafe[origin] = str(exc)
-                    raise
+                # remembered across runs only for an origin the gateway would fetch from (no other port passes it)
+                memory = self._memory if parsed.port in _ALLOWED_PORTS else None
+                durable, rp = memory.robots(origin) if memory is not None else (False, None)
+                if not durable:
+                    try:
+                        rp, durable = await self._fetch_robots(origin)
+                    except GatewayRefused as exc:       # the connection-time check said no: a fact about the origin
+                        self._robots_unsafe[origin] = str(exc)
+                        raise
+                    if durable and memory is not None:
+                        memory.save_robots(origin, rp)
                 # Only a durable answer is remembered. A disallow-all that came from one 503, one
                 # 429 or one reset socket is a fact about this second, not about the origin:
                 # caching it would refuse every later page of that host for the whole run, losing a
@@ -360,7 +423,32 @@ class Gateway:
                 # all the same answer.
                 if durable:
                     self._robots[origin] = rp
+            unread = getattr(rp, "unread", "")
+            if unread:
+                self._robots_unread[origin] = (unread, getattr(rp, "transient", False))
+            else:
+                self._robots_unread.pop(origin, None)
+        finally:
+            lock.release()
         return True if rp is None else rp.can_fetch(self.s.user_agent, url)
+
+    def _robots_refuse_ai(self, url: str) -> bool:
+        """Do the rules the allow check kept for this origin say the page is not input for an AI system?"""
+        parsed = urlparse(url)
+        rules = self._robots.get(f"{parsed.scheme}://{parsed.netloc}")
+        ask = getattr(rules, "ai_refused", None)
+        return bool(ask and ask(self._agent, url))
+
+    async def permits(self, raw_url: str) -> bool:
+        """Would the policy let this address be fetched — its shape, where its name points, robots.txt? For the
+        seller-site spider, which follows links outside :meth:`fetch`. No page is requested and nothing is counted."""
+        try:
+            url = normalise_url(raw_url)
+            await self._check_url(url)
+            return await self._robots_allows(url)
+        except Exception as exc:            # one address the crawl goes without, whatever went wrong asking about it
+            log.debug("an address was not followed: %s", type(exc).__name__)
+            return False
 
     def _crawl_delay(self, url: str) -> float:
         """Seconds the site's robots.txt asks between two requests of ours (``Crawl-delay``, not in RFC 9309 but sent by many
@@ -388,14 +476,17 @@ class Gateway:
         (ledger Ruling 38). The client's timeout bounds each read, so a host that drips a byte just inside it — for
         ever — held the fetch, its slot and the run with it. Past the deadline the answer is the one a transport
         failure gets: we could not read the rules, so this fetch is disallowed, and the next one asks again."""
-        deadline = asyncio.timeout(self.s.fetch_timeout_s)
-        try:
-            async with deadline:
-                return await self._read_robots(origin)
-        except TimeoutError:
-            if not deadline.expired():
-                raise                           # a name whose DNS did not answer in time: the caller's to report
-            return _robots_disallow_all(), False
+        if not self._skip_dns and self._rest.get(isolated_site(origin), 0.0) > _now():
+            return politeness.unreadable("the site asked us to wait", transient=True), False
+        async with self._slot(origin, spaced=False):
+            deadline = asyncio.timeout(self.s.fetch_timeout_s)
+            try:
+                async with deadline:
+                    return await self._read_robots(origin)
+            except TimeoutError:
+                if not deadline.expired():
+                    raise                       # a name whose DNS did not answer in time: the caller's to report
+                return politeness.unreadable("no answer in time", transient=True), False
 
     async def _read_robots(self, origin: str) -> tuple[urllib.robotparser.RobotFileParser | None, bool]:
         """Read one origin's rules. ``None`` means "this host published none, so nothing is
@@ -416,10 +507,10 @@ class Gateway:
         for _hop_no in range(_ROBOTS_MAX_REDIRECTS + 1):
             try:
                 await self._check_url(target)
-            except GatewayRefused:
-                return _robots_disallow_all(), True   # a policy decision: asking again changes nothing
-            except DoesNotResolve:
-                return _robots_disallow_all(), False  # a name can fail to resolve for a moment
+            except GatewayRefused:          # a policy decision: asking again changes nothing
+                return politeness.unreadable("it is at an address we do not fetch", transient=False), True
+            except DoesNotResolve:          # a name can fail to resolve for a moment
+                return politeness.unreadable("its name did not resolve", transient=True), False
             mark = self.scraper.refusal_mark(target) if self.scraper is not None else 0
             try:
                 # streamed and capped: robots.txt is fetched from a host somebody else chose, and
@@ -429,31 +520,32 @@ class Gateway:
                         said = self.scraper._egress_verdict({k.lower(): v for k, v in resp.headers.items()})
                         if said == "refused":
                             raise connect_refused(target)
-                        if said:
-                            return _robots_disallow_all(), False        # the proxy could not carry it: not the site's word
+                        if said:                    # the proxy could not carry it: not the site's word
+                            return politeness.unreadable("no connection could be made", transient=True), False
                     if resp.status_code in _REDIRECT_STATUSES:
                         nxt = urljoin(target, resp.headers.get("location", ""))
                         # same scheme only: an https origin whose rules arrive over http has not
                         # told us anything we can rely on
                         if urlparse(nxt).scheme != urlparse(target).scheme:
-                            return _robots_disallow_all(), True
+                            return politeness.unreadable("it redirects to another scheme", transient=False), True
                         target = nxt
                         continue
                     if resp.status_code >= 500 or resp.status_code == 429:
                         # §2.3.1.4 — unavailable means complete disallow, for this fetch only
-                        return _robots_disallow_all(), False
+                        self._heed(target, resp.status_code, {"retry-after": resp.headers.get("retry-after", "")})
+                        return politeness.unreadable(f"HTTP {resp.status_code}", transient=True), False
                     if resp.status_code != 200:
                         return None, True                    # §2.3.1.3 — 4xx: no rules published
                     # media types are case-insensitive (RFC 9110 §8.3.1): a host serving TEXT/PLAIN
                     # publishes rules we can read perfectly well
                     if "text" not in resp.headers.get("content-type", "text").lower():
-                        return _robots_disallow_all(), True  # served, but not as rules we can parse
+                        return politeness.unreadable("it is not a text file", transient=False), True
                     body = bytearray()
                     async for chunk in resp.aiter_bytes():
                         body += chunk
                         if len(body) >= _ROBOTS_MAX_BYTES:
                             break
-                    rp = urllib.robotparser.RobotFileParser()
+                    rp = politeness.HostRules()
                     rp.parse(bytes(body[:_ROBOTS_MAX_BYTES]).decode("utf-8", "replace").splitlines())
                     return rp, True
             except httpx.HTTPError as exc:
@@ -461,8 +553,8 @@ class Gateway:
                     raise connect_refused(target) from exc
                 # a reset or a timeout is not consent — but it is also not an answer about the
                 # origin, so it disallows this fetch without settling the rest of the run
-                return _robots_disallow_all(), False
-        return _robots_disallow_all(), True                  # a chain that never terminates
+                return politeness.unreadable("the connection failed", transient=True), False
+        return politeness.unreadable("it redirects too many times", transient=False), True
 
     async def _politeness(self, url: str) -> None:
         """One request a ``per_domain_interval_s`` to one registrable domain — across every run of the process, not each
@@ -477,19 +569,83 @@ class Gateway:
         # all of github.io, netlify.app or herokuapp.com across every visitor, the small companies that live there would
         # queue behind one another and the full queue would refuse their pages as "busy"
         domain = isolated_site(url)
-        now = time.monotonic()
+        now = _now()
+        if getattr(self, "_rest", {}).get(domain, 0.0) > now:
+            raise GatewayRefused(_ASKED_TO_WAIT)
         slot = max(now, _DOMAIN_NEXT_SLOT.get(domain, 0.0))
         if slot - now > _MAX_POLITE_WAIT_S:
             # the queue is full: clamping the wait would release EVERY later fetch at the same instant (a burst at one
             # prospect, what this is for). Refuse it, and leave the queue as it is.
             raise GatewayRefused(_QUEUE_FULL)
-        # the slower of our own spacing and the one the site asks for in its robots.txt (``Crawl-delay``, capped)
-        _DOMAIN_NEXT_SLOT[domain] = slot + max(self.s.per_domain_interval_s, self._crawl_delay(url))
+        _DOMAIN_NEXT_SLOT[domain] = slot + self._interval(url, domain)
         if len(_DOMAIN_NEXT_SLOT) > _DOMAIN_SLOTS_MAX:           # bounded: a stranger names the domains
             for stale in [d for d, due in _DOMAIN_NEXT_SLOT.items() if due <= now]:
                 del _DOMAIN_NEXT_SLOT[stale]
-        if slot > now and not self._skip_dns:
-            await asyncio.sleep(slot - now)
+                _DOMAIN_LAST_SENT.pop(stale, None)
+        if slot > now:
+            async with _off_the_clock():
+                await asyncio.sleep(slot - now)
+
+    def _interval(self, url: str, domain: str) -> float:
+        """The slowest of our own spacing, the site's robots.txt ``Crawl-delay`` (capped) and the pace it has been put
+        on since it said it was too busy."""
+        return max(self.s.per_domain_interval_s, self._crawl_delay(url), getattr(self, "_slow", {}).get(domain, 0.0))
+
+    def _too_soon(self, url: str) -> float:
+        """Seconds still to wait before a request may be SENT to ``url``'s site; 0 takes the turn."""
+        if self._skip_dns:
+            return 0.0
+        domain, now = isolated_site(url), _now()
+        if self._rest.get(domain, 0.0) > now:
+            raise GatewayRefused(_ASKED_TO_WAIT)        # it asked while this one stood in the queue
+        sent = _DOMAIN_LAST_SENT.get(domain)
+        wait = 0.0 if sent is None else sent + self._interval(url, domain) - now
+        if wait > 0.001:
+            return wait
+        _DOMAIN_LAST_SENT[domain] = now
+        return 0.0
+
+    @contextlib.asynccontextmanager
+    async def _slot(self, url: str, *, spaced: bool = True) -> AsyncIterator[None]:
+        """One of the run's ``fetch_concurrency`` slots, never held while waiting for a site's turn. Turns are reserved
+        before a slot is free, so ``spaced`` requests check again that the site's last one is long enough ago."""
+        held = False
+        try:
+            async with _off_the_clock():
+                while not held:
+                    await self._sem.acquire()
+                    held = True
+                    wait = self._too_soon(url) if spaced else 0.0
+                    if wait:
+                        self._sem.release()
+                        held = False
+                        await asyncio.sleep(wait)
+            yield
+        finally:
+            if held:
+                self._sem.release()
+
+    def _heed(self, url: str, status: int, headers: dict[str, str]) -> None:
+        """What an answer asks of the next request to its site. ``Retry-After`` moves the site's next turn (on any
+        status); 429 and 503 also slow it down for the rest of the run; asked to wait longer than a fetch sits out,
+        the site is left alone until then."""
+        if self._skip_dns:
+            return
+        domain, now = isolated_site(url), _now()
+        asked = politeness.retry_after_s(headers.get("retry-after", ""))
+        if status in politeness.SLOW_STATUSES:
+            self._slow[domain] = politeness.slower(self._slow.get(domain, 0.0),
+                                                   max(self.s.per_domain_interval_s, self._crawl_delay(url)))
+        again = status in politeness.RETRY_STATUSES
+        if again and asked is not None and asked > politeness.RETRY_WAIT_MAX_S:
+            self._rest[domain] = max(self._rest.get(domain, 0.0), now + min(asked, politeness.REST_MAX_S))
+            return
+        wait = min(asked, politeness.RETRY_WAIT_MAX_S) if asked is not None else (
+            politeness.RETRY_DEFAULT_S if again else 0.0)
+        if status in politeness.SLOW_STATUSES:
+            wait = max(wait, self._slow[domain])
+        if wait:
+            _DOMAIN_NEXT_SLOT[domain] = max(_DOMAIN_NEXT_SLOT.get(domain, 0.0), now + wait)
 
     # ── fetch ────────────────────────────────────────────────────────────────
 
@@ -509,7 +665,8 @@ class Gateway:
 
     async def _answer(self, raw_url: str, *, use_cache: bool) -> tuple[FetchResult, str]:
         """The answer, and where it came from: "live", "run" (this run's cache: every verdict is memoised, so a page
-        several stages ask for costs one fetch) or "store" (a page another run fetched within ``cache_ttl_hours``)."""
+        several stages ask for costs one fetch), "store" (a page another run fetched within ``cache_ttl_hours``) or
+        "revalidated" (an older copy the server said is still the page)."""
         try:
             url = normalise_url(raw_url)
             url.encode("utf-8")             # a lone surrogate parses and then fails at the first database write or socket
@@ -517,26 +674,74 @@ class Gateway:
             return FetchResult(url=str(raw_url)[:200], outcome="gateway_refused", detail="not a valid address", tier=""), "live"
         if not url:
             return FetchResult(url=raw_url, outcome="gateway_refused", detail="empty url", tier=""), "live"
-        if url in self._run_cache:
-            self.cache_hits += 1
-            return self._run_cache[url], "run"
+        while True:
+            if url in self._run_cache:
+                self.cache_hits += 1
+                return self._run_cache[url], "run"
+            if url not in self._inflight:
+                break
+            await asyncio.wait([self._inflight[url]])       # somebody is reading this page now: theirs is our answer
+        flight = self._inflight[url] = asyncio.get_running_loop().create_future()
+        try:
+            return await self._read(url, use_cache=use_cache)
+        finally:
+            self._inflight.pop(url, None)
+            flight.set_result(None)
+
+    async def _read(self, url: str, *, use_cache: bool) -> tuple[FetchResult, str]:
+        held: dict[str, Any] | None = None
         if use_cache:
             row = self.store.get_payload(url)
-            if row and row["outcome"] == "ok" and self._fresh(row["fetched_at"]):
-                self.cache_hits += 1
-                result = await parse_off_loop(FetchResult(
-                    url=url, final_url=row["final_url"], status=row["status"], html=row["body"],
-                    content_type=row["content_type"], fetched_at=row["fetched_at"], from_cache=True,
-                ))
-                self._run_cache[url] = result
-                return result, "store"
-        async with self._sem:
-            result = await parse_off_loop(await self._fetch_within_deadline(url))
+            if row and row["outcome"] == "ok":
+                if self._fresh(row["fetched_at"]):
+                    self.cache_hits += 1
+                    result = await parse_off_loop(FetchResult(
+                        url=url, final_url=row["final_url"], status=row["status"], html=row["body"],
+                        content_type=row["content_type"], fetched_at=row["fetched_at"], from_cache=True,
+                        ai_use=row.get("ai_use", ""),
+                    ))
+                    self._keep(url, result)
+                    return result, "store"
+                # a refused page is read in full again, so that a reservation since withdrawn is seen to be
+                if row.get("ai_use", "") != "refused" and _conditions(row):
+                    held = row
+        result = await parse_off_loop(await self._fetch_within_deadline(url, held))
         if not _is_busy(result):            # a busy verdict is of this moment, not of the run
-            self._run_cache[url] = result
+            self._keep(url, result)
         if result.ok:
-            self.store.put_payload(url, result.final_url, result.status, result.content_type, result.html)
+            self.store.put_payload(url, result.final_url, result.status, result.content_type, result.html,
+                                   etag=result.etag, last_modified=result.last_modified, ai_use=result.ai_use)
+        if result.revalidated:
+            self.cache_hits += 1
+            return result, "revalidated"
         return result, "live"
+
+    def _keep(self, url: str, result: FetchResult) -> None:
+        """One verdict remembered for the run, and a page under the address that answered as well as the one asked."""
+        self._remember(url, result)
+        if not (result.ok and result.final_url):
+            return
+        try:
+            final = normalise_url(result.final_url)
+        except ValueError:
+            return
+        if final and final not in self._run_cache:
+            self._remember(final, replace(result, url=final))
+
+    def _remember(self, url: str, result: FetchResult) -> None:
+        """The page bodies held are bounded (a long run reads hundreds of megabytes): the oldest go first, and are
+        read back from the payload cache if asked for again. Verdicts without a body are kept."""
+        replaced = self._run_cache.pop(url, None)          # the same page, kept under this address a moment ago
+        if replaced is not None:
+            self._run_cache_bytes -= sys.getsizeof(replaced.html)
+        self._run_cache[url] = result
+        self._run_cache_bytes += sys.getsizeof(result.html)
+        if self._run_cache_bytes <= _RUN_CACHE_BYTES:
+            return
+        for key in [k for k, kept in self._run_cache.items() if kept.html and k != url]:
+            self._run_cache_bytes -= sys.getsizeof(self._run_cache.pop(key).html)
+            if self._run_cache_bytes <= _RUN_CACHE_BYTES:
+                return
 
     def _tell(self, result: FetchResult, served: str) -> None:
         """``fetch``'s answer, as the provenance record words it: a page served from a cache is a ``cache_hit``; a
@@ -544,6 +749,8 @@ class Gateway:
         records the address that was asked for and no other: the last hop of a redirect chain it gave up on was never
         checked, and the record is served to a visitor."""
         meta: dict[str, Any] = {"http_status": result.status} if result.outcome == "http_error" else {}
+        if served == "revalidated":
+            meta["revalidated"] = True
         if served != "live" and result.ok:
             outcome, tier = "cache_hit", "cache"
         else:
@@ -569,11 +776,13 @@ class Gateway:
         except Exception as exc:
             log.warning("recording a fetch failed with %s", type(exc).__name__)
 
-    async def _hop(self, url: str, *, stealth: bool) -> Fetched:
+    async def _hop(self, url: str, *, stealth: bool, validators: dict[str, str] | None = None) -> Fetched:
         """One request, no redirect following. Scrapling's HTTP engine live; httpx for fixtures."""
         if self.scraper is not None:
+            if validators:
+                return await self.scraper.http(url, stealth=stealth, validators=validators)
             return await self.scraper.http(url, stealth=stealth)
-        async with self._client.stream("GET", url) as resp:
+        async with self._client.stream("GET", url, headers=validators) as resp:
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
             location = resp.headers.get("location", "")
             body = b""
@@ -587,31 +796,79 @@ class Gateway:
             except LookupError:
                 html = body.decode("utf-8", errors="replace")
             return Fetched(status=resp.status_code, final_url=url, html=html, content_type=ctype,
-                           location=location, truncated=len(body) > self.s.fetch_max_bytes)
+                           location=location, truncated=len(body) > self.s.fetch_max_bytes,
+                           headers={name: resp.headers[name] for name in READ_HEADERS if name in resp.headers})
 
-    async def _walk(self, url: str, fetched_at: str, *, stealth: bool) -> FetchResult:
+    async def _request(self, url: str, *, stealth: bool, validators: dict[str, str] | None) -> Fetched:
+        """One hop in a fetch slot; what the answer asks of the next request is noted."""
+        async with self._slot(url):
+            self.fetches += 1
+            got = await self._hop(url, stealth=stealth, validators=validators)
+        self._heed(url, got.status, got.headers)
+        return got
+
+    async def _ask_again(self, url: str, first: Fetched, *, stealth: bool,
+                         validators: dict[str, str] | None) -> Fetched:
+        """The one retry of "not just now": after the wait the server named, or a short one. A site that said to come
+        back much later, or whose turn is further off than one fetch waits, is not asked again; and a retry that cannot
+        be made leaves the first answer standing."""
+        asked = politeness.retry_after_s(first.headers.get("retry-after", ""))
+        if asked is not None and asked > politeness.RETRY_WAIT_MAX_S:
+            return first
+        if not self._skip_dns and _DOMAIN_NEXT_SLOT.get(isolated_site(url), 0.0) - _now() > politeness.RETRY_WAIT_MAX_S:
+            return first
+        try:
+            await self._politeness(url)
+            return await self._request(url, stealth=stealth, validators=validators)
+        except GatewayRefused as exc:
+            if str(exc) not in _BUSY:
+                raise
+            return first
+        except Exception as exc:
+            log.info("asking again failed with %s", type(exc).__name__)
+            return first
+
+    async def _walk(self, url: str, fetched_at: str, *, stealth: bool,
+                    held: dict[str, Any] | None = None) -> FetchResult:
         """Follow redirects ourselves so EVERY hop meets the same policy: SSRF rules, deny-list,
-        robots.txt, politeness. Scrapling could follow them, but only its SSRF rule would apply."""
+        robots.txt, politeness. Scrapling could follow them, but only its SSRF rule would apply.
+        ``held`` is an older copy of the page: the address that answered it is asked only whether it changed."""
         current = url
+        retried = False
         for _hop_no in range(6):
             await self._check_url(current)
             if not await self._robots_allows(current):
                 self.refused += 1
-                return FetchResult(url=url, final_url=current, outcome="robots_refused",
-                                   detail="disallowed by robots.txt", fetched_at=fetched_at, tier="")
+                parsed = urlparse(current)
+                why, transient = self._robots_unread.get(f"{parsed.scheme}://{parsed.netloc}", ("", False))
+                return FetchResult(url=url, final_url=current, outcome="robots_refused", fetched_at=fetched_at, tier="",
+                                   detail=f"robots.txt could not be read ({why})" if why else "disallowed by robots.txt",
+                                   transient=transient)
             await self._politeness(current)
-            self.fetches += 1
-            got = await self._hop(current, stealth=stealth)
+            validators = _conditions(held) if held and not stealth and current == held["final_url"] else None
+            got = await self._request(current, stealth=stealth, validators=validators)
+            if not retried and got.status in politeness.RETRY_STATUSES and not looks_blocked(got.status, got.html):
+                retried = True
+                got = await self._ask_again(current, got, stealth=stealth, validators=validators)
             if got.status in _REDIRECT_STATUSES and got.location:
                 current = urljoin(current, got.location)
                 continue
             base = dict(url=url, final_url=current, status=got.status, content_type=got.content_type,
                         fetched_at=fetched_at, tier=got.tier)
+            refuses_ai = politeness.header_refuses_ai(got.headers, self._agent) or self._robots_refuse_ai(current)
+            if got.status == 304 and held and validators:
+                base.update(status=held["status"], content_type=held["content_type"])
+                return FetchResult(**base, html=held["body"], from_cache=True, revalidated=True,
+                                   ai_use="refused" if refuses_ai else "",
+                                   etag=_validator(got.headers.get("etag", "")) or held.get("etag", ""),
+                                   last_modified=_validator(got.headers.get("last-modified", ""))
+                                   or held.get("last_modified", ""))
             why = looks_blocked(got.status, got.html)
             if why:
                 return FetchResult(**base, outcome="blocked", detail=why)
             if got.status >= 400:
-                return FetchResult(**base, outcome="http_error", detail=f"HTTP {got.status}")
+                return FetchResult(**base, outcome="http_error", detail=f"HTTP {got.status}",
+                                   transient=got.status == 429 or got.status >= 500)
             if got.content_type and not got.content_type.startswith(_HTML_TYPES):
                 return FetchResult(**base, outcome="not_html", detail=got.content_type)
             # ``truncated`` is the http tier saying it stopped the transfer at the cap; the
@@ -620,7 +877,11 @@ class Gateway:
             too_large = f">{self.s.fetch_max_bytes} bytes" if got.truncated else oversized(got.html, self.s)
             if too_large:
                 return FetchResult(**base, outcome="too_large", detail=too_large)
-            return FetchResult(**base, html=got.html)
+            honest = not stealth and got.status == 200
+            return FetchResult(**base, html=got.html,
+                               ai_use="refused" if refuses_ai or politeness.meta_refuses_ai(got.html, self._agent) else "",
+                               etag=_validator(got.headers.get("etag", "")) if honest else "",
+                               last_modified=_validator(got.headers.get("last-modified", "")) if honest else "")
         return FetchResult(url=url, final_url=current, outcome="gateway_refused",
                            detail="too many redirects", fetched_at=fetched_at, tier="")
 
@@ -633,7 +894,8 @@ class Gateway:
         # quotes whatever the page did (ledger Ruling 30)
         host = urlparse(asked).hostname or "?"
         try:
-            got = await self.scraper.browser(asked, stealth=stealth)
+            async with self._slot(asked, spaced=False):
+                got = await self.scraper.browser(asked, stealth=stealth)
             # a DOM larger than any page we read — the browser tier stopped it, or it came back over the byte or the
             # tag cap (the render branch had no size cap of its own: Ruling 38) — is not read and is not the page's
             # answer. It is a row of its own in the record, so the explorer can say why the browser's version was
@@ -664,8 +926,10 @@ class Gateway:
         if got.extra_text:                  # same-site XHR bodies: data the page showed, as text
             html += "\n<pre data-phiuto-captured-xhr>" + "\n".join(
                 t.replace("<", "&lt;") for t in got.extra_text) + "</pre>"
+        refuses_ai = (base.ai_use == "refused" or self._robots_refuse_ai(got.final_url)
+                      or politeness.meta_refuses_ai(got.html, self._agent))
         return FetchResult(url=base.url, final_url=got.final_url, status=got.status, content_type="text/html",
-                           html=html, fetched_at=base.fetched_at, tier=got.tier)
+                           html=html, fetched_at=base.fetched_at, tier=got.tier, ai_use="refused" if refuses_ai else "")
 
     @staticmethod
     def _is_shell(result: FetchResult) -> bool:
@@ -673,29 +937,33 @@ class Gateway:
         return (page.looks_rendered_client_side or len(page.text) < MIN_READABLE_CHARS
                 or "enable javascript" in page.text.lower()[:600])
 
-    async def _fetch_within_deadline(self, url: str) -> FetchResult:
+    async def _fetch_within_deadline(self, url: str, held: dict[str, Any] | None = None) -> FetchResult:
         """``_fetch_live`` under ONE deadline for the whole fetch — every hop with its robots.txt, the browser, the
         stealth retry: ``3 x fetch_timeout_s + render_timeout_s`` (ledger Ruling 38). Each tier bounds its own
         requests, and a host that answers just inside each of them, hop after hop, would otherwise hold a fetch slot
-        for as long as it liked."""
+        for as long as it liked. Time spent waiting for a turn or a slot is not counted (:func:`_off_the_clock`)."""
         deadline = asyncio.timeout(self.s.fetch_timeout_s * 3 + self.s.render_timeout_s)
+        running = _DEADLINE.set(deadline)
         try:
             async with deadline:
-                return await self._fetch_live(url)
+                return await self._fetch_live(url, held)
         except TimeoutError:
             if not deadline.expired():
                 raise
             return FetchResult(url=url, final_url=url, outcome="timeout", detail="the whole fetch took too long",
                                fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), tier="")
+        finally:
+            _DEADLINE.reset(running)
 
-    async def _fetch_live(self, url: str) -> FetchResult:
+    async def _fetch_live(self, url: str, held: dict[str, Any] | None = None) -> FetchResult:
         fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         try:
-            result = await parse_off_loop(await self._walk(url, fetched_at, stealth=False))
+            result = await parse_off_loop(await self._walk(url, fetched_at, stealth=False, held=held))
 
-            # rung 2 — the page answered but is an empty JavaScript shell: render it, honestly
-            if (result.ok and self.scraper is not None and self.s.render and self._is_shell(result)
-                    and self.renders < self.s.render_cap):
+            # rung 2 — the page answered but is an empty JavaScript shell: render it, honestly. HTML only: Chromium
+            # makes nothing of a feed or a text file that the text itself does not already say
+            if (result.ok and self.scraper is not None and self.s.render and result.content_type in _DOCUMENT_TYPES
+                    and self._is_shell(result) and self.renders < self.s.render_cap):
                 self.renders += 1
                 rendered = await self._via_browser(result, stealth=False)
                 if rendered is not None and len((await parse_off_loop(rendered)).page.text) > len(result.page.text):
@@ -715,10 +983,11 @@ class Gateway:
                 result = retry
             return result
         except GatewayRefused as exc:
-            if str(exc) != _QUEUE_FULL:
+            busy = str(exc) in _BUSY
+            if not busy:
                 self.refused += 1
             return FetchResult(url=url, final_url=url, outcome="gateway_refused", detail=str(exc), fetched_at=fetched_at,
-                               tier="")
+                               tier="", transient=busy)
         except DoesNotResolve as exc:
             return FetchResult(url=url, final_url=url, outcome="error",
                                detail=f"the domain {exc} does not exist (DNS)", fetched_at=fetched_at, tier="")

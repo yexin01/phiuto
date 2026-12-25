@@ -46,6 +46,7 @@ registration API before any page script runs.
 from __future__ import annotations
 
 import asyncio
+import html as html_text
 import ipaddress
 import logging
 import os
@@ -136,6 +137,18 @@ _BLOCK_MARKERS = (
     "attention required! | cloudflare", "verify you are human", "are you a robot", "unusual traffic",
     "request unsuccessful. incapsula", "access denied", "px-captcha", "datadome", "ddos protection by",
 )
+# Two of them are also script URLs a vendor puts into ORDINARY pages (Cloudflare's JavaScript detection snippet, the
+# DataDome tag): on a page with text of its own they say who protects the site, not that we were turned away.
+_SCRIPT_MARKERS = frozenset({"challenge-platform", "datadome"})
+# What only a challenge page itself carries in its markup, for one that shows no words before its script runs.
+_CHALLENGE_MARKUP = ("_cf_chl_opt", "/orchestrate/chl_page", "/orchestrate/managed", "cf-browser-verification")
+_WALL_TEXT_MAX = 600                    # visible characters past which a page is a page, whatever it loads
+_WALL_PAGE_MAX = 120_000                # a challenge page is never a large document
+# Comments and the elements whose content a reader never sees. Every branch ends at its closer or at the end of the
+# input and no quantifier crosses a "<", so a page cannot make the scan quadratic.
+_HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template|svg)\b[^<>]*>.*?(?:</\1\s*>|\Z)", re.I | re.S)
+_TAG = re.compile(r"<[^<>]*>")
+_TITLE = re.compile(r"<title\b[^<>]*>([^<]*)", re.I)
 
 
 async def _refuse_websocket(ws: Any) -> None:
@@ -145,15 +158,62 @@ async def _refuse_websocket(ws: Any) -> None:
     await ws.close()
 
 
+def strip_hidden(html: str) -> str:
+    """``html`` without its comments and without the content of script, style, template and svg elements. One linear
+    pass of regular expressions, no parser: it runs on the event loop."""
+    return _HIDDEN.sub(" ", html)
+
+
+def visible_text(html: str) -> str:
+    """Roughly what a reader of ``html`` sees, the title included, with runs of white space made one space."""
+    return " ".join(html_text.unescape(_TAG.sub(" ", strip_hidden(html))).split())
+
+
+def _says(marker: str, text: str) -> bool:
+    """``marker`` as words of ``text``: "are you a robot" is not found in "are you a robot-integrator?"."""
+    return re.search(re.escape(marker) + (r"(?![\w-])" if marker[-1].isalnum() else ""), text) is not None
+
+
+def _wall_in_a_page(html: str) -> str:
+    """The marker that makes an answered page a bot wall: said in the title or the visible text of a page with next to
+    nothing else to say, or markup only a challenge page carries. "" for every page with text of its own."""
+    if len(html) > _WALL_PAGE_MAX:
+        return ""
+    seen = visible_text(html).lower()
+    if len(seen) >= _WALL_TEXT_MAX:
+        return ""
+    title = _TITLE.search(html)
+    words = (html_text.unescape(title.group(1)).lower() + "\n" if title else "") + seen
+    marker = next((m for m in _BLOCK_MARKERS if m != "access denied" and _says(m, words)), "")
+    if marker:
+        return marker
+    low = html.lower()
+    return next((m for m in _CHALLENGE_MARKUP if m in low), "")
+
+
 def looks_blocked(status: int, html: str) -> str:
-    """Why this response is a bot wall rather than a page, or '' if it is a page."""
+    """Why this response is a bot wall rather than a page, or '' if it is a page.
+
+    Three cases. 401 and 403 are refusals already: a marker, or next to no body, makes them a wall. 429 and 502/503/504
+    are "slow down" and "not just now" (RFC 9110, RFC 6585): a wall only when a challenge marker says so, else an HTTP
+    error that may be asked again. Anything else was answered: only a page that shows nothing but the challenge is one."""
     low = html[:8000].lower()
-    marker = next((m for m in _BLOCK_MARKERS if m in low), "")
-    if status in {401, 403, 429, 503} and (marker or len(low) < 2500):
-        return f"HTTP {status}" + (f" with a bot challenge ('{marker}')" if marker else "")
-    if marker and len(low) < 6000 and marker != "access denied":
-        return f"a bot challenge page ('{marker}')"
-    return ""
+    if status in {401, 403}:
+        marker = next((m for m in _BLOCK_MARKERS if m in low), "")
+        if marker or len(low) < 2500:
+            return f"HTTP {status}" + (f" with a bot challenge ('{marker}')" if marker else "")
+        return ""
+    if status in {429, 502, 503, 504}:
+        markers = [m for m in _BLOCK_MARKERS if m in low and (m != "access denied" or status in {429, 503})]
+        if markers and len(html) <= _WALL_PAGE_MAX and len(visible_text(html)) >= _WALL_TEXT_MAX:
+            markers = [m for m in markers if m not in _SCRIPT_MARKERS]
+        return f"HTTP {status} with a bot challenge ('{markers[0]}')" if markers else ""
+    marker = _wall_in_a_page(html)
+    return f"a bot challenge page ('{marker}')" if marker else ""
+
+
+# A header sent twice arrives from both HTTP clients joined with ", ".
+READ_HEADERS = ("retry-after", "etag", "last-modified", "x-robots-tag", "tdm-reservation", "content-usage")
 
 
 @dataclass
@@ -166,6 +226,8 @@ class Fetched:
     tier: str = "http"
     truncated: bool = False                               # the transfer was cut off at fetch_max_bytes
     extra_text: list[str] = field(default_factory=list)   # same-site XHR bodies captured while rendering
+    # the response headers the gateway reads, lower-cased (``READ_HEADERS``): waiting, revalidation, AI-use preferences
+    headers: dict[str, str] = field(default_factory=dict)
 
 
 class ScrapingUnavailable(Exception):
@@ -439,10 +501,11 @@ class Scraper:
 
     # ── tier: http ───────────────────────────────────────────────────────────
 
-    async def http(self, url: str, *, stealth: bool = False) -> Fetched:
+    async def http(self, url: str, *, stealth: bool = False, validators: dict[str, str] | None = None) -> Fetched:
         """One hop, never following redirects: the gateway follows them itself so that every
         hop meets the same policy. ``impersonate=None`` and ``stealthy_headers=False`` are what
-        make this tier honest — both are *on* by default in Scrapling."""
+        make this tier honest — both are *on* by default in Scrapling. ``validators`` are the
+        ``If-None-Match`` / ``If-Modified-Since`` headers of a copy already held (honest tier only)."""
         from curl_cffi.curl import CURL_WRITEFUNC_ERROR
         from scrapling.fetchers import AsyncFetcher
         cap = self.s.fetch_max_bytes
@@ -473,7 +536,7 @@ class Scraper:
         else:
             kwargs.update(impersonate=None, stealthy_headers=False, headers={
                 "User-Agent": self.s.user_agent, "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
-                "Accept-Language": "en,sv;q=0.8,*;q=0.5"})
+                "Accept-Language": "en,sv;q=0.8,*;q=0.5", **(validators or {})})
         if "proxy_rotator" not in kwargs:
             kwargs["proxy"] = await self.egress_proxy_url()
         mark = self.refusal_mark(url)
@@ -514,7 +577,8 @@ class Scraper:
         return Fetched(status=int(status), final_url=str(final_url or url), html=html,
                        content_type=raw_type.split(";")[0].strip().lower(),
                        location=headers.get("location", ""), truncated=truncated,
-                       tier="stealth_http" if stealth else "http")
+                       tier="stealth_http" if stealth else "http",
+                       headers={name: headers[name] for name in READ_HEADERS if name in headers})
 
     # ── tiers: render, stealth ───────────────────────────────────────────────
 

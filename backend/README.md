@@ -347,6 +347,7 @@ always win.
 | `PHIUTO_DATA_DIR` | `backend/var/` | Holds personal data once run live — gitignored |
 | `PHIUTO_USER_AGENT` | a string naming the local demo | The product token every outbound request carries. Set it for anything you run for someone else. |
 | `PHIUTO_CONTACT` | — | Operator contact for the open-data APIs' User-Agent |
+| `PHIUTO_HONOUR_AI_PREFERENCES` | `1` | A company whose site says its pages are not for AI systems is set aside as "not attempted" and not given to a model; the seller's own site is read either way (ADR-0027 lists the signals). `0` ignores them |
 | `PHIUTO_REGISTERS` | `1` | Tier 0: the open registers and Wikidata. `0` switches them off |
 | `PHIUTO_REGISTER_DIR` | the data dir | Where the shared indexes live (the Swedish register, the Overture places). Company data, not tenant data: one copy however many workspaces |
 | `PHIUTO_FILINGS_SE`, `PHIUTO_FILINGS_LOOKUP_CAP` | `1`, `40` | Sweden's digitally filed annual reports (Bolagsverket, CC BY 4.0): a Swedish company's average head-count decides the size criterion the register's file cannot. Inert until `python -m phiuto.filings_se` has built the directory (weekly; in hosted mode the `register-sync` service does it). The cap is the most reports one run reads |
@@ -450,8 +451,8 @@ company (no person, no page's words), and the companies the workspace was given 
 deliver them again. A sole trader's company name can be a person's name; an erasure removes it.
 
 **Retention.** In hosted mode, cached page bodies and old results are swept at boot and every 24 hours
-(`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — nothing reads a cached page after 24 hours, so keeping
-one longer is storage with no use; `PHIUTO_RETENTION_DAYS`, default 180). A cached *register* answer
+(`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — a cached page is served as it is for 24 hours, and after that only
+when its site answers "not modified", so keeping one longer is storage with little use; `PHIUTO_RETENTION_DAYS`, default 180). A cached *register* answer
 is company data and keeps its own week, which is how long the register clients reuse one.
 **Local mode does not sweep by itself and ignores those two variables:** run
 `python -m phiuto admin sweep` when you want it, at the same 2 and 180 days. The files `python -m phiuto run` writes to

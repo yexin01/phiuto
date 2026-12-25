@@ -720,7 +720,7 @@ def test_the_real_gateway_serves_rss_atom_and_xml_and_refuses_bytes(settings, st
 
 @pytest.mark.parametrize("respond, outcome", [
     (lambda r: (_ for _ in ()).throw(httpx.ReadTimeout("slow", request=r)), "timeout"),
-    (lambda r: httpx.Response(429, text="slow down", headers={"content-type": "text/html"}), "blocked"),
+    (lambda r: httpx.Response(429, text="slow down", headers={"content-type": "text/html"}), "http_error"),
     (lambda r: httpx.Response(500, text="x" * 5000, headers={"content-type": "text/html"}), "http_error"),
     (lambda r: httpx.Response(403, text="no", headers={"content-type": "text/html"}), "blocked"),
     (lambda r: httpx.Response(200, content=b"<rss>" + b"x" * 2_600_000 + b"</rss>",
@@ -739,7 +739,8 @@ def test_the_real_gateway_failures_become_nothing(settings, store, respond, outc
 
     items, fetched = run(go())
     assert items == [] and fetched.outcome == outcome
-    assert [r.url.path for r in seen] == ["/robots.txt", "/feed.xml"]       # one attempt; the second is the run cache
+    asked = 2 if fetched.status == 429 else 1           # a plain 429 is "slow down", so it is asked once more
+    assert [r.url.path for r in seen] == ["/robots.txt"] + ["/feed.xml"] * asked      # the last is the run cache
 
 
 def test_the_module_reads_no_configuration_and_opens_no_network_of_its_own():

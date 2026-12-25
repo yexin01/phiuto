@@ -142,24 +142,29 @@ def _fetch_gave_out(home: FetchResult) -> bool:
     nothing to say that anything had broken. ``not_attempted`` is the code the engine already uses
     for a company it never got to, which is exactly what happened here.
 
+    A server that answered 429 or 5xx, a robots.txt that could not be read this time and a site the
+    fetcher is waiting for (``transient``) say nothing about the company either.
+
     A 404, a non-HTML answer, a robots refusal, a site that blocks automated clients and a domain
     that does not resolve are all facts about the company and stay ``unresolvable_entity``."""
-    return home.outcome == "timeout" or (home.outcome == "error" and "(DNS)" not in home.detail)
+    if home.outcome == "timeout" or home.transient:
+        return True
+    if home.outcome == "http_error":
+        return home.status == 429 or home.status >= 500
+    return home.outcome == "error" and "(DNS)" not in home.detail
+
+
+def _refuses_ai(ctx: Ctx, fetched: FetchResult) -> bool:
+    """Has the site said this page is not to be fed to an AI system, and is that honoured (ADR-0027)? Asked of a
+    candidate's pages only: the seller asked for their own site to be read."""
+    return getattr(ctx.s, "honour_ai_preferences", True) and getattr(fetched, "ai_use", "") == "refused"
 
 
 async def _add_from_sitemap(ctx: Ctx, domain: str, home_url: str, smap: dict[str, list[str]]) -> None:
-    """``site.map`` from the site's own sitemap, when the homepage links to no people page. One
-    cheap fetch through the gateway; one level of sitemap index is followed."""
-    from urllib.parse import urljoin
-    fetched = await ctx.gw.fetch(urljoin(home_url, "/sitemap.xml"))
-    if not fetched.ok:
-        return
-    urls = dom.sitemap_urls(fetched.html)
-    nested = [u for u in urls if u.lower().endswith(".xml")][:2]
-    for child in await asyncio.gather(*(ctx.gw.fetch(u) for u in nested)):
-        if child.ok:
-            urls += dom.sitemap_urls(child.html)
-    found = classify_urls(urls, domain)
+    """``site.map`` from the site's own sitemap, when the homepage links to no people page — read as the seller's is
+    (:func:`understand._sitemap_kinds`: robots.txt's ``Sitemap:`` lines, then ``/sitemap.xml``, one level of index)."""
+    from .understand import _sitemap_kinds
+    found = await _sitemap_kinds(ctx, FetchResult(url=home_url, final_url=home_url))
     for kind, extra in found.items():
         smap[kind] = list(dict.fromkeys(smap.get(kind, []) + extra))
     if found.get("team") and ctx.s.people:      # a run that collects no names never opens it (progress Ruling 15)
@@ -448,7 +453,7 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
     # never the company, which the first pass has already decided as far as it can be.
     try:
         fetched = await ctx.gw.fetch(url)
-        if not fetched.ok or len(fetched.page.text) < MIN_READABLE_CHARS:
+        if not fetched.ok or _refuses_ai(ctx, fetched) or len(fetched.page.text) < MIN_READABLE_CHARS:
             return results
         out = await _ask_model(ctx, undecided, [fetched], hints, domain)
         by_id = {v.criterion_id: v for v in out.verdicts}
@@ -526,15 +531,21 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     home = await ctx.gw.fetch(company.website)
     if not home.ok:
         if _fetch_gave_out(home):
+            said = f"{home.outcome}{': ' + home.detail if home.detail else ''}"
+            why = (f"their site could not be read just now ({said}). That says nothing about this company."
+                   if home.transient or home.outcome == "http_error" else
+                   f"fetching their site gave out ({said}). That is a fault on our side, not a finding about "
+                   "this company.")
             return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
-                            stage="fetch_failed",
-                            reason=f"Not attempted — fetching their site gave out ({home.outcome}"
-                                   f"{': ' + home.detail if home.detail else ''}). That is a fault on our side, "
-                                   "not a finding about this company.")
+                            stage="fetch_failed", reason=f"Not attempted — {why}")
         reason = (f"Their site refuses automated clients: {home.detail}" if home.outcome == "blocked"
                   else f"No usable website: {home.outcome}" + (f" ({home.detail})" if home.detail else ""))
         return Rejected(company_name=company.name, domain=company.domain, reason_code="unresolvable_entity",
                         stage="website", reason=reason)
+    if _refuses_ai(ctx, home):       # before any model, the screen included, is given a word of it
+        return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
+                        stage="ai_preference",
+                        reason="Their site asks not to be read by AI systems, so it was not given to a model.")
     page = home.page
     if len(page.text) < MIN_READABLE_CHARS:
         why = ("it renders client-side and rendering did not produce readable text either"
@@ -552,10 +563,10 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
         await _add_from_sitemap(ctx, company.domain, home.final_url, smap)
 
     about = smap.get("about", [])[:1]
-    extra = await asyncio.gather(*(ctx.gw.fetch(u) for u in about))
-    pages = [home] + [p for p in extra if p.ok]
+    extra = [p for p in await asyncio.gather(*(ctx.gw.fetch(u) for u in about)) if p.ok]
+    pages = [home] + [p for p in extra if not _refuses_ai(ctx, p)]     # what a model may be given
     if not company.orgnr:
-        for p in pages[1:]:
+        for p in extra:             # read by code, not by a model
             company.orgnr = company.orgnr or find_orgnr(p.page.text)
 
     # Fast operating company pre-screen via Jev System One (<80ms)

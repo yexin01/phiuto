@@ -97,6 +97,12 @@ def _erase_memory(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str])
     return memory.erase(db, scrub, domains)
 
 
+def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    """Everything the fetcher remembers about hosts goes on any erasure: a robots.txt path can spell a name in ways no
+    text match is sure to find, and all of it can be read again."""
+    return db.execute("DELETE FROM host_memory").rowcount
+
+
 # One block per feature, under a comment that names the feature and its module; a blank line between blocks.
 FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what the seller marked on a lead, and the companies a workspace already knows (marks.py, memory.py) --
@@ -133,6 +139,16 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
             "count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (month, counter))"),
 
     # -- what the fetcher remembers about a host between runs (politeness.py) --
+    FeatureTable(
+        name="host_memory",
+        ddl="""CREATE TABLE IF NOT EXISTS host_memory (
+                 key TEXT NOT NULL, kind TEXT NOT NULL, domain TEXT NOT NULL, ts TEXT NOT NULL, body TEXT NOT NULL,
+                 PRIMARY KEY (key, kind))""",
+        owner="politeness",
+        holds="a host's robots.txt directive lines, or the fact that its name did not resolve, for at most a day",
+        retention="days", keep_days=1, exported=False,
+        erase=_forget_hosts,
+    ),
 
     # -- what discovery resolved or mined before (discover.py) --
 

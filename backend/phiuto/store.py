@@ -157,7 +157,9 @@ _RUN_MIGRATIONS = {"extras_json": "TEXT", "strategy_json": "TEXT"}
 _MIGRATIONS = {"runs": _RUN_MIGRATIONS,
                # which documents a model or playbook was read from: deleting one deletes what was derived from it
                "seller_models": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"},
-               "strategies": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"}}
+               "strategies": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"},
+               # a cached page's validators (RFC 9110 §13) and what its site said about AI use when it was read
+               "payloads": {column: "TEXT NOT NULL DEFAULT ''" for column in ("etag", "last_modified", "ai_use")}}
 # the tables this module writes out itself: a feature table (``tables.py``) may not take one of their names — its
 # CREATE TABLE IF NOT EXISTS would create nothing, and the feature would write into the store's own rows
 _OWN_TABLES = frozenset(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", _SCHEMA))
@@ -1124,15 +1126,18 @@ class Store:
     # -- payload cache (the warm universe, identity/13 §5)
     def get_payload(self, url: str) -> dict[str, Any] | None:
         row = self._one("SELECT * FROM payloads WHERE url=?", (url,))
+        if row is None and url.startswith(("https://", "http://")):
+            # the page another address redirected to: the same page, so it is not fetched a second time
+            row = self._one("SELECT * FROM payloads WHERE final_url=? ORDER BY fetched_at DESC LIMIT 1", (url,))
         return dict(row) if row else None
 
     def put_payload(self, url: str, final_url: str, status: int, content_type: str,
-                    body: str, outcome: str = "ok") -> None:
+                    body: str, outcome: str = "ok", *, etag: str = "", last_modified: str = "", ai_use: str = "") -> None:
         digest = hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest() if body else ""
         self._run(
             "INSERT OR REPLACE INTO payloads(url,final_url,status,content_type,fetched_at,"
-            "payload_hash,body,outcome) VALUES(?,?,?,?,?,?,?,?)",
-            (url, final_url, status, content_type, now_iso(), digest, body, outcome),
+            "payload_hash,body,outcome,etag,last_modified,ai_use) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (url, final_url, status, content_type, now_iso(), digest, body, outcome, etag, last_modified, ai_use),
         )
 
     def drop_payload(self, url: str) -> int:

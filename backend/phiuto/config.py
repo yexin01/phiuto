@@ -206,6 +206,9 @@ class Settings:
     # "<div>" is 200,000 of them, and the site is chosen by whoever types it in. Ordinary pages hold a few thousand.
     max_html_tags: int = 60_000
     per_domain_interval_s: float = 1.0
+    # a candidate whose site says its pages are not for AI systems (Content-Signal ai-input=no, Content-Usage ai-use=n,
+    # noai, a TDM reservation) is not given to a model; PHIUTO_HONOUR_AI_PREFERENCES=0 turns that off (ADR-0027)
+    honour_ai_preferences: bool = True
     fetch_concurrency: int = 16
     company_concurrency: int = 6
     llm_concurrency: int = 6
@@ -386,6 +389,7 @@ def get_settings() -> Settings:
     s.http3 = env_flag(env, "PHIUTO_HTTP3")
     s.capture_xhr = env.get("PHIUTO_CAPTURE_XHR", "").strip()
     s.dns_over_https = env_flag(env, "PHIUTO_DOH")
+    s.honour_ai_preferences = env_flag(env, "PHIUTO_HONOUR_AI_PREFERENCES", True)
     s.registers = env_flag(env, "PHIUTO_REGISTERS", True)
     s.filings_se = env_flag(env, "PHIUTO_FILINGS_SE", True)
     s.filings_lookup_cap = env_int(env, "PHIUTO_FILINGS_LOOKUP_CAP", 40, low=0, high=200)

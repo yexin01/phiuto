@@ -521,6 +521,61 @@ def test_scouts_are_exported_kept_by_the_sweep_and_an_erased_name_leaves_their_o
     assert "Lindqvist" not in row(store, watch_id)["options_json"]
 
 
+NAMED = "Karin Lindqvist"
+
+
+def test_an_erasure_reaches_a_sole_trader_listed_by_their_own_domain(store, settings):
+    watch_id = scout(store, settings, options=RunOptions(target_list=["https://karin-lindqvist.example/", "acme.example"],
+                                                         exclusions=["Acme", f"{NAMED} Konsult"]))
+    store.erase_person(NAMED, "karin-lindqvist.example")
+    stored = row(store, watch_id)["options_json"]
+    assert "indqvist" not in stored and json.loads(stored)["target_list"] == ["acme.example"]
+    assert json.loads(stored)["exclusions"][0] == "Acme"
+
+
+def test_a_run_is_copied_into_the_approved_versions_as_an_erasure_left_it(store, settings, monkeypatch):
+    run_id = finished_run(store)
+    store.update_run(run_id, model_json=product_model(f"Software championed by {NAMED}").model_dump())
+    real = watch._keepable
+
+    def erased_after_the_first_read(*args):
+        monkeypatch.setattr(watch, "_keepable", real)
+        run = real(*args)
+        store.erase_person(NAMED, "hallsta-verkstad.example")
+        return run
+
+    monkeypatch.setattr(watch, "_keepable", erased_after_the_first_read)
+    watch.create(store, settings, run_id, TERMS, confirm=True, now=NOW)
+    approved = store.latest_seller_model(status="approved")
+    assert approved and "Lindqvist" not in json.dumps(approved)
+
+
+def test_what_a_run_is_started_with_is_read_after_the_reservation_not_before(store, settings, monkeypatch):
+    scout(store, settings, options=RunOptions(brief=f"Ask for {NAMED}"))
+    real = watch._reserve
+
+    def erased_while_waiting_for_the_write_lock(*args):
+        store.erase_person(NAMED, "hallsta-verkstad.example")
+        return real(*args)
+
+    monkeypatch.setattr(watch, "_reserve", erased_while_waiting_for_the_write_lock)
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    assert "Lindqvist" not in starter.calls[0][2].brief
+
+
+def test_a_turned_away_name_an_erasure_took_out_does_not_come_back(store, settings):
+    turned = ({"company_name": f"{NAMED} Konsult", "domain": "konsult.example",
+               "reason_code": "failed_hard_criterion"},)
+    watch_id = scout(store, settings, rejected=turned)
+    known = watch.known_companies(store, settings, RunOptions(), "nordlys.example", watch_id)
+    assert "konsult.example" in known                        # the run has taken it up, name and all
+    store.erase_person(NAMED, "konsult.example")             # while the run is still going
+    skipped = known.skipped()
+    assert [r.domain for r in skipped] == ["konsult.example"]
+    assert "Lindqvist" not in json.dumps([r.model_dump() for r in skipped])
+
+
 def test_the_environment_sets_the_scheduler_and_its_ceiling_within_bounds(monkeypatch, tmp_path):
     env = {"PHIUTO_DATA_DIR": str(tmp_path), "PHIUTO_SCHEDULER": "1", "PHIUTO_UNATTENDED_MONTH_EUR": "5000",
            "PHIUTO_WATCH_MAX": "2"}

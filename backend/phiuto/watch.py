@@ -39,7 +39,7 @@ from .policy import recruiting_refusal
 from .store import TERMINAL, Store
 from .strategy import load_strategy
 from .tables import Scrub
-from .urls import isolated_site
+from .urls import isolated_site, registrable_domain
 
 log = logging.getLogger("phiuto.watch")
 
@@ -52,6 +52,7 @@ _RUN_GRACE_S = 900                  # how far past its own wall clock a run is s
 _CLAIM = "claim:"                   # what ``running_run_id`` and ``watch_runs.run_id`` hold between the two
 _MAX_LIST = 500                     # as the start route caps a list after its documents are merged in (api/runs.py)
 _LISTS = {"targets": "target_list", "exclusions": "exclusions"}
+_COMPANY_LISTS = frozenset({"target_list", "exclusions", "competitors"})          # options that name companies
 _ON_MERIT = frozenset({"failed_hard_criterion", "unresolvable_entity"})
 _OWN = ("review", "thorough", "include_seen", "budget_eur", "max_minutes")        # the scout sets these itself
 _TURNED_AWAY = ("An earlier run of this standing scout assessed this company and did not keep it; it is not paid for "
@@ -260,23 +261,27 @@ class _StandingKnown(memory.KnownDomains):
     """The companies a scout's run leaves alone: what the workspace remembers, and what the scout's earlier runs
     assessed and turned away. Without the second a weekly run would pay again, every week, for the same rejections."""
 
-    def __init__(self, seller_domain: str, remembered: Mapping[str, Mapping[str, Any]], turned_away: dict[str, str]) -> None:
+    def __init__(self, seller_domain: str, remembered: Mapping[str, Mapping[str, Any]],
+                 turned_away: Callable[[], dict[str, str]]) -> None:
         super().__init__(seller_domain, remembered)
-        self._turned_away = turned_away
-        self._declined: dict[str, str] = {}
+        self._read = turned_away
+        self._turned_away = frozenset(turned_away())
+        self._declined: dict[str, None] = {}        # in the order the run met them
 
     def __contains__(self, domain: object) -> bool:
         if super().__contains__(domain):
             return True
         if isinstance(domain, str) and domain in self._turned_away:
-            self._declined[domain] = self._turned_away[domain]
+            self._declined[domain] = None
             return True
         return False
 
     def skipped(self) -> list[Rejected]:
-        return [*super().skipped(), *(Rejected(company_name=name, domain=domain, reason_code="not_attempted",
+        # the names as the stored runs have them now: one an erasure took out since this run began stays out
+        named = self._read()
+        return [*super().skipped(), *(Rejected(company_name=named[domain], domain=domain, reason_code="not_attempted",
                                                reason=_TURNED_AWAY, stage="standing")
-                                      for domain, name in self._declined.items())]
+                                      for domain in self._declined if domain in named)]
 
 
 def standing_id(store: Store, run_id: str) -> str:
@@ -310,7 +315,8 @@ def known_companies(store: Store, settings: Settings, options: RunOptions, selle
         return memory.known_companies(store, settings, options, seller_domain)
     remembered = ({row["company_key"]: row for row in memory.companies(store) if row["skipped"]}
                   if memory.remembers(settings) else {})
-    return _StandingKnown(seller_domain, remembered, _turned_away(store, watch_id, datetime.now(timezone.utc)))
+    since = datetime.now(timezone.utc)
+    return _StandingKnown(seller_domain, remembered, lambda: _turned_away(store, watch_id, since))
 
 
 # ── creating and changing a scout ────────────────────────────────────────────
@@ -347,9 +353,8 @@ def default_terms(settings: Settings, run: Mapping[str, Any] | None, cadence_day
     return Terms(cadence, budget, minutes, month_cap_eur)
 
 
-def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confirm: bool, now: datetime) -> str:
-    """Keep a finished run scouting, and return the scout's id. Without ``confirm`` nothing is written: the refusal
-    carries the terms in words, for the seller to read before they say yes."""
+def _keepable(store: Store, settings: Settings, run_id: str, terms: Terms) -> dict[str, Any]:
+    """The run ``run_id``, if it can be kept scouting on these terms."""
     run = store.get_run(run_id) if run_id else None
     if run is None:
         raise WatchRefused("not_found", "There is no such run in this workspace.")
@@ -367,22 +372,30 @@ def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confi
     if store.row("SELECT COUNT(*) AS n FROM watches")["n"] >= settings.watch_max:
         raise WatchRefused("too_many", f"This workspace holds {settings.watch_max} standing scouts at most "
                                        "(PHIUTO_WATCH_MAX). Delete one first.")
+    return run
+
+
+def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confirm: bool, now: datetime) -> str:
+    """Keep a finished run scouting, and return the scout's id. Without ``confirm`` nothing is written: the refusal
+    carries the terms in words, for the seller to read before they say yes."""
+    _keepable(store, settings, run_id, terms)
     if not confirm:
         raise WatchRefused("confirm_needed", terms.sentence(settings.unattended_month_eur))
-    document_ids = _documents(store, (run.get("extras") or {}).get("document_ids"))
-    _approve_from_run(store, run, document_ids)
-    model_id, strategy_id = approved_ids(store, run["website"])
     watch_id = uuid.uuid4().hex[:12]
-    typed = json.dumps(_typed_options(store, run, document_ids), ensure_ascii=False)
+    # From reading the run to writing the last copy of it, one transaction that holds the file's write lock: an erasure
+    # cannot land in between and then be undone by a copy read before it. It also makes two yeses at once one scout.
     with store.tx() as db:
-        if db.execute("SELECT 1 FROM watches WHERE source_run_id=?", (run_id,)).fetchone():      # two yeses at once
-            raise WatchRefused("already_watched", "This run is already kept scouting.")
+        run = _keepable(store, settings, run_id, terms)
+        document_ids = _documents(store, (run.get("extras") or {}).get("document_ids"))
+        _approve_from_run(store, run, document_ids)
+        model_id, strategy_id = approved_ids(store, run["website"])
         db.execute(
             "INSERT INTO watches(id,created_at,state,website,options_json,documents_json,source_run_id,model_id,"
             "strategy_id,cadence_days,budget_eur,max_minutes,month_cap_eur,next_due_at) "
             "VALUES(?,?,'active',?,?,?,?,?,?,?,?,?,?,?)",
-            (watch_id, _iso(now), run["website"], typed, json.dumps(document_ids), run_id, model_id, strategy_id,
-             terms.cadence_days, terms.budget_eur, terms.max_minutes, terms.month_cap_eur,
+            (watch_id, _iso(now), run["website"],
+             json.dumps(_typed_options(store, run, document_ids), ensure_ascii=False), json.dumps(document_ids), run_id,
+             model_id, strategy_id, terms.cadence_days, terms.budget_eur, terms.max_minutes, terms.month_cap_eur,
              _iso(now + timedelta(days=terms.cadence_days))))
     return watch_id
 
@@ -531,9 +544,8 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
         return _set_state(store, watch_id, "paused", "memory_off")
     if approved_ids(store, watch["website"]) != (watch["model_id"], watch["strategy_id"]):
         return _set_state(store, watch_id, "needs_approval", "versions_changed")
-    document_ids = _documents(store, _json(watch["documents_json"], []))
     try:
-        options = _options(store, settings, watch, document_ids)
+        options = _options(store, settings, watch, _documents(store, _json(watch["documents_json"], [])))
     except (ValueError, ValidationError):
         return _set_state(store, watch_id, "stopped", "unreadable")
     if recruiting_refusal(options.brief):
@@ -545,10 +557,14 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
     verdict, slot = _reserve(store, settings, watch_id, token, now)
     if verdict != "reserved":
         return Tick(watch_id, verdict) if verdict else None
-    extras = {"watch_id": watch_id, "document_ids": document_ids, "refresh": False,
-              "strategy": "auto" if watch["strategy_id"] else "off"}
     try:
-        run_id = start(watch["website"], options, extras)
+        # Read again, not the copy from before the reservation: taking the write lock may have waited for another
+        # writer, an erasure among them, and a run must not be started with what was read before it.
+        fresh = _get(store, watch_id)
+        document_ids = _documents(store, _json(fresh["documents_json"], []))
+        extras = {"watch_id": watch_id, "document_ids": document_ids, "refresh": False,
+                  "strategy": "auto" if fresh["strategy_id"] else "off"}
+        run_id = start(fresh["website"], _options(store, settings, fresh, document_ids), extras)
     except RunRefused as exc:
         if exc.code in {"workspace_busy", "at_capacity"}:       # nothing ran: the slot is given back
             _give_back(store, watch_id, slot, token)
@@ -703,8 +719,14 @@ def reconcile(store: Store, now: datetime) -> None:
 
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
-    """``watches``' erasure hook (``tables``): the options hold words somebody typed. A row that no longer parses goes:
-    nothing can run it, and it cannot be shown to hold nobody."""
+    """``watches``' erasure hook (``tables``): the options hold words somebody typed. The name goes from all of them, and
+    a company listed by its own domain that IS the person (a sole trader's, spelling their name) goes from the lists, as
+    company memory forgets it. A row that no longer parses is deleted: nothing can run it, and it cannot be shown to
+    hold nobody."""
+    def is_the_person(entry: Any) -> bool:
+        host = registrable_domain(str(entry))
+        return host in domains and memory.spells_name(host, scrub)
+
     changed = 0
     for row in db.execute("SELECT id, options_json FROM watches").fetchall():
         try:
@@ -712,7 +734,8 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
         except ValueError:
             changed += db.execute("DELETE FROM watches WHERE id=?", (row["id"],)).rowcount
             continue
-        cleaned = scrub(options)
+        cleaned = scrub({name: ([e for e in value if not is_the_person(e)] if name in _COMPANY_LISTS else value)
+                         for name, value in options.items()})
         if cleaned != options:
             changed += db.execute("UPDATE watches SET options_json=? WHERE id=?",
                                   (json.dumps(cleaned, ensure_ascii=False), row["id"])).rowcount

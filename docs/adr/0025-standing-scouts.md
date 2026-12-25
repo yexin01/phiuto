@@ -28,6 +28,8 @@ A scout goes to **needs approval**, and spends nothing, when a ceiling is raised
 
 **Saved defaults.** The workspace's saved profile is now merged into a run's options on the server, for the fields the request does not mention, so an unattended run uses the seller's defaults as the form does.
 
+**Erasure.** What a scout keeps that somebody typed is its options; `watches` has an erasure hook for them, and `watch_runs` holds only ids, dates, amounts and counts. Copies are read where they are written: keeping a run scouting reads the run and saves its versions in one transaction, a tick reads the scout again after reserving its slot, and the names of companies turned away earlier are read again when a result is written. One gap is left: an erasure rewrites the stored versions before it rewrites the runs, so a run kept scouting between those two steps of one erasure would be copied as it still was.
+
 **Local mode only.** Hosted and public mode answer the routes 404 and refuse to boot with `PHIUTO_SCHEDULER`. Hosted runs spend the operator's key, and whether a client may make it spend while they are away, and against whose ceiling, is an open decision for the owner. A public scout never has a standing scout.
 
 ## Not built

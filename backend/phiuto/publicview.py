@@ -508,10 +508,11 @@ def _result(result: dict[str, Any], model: dict[str, Any], goal: dict[str, Any],
             theirs: frozenset[str] = frozenset()) -> dict[str, Any]:
     s = _Screen(_allow(model, goal))
     gap = result.get("gap_report")
+    rejected = _dicts(result.get("rejected"))
+    listed = [r for r in rejected if not _left_out_by_visitor(r, theirs)]
     out: dict[str, Any] = {
         "leads": [_lead(lead, model, goal) for lead in _dicts(result.get("leads"))],
-        "rejected": [_rejected(r, model, goal) for r in _dicts(result.get("rejected"))
-                     if not _left_out_by_visitor(r, theirs)],
+        "rejected": [_rejected(r, model, goal) for r in listed],
         "gap_report": _gap_report(gap, s) if isinstance(gap, dict) else None,
         "elapsed_seconds": _num(result.get("elapsed_seconds")),
         **{name: _int(result.get(name)) for name in ("fetches", "cache_hits", "renders", "blocked", "stealth_used")},
@@ -520,6 +521,9 @@ def _result(result: dict[str, Any], model: dict[str, Any], goal: dict[str, Any],
         "stop_reason": stop if (stop := _str(result.get("stop_reason"))) in _GATE_STOPS else "",
         "stack_summary": _stack_summary(result.get("stack_summary"), s),
     }
+    # how many rows are not listed, never which: the page must not word the listed ones as all the scout set aside
+    if len(rejected) > len(listed):
+        out["hidden_rejected"] = len(rejected) - len(listed)
     if isinstance(result.get("studies"), dict):
         out["studies"] = {str(name): _study(study, s) for name, study in result["studies"].items()
                           if isinstance(study, dict)}
@@ -828,7 +832,7 @@ def public_view(run: dict[str, Any], *, token: str) -> dict[str, Any]:
     market = _market(run.get("options"))
     # the domains the visitor left out, typed or carried over from their earlier scout: the link's readers are not told
     theirs = frozenset(isolated_site(e) for e in _strs(_dict(run.get("options")).get("exclusions"))) - {""}
-    return _scrubbed({
+    view = _scrubbed({
         "id": token, "created_at": _str(run.get("created_at")), "updated_at": _str(run.get("updated_at")),
         "status": _str(run.get("status")), "stage": _str(run.get("stage")), "website": _str(run.get("website")),
         "error": stopped[1] if stopped else None, "error_help": {"code": stopped[0]} if stopped else None,
@@ -839,6 +843,11 @@ def public_view(run: dict[str, Any], *, token: str) -> dict[str, Any]:
         "strategy": _projected(run.get("strategy"), _playbook, model, goal),
         "result": _projected(run.get("result"), _result, model, goal, theirs),
     })
+    # an address whose path reads as a name is cut to its host: said, so that "scout again" does not send the cut one
+    # back as the seller's website
+    if view["website"] != _str(run.get("website")):
+        view["website_cut"] = True
+    return view
 
 
 def _lane(value: Any) -> str:

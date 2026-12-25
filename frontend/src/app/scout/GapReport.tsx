@@ -58,13 +58,14 @@ function whole(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-/** `rejected` and `kept`: the companies set aside, and how many are on the list. */
-export function GapReport({ report, rejected, kept }: { report: GapReportData; rejected: readonly Rejected[]; kept: number }) {
+/** `rejected` and `kept`: the companies set aside, and how many are on the list; `unlisted`: set aside but not listed. */
+export function GapReport(props: { report: GapReportData; rejected: readonly Rejected[]; kept: number; unlisted: number }) {
+  const { report, rejected, kept, unlisted } = props;
   const requested = whole(report.requested);
   const fit = whole(report.qualifying) + whole(report.unreachable) + whole(report.company_only);
   const undecidable = whole(report.undecidable);
   const disqualified = whole(report.disqualified);
-  const empty = emptyScout(report.termination, rejected, kept);
+  const empty = emptyScout(report.termination, rejected, kept, unlisted);
   const stopped = empty?.unassessed
     ? "Stopped without assessing any company."
     : Object.hasOwn(STOPPED, report.termination) ? STOPPED[report.termination] : "The scout has finished.";

@@ -31,6 +31,15 @@ const NOTICE =
   "Phiuto reads public sources for the website you enter. Your IP address is kept in memory only, to limit abuse, " +
   `and your scout is deleted after ${plural(RETENTION_DAYS, "day")}.`;
 
+/** What a form filled from an earlier scout does not hold: all of it, what a scout shows, or that without a website. */
+const NOT_FILLED_IN = {
+  all: "",
+  shown: ", except the companies to leave out, the “not for” kinds, the size and the number: set those again if you used them",
+  "no-website":
+    ", except your website, which it shows only in part: type that again. Set the companies to leave out, the “not for” kinds, " +
+    "the size and the number again too, if you used them",
+};
+
 /** The engine's refusals that are about the plan's own fields, not the website. */
 const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "market_too_many", "market_unknown", "exclude_too_many", "exclude_invalid"];
 
@@ -96,8 +105,8 @@ export function ScoutEntry() {
   const [readback, setReadback] = useState<BriefReadback | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   // the form was filled from a scout this tab ran or looked at ("Change the brief and scout again"):
-  // "all" it sent, or the part a scout "shows"
-  const [restored, setRestored] = useState<false | "all" | "shown">(false);
+  // "all" it sent, the part a scout "shows", or that part without a website it shows only in part
+  const [restored, setRestored] = useState<false | keyof typeof NOT_FILLED_IN>(false);
   // a refused field to focus once it is on screen (the context block may first have to open)
   const toFocus = useRef<BriefField | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -131,7 +140,7 @@ export function ScoutEntry() {
     setSignals(picked.slice(0, MAX_SIGNALS));
     setCompany(draft.company);
     setContextOpen(Boolean(draft.offer || draft.personas || draft.market || picked.length || hasCompanyInputs(draft.company)));
-    setRestored(draft.partial ? "shown" : "all");
+    setRestored(!draft.partial ? "all" : draft.website ? "shown" : "no-website");
   }, []);
 
   useEffect(() => {
@@ -401,7 +410,7 @@ export function ScoutEntry() {
             (busy && shown
               ? `Starting your scout for ${shown}…`
               : restored && !readback
-                ? `Filled in from that scout${restored === "shown" ? ", except the companies to leave out, the “not for” kinds, the size and the number: set those again if you used them" : ""}. Change what you like, then review the brief. No account and no email.`
+                ? `Filled in from that scout${NOT_FILLED_IN[restored]}. Change what you like, then review the brief. No account and no email.`
                 : "No account and no email. You get a link, and that link is the only way back to your scout.")}
         </Note>
         {readback ? (

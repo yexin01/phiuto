@@ -11,9 +11,9 @@ import type { Lead, Rejected } from "./types";
  * most companies were set aside, what public pages could not settle, and how many companies have no
  * confirmed reason to call. No model sentence and no criterion's text is repeated here.
  */
-export function learnedLines(leads: Lead[], rejected: Rejected[]): string[] {
+export function learnedLines(leads: Lead[], rejected: Rejected[], unlisted: number): string[] {
   const out: string[] = [];
-  const main = mainRejection(rejected);
+  const main = mainRejection(rejected, unlisted);
   if (main) {
     const reason = main.title.charAt(0).toLowerCase() + main.title.slice(1);
     const head = main.n * 2 > main.total ? "Most companies set aside" : "The commonest reason a company was set aside";

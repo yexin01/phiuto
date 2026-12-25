@@ -17,11 +17,12 @@ import { DATA_FONT, domainOf } from "./ui";
  * public scout does not look for people (ledger Ruling 15), so it falls into "another reason".
  */
 
-export function mainRejection(rejected: Rejected[]): { title: string; n: number; total: number } | null {
-  return commonestGroup(items<Rejected>(rejected));
+export function mainRejection(rejected: Rejected[], unlisted = 0): { title: string; n: number; total: number } | null {
+  return commonestGroup(items<Rejected>(rejected), unlisted);
 }
 
-export function RejectedSet({ rejected }: { rejected: Rejected[] }) {
+/** `unlisted`: rows the view leaves out, so the figure above the list is not read as all that was set aside. */
+export function RejectedSet({ rejected, unlisted }: { rejected: Rejected[]; unlisted: number }) {
   const base = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const all = items<Rejected>(rejected);
@@ -43,7 +44,7 @@ export function RejectedSet({ rejected }: { rejected: Rejected[] }) {
 
   return (
     <div>
-      <RejectionsSummary rejected={rejected} onSelectGroup={(key) => toggle(key)} />
+      <RejectionsSummary rejected={rejected} unlisted={unlisted} onSelectGroup={(key) => toggle(key)} />
       <ul style={{ ...LIST, borderTop: "1px solid var(--color-divider)" }}>
       {groups.map((group) => {
         const companies = by.get(group.key) ?? [];

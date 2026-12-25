@@ -82,12 +82,16 @@ export function groupOf(rejected: { reason_code?: unknown; stage?: unknown }): G
     : "other";
 }
 
-/** The commonest reason with words of its own for setting companies aside, and how many it covers, or null. */
-export function mainRejection(rejected: readonly Rejected[]): { title: string; n: number; total: number } | null {
+/**
+ * The commonest reason with words of its own for setting companies aside, and how many it covers, or null.
+ * `unlisted`: rows the view does not list, each a company the visitor left out, so counted with those.
+ */
+export function mainRejection(rejected: readonly Rejected[], unlisted = 0): { title: string; n: number; total: number } | null {
   let best: { title: string; n: number; total: number } | null = null;
   for (const group of GROUPS) {
-    const n = group.key === "other" ? 0 : rejected.filter((r) => groupOf(r) === group.key).length;
-    if (n > 0 && (best === null || n > best.n)) best = { title: group.title, n, total: rejected.length };
+    const listed = group.key === "other" ? 0 : rejected.filter((r) => groupOf(r) === group.key).length;
+    const n = group.key === "excluded_by_seller" ? listed + unlisted : listed;
+    if (n > 0 && (best === null || n > best.n)) best = { title: group.title, n, total: rejected.length + unlisted };
   }
   return best;
 }
@@ -97,31 +101,43 @@ const MARKET_ENDINGS: ReadonlySet<string> = new Set(["diminishing_returns", "una
 
 const NO_FINDING = "That says nothing about how large the market is.";
 
-/** One cause for every company set aside. A missed must-have is already counted in the report's own words. */
-const ONE_CAUSE: Readonly<Partial<Record<GroupKey, string>>> = {
-  excluded_by_seller: "Every company it came to is on the list of companies to leave out.",
-  unresolvable_entity: "For every company it came to, it found no website it could read as that company's own.",
-  not_checked: "It stopped before it had finished with any of the companies it found.",
-  our_fault: `A fault on our side stopped it from checking any company it came to. ${NO_FINDING}`,
-  site_not_loaded: `It could not load the website of any company it came to, so none was checked. ${NO_FINDING}`,
-  site_refuses_ai: `Every company it came to has a website that asks not to be read by AI systems, so none was checked. ${NO_FINDING}`,
+const ALL_LEFT_OUT = "Every company it came to is on the list of companies to leave out.";
+
+/**
+ * One cause for every company set aside. A missed must-have is already counted in the report's own words.
+ * `other` is "other " when companies on the list to leave out are spoken of first.
+ */
+const ONE_CAUSE: Readonly<Partial<Record<GroupKey, (other: string) => string>>> = {
+  excluded_by_seller: () => ALL_LEFT_OUT,
+  unresolvable_entity: (other) => `For every ${other}company it came to, it found no website it could read as that company's own.`,
+  not_checked: (other) => `It stopped before it had finished with any of the ${other}companies it found.`,
+  our_fault: (other) => `A fault on our side stopped it from checking any ${other}company it came to. ${NO_FINDING}`,
+  site_not_loaded: (other) => `It could not load the website of any ${other}company it came to, so none was checked. ${NO_FINDING}`,
+  site_refuses_ai: (other) =>
+    `Every ${other}company it came to has a website that asks not to be read by AI systems, so none was checked. ${NO_FINDING}`,
 };
 
 /**
  * Why a scout that kept no company kept none, where the ending's own words would not say it: one cause
  * for every company set aside, or sites that ask not to be read by AI among companies none of which was
  * judged (the engine's own rule, `deliver.py`). `unassessed`: the ending must not be worded as a finding.
+ * `unlisted`: companies the visitor left out, which the view does not list; the words cover them too.
  */
 export function emptyScout(
   termination: string,
   rejected: readonly Rejected[],
   kept: number,
+  unlisted = 0,
 ): { why: string; unassessed: boolean } | null {
   const [first, ...rest] = rejected.map(groupOf);
-  if (kept || first === undefined) return null;
+  if (kept) return null;
+  if (first === undefined) return unlisted ? { why: ALL_LEFT_OUT, unassessed: MARKET_ENDINGS.has(termination) } : null;
   const judged = rejected.some((r) => r.stage === "website" || r.stage === "criteria");
   const refused = rejected.filter((r) => groupOf(r) === "site_refuses_ai").length;
-  let why = rest.every((key) => key === first) ? ONE_CAUSE[first] : undefined;
+  let why = rest.every((key) => key === first) ? ONE_CAUSE[first]?.(unlisted ? "other " : "") : undefined;
+  if (why && unlisted && first !== "excluded_by_seller") {
+    why = `${unlisted} ${unlisted === 1 ? "company it came to was" : "companies it came to were"} on the list of companies to leave out. ${why}`;
+  }
   if (!why && refused && !judged) {
     why = `${refused} ${refused === 1 ? "site asks" : "sites ask"} not to be read by AI systems. ${NO_FINDING}`;
   }

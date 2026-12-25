@@ -169,6 +169,27 @@ assert.equal(emptyScout(smaller, [], 0), null);
 assert.equal(emptyScout(smaller, [set("criteria", "failed_hard_criterion")], 0), null, "the report counts those itself");
 assert.equal(emptyScout(smaller, [set("website", "unresolvable_entity")], 0).unassessed, false);
 
+// ── rows the view does not list (companies the visitor left out, counted and never named): every mix of them and of
+// listed rows is worded for what the scout came to, not for what is listed ──
+const unreadable = [set("website", "unresolvable_entity"), set("seed", "unresolvable_entity")];
+assert.equal(
+  emptyScout("diminishing_returns", unreadable, 0, 8).why,
+  "8 companies it came to were on the list of companies to leave out. " +
+    "For every other company it came to, it found no website it could read as that company's own.",
+);
+for (const stage of ["queue", "internal_error", "fetch_failed", "ai_preference"]) {
+  const { why } = emptyScout("diminishing_returns", [set(stage)], 0, 1);
+  assert.match(why, /^1 company it came to was on the list of companies to leave out\. .*\bother compan/, stage);
+}
+assert.deepEqual(emptyScout(smaller, [], 0, 3), { why: "Every company it came to is on the list of companies to leave out.", unassessed: true });
+assert.equal(emptyScout(smaller, [set("seed", "excluded_by_seller")], 0, 3).why, "Every company it came to is on the list of companies to leave out.");
+assert.match(emptyScout(smaller, [...refused, set("fetch_failed")], 0, 3).why, /^2 sites ask not to be read by AI systems/);
+assert.equal(emptyScout(smaller, [set("criteria", "failed_hard_criterion")], 0, 3), null);
+assert.equal(emptyScout(smaller, unreadable, 1, 8), null, "a company is on the list");
+assert.deepEqual(mainRejection(unreadable, 8), { title: "Left out on purpose", n: 8, total: 10 });
+assert.deepEqual(mainRejection([], 3), { title: "Left out on purpose", n: 3, total: 3 });
+assert.deepEqual(mainRejection(unreadable, 1), { title: "Couldn't tell which company it is", n: 2, total: 3 });
+
 // ── "Change the brief and scout again": what this tab sent, else what the scout itself shows ──
 const session = new Map();
 globalThis.window.sessionStorage = {
@@ -198,6 +219,11 @@ memory.rememberBrief(first, { website: "seller.example", offer: "As typed", pers
 memory.prepareDraft(scouted);
 const own = memory.takeDraft();
 assert.deepEqual([own.offer, own.partial], ["As typed", false], "this tab's own brief wins, whole");
+
+// a website shown only in part is another website: the field is left for the seller to fill, never scouted as it stands
+memory.prepareDraft({ ...scouted, id: second, website: "https://platform.example/", website_cut: true });
+const cut = memory.takeDraft();
+assert.deepEqual([cut.website, cut.offer, cut.partial], ["", "Machine monitoring", true]);
 
 // ── why a scout stopped: a time limit is said as one, and nothing is "kept" that was never there ──
 const run = (model, leads, status = "failed") => ({

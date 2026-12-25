@@ -626,6 +626,8 @@ export type StackSummaryRow = { vendor: string; category: string; n_companies: n
 export type RunResult = {
   leads: Lead[];
   rejected: Rejected[];
+  /** How many rows `rejected` does not list (companies the visitor left out): a count, never which. Absent: none. */
+  hidden_rejected?: number;
   gap_report: GapReport | null;
   elapsed_seconds: number;
   fetches: number;
@@ -682,6 +684,8 @@ export type PublicRun = {
   status: RunStatus;
   stage: string;
   website: string;
+  /** `website` is cut to its host, its path reading as a name: it is not the address the seller gave. Absent: whole. */
+  website_cut?: boolean;
   /** ENGINE TEXT, from a closed vocabulary (Ruling 30); the screen says its own words instead. */
   error: string | null;
   error_help: ErrorHelp | null;

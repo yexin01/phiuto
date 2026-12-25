@@ -60,14 +60,16 @@ export function rememberBrief(run: string, draft: BriefDraft): void {
 
 /**
  * What a scout itself shows of its brief. The engine keeps the offer and the signals on one line
- * (`tenancy.start_public`: "Offer: … Signals: a, b") and shows no choice of companies.
+ * (`tenancy.start_public`: "Offer: … Signals: a, b") and shows no choice of companies, and a website
+ * whose path reads as a name only in part (`website_cut`).
  */
 function shownBrief(run: PublicRun): Record<string, unknown> {
   const brief = run.options?.brief ?? "";
   const signals = /(?:^| )Signals: ([a-z_]+(?:, [a-z_]+)*)$/.exec(brief);
   const head = signals ? brief.slice(0, signals.index) : brief;
   return {
-    website: run.website,
+    // an address cut to its host is another website: the field is left for the seller to fill
+    website: run.website_cut ? "" : run.website,
     offer: head.startsWith("Offer: ") ? head.slice("Offer: ".length) : "",
     personas: (run.options?.persona_titles ?? []).join(", "),
     market: (run.market ?? []).join(", "),

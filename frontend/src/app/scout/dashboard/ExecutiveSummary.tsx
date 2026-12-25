@@ -4,13 +4,15 @@ import type { Lead, Rejected } from "../types";
 import { fitWords, reasonToCall } from "../LeadDossier";
 import { plural } from "../ui";
 
-export function ExecutiveSummary({ leads, rejected }: { leads: Lead[]; rejected: Rejected[] }) {
+/** `unlisted`: companies set aside that the view does not list; they were considered all the same. */
+export function ExecutiveSummary({ leads, rejected, unlisted }: { leads: Lead[]; rejected: Rejected[]; unlisted: number }) {
   const totalLeads = leads.length;
   // the same bar as the table's "Strong fit" word
   const highFitCount = leads.filter((l) => typeof l.confidence?.headline === "number" && fitWords(l.confidence.headline) === "Strong fit").length;
   // only a signal the scout confirmed at its source counts: the same bar as the highlighted reason to call
   const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
-  const totalEvaluated = totalLeads + rejected.length;
+  const setAside = rejected.length + unlisted;
+  const totalEvaluated = totalLeads + setAside;
 
   return (
     <div className="op-stats" aria-label="Counts for this run">
@@ -35,7 +37,7 @@ export function ExecutiveSummary({ leads, rejected }: { leads: Lead[]; rejected:
           <span data-num>{totalEvaluated}</span>
           <small>in all</small>
         </div>
-        <p>{rejected.length} of them were set aside, with the reason kept.</p>
+        <p>{setAside} of them were set aside, with the reason kept.</p>
       </div>
     </div>
   );

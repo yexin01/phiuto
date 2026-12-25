@@ -261,6 +261,7 @@ export function publicRun(run: PublicRun): PublicRun {
         .filter((lead) => isRecord(lead.company))
         .map((lead) => ({ ...lead, raise_confidence: visitorLines(lead.raise_confidence) })),
       rejected: records<Rejected>(result.rejected),
+      hidden_rejected: Math.max(0, Math.floor(Number(result.hidden_rejected) || 0)),
       gap_report: gaps && {
         ...gaps,
         narrative: visitorLine(gaps.narrative),
@@ -685,7 +686,7 @@ function applySnapshot(state: ScoutState, served: PublicRun): ScoutState {
     tally: {
       ...state.tally,
       snapshotLeads: result ? result.leads.filter((lead) => fits(lead.status)).length : 0,
-      snapshotRejected: result ? result.rejected.length : 0,
+      snapshotRejected: result ? result.rejected.length + (result.hidden_rejected ?? 0) : 0,
     },
   };
 }

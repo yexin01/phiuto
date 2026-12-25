@@ -6,9 +6,11 @@ import { GROUPS, groupOf } from "./groups.ts";
 
 export function RejectionsSummary({
   rejected,
+  unlisted,
   onSelectGroup,
 }: {
   rejected: Rejected[];
+  unlisted: number;
   onSelectGroup?: (reasonKey: string) => void;
 }) {
   const total = rejected.length;
@@ -28,7 +30,7 @@ export function RejectionsSummary({
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: "var(--space-2)" }}>
         <h3 className="op-panel-title">Companies set aside</h3>
         <span className="op-panel-note" style={{ color: "var(--color-graphite)" }}>
-          <strong data-num style={{ color: "var(--color-text)" }}>{total}</strong> set aside
+          <strong data-num style={{ color: "var(--color-text)" }}>{total}</strong> {unlisted ? "listed" : "set aside"}
         </span>
       </div>
 

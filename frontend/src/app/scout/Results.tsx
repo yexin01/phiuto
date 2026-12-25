@@ -96,13 +96,15 @@ export function Results({ run }: { run: PublicRun }) {
   const model = run.model;
   const leads = items<Lead>(result?.leads);
   const rejected = items<Rejected>(result?.rejected);
+  // companies the visitor left out: the view counts them and names none
+  const unlisted = result?.hidden_rejected ?? 0;
   const finished = TERMINAL_STATUSES.includes(run.status);
   const studies = result?.studies;
   const extras = runExtras(result);
   // the gate stopped the scout before any search: there is no list, and "nothing fit" would be false
   const gate = gateStopOf(result);
   const listed = !gate && (leads.length > 0 || (finished && Boolean(result)));
-  const learned = finished && !gate ? learnedLines(leads, rejected) : [];
+  const learned = finished && !gate ? learnedLines(leads, rejected, unlisted) : [];
   // the cards above the list open the dossier inside it
   const views = useRef<LeadViewsHandle>(null);
 
@@ -164,7 +166,7 @@ export function Results({ run }: { run: PublicRun }) {
           {heldBack}
           {leads.length ? (
             <>
-              <ExecutiveSummary leads={leads} rejected={rejected} />
+              <ExecutiveSummary leads={leads} rejected={rejected} unlisted={unlisted} />
               <OwnedScout id={run.id}>
                 <LeadViews ref={views} leads={leads} goal={run.goal} live={!finished} />
                 <ScoutForNewCompanies run={run} finished={finished} />
@@ -225,15 +227,18 @@ export function Results({ run }: { run: PublicRun }) {
         <Sheet
           title="Set aside"
           disclose={first === "rejected"}
-          lede={`${plural(rejected.length, "company", "companies")} that came up and were not taken further, by reason.`}
+          lede={
+            `${plural(rejected.length, "company", "companies")} that came up and were not taken further, by reason.` +
+            (unlisted ? ` Not listed: ${unlisted} more, on the list of companies to leave out.` : "")
+          }
         >
-          <RejectedSet rejected={rejected} />
+          <RejectedSet rejected={rejected} unlisted={unlisted} />
         </Sheet>
       ) : null}
 
       {finished && result?.gap_report ? (
         <Sheet title="How the search went" disclose={first === "gap"}>
-          <GapReport report={result.gap_report} rejected={rejected} kept={leads.length} />
+          <GapReport report={result.gap_report} rejected={rejected} kept={leads.length} unlisted={unlisted} />
         </Sheet>
       ) : null}
     </div>

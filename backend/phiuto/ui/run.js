@@ -168,6 +168,7 @@ function renderRun() {
     run.status === "failed" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "The run stopped. "), run.error_help ? run.error_help.message : run.error || "") : null,
     run.status === "cancelled" ? h("div", { class: "notice" }, h("b", {}, "Cancelled. "), run.result ? "What it found before it was stopped is below." : "It was stopped before it found anything.") : null,
     run.status === "interrupted" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "Interrupted. "), run.error || "The server restarted while this run was in progress.", run.result ? " What it found so far stays exportable." : " It had not found anything to export yet.", " “Run again” fills in the start screen; pages already fetched are cached", keyFromBrowser() ? ", and the key is asked for again if this browser no longer holds it." : ".") : null,
+    continueCard(run),
     pause,
     h("div", { class: "layout" },
       h("div", { style: { minWidth: "0" } },
@@ -447,6 +448,38 @@ async function findMore(run, button) {
     const { run_id } = await api("/api/runs", { method: "POST", body, key: keyFromBrowser() });
     go("#/run/" + run_id);
   } catch (e) { say(e.message); button.disabled = false; }
+}
+
+/* A run that ended early: what a continuation carries over and what it may still spend. Built once per run, so that a
+ * re-render (a tab, a late event) does not wipe what was typed. */
+function continueCard(run) {
+  const c = run.continuation;
+  if (!c || !TERMINAL.includes(run.status)) return null;
+  if (c.continued_by) return h("div", { class: "notice" }, h("b", {}, "Continued. "), h("a", { href: "#/run/" + c.continued_by }, "Open the run that took this one up"), ".");
+  if (state.cont && state.cont.runId === run.id) return state.cont.el;
+  const money = h("input", { type: "number", id: "cont-budget", min: "0.01", step: "0.01", value: c.budget_eur > 0 ? c.budget_eur : null });
+  const minutes = h("input", { type: "number", id: "cont-minutes", min: "0.1", step: "0.1", value: c.max_minutes > 0 ? c.max_minutes : null });
+  const review = h("input", { type: "checkbox", id: "cont-review" });
+  const said = (input) => (input.value.trim() ? Number(input.value) : null);
+  const button = h("button", { class: "btn small", type: "button", on: { click: async () => {
+    button.disabled = true;
+    try {
+      const body = { budget_eur: said(money), max_minutes: said(minutes), review: review.checked };
+      const { run_id } = await api(`/api/runs/${run.id}/continue`, { method: "POST", body });
+      go("#/run/" + run_id);
+    } catch (e) { say(e.message); button.disabled = false; }
+  } } }, "Continue this run");
+  const el = h("div", { class: "notice" },
+    h("p", {}, h("b", {}, "This run ended early. "),
+      `A continuation is a new run that carries over ${plural(c.leads, "lead", "leads")} and ${c.rejected} rejected`
+      + (c.candidates ? `, and first reads the ${plural(c.candidates, "company", "companies")} found and not yet read` : "")
+      + ". Your own site is not read or planned again."),
+    h("p", { class: "src" }, `Left of this run's ceilings: ${eur(c.budget_eur)} and ${c.max_minutes} minutes. Change them to set new ones.`),
+    h("p", {}, h("label", { for: "cont-budget" }, "Budget, € "), money, " ", h("label", { for: "cont-minutes" }, "Minutes "), minutes),
+    h("label", { class: "check", for: "cont-review" }, review, h("span", {}, "Show me the plan again before searching")),
+    button);
+  state.cont = { runId: run.id, el };
+  return el;
 }
 
 /* The companies this workspace remembers and a later search will skip, each with a way back. Built when the tab is

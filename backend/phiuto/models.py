@@ -427,6 +427,13 @@ class Approach(BaseModel):
 
 
 
+def _only_when_carried(data: dict[str, Any]) -> dict[str, Any]:
+    """``carried`` is left out unless set, so a result of a run that continues nothing reads as it always did."""
+    if not data.get("carried"):
+        data.pop("carried", None)
+    return data
+
+
 class Lead(BaseModel):
     id: str
     status: LeadStatus
@@ -455,6 +462,11 @@ class Lead(BaseModel):
     gaps: list[str] = []
     rank: int = 0
     cost_eur: float = 0.0
+    carried: bool = False       # delivered by the stopped run this one continues (continuation.py); nothing spent here
+
+    @model_serializer(mode="wrap")
+    def _leave_out_carried(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return _only_when_carried(handler(self))
 
 
 class Rejected(BaseModel):
@@ -464,6 +476,11 @@ class Rejected(BaseModel):
     reason: str
     stage: str = ""
     evidence: list[Evidence] = []
+    carried: bool = False       # turned away by the stopped run this one continues (continuation.py)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_carried(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return _only_when_carried(handler(self))
 
 
 class FunnelStep(BaseModel):
@@ -489,12 +506,17 @@ class GapReport(BaseModel):
     # searches and checks that failed on our side, by seam; left out of the stored report when there were none, so a
     # clean run's report reads as it always did. The public view never carries it
     source_failures: dict[str, int] = {}
+    # companies read a second time after a failure that passes, and how many of them then got their verdict; left out
+    # when none was. The public view never carries them
+    retried: int = 0
+    recovered: int = 0
 
     @model_serializer(mode="wrap")
     def _leave_out_a_clean_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
-        if not data.get("source_failures"):
-            data.pop("source_failures", None)
+        for name in ("source_failures", "retried", "recovered"):
+            if not data.get(name):
+                data.pop(name, None)
         return data
 
 

@@ -90,6 +90,8 @@ const host = (url) => { try { return new URL(url).host.replace(/^www\./, ""); } 
 const list = (items, cls) => h("ul", { class: cls || "clean" }, (items || []).map((t) => h("li", {}, t)));
 const eur = (x) => "€" + (Number(x) || 0).toFixed(2);
 const when = (iso) => (iso || "").slice(0, 16).replace("T", " ");
+/* The day a source was read, "12 Dec 2026" (UTC): what a claim rests on has an age. */
+const readOn = (iso) => { const d = new Date(iso); return isNaN(d) ? when(iso) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
 const mb = (bytes) => ((bytes || 0) / 1048576).toFixed((bytes || 0) >= 10485760 ? 0 : 1) + " MB";
 const size = (bytes) => { const n = bytes || 0; return n < 1024 ? plural(n, "byte", "bytes") : n < 1048576 ? Math.round(n / 1024) + " KB" : mb(n); };
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -122,7 +124,7 @@ function evidence(evs) {
     return h("div", { class: "evidence" },
       e.quote ? h("blockquote", { class: "q" }, h("span", { class: "mk-" + mark }, "“" + e.quote + "”")) : null,
       h("div", { class: "src evline" }, source(e.url), h("span", { class: "verdict " + mark }, verdict),
-        e.fetched_at && !doc ? h("span", {}, (e.source_kind === "broker" ? "reported " : "fetched ") + when(e.fetched_at) + " UTC") : null));
+        e.fetched_at && !doc ? h("span", {}, (e.source_kind === "broker" ? "reported " : "read ") + readOn(e.fetched_at)) : null));
   });
 }
 

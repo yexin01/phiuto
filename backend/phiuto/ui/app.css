@@ -1019,6 +1019,11 @@ details[open] > summary::before {
 .notice ul.clean {
   margin: 8px 0 0;
 }
+/* the new ceilings on "Continue this run" */
+.notice input[type="number"] {
+  width: 8em;
+  margin: 0 14px 0 4px;
+}
 .card .notice,
 form .notice {
   margin: 12px 0;

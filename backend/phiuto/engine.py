@@ -32,7 +32,9 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 from urllib.parse import urlparse
 
-from . import extras, memory, namesafe, techdetect
+import httpx
+
+from . import continuation, extras, memory, namesafe, techdetect
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -151,6 +153,18 @@ def _broker_name(ctx: Ctx) -> str:
     no names. The plan the seller reads before anything is searched says it, so it is decided in one place."""
     people = getattr(ctx.sources, "people", None)
     return people.backend.name if people is not None and ctx.s.people and not ctx.s.visitor else ""
+
+
+def _passes(exc: BaseException) -> bool:
+    """Whether a failure passes by itself, so that its company is worth one more reading: a timeout, a lost
+    connection, a rate limit or a server error. A refusal (any other 4xx), an answer cut off or refused
+    (``LLMUnavailable``) and a fault in our own code are not."""
+    from openai import APIConnectionError       # its timeout is a subclass
+
+    if isinstance(exc, (TimeoutError, httpx.TransportError, APIConnectionError)):
+        return True
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    return isinstance(status, int) and (status == 429 or status >= 500)
 
 
 async def _in_time(ctx: Ctx, work: Awaitable[_T], default: _T, *, grace_s: float = 0.0) -> tuple[_T, bool]:
@@ -604,13 +618,18 @@ class Engine:
 
     async def _execute(self, handle: RunHandle, ctx: Ctx, website: str, options: RunOptions) -> None:
         s, store, run_id = self.s, self.store, ctx.run_id
-        ctx.emit("stage", "Understanding the seller — reading their own website", stage="understand")
-        pages, cut = await _in_time(ctx, crawl_seller(ctx, website), [])
+        # a run that continues a stopped one starts from that run's approved model and plan and carries what it judged:
+        # nothing is read, planned or looked up a second time (continuation.py). None for every other run
+        resume = continuation.load(store, run_id)
+        ctx.emit("stage", f"Continuing run {resume.continues} — its approved model and plan are used again" if resume
+                 else "Understanding the seller — reading their own website", stage="understand")
+        pages, cut = ([], False) if resume else await _in_time(ctx, crawl_seller(ctx, website), [])
         if cut:
             raise LLMUnavailable(_NOT_READ_IN_TIME[s.visitor])
-        if not pages[0].ok:
+        if not resume and not pages[0].ok:
             raise LLMUnavailable(f"Could not read {website}: {pages[0].outcome} {pages[0].detail}".strip())
-        model, cut = await _in_time(ctx, derive_product_model(ctx, website, pages, options), None)
+        model, cut = (resume.model, False) if resume else await _in_time(
+            ctx, derive_product_model(ctx, website, pages, options), None)
         if cut:
             raise LLMUnavailable(_NOT_READ_IN_TIME[s.visitor])
         # a public scout's content check (moderation §4; None for every other run, and offline)
@@ -620,14 +639,14 @@ class Engine:
                  stated=sum(1 for f in [model.offer, model.category] if f.status == "stated"))
         # the understanding gate (ledger Ruling 66(a)), before anything is searched: a visitor's scout stops on it, an
         # operator's run is warned ahead of its review pause and goes on
-        stop = gate(model)
+        stop = None if resume else gate(model)
         if stop is not None:
             if s.visitor:
                 self._stop_at_gate(ctx, stop)
                 return
             ctx.emit("warn", GATE_WARNINGS[stop], gate=stop)
 
-        if options.review:
+        if options.review and not resume:
             edits = await self._await_user(handle, ctx, "model",
                                            "Here is what I read from your site. I marked what I inferred. Correct me, then continue.")
             # what the seller corrected (the model, or the playbook it is drawn from) is what the search reads
@@ -644,28 +663,34 @@ class Engine:
         rejected: list[Rejected] = []
         # the seller's own domain, plus the companies the workspace remembers: every discovery path asks this set first
         known = memory.known_companies(store, ctx.s, options, model.seller_domain)
+        # before anything is asked of ``known``: what the stopped run judged is not "already delivered" to the run that
+        # carries it; what it found and never read is this run's to read first
+        held_over = resume.take_up(known) if resume else []
         await self._store_shown(ctx, goal_json=goal)
         store.update_run(run_id, stage="plan")
         ctx.emit("stage", "Planning — and probing cheaply before committing", stage="plan")
         # the discovery ladder: free sources first, the client's key last (docs/adr/0010)
         disc = Discovery(ctx, goal, model, known, rejected)
-        clock_hit = (await _in_time(ctx, disc.prepare(), None))[1]
-        plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
-                          free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
-                          people=s.people, visitor=s.visitor, people_broker=_broker_name(ctx), jev=ctx.jev is not None)
+        # preparing the free sources costs a model call: a continuing run makes it only if it has to search again
+        clock_hit = False if resume else (await _in_time(ctx, disc.prepare(), None))[1]
+        plan = resume.plan if resume else build_plan(
+            goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
+            free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup, people=s.people, visitor=s.visitor,
+            people_broker=_broker_name(ctx), jev=ctx.jev is not None)
         await self._store_shown(ctx, plan_json=plan)
         for note in goal.assumptions:
             ctx.emit("info", f"Assumption: {note}")
 
-        listed, names = companies_from_target_list(goal, known)
+        listed, names = ([], []) if resume else companies_from_target_list(goal, known)
         angles = _first_angles(ctx, goal, plan, names)
         asked = set(angles[:1])     # what the probe put to the search, which wave one does not put again
         # resolving the seller's own named targets is not discovery — that one angle always runs
-        probe, cut = await self._discover(ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE, always_paid=bool(names)),
-                                          known, rejected)
+        probe, cut = (held_over, False) if resume else await self._discover(
+            ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE, always_paid=bool(names)), known, rejected)
         clock_hit |= cut
         _as_listed(probe, names)
         pool = listed + probe
+        continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
         homes, cut = await _in_time(ctx, together(*(ctx.gw.fetch(c.website) for c in sample)), [])
         clock_hit |= cut
@@ -690,8 +715,10 @@ class Engine:
                     disc = Discovery(ctx, goal, model, known, rejected)
                     clock_hit |= (await _in_time(ctx, disc.prepare(), None))[1]
                 disc.goal = goal
+                held_before = {c.domain for c in pool}
                 pool, names, cut = await self._repool(ctx, disc, before, goal, pool, names, known, rejected)
                 clock_hit |= cut
+                continuation.dropped(store, run_id, held_before - {c.domain for c in pool})
                 plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
                                   free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
                                   people=s.people, visitor=s.visitor,
@@ -706,13 +733,13 @@ class Engine:
 
         # the market card's study (INTEGRATION-extras §2.2): only here are the target countries and the register's
         # classes final; it runs beside the studies and the search and is ended at delivery (or by ``_guarded``)
-        handle.market = self._start_market(ctx, goal, model, disc)
+        handle.market = None if resume else self._start_market(ctx, goal, model, disc)
 
         # ── studies of the market (plan workstream E): once per run, beside the lead search, by the one runner
         # (phiuto.studies). Optional: a failure, a budget or a clock stop costs a study, never the run; a refused key
         # (LLMFatal) still ends it, as anywhere
-        studies: dict[str, Study] = {}
-        handle.studies = asyncio.create_task(self._study(ctx, model, goal, studies))
+        studies: dict[str, Study] = dict(resume.studies) if resume else {}
+        handle.studies = None if resume else asyncio.create_task(self._study(ctx, model, goal, studies))
 
         # ── find ──
         store.update_run(run_id, stage="find")
@@ -729,12 +756,21 @@ class Engine:
             found_deep, cut = await _in_time(ctx, deep_seed(ctx, goal, model, known, rejected), [])
             clock_hit |= cut
             pool = pool + found_deep
+            continuation.found(store, ctx.s, run_id, found_deep)
+        if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
+            pool = resume.reread(store, run_id, pool)
+            studies = dict(resume.studies)
         state = _FindState(goal=goal, model=model, rejected=rejected, candidates=len(pool), people=s.people,
                            studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)),
                            known=known, calls=handle.calls, time_hit=clock_hit)
+        if resume:
+            resume.seed(state)
         excl = Exclusions(goal)
         termination = "goal_satisfied"
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked]
+        goal_carried = resume is not None and state.counted >= goal.n_leads     # nothing left to read or look for
+        if goal_carried:
+            queue = []
         avoid: list[str] = []           # D5: what the previous wave got wrong, for this wave's paid search brief
         policy = self._policy(ctx, plan, goal)
         first_gain = 0
@@ -745,7 +781,12 @@ class Engine:
             # the approved playbook's recipes enter the FREE tiers first (docs/adr/0011 §9): its verified
             # list pages are mined and its queries queued for the operator's search — the paid rung,
             # which only ever runs for a shortfall, would otherwise be the only place a recipe could run
-            urls, recipe_queries = playbook_sources(ctx, wave)
+            # a continuation reads what the stopped run had found before it pays to find more
+            reading_held = resume is not None and wave == 1 and (bool(queue) or goal_carried)
+            urls, recipe_queries = ([], []) if reading_held else playbook_sources(ctx, wave)
+            if resume is not None and not reading_held and not resume.prepared:
+                resume.prepared = True
+                state.time_hit |= (await _in_time(ctx, disc.prepare(), None))[1]
             if urls or recipe_queries:
                 disc.add_queries(recipe_queries)
                 mined, cut = await self._discover(ctx, disc.mine_many(urls), known, rejected)
@@ -759,7 +800,7 @@ class Engine:
                 # the run, so the same run asks the same questions in the same order
                 bandit = SourceBandit(random.Random(zlib.crc32(f"{run_id}:{wave}".encode())))
                 pending_angles = bandit.rank(pending_angles, angle_origin, state.origin_assessed, state.origin_counted)
-            if pending_angles or disc.has_free_tiers:
+            if not reading_held and (pending_angles or disc.has_free_tiers):
                 multiplier = (state.supply.multiplier(s.candidate_multiplier) if s.adaptive_supply
                               else s.candidate_multiplier)
                 need = max(0, (goal.n_leads - state.counted) * multiplier - len(queue))
@@ -769,7 +810,10 @@ class Engine:
                 queue = queue + searched
             state.candidates = len(known) - 1
             fit_before = state.fit_count
-            await self._process_wave(ctx, state, excl, queue)
+            try:
+                await self._process_wave(ctx, state, excl, queue)
+            finally:        # also on a cancel or a failure: what was judged by then is not read again by a continuation
+                continuation.settled(store, ctx.s, run_id, queue, state.leads, state.rejected)
             # docs/adr/0019: what fit shapes the next wave — but a wave that ends the run has no next one to shape
             ending = (state.counted >= goal.n_leads or state.time_hit or ctx.out_of_time or state.budget_hit
                       or ctx.llm.meter.exhausted or state.fatal is not None)
@@ -844,7 +888,9 @@ class Engine:
         # names, every company that fits, as a company-level brief with no opener
         eligible = [l for l in leads if (l.person is not None if s.people else l.status != "undecidable")]
         # V5: a draft only for what is delivered — the goal and the slack the admission gate allows (legacy: three more)
-        to_draft = eligible[: goal.n_leads + (max(1, s.deep_slack) if s.draft_cap else 3)]
+        # a carried lead keeps the approach the stopped run wrote for it
+        to_draft = [l for l in eligible[: goal.n_leads + (max(1, s.deep_slack) if s.draft_cap else 3)]
+                    if l.approach is None]
         if not ctx.llm.meter.exhausted:
             refused, cut = await self._draft(ctx, to_draft, model, goal)
             if refused is not None or cut:
@@ -875,7 +921,8 @@ class Engine:
             await self._moderate(ctx, {"result": {"leads": [l.model_dump() for l in leads],
                                                   "studies": {k: v.model_dump() for k, v in state.studies.items()}}})
         self._snapshot(ctx, state, termination=termination, final=True)
-        memory.remember_delivery(store, ctx.s, run_id, leads)     # before "done": whoever sees it can rely on the memory
+        # before "done": whoever sees it can rely on the memory
+        memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
         store.update_run(run_id, status="done", stage="done")
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
@@ -911,6 +958,7 @@ class Engine:
         taken in is recorded as not attempted: its domain is known from then on, so it would otherwise be in no list."""
         before = set(known)
         found, cut = await _in_time(ctx, wave, [])
+        continuation.found(self.store, ctx.s, ctx.run_id, found)
         if cut:
             _budget, clock = _CEILINGS[self.s.visitor]
             listed = {r.domain for r in rejected}
@@ -968,10 +1016,12 @@ class Engine:
         web = getattr(getattr(ctx, "sources", None), "web", None)
         made = sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0)
         failed = sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "failures", 0)
-        ours = (sum(r.stage in self._OUR_FAULT_STAGES for r in state.rejected)
-                + sum(PEOPLE_SEARCH_FAILED in lead.gaps for lead in state.leads))
-        others = (sum(r.stage in self._TRIED_NO_FAULT_STAGES for r in state.rejected)
-                  + sum(PEOPLE_SEARCH_FAILED not in lead.gaps for lead in state.leads))
+        own_leads = [lead for lead in state.leads if not lead.carried]     # this run's own work, not what it carried
+        own_rejected = [r for r in state.rejected if not r.carried]
+        ours = (sum(r.stage in self._OUR_FAULT_STAGES for r in own_rejected)
+                + sum(PEOPLE_SEARCH_FAILED in lead.gaps for lead in own_leads))
+        others = (sum(r.stage in self._TRIED_NO_FAULT_STAGES for r in own_rejected)
+                  + sum(PEOPLE_SEARCH_FAILED not in lead.gaps for lead in own_leads))
         return failed * 2 > made or ours > others
 
     async def _draft(self, ctx: Ctx, leads: list[Lead], model: ProductModel,
@@ -1027,10 +1077,11 @@ class Engine:
         the queue gives up on others when the goal is met; their names are left out. Brand names are listed."""
         return rejected.domain in state.cleared or not namesafe.looks_personal(rejected.company_name, rejected.domain)
 
-    async def _process_wave(self, ctx: Ctx, state: "_FindState", excl: Exclusions, queue: list[Company]) -> None:
+    async def _process_wave(self, ctx: Ctx, state: "_FindState", excl: Exclusions, queue: list[Company],
+                            *, retrying: bool = False) -> None:
         # where a candidate came from first, as ever; within an origin the likelier fit first (docs/PIPELINE-STEP-3-4 D3).
         # With Jev on, a register row's fit is judged from its facts first (order only: nobody is dropped by it)
-        if self.s.candidate_prior:
+        if self.s.candidate_prior and not retrying:      # a second reading keeps the fit it was given the first time
             asked, _cut = await _in_time(
                 ctx, icp_fit_priors(ctx, state.model, state.goal, queue, asked_so_far=state.prior_asked,
                                     turned_away=bucket_counts(state.rejected, state.goal)), 0)
@@ -1050,6 +1101,10 @@ class Engine:
         budget, clock = _CEILINGS[self.s.visitor]
         stopped = _STOPPED[self.s.visitor]
         left_out = state.left_out
+        # the companies a failure that passes put down, by domain — whether it was their page that gave out — and each
+        # as it was before it was read, for the one more reading they get after the others
+        again: dict[str, bool] = {}
+        untouched = {} if retrying else {c.domain: c.model_copy(deep=True) for c in queue}
 
         async def one(order: int, company: Company) -> None:
             held = _Held(gate=gate, sem=sem, order=order, prior=priors[order])
@@ -1061,6 +1116,8 @@ class Engine:
                     return
                 timed = state.time_hit or ctx.out_of_time
                 if state.counted >= state.goal.n_leads + 2 or state.budget_hit or timed or state.fatal:
+                    if retrying:
+                        return          # what its first reading said stands
                     why = self._why_not(ctx, state)
                     state.rejected.append(Rejected(company_name=company.name, domain=company.domain,
                                                    reason_code="not_attempted", stage="queue",
@@ -1120,6 +1177,8 @@ class Engine:
                                                        reason=f"Not finished — {stopped}."))
                         return
                     log.error("company %s failed with %s\n%s", company.domain, type(exc).__name__, failure_frames(exc))
+                    if _passes(exc):
+                        again[company.domain] = False
                     # our failure, so no finding about the company: never "could not be resolved"
                     state.rejected.append(Rejected(
                         company_name=company.name, domain=company.domain, reason_code="not_attempted",
@@ -1131,6 +1190,8 @@ class Engine:
                 if outcome is None:             # one person's own business: nothing about it is kept (Ruling 61)
                     state.left_out += 1
                 elif isinstance(outcome, Rejected):
+                    if outcome.stage == "fetch_failed":
+                        again[company.domain] = True
                     state.rejected.append(outcome)
                     ctx.emit("rejected", f"{outcome.company_name}: {outcome.reason_code.replace('_', ' ')}",
                              domain=outcome.domain, reason=outcome.reason_code)
@@ -1191,6 +1252,36 @@ class Engine:
         if skipped:     # a count, never a name: the candidate may be a person
             ctx.emit("info", f"Skipped {skipped} candidate{'' if skipped == 1 else 's'} that may be one person's own "
                              "business — this scout looks at companies only.", skipped=skipped)
+        if again and not retrying:
+            await self._read_again(ctx, state, excl, queue, again, untouched, first_rejected)
+
+    async def _read_again(self, ctx: Ctx, state: "_FindState", excl: Exclusions, queue: list[Company],
+                          again: dict[str, bool], untouched: dict[str, Company], first_rejected: int) -> None:
+        """One more reading for the companies of this wave that failed for a passing reason, after all the others, if the
+        goal is still short and the clock and the budget allow. A second failure is final, with its own reason."""
+        if (state.counted >= state.goal.n_leads or state.budget_hit or state.time_hit or state.fatal is not None
+                or ctx.out_of_time or ctx.cancelled or ctx.llm.meter.exhausted):
+            return
+        # a page is asked for again only if the gateway agrees: never a site it has put to rest, never a refusal
+        todo = [untouched[c.domain] for c in queue
+                if c.domain in again and (not again[c.domain] or ctx.gw.forget_passing_failure(c.website))]
+        if not todo:
+            return
+        chosen = {c.domain for c in todo}
+        first = [r for r in state.rejected[first_rejected:] if r.domain in chosen]
+        state.rejected[:] = [r for r in state.rejected if not any(r is entry for entry in first)]
+        ctx.emit("info", f"Reading {len(todo)} compan{'y' if len(todo) == 1 else 'ies'} once more: the first try failed "
+                         "for a reason that passes.", retried=len(todo))
+        try:
+            await self._process_wave(ctx, state, excl, todo, retrying=True)
+        finally:
+            verdicts = {r.domain: r for r in state.rejected if r.domain in chosen}
+            leads = {lead.company.domain for lead in state.leads} & chosen
+            for entry in first:
+                if entry.domain not in verdicts and entry.domain not in leads:
+                    state.rejected.append(entry)        # never reached: the first reason stands
+            state.retried += len(leads | set(verdicts))
+            state.recovered += len(leads | {d for d, r in verdicts.items() if r.reason_code != "not_attempted"})
 
     def _policy(self, ctx: Ctx, plan: Plan, goal: GoalSpec) -> Policy:
         """How this run decides between waves (docs/PIPELINE-STEP-5-6-7 E1–E3): the old chain, plus — when the setting and
@@ -1448,10 +1539,12 @@ class Engine:
             gap_report=gap_report(state.goal, leads, state.rejected, termination or "goal_satisfied",
                                   state.candidates, state.fetched_ok,
                                   people=ctx.s.people, visitor=ctx.s.visitor, skipped_known=len(skipped),
-                                  cost=(cost_note(ctx.llm.meter.total_eur, state.counted, state.goal.n_leads, state.stop_note)
+                                  cost=(cost_note(ctx.llm.meter.total_eur, state.counted - state.carried,
+                                                  state.goal.n_leads - state.carried, state.stop_note)
                                         if ctx.s.gap_cost_note and not ctx.s.visitor else ""),
                                   source_failures=_source_failures(ctx, state.calls),
-                                  source_candidates=state.source_candidates) if final else None,
+                                  source_candidates=state.source_candidates, retried=state.retried,
+                                  recovered=state.recovered) if final else None,
             **_totals(ctx), people=ctx.s.people, studies=_studies(state, leads), stack_summary=_stack_summary(leads),
             market=state.market)
         state.result = result
@@ -1634,6 +1727,9 @@ class _FindState:
     named: int = 0                  # leads whose owner was found — only ever moves when the run looks for people
     fit_count: int = 0
     fetched_ok: int = 0
+    carried: int = 0                # counted leads taken over from the run this one continues (continuation.py)
+    retried: int = 0                # companies read a second time after a passing failure, and how many of those
+    recovered: int = 0              # then got their verdict
     prior_asked: int = 0            # candidates Jev has judged the ICP fit of (phiuto/jevprior.py), against its per-run cap
     # the funnel by where a candidate came from, for the supply and source feedback (docs/PIPELINE-STEP-3-4 D4, D10):
     # companies whose assessment ran, and how many of them ended as a lead the goal counts. Keyed by ``Company.origin``

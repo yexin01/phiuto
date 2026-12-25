@@ -504,7 +504,8 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
                             stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0),
                             cost=stored.cost_note, skipped_known=stored.skipped_known,
                             source_failures=stored.source_failures,
-                            source_candidates=candidates_in(stored.source_yield))
+                            source_candidates=candidates_in(stored.source_yield),
+                            retried=stored.retried, recovered=stored.recovered)
         out["gap_report"] = report.model_dump()
     return out
 
@@ -905,11 +906,12 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
                cost: str = "", skipped_known: int = 0,
                source_failures: dict[str, int] | None = None,
-               source_candidates: dict[str, int] | None = None) -> GapReport:
+               source_candidates: dict[str, int] | None = None, retried: int = 0, recovered: int = 0) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more. ``source_failures``: the searches and checks that failed on our side, by
-    seam — what they cost the result is said as ours, never read as a finding about the market."""
+    seam — what they cost the result is said as ours, never read as a finding about the market. ``retried``: companies
+    read a second time after a failure that passes, ``recovered`` of them then judged."""
     count = lambda st: sum(1 for l in leads if l.status == st)  # noqa: E731
     q, u, co, und = count("qualifying"), count("unreachable"), count("company_only"), count("undecidable")
     by_reason: dict[str, int] = {}
@@ -954,6 +956,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if broken:
         parts.append(f"{broken} of the searches and checks this {'scout' if visitor else 'run'} made failed on our "
                      "side, so companies or details may be missing.")
+    if retried:
+        parts.append(f"{_plural(retried, 'company', 'companies')} that failed for a passing reason "
+                     f"{'was' if retried == 1 else 'were'} read again; {recovered} recovered.")
     why = {
         "goal_satisfied": "The goal was met.",
         "diminishing_returns": "Stopped on diminishing returns: a whole search wave added no new fitting company.",
@@ -1020,7 +1025,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
                      next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
-                     skipped_known=skipped_known, source_failures=dict(source_failures or {}))
+                     skipped_known=skipped_known, source_failures=dict(source_failures or {}),
+                     retried=retried, recovered=recovered)
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
@@ -1077,6 +1083,8 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
     # where the company came from and on what licence (OpenStreetMap's attribution travels with the row): only when a
     # lead has it, and never in a public scout's file, whose shape is the public wire's to decide
     sourced = not public and _has_sources(result)
+    # when each source was read, in the order of "sources": what a claim rests on has an age. The owner's file only
+    header += [] if public else ["sources_read_on"]
     header += list(_SOURCE_HEADERS) if sourced else []
     kept = [i for i, name in enumerate(header) if not (public and name in _PERSON_COLUMNS)]
 
@@ -1087,9 +1095,12 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
     w = _Safe()
     w.writerow(list(header))
     for l in result.leads:
-        sources = sorted({e.url for c in l.criteria for e in c.evidence}
-                         | {e.url for s in l.signals for e in s.evidence if e.url}
-                         | ({e.url for e in l.person.evidence} if l.person else set()))
+        evidence = ([e for c in l.criteria for e in c.evidence] + [e for s in l.signals for e in s.evidence if e.url]
+                    + (list(l.person.evidence) if l.person else []))
+        read_on: dict[str, str] = {}
+        for e in evidence:
+            read_on[e.url] = max(read_on.get(e.url, ""), e.fetched_at[:10])
+        sources = sorted(read_on)
         # a run that collected no names (a public scout) is reached through the route the company publishes itself
         route = (l.person.contact_route if l.person else None) if result.people else l.company_route
         w.writerow([
@@ -1101,7 +1112,9 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
             l.signals[0].summary if l.signals else "", " | ".join(l.why), " | ".join(l.why_not),
             l.approach.opener if l.approach else "", " ".join(sources),
             _http_url(l.person.profile_url) if l.person else "", _orgnr_cell(l.company.orgnr), l.company.domain,
-            "; ".join(item.vendor for item in l.stack), *(_source_cells(l.company) if sourced else [])])
+            "; ".join(item.vendor for item in l.stack),
+            *([] if public else [" ".join(read_on[url] for url in sources if url)]),
+            *(_source_cells(l.company) if sourced else [])])
     return buf.getvalue()
 
 

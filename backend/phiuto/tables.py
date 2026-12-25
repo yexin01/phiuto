@@ -102,6 +102,11 @@ def _erase_place_links(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[
     return places_google.erase(db, scrub, domains)
 
 
+def _erase_candidates(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import continuation  # at call time, as above
+    return continuation.erase(db, scrub, domains)
+
+
 def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """Everything the fetcher remembers about hosts goes on any erasure: a robots.txt path can spell a name in ways no
     text match is sure to find, and all of it can be read again."""
@@ -163,6 +168,22 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
 
     # -- rules the seller approved (rules.py) --
 
+    # -- the companies a run found, so that a stopped run can be continued (continuation.py) --
+    FeatureTable(
+        name="run_candidates", owner="continuation", retention="run", exported=True, erase=_erase_candidates,
+        holds="One company a run's discovery returned: its record, and whether the run judged it or left it unread.",
+        ddl="CREATE TABLE IF NOT EXISTS run_candidates (run_id TEXT NOT NULL, domain TEXT NOT NULL, "
+            "company_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'found', ts TEXT NOT NULL, "
+            "PRIMARY KEY (run_id, domain))"),
+
+    # -- what a workspace's runs reserved and spent, for the day and month ceilings (control.py) --
+    FeatureTable(
+        name="workspace_spend", owner="control", retention="days", keep_days=62, exported=True,
+        holds="One run's cost in euros on the day it started: its whole budget until it ends, then what it spent.",
+        erase_note="a run id, a date and an amount",
+        ddl="CREATE TABLE IF NOT EXISTS workspace_spend (run_id TEXT PRIMARY KEY, day TEXT NOT NULL, "
+            "cost_eur REAL NOT NULL, ts TEXT NOT NULL, settled INTEGER NOT NULL DEFAULT 0); "
+            "CREATE INDEX IF NOT EXISTS workspace_spend_by_day ON workspace_spend(day)"),
 )
 
 

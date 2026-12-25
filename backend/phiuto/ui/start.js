@@ -274,7 +274,7 @@ async function uploadFiles(files, kind, rerender) {
 /* ── the start screen ─────────────────────────────────────────────────────── */
 async function renderStart() {
   const s = state.session;
-  const [runs, docs] = await Promise.all([api("/api/runs"), api("/api/documents")]);
+  const [runs, docs, spend] = await Promise.all([api("/api/runs"), api("/api/documents"), api("/api/spend").catch(() => null)]);
   state.docs = docs; state.uploads = [];
   state.docSelected = new Set(docs.filter(USABLE).map((d) => d.id));
   const pre = state.prefill; state.prefill = null;
@@ -327,13 +327,21 @@ async function renderStart() {
     h("section", { class: "hero" },
       h("h1", {}, "Give it your website. Get people worth talking to."),
       h("p", {}, "Phiuto reads your site and what you upload to understand what you sell and to whom, writes a playbook, plans a search, finds companies that fit and the person who owns the problem, checks every claim against a public page, and tells you why each lead might work, why it might not, and how to open."),
-      form),
+      form,
+      spendLine(spend)),
     runs.length ? h("section", { class: "runs", "aria-labelledby": "runs-heading" }, h("h2", { id: "runs-heading" }, "Earlier runs"),
       runs.map((r) => h("div", { class: "runrow" },
         h("a", { href: "#/run/" + r.id, class: "runlink" }, h("span", {}, host(r.website) || r.website), h("span", { class: "src" }, runStatusText(r) + ", " + when(r.created_at) + " UTC")),
         r.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(r.id) } }, "Run again") : null))) : null);
   gate();
   url.focus();
+}
+/* What runs have cost, against the workspace's ceilings (PHIUTO_DAY_EUR, PHIUTO_MONTH_EUR). A run in progress counts
+ * at its whole budget until it ends. */
+function spendLine(spend) {
+  if (!spend) return null;
+  const of = (spent, ceiling) => eur(spent) + (ceiling ? " of " + eur(ceiling) : " (no ceiling)");
+  return h("p", { class: "src" }, `Spent today (UTC): ${of(spend.day_eur, spend.day_ceiling_eur)} · this month: ${of(spend.month_eur, spend.month_ceiling_eur)}`);
 }
 function runStatusText(r) {
   if (r.status === "interrupted") return "interrupted — the server restarted during the run";

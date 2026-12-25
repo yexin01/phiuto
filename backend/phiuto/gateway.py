@@ -724,6 +724,25 @@ class Gateway:
             return result, "revalidated"
         return result, "live"
 
+    def forget_passing_failure(self, raw_url: str) -> bool:
+        """For the one more reading of a company whose page gave out: drop this run's kept verdict, so the page is asked
+        for again. Only a timeout, a broken connection or a server error — never a refusal (robots, a block page, a 4xx),
+        never a status :meth:`_ask_again` has already asked twice about, never a site the run has put to rest. ``False``:
+        leave the first answer standing."""
+        try:
+            url = normalise_url(raw_url)
+        except (ValueError, UnicodeError):
+            return False
+        kept = self._run_cache.get(url)
+        if kept is None or self._rest.get(isolated_site(url), 0.0) > _now():
+            return False
+        passing = (kept.outcome == "timeout" or (kept.outcome == "error" and "(DNS)" not in kept.detail)
+                   or (kept.outcome == "http_error" and kept.status >= 500
+                       and kept.status not in politeness.RETRY_STATUSES))
+        if passing:
+            self._run_cache_bytes -= sys.getsizeof(self._run_cache.pop(url).html)
+        return passing
+
     def _keep(self, url: str, result: FetchResult) -> None:
         """One verdict remembered for the run, and a page under the address that answered as well as the one asked."""
         self._remember(url, result)

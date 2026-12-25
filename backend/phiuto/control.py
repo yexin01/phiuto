@@ -67,10 +67,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping
 
 from .hosting import MIN_SECRET_CHARS, Hosting
 from .redact import scrub
+
+if TYPE_CHECKING:
+    from .store import Store
 
 log = logging.getLogger("phiuto.control")
 
@@ -150,6 +153,12 @@ _SLIDE_EVERY = timedelta(seconds=60)
 # never reaches SQL (used with fullmatch — "$" would let a trailing newline through).
 _PUBLIC_TOKEN = re.compile(r"[a-f0-9]{32}")
 PUBLIC_DELETED = "public_run.deleted"       # the audit action of a deleted scout (Ruling 39)
+
+
+def _is_euros(value: object) -> bool:
+    """A finite number of euros, 0 or more. SQLite stores ``nan`` as NULL, and a ``nan`` in a sum compares false with
+    every ceiling for the rest of the period."""
+    return (not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0)
 
 
 def is_public_token(value: object) -> bool:
@@ -964,8 +973,7 @@ class ControlPlane:
         IGNORE`` — the first reservation of a run stands. ``True`` when this call wrote the row; ``ValueError``
         for a budget that is not a finite number of euros ≥ 0 (SQLite would store ``nan`` as NULL, and a
         ``nan`` in the day's sum compares false with the ceiling for the rest of the day)."""
-        if isinstance(budget_eur, bool) or not isinstance(budget_eur, (int, float)) \
-                or not math.isfinite(budget_eur) or budget_eur < 0:
+        if not _is_euros(budget_eur):
             raise ValueError("A run's reservation must be a finite number of euros, 0 or more.")
         now = self._now().astimezone(timezone.utc)
         return self._run("INSERT OR IGNORE INTO run_spend(run_id,day,cost_eur,ts,settled) VALUES(?,?,?,?,0)",
@@ -978,8 +986,7 @@ class ControlPlane:
         row keeps the day it was reserved on. A cost that is not a finite number of euros ≥ 0 is not a cost:
         the whole reservation stays, as for a run whose cost nobody knows. ``True`` when this call settled
         the row."""
-        if isinstance(cost_eur, bool) or not isinstance(cost_eur, (int, float)) \
-                or not math.isfinite(cost_eur) or cost_eur < 0:
+        if not _is_euros(cost_eur):
             return False
         return self._run("UPDATE run_spend SET cost_eur=?, settled=1 WHERE run_id=? AND settled=0",
                          (float(cost_eur), run_id)) == 1
@@ -1072,3 +1079,57 @@ def _owner_only(path: Path) -> None:
         os.chmod(path, 0o600)
     except OSError:
         pass   # a filesystem without POSIX modes (a bind mount, Windows) — the volume's ACL is the control
+
+
+# ── a workspace's own spend ledger: the day and month ceilings ──────────────────────────────────────────────────────
+# The control plane's reserve-then-settle (:meth:`ControlPlane.reserve_spend`), kept in the workspace's own database
+# (table ``workspace_spend``, ``tables.py``) so that local mode, which has no control plane, has it too. A run is
+# counted at its whole budget from before its first step until it ends, so a crash cannot forget what was spent.
+
+
+def reserve_workspace_spend(store: Store, run_id: str, budget_eur: float, now: datetime) -> bool:
+    """Count a run at its whole budget on ``now``'s UTC day. The first reservation of a run stands."""
+    if not _is_euros(budget_eur):
+        raise ValueError("A run's reservation must be a finite number of euros, 0 or more.")
+    at = now.astimezone(timezone.utc)
+    return store.write("INSERT OR IGNORE INTO workspace_spend(run_id,day,cost_eur,ts,settled) VALUES(?,?,?,?,0)",
+                       (run_id, at.date().isoformat(), float(budget_eur), _iso(at))) == 1
+
+
+def settle_workspace_spend(store: Store, run_id: str, cost_eur: float) -> bool:
+    """Replace a run's reservation with what it cost, once; it keeps the day it was reserved on. A figure that is not
+    a cost leaves the reservation whole."""
+    if not _is_euros(cost_eur):
+        return False
+    return store.write("UPDATE workspace_spend SET cost_eur=?, settled=1 WHERE run_id=? AND settled=0",
+                       (float(cost_eur), run_id)) == 1
+
+
+def workspace_run_cost(store: Store, run_id: str) -> float | None:
+    """What the ledger settled a run at; ``None`` for a run it does not hold or has not settled."""
+    row = store.row("SELECT cost_eur FROM workspace_spend WHERE run_id=? AND settled=1", (run_id,))
+    return float(row["cost_eur"]) if row is not None else None
+
+
+def spend_window(store: Store, now: datetime) -> tuple[float, float]:
+    """``(day_eur, month_eur)``: this workspace's reserved and settled spend on ``now``'s UTC day and in its UTC month,
+    as the ceilings count it."""
+    day = now.astimezone(timezone.utc).date().isoformat()
+    row = store.row("SELECT COALESCE(SUM(CASE WHEN day=? THEN cost_eur END),0.0) AS today, "
+                    "COALESCE(SUM(cost_eur),0.0) AS month FROM workspace_spend WHERE day>=? AND day<=?",
+                    (day, day[:8] + "01", day[:8] + "31"))
+    return (float(row["today"]), float(row["month"])) if row is not None else (0.0, 0.0)
+
+
+def over_ceiling(store: Store, budget_eur: float, now: datetime, *, day_eur: float, month_eur: float) -> str:
+    """Why a run with this budget may not start, or "" when it fits. A ceiling of 0 is no ceiling."""
+    spent_day, spent_month = spend_window(store, now)
+    for name, spent, ceiling, again in (("day", spent_day, day_eur, "tomorrow (UTC)"),
+                                        ("month", spent_month, month_eur, "next month")):
+        # a cent of float error must not refuse the run that fits the ceiling exactly
+        if ceiling > 0 and spent + budget_eur > ceiling + 1e-9:
+            left = max(0.0, ceiling - spent)
+            return (f"This run's budget of €{budget_eur:.2f} is more than the €{left:.2f} left of this workspace's "
+                    f"ceiling of €{ceiling:.2f} a {name} (€{spent:.2f} spent or reserved). Lower the budget, or start "
+                    f"it {again}.")
+    return ""

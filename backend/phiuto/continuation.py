@@ -1,0 +1,352 @@
+"""Continue a run that stopped early, without paying again for what it had already learned.
+
+A continuation is a NEW run with its own id, ceilings, clock and record. It starts from the stopped run's approved
+Product Model, playbook and plan; it carries what that run delivered and turned away, marked ``carried``; and it reads
+the companies that run had found but not judged. Those are kept in ``run_candidates`` (declared in ``tables.py``) as
+discovery returns them, so that a run cut short between finding and reading loses none. The stopped run is not changed,
+but for a pointer to its continuation. A public scout keeps no candidates and is never continued.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from . import memory
+from .config import Settings
+from .models import Company, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
+from .redact import without_personnummer
+from .store import TERMINAL, Store
+from .tables import Scrub
+from .urls import registrable_domain
+
+log = logging.getLogger("phiuto.continuation")
+
+# a company put down at one of these stages was left unread by something that passes
+_UNFINISHED_STAGES = frozenset({"clock", "budget", "fatal", "internal_error", "fetch_failed"})
+_EARLY_ENDS = frozenset({"wall_clock_ceiling", "budget_ceiling", "cancelled", "error"})
+_APPROVED_STAGES = frozenset({"find", "deliver", "done"})    # the stages a run reaches only past both review pauses
+_NEVER_AGAIN = "ai_preference"      # the site asks not to be read by AI systems: that does not pass
+# A continuation copies what was collected into a newer run, whose retention counts from its own start. So it is for a
+# run that stopped recently, counted from the FIRST run of a chain: carrying cannot keep a person's data alive for good
+CONTINUE_WITHIN_DAYS = 30
+
+
+class NotContinuable(Exception):
+    """Why a run is not continued, in a sentence its owner can act on."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def _unread(rejected: dict[str, Any]) -> bool:
+    """A stored rejection that is no verdict on its company: a continuation reads that company again."""
+    return rejected.get("reason_code") == "not_attempted" and rejected.get("stage") != _NEVER_AGAIN
+
+
+def _number(value: Any, otherwise: float) -> float:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return float(value) if ok else otherwise
+
+
+# ── the companies a run found ────────────────────────────────────────────────
+
+
+def _packed(company: Company) -> str:
+    # the discovery prior is not part of the model's dump, and without it the queue would be read in another order
+    held = {**company.model_dump(), "prior": company._prior}
+    return json.dumps(without_personnummer(held), ensure_ascii=False)
+
+
+def _unpacked(text: str) -> Company:
+    held = json.loads(text)
+    prior = _number(held.pop("prior", None), 0.5)
+    company = Company.model_validate(held)
+    company._prior = prior
+    return company
+
+
+def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
+    ts = now_iso()
+    with store.tx():
+        for company in companies:
+            store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
+                        "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
+
+
+def found(store: Store, settings: Settings, run_id: str, companies: list[Company]) -> None:
+    """What discovery has just returned. Never fails a run: without the note a continuation only finds less."""
+    if settings.visitor or not companies:
+        return
+    try:
+        _keep(store, run_id, companies)
+    except sqlite3.Error as exc:
+        log.error("the companies found were not noted: %s", type(exc).__name__)
+
+
+def settled(store: Store, settings: Settings, run_id: str, queue: list[Company], leads: list[Lead],
+            rejected: list[Rejected]) -> None:
+    """What became of the companies of one wave: judged (``assessed``) or put down unread (``not_attempted``)."""
+    if settings.visitor or not queue:
+        return
+    missed = {r.domain for r in rejected if r.reason_code == "not_attempted" and r.stage != _NEVER_AGAIN}
+    judged = ({lead.company.domain for lead in leads} | {r.domain for r in rejected}) - missed
+    try:
+        with store.tx():
+            for company in queue:
+                status = ("assessed" if company.domain in judged
+                          else "not_attempted" if company.domain in missed else "")
+                if status:
+                    store.write("UPDATE run_candidates SET status=? WHERE run_id=? AND domain=?",
+                                (status, run_id, company.domain))
+    except sqlite3.Error as exc:
+        log.error("what became of the companies was not noted: %s", type(exc).__name__)
+
+
+def dropped(store: Store, run_id: str, domains: Iterable[str]) -> None:
+    """Companies the seller's edit at the plan pause took out of the run: a continuation must not bring them back."""
+    try:
+        with store.tx():
+            for domain in domains:
+                store.write("DELETE FROM run_candidates WHERE run_id=? AND domain=?", (run_id, domain))
+    except sqlite3.Error as exc:
+        log.error("the companies taken out were not noted: %s", type(exc).__name__)
+
+
+def unfinished(store: Store, run: dict[str, Any]) -> list[Company]:
+    """The companies ``run`` found and never judged, in the order it found them. The result says what was judged (it is
+    written as the run goes); the table says what was found. A company the run lists as not attempted but never
+    returned from discovery (the clock cut the search) is read from that entry."""
+    result = run.get("result") or {}
+    rejected = result.get("rejected") or []
+    judged = {lead["company"]["domain"] for lead in result.get("leads") or []}
+    judged |= {r.get("domain") for r in rejected if not _unread(r)}
+    out: dict[str, Company] = {}
+    for row in store.rows("SELECT domain,company_json FROM run_candidates WHERE run_id=? ORDER BY rowid", (run["id"],)):
+        if row["domain"] not in judged:
+            out[row["domain"]] = _unpacked(row["company_json"])
+    for entry in rejected:
+        domain = entry.get("domain")
+        if domain and _unread(entry) and domain not in judged and domain not in out:
+            out[domain] = Company(id=short_id(domain), name=entry.get("company_name") or domain, domain=domain,
+                                  website=f"https://{domain}/")
+    return list(out.values())
+
+
+# ── whether a run can be continued, and with what ────────────────────────────
+
+
+def stopped_early(run: dict[str, Any]) -> bool:
+    """Whether an ended run left work undone for a reason that need not happen again."""
+    if run.get("status") in ("cancelled", "failed", "interrupted"):
+        return True
+    if run.get("status") != "done":
+        return False
+    result = run.get("result") or {}
+    report = result.get("gap_report") or {}
+    if report.get("termination") in _EARLY_ENDS or report.get("source_failures"):
+        return True
+    return any(r.get("reason_code") == "not_attempted" and r.get("stage") in _UNFINISHED_STAGES
+               for r in result.get("rejected") or [])
+
+
+def _counted(result: dict[str, Any]) -> int:
+    """What the goal counts in a stored result: the engine's rule (``_FindState.counted``)."""
+    people = result.get("people", True)
+    return sum(1 for lead in result.get("leads") or []
+               if (lead.get("person") if people else lead.get("status") == "company_only"))
+
+
+def _first_started(run: dict[str, Any]) -> str:
+    return str((run.get("extras") or {}).get("first_started") or run.get("created_at") or "")
+
+
+def _too_old(run: dict[str, Any], now: datetime) -> bool:
+    try:
+        started = datetime.fromisoformat(_first_started(run))
+    except ValueError:
+        return True      # an age nobody can tell is not a young one
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return now - started > timedelta(days=CONTINUE_WITHIN_DAYS)
+
+
+def check(store: Store, run: dict[str, Any] | None, *, now: datetime | None = None) -> None:
+    """:class:`NotContinuable` unless ``run`` may be continued."""
+    if run is None:
+        raise NotContinuable("There is no such run.")
+    if run.get("status") not in TERMINAL:
+        raise NotContinuable("This run has not ended. Cancel it first to continue it in a new run.")
+    extras = run.get("extras") or {}
+    approved = run.get("stage") in _APPROVED_STAGES or extras.get("continues")
+    if not (approved and run.get("model") and run.get("goal") and run.get("plan")):
+        raise NotContinuable("This run stopped before its plan was approved, so there is nothing to continue. "
+                             "Start it again.")
+    later = extras.get("continued_by")
+    if later and store.get_run(str(later)):
+        raise NotContinuable(f"This run was already continued, as run {later}. Continue that one.")
+    if not stopped_early(run):
+        raise NotContinuable("This run was not cut short, so there is nothing to continue.")
+    if _too_old(run, now or datetime.now(timezone.utc)):
+        raise NotContinuable(f"This run started more than {CONTINUE_WITHIN_DAYS} days ago. Start a new search instead.")
+    wanted = _number(run["goal"].get("n_leads"), 0.0)
+    if run.get("status") == "done" and wanted and _counted(run.get("result") or {}) >= wanted:
+        raise NotContinuable("This run found the companies it was asked for.")
+
+
+def remainder(run: dict[str, Any], settings: Settings, ledger_eur: float | None) -> tuple[float, float]:
+    """``(euros, minutes)`` the stopped run left of its own ceilings. ``ledger_eur``: what the workspace's spend ledger
+    settled it at, which knows the calls made after the last snapshot; the larger figure is the one believed."""
+    options, result = run.get("options") or {}, run.get("result") or {}
+    spent = max(_number(result.get("total_cost_eur"), 0.0), _number(ledger_eur, 0.0))
+    money = _number(options.get("budget_eur"), settings.budget_eur) - spent
+    minutes = _number(options.get("max_minutes"), settings.max_minutes) - _number(result.get("elapsed_seconds"), 0.0) / 60
+    # rounded down, so the default is never a cent or a second more than what was left
+    return max(0.0, math.floor(round(money, 6) * 100) / 100), max(0.0, math.floor(round(minutes, 6) * 10) / 10)
+
+
+def options_for(run: dict[str, Any], settings: Settings, *, ledger_eur: float | None, budget_eur: float | None,
+                max_minutes: float | None, review: bool) -> RunOptions:
+    """The stopped run's options with the ceilings the seller approves now — by default what it left unspent. The
+    thorough search is not run again: the stopped run either ran it or was stopped before it, and it is the dearest."""
+    money, minutes = remainder(run, settings, ledger_eur)
+    budget = money if budget_eur is None else budget_eur
+    clock = minutes if max_minutes is None else max_minutes
+    if not budget > 0:
+        raise NotContinuable("The stopped run used its whole budget. State budget_eur, the new ceiling, to continue it.")
+    if not clock > 0:
+        raise NotContinuable("The stopped run used all its time. State max_minutes, the new ceiling, to continue it.")
+    old = RunOptions.model_validate(run.get("options") or {})
+    return old.model_copy(update={"budget_eur": budget, "max_minutes": clock, "review": review, "thorough": False})
+
+
+def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: float | None) -> dict[str, Any] | None:
+    """What the UI shows beside an ended run: what a continuation would carry and the ceilings it would get by default;
+    ``{"continued_by": id}`` for a run already continued; ``None`` when there is nothing to offer."""
+    if settings.visitor:
+        return None
+    later = (run.get("extras") or {}).get("continued_by")
+    if later and store.get_run(str(later)):
+        return {"continued_by": later}
+    try:
+        check(store, run)
+    except NotContinuable:
+        return None
+    result = run.get("result") or {}
+    money, minutes = remainder(run, settings, ledger_eur)
+    return {"budget_eur": money, "max_minutes": minutes, "leads": len(result.get("leads") or []),
+            "rejected": sum(1 for r in result.get("rejected") or [] if not _unread(r)),
+            "candidates": len(unfinished(store, run))}
+
+
+def carry(store: Store, old_id: str, new_id: str) -> None:
+    """Write into the new run everything it starts from, before its first step, so that the new run stands on its own:
+    it can be continued in turn, and it does not depend on the old one staying. Last, the old run's pointer."""
+    old = store.get_run(old_id)
+    if old is None:
+        raise NotContinuable("There is no such run.")
+    result = old.get("result") or {}
+    leads = [{**lead, "id": short_id(new_id, lead["company"]["domain"]), "carried": True, "cost_eur": 0.0}
+             for lead in result.get("leads") or []]
+    rejected = [{**r, "carried": True} for r in result.get("rejected") or [] if not _unread(r)]
+    kept = {key: result[key] for key in ("people", "studies", "market") if key in result}
+    store.update_run(new_id, model_json=old["model"], goal_json=old["goal"], plan_json=old["plan"],
+                     strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
+    _keep(store, new_id, unfinished(store, old))
+    store.set_run_extras(new_id, {**store.run_extras(new_id), "first_started": _first_started(old)})
+    store.set_run_extras(old_id, {**store.run_extras(old_id), "continued_by": new_id})
+
+
+# ── inside the run that continues ────────────────────────────────────────────
+
+
+@dataclass
+class Resume:
+    """What a continuing run starts from, read back from its own row (:func:`carry`)."""
+
+    continues: str
+    model: ProductModel
+    plan: Plan
+    leads: list[Lead] = field(default_factory=list)
+    rejected: list[Rejected] = field(default_factory=list)
+    candidates: list[Company] = field(default_factory=list)
+    studies: dict[str, Study] = field(default_factory=dict)
+    market: dict[str, Any] = field(default_factory=dict)
+    prepared: bool = False      # whether the free sources have been asked about yet: only a further search needs it
+
+    def take_up(self, known: set[str]) -> list[Company]:
+        """Mark what the stopped run judged as known, so it is never looked up again — and so that a company it
+        delivered is not turned away here as "already delivered" — and answer the companies still to read. One of
+        those the workspace has remembered since is turned away as in any run."""
+        for domain in [lead.company.domain for lead in self.leads] + [r.domain for r in self.rejected]:
+            if domain:
+                known.add(domain)
+        pool = [company for company in self.candidates if company.domain not in known]
+        known.update(company.domain for company in pool)
+        return pool
+
+    def seed(self, state: Any) -> None:
+        """Put the carried leads and rejections into the engine's find state: they count towards the goal, they are in
+        every snapshot, and a company reached on a second domain is recognised."""
+        state.leads.extend(self.leads)
+        state.rejected.extend(self.rejected)
+        state.named = sum(1 for lead in self.leads if lead.person)
+        state.carried = sum(1 for lead in self.leads
+                            if (lead.person is not None if state.people else lead.status == "company_only"))
+        state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
+        state.fetched_ok = len(self.leads)
+        state.market = self.market
+        for lead in self.leads:
+            state.claim(lead.company)
+
+
+def load(store: Store, run_id: str) -> Resume | None:
+    """``None`` for a run that continues none."""
+    old = store.run_extras(run_id).get("continues")
+    if not old:
+        return None
+    run = store.get_run(run_id) or {}
+    result = run.get("result") or {}
+    rows = store.rows("SELECT company_json FROM run_candidates WHERE run_id=? ORDER BY rowid", (run_id,))
+    return Resume(continues=str(old), model=ProductModel.model_validate(run.get("model")),
+                  plan=Plan.model_validate(run.get("plan")),
+                  leads=[Lead.model_validate(lead) for lead in result.get("leads") or []],
+                  rejected=[Rejected.model_validate(r) for r in result.get("rejected") or []],
+                  candidates=[_unpacked(row["company_json"]) for row in rows],
+                  studies={name: Study.model_validate(s) for name, s in (result.get("studies") or {}).items()},
+                  market=result.get("market") or {})
+
+
+def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:
+    """The leads company memory is to be told about: a carried one only when the stopped run never wrote it (it ended
+    before delivering), so no company is written twice."""
+    if not any(lead.carried for lead in leads):
+        return leads
+    held = {row["company_key"] for row in memory.companies(store)}
+    return [lead for lead in leads if not (lead.carried and memory.company_key(lead.company.domain) in held)]
+
+
+def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    """``run_candidates``' erasure hook (``tables``). A record loses the erased person's name; a company that IS that
+    person (its own domain names them) is dropped whole."""
+    changed = 0
+    for row in db.execute("SELECT run_id,domain,company_json FROM run_candidates").fetchall():
+        held = json.loads(row["company_json"])
+        cleaned = scrub(held)
+        key = (row["run_id"], row["domain"])
+        if registrable_domain(row["domain"]) in domains and (cleaned != held or memory.spells_name(row["domain"], scrub)):
+            db.execute("DELETE FROM run_candidates WHERE run_id=? AND domain=?", key)
+        elif cleaned != held:
+            db.execute("UPDATE run_candidates SET company_json=? WHERE run_id=? AND domain=?",
+                       (json.dumps(cleaned, ensure_ascii=False), *key))
+        else:
+            continue
+        changed += 1
+    return changed

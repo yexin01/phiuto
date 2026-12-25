@@ -93,6 +93,19 @@ def env_int(env: Mapping[str, str], key: str, default: int, *, low: int | None =
                          high=math.inf if high is None else high))
 
 
+def _ceiling_eur(env: Mapping[str, str], key: str) -> float:
+    """A spending ceiling; unset or 0 is none. Unlike the other numbers, one that cannot be read stops the boot: the
+    default here is NO ceiling, so ``10,5`` falling back to it would drop the protection the operator wrote down."""
+    raw = env.get(key, "").strip()
+    try:
+        value = float(raw) if raw else 0.0
+    except (ValueError, OverflowError):
+        value = math.nan
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{key} must be a number of euros, 0 (no ceiling) or more, with a decimal point.")
+    return value
+
+
 # Tried in order until the account accepts one. A name the account does not
 # have costs one failed call, never a failed run. Verified against
 # developers.openai.com/api/docs/models on 2026-09-18:
@@ -171,6 +184,10 @@ class Settings:
     max_n_leads: int = 50
     budget_eur: float = 4.0
     max_minutes: float = 20.0
+    # what a workspace's runs may spend in one UTC day and one UTC month, on top of each run's own ceiling
+    # (control.over_ceiling); 0 = no ceiling
+    day_eur: float = 0.0
+    month_eur: float = 0.0
     candidate_multiplier: int = 4
     max_waves: int = 3
     # the spine and discovery refinements of docs/PIPELINE-STEP-3-4-DISCOVER-SPINE.md — each with a switch that gives the
@@ -373,6 +390,11 @@ def get_settings() -> Settings:
         default_n_leads=env_int(env, "PHIUTO_N_LEADS", 10, low=1, high=Settings.max_n_leads),
         budget_eur=env_float(env, "PHIUTO_BUDGET_EUR", 4.0, low=0.0, high=100.0),
         max_minutes=env_float(env, "PHIUTO_MAX_MINUTES", 20.0, low=0.0, high=240.0),
+        # the bounds keep a typo from searching for ever; a run's budget and clock still stop it first
+        max_waves=env_int(env, "PHIUTO_MAX_WAVES", 3, low=1, high=6),
+        candidate_multiplier=env_int(env, "PHIUTO_CANDIDATE_MULTIPLIER", 4, low=1, high=10),
+        day_eur=_ceiling_eur(env, "PHIUTO_DAY_EUR"),
+        month_eur=_ceiling_eur(env, "PHIUTO_MONTH_EUR"),
     )
     # Throughput. At least one slot (zero would stop the run for ever), and few enough that one process stays polite to
     # sites and inside a new OpenAI account's rate limit

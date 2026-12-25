@@ -44,9 +44,9 @@ def test_the_old_columns_keep_their_order_and_the_new_ones_are_appended():
     header, *rows = _rows(to_csv(_result()))
     assert header[: len(OLD_HEADER)] == OLD_HEADER
     # C2 appends what each company's own pages load, after the CRM keys (tests/test_techstack.py)
-    assert header[len(OLD_HEADER):] == ["orgnr", "domain", "stack"]
-    assert rows[0][-3:] == ["402012-5797", "fiktivia.example", ""]
-    assert rows[1][-3:] == ["", "provet.example", ""]
+    assert header[len(OLD_HEADER):] == ["orgnr", "domain", "stack", "sources_read_on"]
+    assert rows[0][-4:-1] == ["402012-5797", "fiktivia.example", ""]
+    assert rows[1][-4:-1] == ["", "provet.example", ""]
 
 
 def test_every_crm_preset_has_its_header_one_row_per_lead_and_no_formula_cells():

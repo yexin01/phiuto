@@ -11,10 +11,11 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from .. import auth, documents, keycheck, marks, tenancy
 from ..auth import Principal
+from ..continuation import NotContinuable
 from ..models import ProductModel, RunOptions
 from ..outcomes import REASONS, reason_allowed
 from ..policy import recruiting_refusal
@@ -147,6 +148,39 @@ async def start_run(request: Request, body: StartBody,
     return JSONResponse({"run_id": run_id})
 
 
+class ContinueBody(BaseModel):
+    """The ceilings the seller approves for the rest of a stopped run; left out, what that run did not spend."""
+
+    budget_eur: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_minutes: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    review: bool = False        # stop at the plan again before anything is searched
+
+
+@routes.post("/api/runs/{run_id}/continue")
+async def continue_run(request: Request, run_id: str, body: ContinueBody | None = None,
+                       principal: Principal = Depends(require_principal)) -> Response:
+    state = request.app.state
+    enforce(request, "run_start.workspace", principal.workspace_id)
+    run_or_404(store_of(request, principal), run_id)
+    body = body or ContinueBody()
+    try:
+        new_id = state.runs.continue_run(principal, run_id, budget_eur=body.budget_eur, max_minutes=body.max_minutes,
+                                         review=body.review, user_id=principal.user_id)
+    except NotContinuable as exc:
+        raise Problem(409, exc.message, code="not_continuable") from None
+    except RunRefused as exc:
+        raise from_refusal(exc) from None
+    except ValueError as exc:
+        raise Problem(400, str(exc), code="bad_run") from None
+    audit(request, principal.workspace_id, principal.user_id, "run.continued", {"run_id": new_id, "continues": run_id})
+    return JSONResponse({"run_id": new_id})
+
+
+@routes.get("/api/spend")
+def get_spend(request: Request, principal: Principal = Depends(require_principal)) -> dict[str, float]:
+    return request.app.state.runs.spend(principal.workspace_id)
+
+
 def _review_token(run: dict[str, Any]) -> str:
     """What a review editor is built from: the run's STORED Product Model and playbook, hashed. An
     approval that carries an edit must carry the token of the copy it was made from. An erasure or a
@@ -168,6 +202,7 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     run["documents"] = [doc for doc in (store.get_document(i) for i in wanted) if doc]
     help_ = keycheck.explain_error_text(run.get("error"))
     run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
+    run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run)
     return run
 
 

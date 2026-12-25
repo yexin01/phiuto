@@ -61,9 +61,12 @@ from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal, Mapping, Seq
 
 from pydantic import ValidationError
 
-from . import __version__
+from . import __version__, continuation
 from .config import Settings
-from .control import ControlError, ControlPlane, previous_erasure_peppers
+from .control import (
+    ControlError, ControlPlane, over_ceiling, previous_erasure_peppers, reserve_workspace_spend,
+    settle_workspace_spend, spend_window, workspace_run_cost,
+)
 from .geo import MAX_MARKETS, canonical_market
 from .hosting import Hosting
 # what the watchdog writes on a scout's ledger when it stops it (Ruling 19): keycheck's, so the classifier that reads
@@ -126,7 +129,7 @@ TASKS_PER_SLOT = 2
 PAUSE_FILE = "PAUSED"
 
 RefusalCode = Literal["workspace_busy", "at_capacity", "daily_limit", "no_key", "budget_paused", "visitor_busy",
-                      "visitor_share"]
+                      "visitor_share", "spend_ceiling"]
 EngineFactory = Callable[[Settings, Store], "Engine"]
 
 # refusal sentences that more than one admission path says; the two a visitor can meet are the public vocabulary's
@@ -144,7 +147,7 @@ _PUBLIC_REFUSALS: dict[str, tuple[RefusalCode, str]] = {
     "concurrency": ("at_capacity", _NO_SLOT),
 }
 # the refusals a retry the same day cannot pass: the service's day is spent, or the visitor's share of it
-_UNTIL_TOMORROW: frozenset[str] = frozenset({"budget_paused", "visitor_share"})
+_UNTIL_TOMORROW: frozenset[str] = frozenset({"budget_paused", "visitor_share", "spend_ceiling"})
 # a visitor's delete of a scout another delete, or the retention sweep, is removing right now
 _BEING_REMOVED = "This scout is being deleted right now. Try again in a minute."
 _RETRY_AFTER_S = 60
@@ -902,12 +905,72 @@ class Runs:
         extras = _plain_json(extras or {})                       # refused before a row exists
         ws_dir = self.workspaces.dir_for(ws_id)                 # ValueError on anything that is not an id
         store = self.workspaces.store_for(ws_id)
-        self._admit(ws_id, store)
+        budget = self._budget_of(ws_dir, options)
+        self._admit(ws_id, store, budget)
         # Hosted only: every local demo has the same ids ("local:local"), and one identifier shared by
         # every installation would tell the provider the opposite of the truth.
         user_id = getattr(principal_workspace_id, "user_id", None) or extras.get("user_id") or ""
         safety_id = safety_identifier(ws_id, str(user_id)) if self.hosting.hosted and user_id else ""
-        return self._launch(ws_id, ws_dir, store, website, options, safety_id=safety_id, extras=extras)
+        return self._launch(ws_id, ws_dir, store, website, options, safety_id=safety_id, extras=extras,
+                            then=lambda run_id: self._reserve_workspace(store, run_id, budget))
+
+    def continue_run(self, principal_workspace_id: str, old_run_id: str, *, budget_eur: float | None = None,
+                     max_minutes: float | None = None, review: bool = False, user_id: str = "") -> str:
+        """A new run that takes up a stopped one (``continuation``): admitted, budgeted and recorded as any other run.
+        :class:`~phiuto.continuation.NotContinuable` says why a run is not taken up."""
+        if self.hosting.public:
+            raise continuation.NotContinuable("A public scout cannot be continued. Start a new one.")
+        asyncio.get_running_loop()      # as start(): no row without a task behind it
+        ws_id = _workspace_id(principal_workspace_id)
+        ws_dir = self.workspaces.dir_for(ws_id)
+        store = self.workspaces.store_for(ws_id)
+        if old_run_id in self._live:    # its row may say cancelled while its last results are still being written
+            raise continuation.NotContinuable("This run is still ending. Try again in a moment.")
+        run = store.get_run(old_run_id)
+        continuation.check(store, run, now=self._clock())
+        assert run is not None
+        options = continuation.options_for(
+            run, run_settings(self.base, self.hosting, ws_dir), ledger_eur=workspace_run_cost(store, old_run_id),
+            budget_eur=budget_eur, max_minutes=max_minutes, review=review)
+        budget = self._budget_of(ws_dir, options)
+        self._admit(ws_id, store, budget)
+        old = run.get("extras") or {}
+        extras = _plain_json({"continues": old_run_id, "document_ids": old.get("document_ids") or [],
+                              "strategy": old.get("strategy", "auto"), "refresh": False, "user_id": user_id,
+                              "workspace_id": ws_id})
+        safety_id = safety_identifier(ws_id, user_id) if self.hosting.hosted and user_id else ""
+
+        def take_up(run_id: str) -> None:       # before the new run's first step
+            self._reserve_workspace(store, run_id, budget)
+            continuation.carry(store, old_run_id, run_id)
+
+        return self._launch(ws_id, ws_dir, store, run["website"], options, safety_id=safety_id, extras=extras,
+                            then=take_up)
+
+    def continuation_offer(self, ws_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
+        """What a continuation of ``run`` would carry and get, for the run's page; ``None`` when there is none."""
+        if self.hosting.public or run["id"] in self._live:
+            return None
+        ws_id = _workspace_id(ws_id)
+        store = self.workspaces.store_for(ws_id)
+        settings = run_settings(self.base, self.hosting, self.workspaces.dir_for(ws_id))
+        return continuation.offer(store, run, settings, workspace_run_cost(store, run["id"]))
+
+    def spend(self, ws_id: str) -> dict[str, float]:
+        """What this workspace's runs have spent or hold reserved today and this month (UTC), and its ceilings
+        (0 = none)."""
+        store = self.workspaces.store_for(_workspace_id(ws_id))
+        day, month = spend_window(store, self._clock())
+        return {"day_eur": round(day, 4), "month_eur": round(month, 4), "day_ceiling_eur": self.base.day_eur,
+                "month_ceiling_eur": self.base.month_eur}
+
+    def _budget_of(self, ws_dir: Path, options: RunOptions) -> float:
+        """The budget a run with these options is given: what its engine will read."""
+        asked = clamp_options(options, self.hosting, self.base).budget_eur
+        return run_settings(self.base, self.hosting, ws_dir).budget_eur if asked is None else asked
+
+    def _reserve_workspace(self, store: Store, run_id: str, budget: float) -> None:
+        reserve_workspace_spend(store, run_id, budget, self._clock())
 
     def _launch(self, ws_id: str, ws_dir: Path, store: Store, website: str, options: RunOptions, *,
                 safety_id: str, extras: dict[str, Any], then: Callable[[str], None] | None = None,
@@ -1302,7 +1365,7 @@ class Runs:
         log.error("run %s: abandoned — its task did not end %.0f s after the watchdog cancelled it; its slot is "
                   "free and today counts its whole budget", run_id, self.hosting.watchdog_abandon_s)
 
-    def _admit(self, ws_id: str, store: Store) -> None:
+    def _admit(self, ws_id: str, store: Store, budget: float) -> None:
         h = self.hosting
         if not self.base.has_key and not self.base.offline:
             raise RunRefused("no_key", _NO_KEY)
@@ -1329,6 +1392,10 @@ class Runs:
             if store.count_runs_since(since) >= h.runs_per_day:
                 raise RunRefused("daily_limit", f"This workspace has started {h.runs_per_day} runs in the last "
                                                 "24 hours, which is the limit. Try again later.")
+        # the ceilings that are larger than one run, on top of every cap above: the run's whole budget must still fit
+        over = over_ceiling(store, budget, self._clock(), day_eur=self.base.day_eur, month_eur=self.base.month_eur)
+        if over:
+            raise RunRefused("spend_ceiling", over, decided_at=self._clock())
 
     def _release_parked(self, requester: str) -> bool:
         """Hosted and at capacity: the run of ANOTHER workspace that has waited longest at a review
@@ -1502,6 +1569,7 @@ class Runs:
         share is settled to the same figure, once, and only on the day it was reserved on. Runs inside the
         task's done-callback, so it must not raise: an error here would leave the row unsettled."""
         if not self.hosting.public:
+            self._settle_workspace(live)
             return
         handle = live.engine.handles.get(live.run_id)
         meter = getattr(getattr(getattr(handle, "ctx", None), "llm", None), "meter", None)
@@ -1519,6 +1587,25 @@ class Runs:
         totals = self._visitor_totals()
         if live.visitor and live.day == self._visitor_day:     # a scout reserved yesterday is yesterday's
             totals[live.visitor] = max(0.0, totals.get(live.visitor, 0.0) - live.reserved + cost)
+
+    def _settle_workspace(self, live: _LiveRun) -> None:
+        """Local and hosted: the workspace's ledger takes what the run cost in place of its reservation — the larger of
+        the live meter and the row's last snapshot; nothing for a run that never got as far as a meter. A cost nobody
+        knows leaves the reservation whole. Never raises (it runs inside the task's done-callback)."""
+        handle = live.engine.handles.get(live.run_id)
+        if handle is None:
+            return
+        ctx = getattr(handle, "ctx", None)
+        metered = getattr(getattr(getattr(ctx, "llm", None), "meter", None), "total_eur", None)
+        figures = [figure for figure in (metered, _row_cost(live.store, live.run_id))
+                   if isinstance(figure, (int, float)) and not isinstance(figure, bool)]
+        if ctx is not None and not figures:
+            return
+        try:
+            settle_workspace_spend(live.store, live.run_id, float(max(figures, default=0.0)))
+        except sqlite3.Error as exc:
+            log.error("run %s: its cost could not be settled — the whole budget stays counted: %s", live.run_id,
+                      type(exc).__name__)
 
     def _settle_row(self, run_id: str, cost_eur: float) -> bool:
         """``ControlPlane.settle_spend``, never raising: ``True`` when this call settled the run's row."""

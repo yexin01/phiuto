@@ -291,6 +291,21 @@ long-context and cache-write surcharges; an unknown model is priced at the most 
 `-pro` model at the pro rate and an unknown tier at six times Standard, so the ceiling can run high but
 never low.
 
+## A run that stopped early
+
+A run that was cancelled, ran out of budget or time, was cut by a restart, or lost a source can be **continued**
+(*Continue this run*, or `POST /api/runs/{id}/continue` with `budget_eur`, `max_minutes` and `review`, all optional).
+The continuation is a new run with its own budget, clock and record. It uses the stopped run's approved Product Model,
+playbook and plan, carries its leads and rejections (marked `carried`), and first reads the companies that run had
+found and not read. Left out, the ceilings are what the stopped run did not spend. A run can be continued once (continue
+the continuation next), within 30 days of the first run of the chain, never in public mode, and not before its plan was
+approved. The studies and the market card are carried as they were, not made again.
+
+Inside a run, a company whose reading failed for a passing reason (a timeout, a lost connection, a rate limit, a server
+error) is read **once more** after the others, while the goal is short and the budget and clock allow. A refusal
+(robots.txt, a block page, any other 4xx) is never retried, nor is a site the gateway is waiting out. The report says
+how many were read again and how many recovered.
+
 ## Scraping: Scrapling, under policy
 
 Fetching and parsing are [Scrapling](https://github.com/D4Vinci/Scrapling) 0.4 (BSD-3). The gateway
@@ -338,6 +353,9 @@ always win.
 | `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-6.1-sol`, `gpt-6-luna` | Unset: the head of a preference list (`STRONG_MODELS`, `FAST_MODELS` in `phiuto/config.py`), and an account without it falls through to the next. Set: that model alone, with no fallback |
 | `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run (0–100) |
 | `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run (0–240) |
+| `PHIUTO_MAX_WAVES` | `3` | The most search waves one run makes (1–6). The budget and the clock still stop it first |
+| `PHIUTO_CANDIDATE_MULTIPLIER` | `4` | How many companies a wave looks for per lead still wanted, before the run has its own figure (1–10) |
+| `PHIUTO_DAY_EUR`, `PHIUTO_MONTH_EUR` | `0`, `0` | **Ceilings per workspace** on estimated model spend in one UTC day and one UTC month; `0` = none. A run is refused unless its whole budget still fits; while it runs, and after a crash, it counts at that budget, then at what it spent. The start page shows both figures. A value that cannot be read stops the start-up. Runs started from the command line are not counted, and public mode keeps its own daily ceiling |
 | `PHIUTO_N_LEADS` | `10` | Default target; 1–50 |
 | `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
 | `PHIUTO_COMPANY_CONCURRENCY`, `PHIUTO_LLM_CONCURRENCY`, `PHIUTO_FETCH_CONCURRENCY` | `6`, `6`, `16` | Throughput inside one run: companies worked at once, model calls and page fetches in flight. Clamped to 1–12, 1–16, 1–32 |

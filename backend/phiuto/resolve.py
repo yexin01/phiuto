@@ -19,16 +19,11 @@ the egress proxy — and all three resolve through a :class:`Resolver`:
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import socket
 import threading
-import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from .context import Ctx
+from typing import Any
 
 
 POOL_THREADS = 16               # every run's lookups together; a run may hold SLOTS of them
@@ -127,91 +122,3 @@ def _retrieved(flight: asyncio.Future[Any]) -> None:
     """Mark a failure as seen: with every waiter gone (timed out) nobody would, and asyncio would log it."""
     if not flight.cancelled():
         flight.exception()
-
-
-@dataclass(frozen=True)
-class EntityResolutionResult:
-    relationship: str  # "direct_operating_entity" | "subsidiary_of_register" | "brand_name_of_register" | "unrelated_entity"
-    confidence: float
-    is_commercially_active: bool
-    canonical_name: str
-    canonical_orgnr: str
-
-
-async def resolve_corporate_entity(
-    ctx: Any,
-    domain: str,
-    page_text: str,
-    register_name: str,
-    register_orgnr: str,
-) -> EntityResolutionResult:
-    """Disambiguate holding companies, operating subsidiaries, and brand names in <100ms."""
-    if not (getattr(ctx, "jev", None) and getattr(getattr(ctx, "s", None), "use_jev", False)):
-        return EntityResolutionResult(
-            relationship="direct_operating_entity",
-            confidence=1.0,
-            is_commercially_active=True,
-            canonical_name=register_name,
-            canonical_orgnr=register_orgnr,
-        )
-
-    if not page_text or len(page_text.strip()) < 50:
-        return EntityResolutionResult(
-            relationship="direct_operating_entity",
-            confidence=0.5,
-            is_commercially_active=False,
-            canonical_name=register_name,
-            canonical_orgnr=register_orgnr,
-        )
-
-    t0 = time.monotonic()
-
-    state = (
-        f"Domain: {domain}\n"
-        f"Official Register Record: Name='{register_name}', Orgnr='{register_orgnr}'\n"
-        f"Website Excerpt:\n{page_text[:4000]}"
-    )
-    options = [
-        "direct_operating_entity",
-        "subsidiary_of_register",
-        "brand_name_of_register",
-        "unrelated_entity",
-    ]
-    instruction = (
-        f"Classify the exact legal/corporate relationship between the entity operating this website ({domain}) "
-        f"and the official company-register entity '{register_name}' ({register_orgnr})."
-    )
-
-    try:
-        choice, conf = await ctx.jev.evaluate_choice(
-            state,
-            options,
-            instruction=instruction,
-            meter=ctx.llm.meter if getattr(ctx, "llm", None) else None,
-        )
-        elapsed_ms = (time.monotonic() - t0) * 1000
-        if hasattr(ctx, "emit_jev"):
-            ctx.emit_jev(
-                "resolve.entity_disambiguation",
-                domain,
-                elapsed_ms,
-                choice,
-                confidence=conf,
-            )
-        is_active = choice in ("direct_operating_entity", "subsidiary_of_register", "brand_name_of_register")
-        return EntityResolutionResult(
-            relationship=choice,
-            confidence=conf,
-            is_commercially_active=is_active,
-            canonical_name=register_name,
-            canonical_orgnr=register_orgnr,
-        )
-    except Exception:
-        return EntityResolutionResult(
-            relationship="direct_operating_entity",
-            confidence=0.5,
-            is_commercially_active=True,
-            canonical_name=register_name,
-            canonical_orgnr=register_orgnr,
-        )
-

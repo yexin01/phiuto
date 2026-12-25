@@ -1103,55 +1103,6 @@ async def test_diagnostics_mock_runner():
 
 
 @pytest.mark.anyio
-async def test_entity_resolution_holding_vs_operating():
-    from phiuto.resolve import resolve_corporate_entity
-    from phiuto.config import Settings
-    from phiuto.context import Ctx
-
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {"choice": {"type": "choice", "choice": "subsidiary_of_register", "confidence": 0.96}},
-        })
-
-    transport = httpx.MockTransport(mock_handler)
-    jev_client = JevClient(api_key="test-key", transport=transport)
-
-    events = []
-    class MockStore:
-        def add_event(self, *a, **k):
-            events.append(a)
-
-    ctx = Ctx(
-        run_id="r1",
-        s=Settings(use_jev=True),
-        store=MockStore(),  # type: ignore[arg-type]
-        gw=None,            # type: ignore[arg-type]
-        llm=None,           # type: ignore[arg-type]
-        jev=jev_client,
-    )
-
-    domain = "nordlysenergy.se"
-    page_text = "Nordlys Energy AB is the Swedish operating renewable energy subsidiary of Nordlys Group Holding AB."
-    res = await resolve_corporate_entity(
-        ctx,
-        domain=domain,
-        page_text=page_text,
-        register_name="Nordlys Group Holding AB",
-        register_orgnr="556123-4567",
-    )
-
-    assert res.relationship == "subsidiary_of_register"
-    assert res.confidence == 0.96
-    assert res.is_commercially_active is True
-    assert res.canonical_name == "Nordlys Group Holding AB"
-    assert res.canonical_orgnr == "556123-4567"
-    assert len(events) == 1
-    assert events[0][1] == "system_one.decision"
-    await jev_client.aclose()
-
-
-@pytest.mark.anyio
 async def test_score_regulatory_urgency():
     from phiuto.signals import score_regulatory_urgency
     from phiuto.config import Settings
@@ -1252,7 +1203,6 @@ async def test_composite_single_pass_evaluation():
 async def test_system_one_empty_input_edge_cases():
     """Verify all System One functions handle empty, blank, or stubbed inputs defensively."""
     from phiuto.qualify import composite_company_evaluation
-    from phiuto.resolve import resolve_corporate_entity
     from phiuto.signals import score_regulatory_urgency
     from phiuto.deliver import audit_approach_voice
     from phiuto.config import Settings
@@ -1281,17 +1231,12 @@ async def test_system_one_empty_input_edge_cases():
     assert comp["is_operating_entity"] is False
     assert comp["is_operating_prob"] == 0.0
 
-    # 2. Corporate entity resolution on empty page text
-    res = await resolve_corporate_entity(ctx, "empty.example", "", "Empty AB", "556000-0000")
-    assert res.is_commercially_active is False
-    assert res.relationship == "direct_operating_entity"
-
-    # 3. Regulatory urgency on blank string
+    # 2. Regulatory urgency on blank string
     score, conf = await score_regulatory_urgency(ctx, "   ", "CSRD")
     assert score == 0.0
     assert conf == 1.0
 
-    # 4. Voice audit on blank pitch
+    # 3. Voice audit on blank pitch
     voice = await audit_approach_voice(ctx, "", "  ")
     assert voice.passed is True
 

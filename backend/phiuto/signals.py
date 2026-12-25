@@ -443,8 +443,8 @@ async def _careers_signal(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Signa
     if declared.signal is not None and declared.signal.date:
         return declared.signal
     listed = page.page
-    if declared.expired:        # the words of a posting whose end date passed are not an opening
-        listed = replace(listed, main_text=_without(listed.main_text, declared.expired))
+    if closed := declared.expired + declared.unread:    # the words of a posting that is, or may be, over verify nothing
+        listed = replace(listed, main_text=_without(listed.main_text, closed))
     line = next((line for line in chain(
         (_stem_opening(listed, term) for term in _stem_terms(role.titles, role.function)),
         (_opening_with(listed, term) for term in _literal_terms(role.titles, role.function))) if line), "")

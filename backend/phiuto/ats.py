@@ -1999,6 +1999,7 @@ MAX_DECLARED_POSTINGS = 100
 class DeclaredHiring:
     signal: Signal | None = None
     expired: tuple[str, ...] = ()       # the titles (:func:`htmltext.normalise`d) of postings whose end date passed
+    unread: tuple[str, ...] = ()        # …and of those that state an end date nobody can read: their words verify nothing
 
 
 def _ld_text(value: Any) -> str:
@@ -2016,9 +2017,24 @@ def _job_posting(node: dict[str, Any]) -> bool:
                for k in (kinds if isinstance(kinds, list) else [kinds]))
 
 
+# year-month-day with "-", "/" or "." and no padding, or day.month.year: dots are written day first
+_END_DAY = re.compile(r"(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})|(\d{1,2})\.(\d{1,2})\.(\d{4}))(?!\d)")
+
+
 def _end_day(value: str) -> date | None:
+    """A posting's last day from ISO 8601 or one of :data:`_END_DAY`'s shapes; None for anything else — "01/10/2026"
+    could be either way round."""
+    text = value.strip()
     try:
-        return date.fromisoformat(value.strip()[:10])
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        pass
+    found = _END_DAY.match(text)
+    if not found:
+        return None
+    year, month, day = found.group(1, 2, 3) if found[1] else found.group(6, 5, 4)
+    try:
+        return date(int(year), int(month), int(day))
     except ValueError:
         return None
 
@@ -2029,7 +2045,8 @@ def declared_hiring(html: str, page_url: str, company_domain: str, *, company_na
                     today: date | None = None) -> DeclaredHiring:
     """``hiring_relevant_role`` from the ``JobPosting`` JSON-LD of the company's OWN careers page (the caller's to
     establish): the newest posting in the buyer's function that has not expired, is not older than two years and does
-    not name another employer. Dated by ``datePosted``, and verified only when it has one. Only the title, the two
+    not name another employer. Dated by ``datePosted``, and verified only when it has one and any end date it states
+    can be read. Only the title, the two
     dates, the address and the employer's name are read; the title is screened as a job board's is. CPU work: run it
     off the event loop."""
     today = today or datetime.now(timezone.utc).date()
@@ -2037,18 +2054,23 @@ def declared_hiring(html: str, page_url: str, company_domain: str, *, company_na
     site = _site_key(company_domain)
     vouched = namesafe.allow_set(company_name)
     expired: list[str] = []
-    found: list[tuple[str, int, str, str]] = []             # (date, order, title, url)
+    unread: list[str] = []
+    found: list[tuple[bool, str, int, str, str]] = []       # (verified, date, order, title, url)
     postings = [n for n in sitefacts.parse_jsonld(html) if _job_posting(n)][:MAX_DECLARED_POSTINGS]
     for order, node in enumerate(postings):
         raw = _ld_text(node.get("title"))
         employer = _ld_text(node.get("hiringOrganization"))
         if not raw or (employer and _owner_matches(employer, company_name, site) is False):
             continue
-        until = _end_day(_ld_text(node.get("validThrough")))
+        ends = node.get("validThrough")
+        until = _end_day(_ld_text(ends))
         if until is not None and until < today:
             if words := normalise(raw):
                 expired.append(words)
             continue
+        unsure = until is None and bool(ends.strip() if isinstance(ends, str) else ends not in (None, []))
+        if unsure and (words := normalise(raw)):
+            unread.append(words)
         title = screen_text(raw, vouched, known)
         if not title or not match(Posting(title=title, department="", team="", locations=(), date="", url="")):
             continue
@@ -2061,18 +2083,19 @@ def declared_hiring(html: str, page_url: str, company_domain: str, *, company_na
             own = _on_site(_ascii_host(urlsplit(linked).hostname), site) and _url_ok(linked, vouched, known)
         except ValueError:
             own = False
-        found.append((posted if age is not None else "", -order, title, linked if own else page_url))
+        dated = posted if age is not None else ""
+        found.append((bool(dated) and not unsure, dated, -order, title, linked if own else page_url))
     if not found:
-        return DeclaredHiring(expired=tuple(expired))
-    posted, _order, title, url = max(found)
+        return DeclaredHiring(expired=tuple(expired), unread=tuple(unread))
+    verified, posted, _order, title, url = max(found)
     age = _age_days(posted, today) if posted else None
     read = "title and date" if posted else "title"
     evidence = Evidence(url=url, quote=title, grounded=True, fetched_at=fetched_at, source_kind="job_post")
     signal = _signals.score_signal(Signal(
-        type="hiring_relevant_role", verified=bool(posted), evidence=[evidence], date=posted, age_days=age,
+        type="hiring_relevant_role", verified=verified, evidence=[evidence], date=posted, age_days=age,
         summary=f"Their careers page lists a role in {role_function} — the function you sell to is being staffed "
                 f"({read} read from the page's structured data)."))
-    return DeclaredHiring(signal=signal, expired=tuple(expired))
+    return DeclaredHiring(signal=signal, expired=tuple(expired), unread=tuple(unread))
 
 
 # ── the facade ───────────────────────────────────────────────────────────────

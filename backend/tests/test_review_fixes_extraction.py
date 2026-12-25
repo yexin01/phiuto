@@ -7,15 +7,17 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from datetime import date
 
 import pytest
 from scrapling.parser import Selector
 
-from phiuto import dom, people, research, signals, understand
+from phiuto import ats, dom, people, research, signals, understand
 from phiuto.gateway import FetchResult
 from phiuto.htmltext import Page, extract
 from phiuto.qualify import Assessed
 from tests.test_people_extraction import ACME, DOMAIN, GOAL, Model, card, context, grid, page, read, said
+from tests.test_structured_signals import ago, careers, posting
 
 STAFF = "<h1>Vårt team</h1>" + grid(card("Anna Testperson", "Platschef", f"anna.testperson@{DOMAIN}"),
                                     card("Bo Testperson", "Ekonomichef"))
@@ -332,3 +334,36 @@ def test_a_banner_inside_a_wrapper_is_still_left_out():
     inner = '<div class="cookie-notice"><p>Vi använder kakor.</p></div>'
     got = _extracted(f'<div class="cookiebar-visible">{inner}{WORDS}</div>')
     assert "pumpar" in got.main_text and "kakor" not in got.main_text
+
+
+# ── a posting's end date ─────────────────────────────────────────────────────
+
+WRITTEN = ["{d.year}-{d.month}-{d.day}", "{d.year}/{d.month:02}/{d.day:02}", "{d.year}.{d.month}.{d.day}",
+           "{d.day:02}.{d.month:02}.{d.year}", "{d.day}.{d.month}.{d.year}", "{d.year}-{d.month}-{d.day}T23:59"]
+
+
+@pytest.mark.parametrize("shape", WRITTEN)
+def test_an_end_date_is_read_however_it_is_written(settings, shape):
+    over, ahead = date.fromisoformat(ago(30)), date.fromisoformat(ago(-30))
+    assert careers(settings, posting(posted=ago(40), until=shape.format(d=over))) is None
+    found = careers(settings, posting(posted=ago(5), until=shape.format(d=ahead)))
+    assert found is not None and found.verified and found.date == ago(5)
+
+
+def test_a_dotted_date_is_read_day_first():
+    assert ats._end_day("01.10.2026") == date(2026, 10, 1) and ats._end_day("10.31.2026") is None
+
+
+@pytest.mark.parametrize("until", ["01/10/2026", "snarast", "Q4 2026", "31.02.2026", 1759276800])
+def test_an_end_date_nobody_can_read_verifies_nothing(settings, until):
+    dated = careers(settings, posting(posted=ago(5), until=until))
+    assert dated is not None and not dated.verified
+    # nor do the same posting's words in the page's text
+    undated = careers(settings, "<ul><li>Hållbarhetschef</li></ul>" + posting(until=until))
+    assert undated is not None and not undated.verified
+
+
+def test_a_posting_with_a_readable_end_date_is_preferred_to_one_without(settings):
+    found = careers(settings, posting("Hållbarhetschef Nord", posted=ago(2), until="snarast")
+                    + posting("Hållbarhetschef Syd", posted=ago(9), until=ago(-30)))
+    assert found is not None and found.verified and found.evidence[0].quote == "Hållbarhetschef Syd"

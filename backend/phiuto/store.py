@@ -600,7 +600,7 @@ class Store:
         self._lock = threading.RLock()
         self._closed = False
         # an unsound registry entry stops the workspace from opening: a table whose retention or erasure is undecided
-        # must not half-work (docs/adr/0021)
+        # must not half-work (docs/adr/0030)
         unsound = tables.check() + [f"{t.name} is one of the store's own tables" for t in tables.registered()
                                     if t.name in _OWN_TABLES]
         if unsound:

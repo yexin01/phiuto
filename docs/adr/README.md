@@ -32,17 +32,19 @@ are written when the decision is taken.
 | [0019](0019-discovery-learns-from-what-it-finds.md) | Discovery learns from what it finds: deepen what pays, drop what cannot, follow what fit | Accepted — built on fixtures, never run live | 2026-10-04 |
 | [0014](0014-pixelrag-optional-wikipedia-leads.md) | PixelRAG adds Wikipedia article leads to the free search tier — operator opt-in, local demo only, never a person or news query | Accepted — extends 0010 | 2026-10-04 |
 | [0020](0020-public-route-table-and-call-to-action-pair.md) | The public route table, and the scout as the primary call to action | Accepted for implementation — supersedes 0002 decisions 1 and 3 | 2026-10-05 |
-| [0021](0021-feature-tables-declared-once.md) | A table a feature adds is declared once: the schema, the sweep, the export and the erasure read one registry | Accepted | 2026-12-25 |
-| 0022 | Google Maps is a check on one lead, never a source: a place ID is the only thing kept | Allocated 2026-12-25 — being written | 2026-12-25 |
-| 0023 | An open places index (Overture Maps) is imported by the operator and read locally | Allocated 2026-12-25 — being written | 2026-12-25 |
-| 0024 | The seller's marks keep their facts, and a company already delivered or dismissed is remembered | Allocated 2026-12-25 — being written | 2026-12-25 |
+| 0021 | *Reserved, not written:* Ask Phiuto, a scoped assistant inside the live scout (`docs/superpowers/plans/2026-10-06-phiuto-superagent-w0-decisions-and-documents.md` names this number throughout) | Reserved 2026-10-06 | — |
+| [0022](0022-google-maps-is-a-check-on-one-lead-never-a-source.md) | Google Maps is a check on one lead, never a source: a place ID is the only thing kept | Accepted for implementation — built 2026-12-25, with the owner's open decisions listed in the record; never run live | 2026-12-25 |
+| [0023](0023-open-places-index-from-overture.md) | An open places index (Overture Maps) is imported by the operator and read locally | Accepted for implementation — built 2026-12-25, with the owner's open decisions listed in the record; never run on real Overture data | 2026-12-25 |
+| [0024](0024-marks-keep-their-facts-and-companies-are-remembered.md) | A mark is kept with the facts it was about, and a workspace remembers its companies | Accepted for implementation — built 2026-12-25, with the owner's open decisions listed in the record | 2026-12-25 |
 | 0025 | Standing scouts: an approved search re-run on a schedule, under a ceiling, reporting only what is new | Allocated 2026-12-25 — being written | 2026-12-25 |
-| 0026 | Search providers with a key sit behind the search seam, off by default | Allocated 2026-12-25 — being written | 2026-12-25 |
-| 0027 | Polite fetching: revalidate before re-reading, wait when asked, and honour a site's AI-use preference | Allocated 2026-12-25 — being written | 2026-12-25 |
+| [0026](0026-keyed-search-providers-behind-the-search-seam.md) | Search providers with a key sit behind the search seam, off by default | Accepted for implementation — built 2026-12-25, with the owner's open decisions listed in the record; neither provider called live | 2026-12-25 |
+| [0027](0027-polite-fetching-and-ai-use-preferences.md) | Polite fetching: revalidate before re-reading, wait when asked, and honour a site's AI-use preference | Accepted for implementation — built 2026-12-25, with the owner's open decisions listed in the record; never run against live sites | 2026-12-25 |
 | 0028 | A change to behaviour ships through an evaluation ratchet: no gate metric may regress | Allocated 2026-12-25 — being written | 2026-12-25 |
 | 0029 | What a run cost and yielded is remembered per seam and per source, and orders the next run | Allocated 2026-12-25 — being written | 2026-12-25 |
+| [0030](0030-feature-tables-declared-once.md) | A table a feature adds is declared once: the schema, the sweep, the export and the erasure read one registry | Accepted (first written as 0021 on 2026-12-25 and renumbered the same day: 0021 was already reserved) | 2026-12-25 |
+| 0031 | Rules the seller states and lessons a run learns are kept apart, each with its source, and a lesson is a proposal until the seller accepts it | Allocated 2026-12-25 — being written | 2026-12-25 |
 
-**Next free number: 0030** (0016 and 0017 are reserved by a withdrawn plan and are never reused — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
+**Next free number: 0032** (0016 and 0017 are reserved by a withdrawn plan and are never reused; 0021 is reserved by the Ask Phiuto plan and is not free — see "Two things still to get right" below). Allocate it here, in the table, before writing the file.
 
 ## When an ADR is warranted
 

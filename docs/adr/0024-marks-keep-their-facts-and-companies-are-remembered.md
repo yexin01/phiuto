@@ -19,7 +19,7 @@ A seller's mark on a lead was one row in `outcomes`, replaced by the next one, w
 
 ## Retention and personal data
 
-Both tables are kept **730 days** (`days` in the registry, ADR-0021), and both are in the owner's download. A result is kept 180 days because it names people. These rows name companies, and they are only useful if they outlast it: a sales cycle can be longer than half a year, and "do not show me this again" should not lapse with the result. Two years bounds it. In local mode the sweep runs only when asked (`python -m phiuto admin sweep`).
+Both tables are kept **730 days** (`days` in the registry, ADR-0030), and both are in the owner's download. A result is kept 180 days because it names people. These rows name companies, and they are only useful if they outlast it: a sales cycle can be longer than half a year, and "do not show me this again" should not lapse with the result. Two years bounds it. In local mode the sweep runs only when asked (`python -m phiuto admin sweep`).
 
 A company can be a person (a sole trader). An erasure takes the name out of remembered company names and stored facts. A company on the erased person's own domain, named after them, is forgotten whole, and its history loses the domain and the facts. **Limit:** this is recognised from the stored company name, or from a domain that spells the name as separate words. A domain that runs the words together, or drops accents, under a company name that does not hold the person's name, is not recognised. As before, the erasure index still keeps the person from being collected again.
 
@@ -42,4 +42,4 @@ Rules proposed from marks, priors, lookalike seeding from won customers, standin
 | [`../../backend/phiuto/memory.py`](../../backend/phiuto/memory.py) | The states, the mark mapping, the skip and the delivery write |
 | [`../../backend/phiuto/api/memory.py`](../../backend/phiuto/api/memory.py) | Taking a mark back; listing, restoring and snoozing companies |
 | [`../../backend/phiuto/tables.py`](../../backend/phiuto/tables.py) | Retention, export and erasure of both tables |
-| [`0021-feature-tables-declared-once.md`](0021-feature-tables-declared-once.md) | The registry both tables are declared in |
+| [`0030-feature-tables-declared-once.md`](0030-feature-tables-declared-once.md) | The registry both tables are declared in |

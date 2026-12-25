@@ -67,5 +67,5 @@ No new reason code or public key: the public view carries `not_attempted`, the s
 | `backend/phiuto/scraping.py` | `looks_blocked` |
 | `backend/phiuto/qualify.py` | the one engine-side consequence; "not attempted" for 429 and 5xx |
 | `backend/phiuto/crawl.py` | the seller spider's redirects |
-| `backend/phiuto/tables.py` | the `host_memory` entry (ADR-0021) |
+| `backend/phiuto/tables.py` | the `host_memory` entry (ADR-0030) |
 | `backend/tests/test_politeness.py` | every rule above |

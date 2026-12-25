@@ -1,4 +1,4 @@
-# ADR-0021 — A table a feature adds is declared once: the schema, the sweep, the export and the erasure read one registry
+# ADR-0030 — A table a feature adds is declared once: the schema, the sweep, the export and the erasure read one registry
 
 **Status:** Accepted (2026-12-25) — built and tested; the registry's first entries arrive with the features that own them (ADR-0022 onward).
 **Decided:** 2026-12-25

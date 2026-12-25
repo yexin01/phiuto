@@ -6,7 +6,7 @@ export and in no sweep, and no test noticed. A table added from here on is decla
 holds, how long it is kept, whether the owner's download carries it, and what an erasure does to it — and ``Store``
 reads the registry: it creates the table when a workspace opens, takes its rows in the retention sweep by the rule
 declared here, puts them in ``export_all`` and calls its erasure hook. ``tests/test_feature_tables.py`` refuses an
-entry that leaves any of the four undecided (docs/adr/0021).
+entry that leaves any of the four undecided (docs/adr/0030).
 
 Two rules hold for every entry:
 

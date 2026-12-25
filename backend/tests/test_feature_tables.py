@@ -1,4 +1,4 @@
-"""The feature-table registry (``phiuto/tables.py``, docs/adr/0021): a table declared there is created, swept, exported
+"""The feature-table registry (``phiuto/tables.py``, docs/adr/0030): a table declared there is created, swept, exported
 and erased by the store, and an entry that leaves any of that undecided is refused before a workspace opens."""
 
 from __future__ import annotations

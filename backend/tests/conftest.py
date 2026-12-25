@@ -241,15 +241,18 @@ def _health_answers_are_not_repeated_in_tests(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _politeness_queue_is_per_test():
-    """``gateway._DOMAIN_NEXT_SLOT`` and ``_DOMAIN_LAST_SENT`` are process-wide (the politeness interval is kept across
-    every run of the server): a test that fetched a domain must not leave the next test queued behind it."""
+    """``gateway._DOMAIN_NEXT_SLOT``, ``_DOMAIN_LAST_SENT`` and ``_SITE_REST`` are process-wide (the politeness interval and
+    a long Retry-After are kept across every run of the server): a test that fetched a domain must not leave the next
+    test queued behind it."""
     from phiuto import gateway
 
     gateway._DOMAIN_NEXT_SLOT.clear()
     gateway._DOMAIN_LAST_SENT.clear()
+    gateway._SITE_REST.clear()
     yield
     gateway._DOMAIN_NEXT_SLOT.clear()
     gateway._DOMAIN_LAST_SENT.clear()
+    gateway._SITE_REST.clear()
 
 
 @pytest.fixture(autouse=True)

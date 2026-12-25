@@ -7,13 +7,16 @@ No key, no network: ``httpx.MockTransport``, an injected clock and sleep."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import httpx
 import pytest
 
-from phiuto import politeness
+from phiuto import gateway as gateway_module, politeness
 from phiuto.config import Settings
 from phiuto.gateway import FetchResult, Gateway
+from phiuto.scraping import Fetched
+from phiuto.store import Store
 
 AGENT = politeness.agent_token(Settings().user_agent)                  # "phiutodemo": what a site would name us by
 TEXT = "Acme builds pumps and valves for industrial customers across the Nordics. " * 12
@@ -119,3 +122,144 @@ def test_a_refusal_in_a_group_for_the_short_name_is_on_the_fetched_page(settings
     gw = Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
     [result] = _fetch(gw, "https://acme.example/")
     assert result.ok and result.ai_use == "refused"
+
+
+# ── a long Retry-After is the process's, not one run's ───────────────────────
+
+_real_sleep = asyncio.sleep
+
+
+class _Clock:
+    """The gateway's clock and sleep, under the test's hand."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float, result=None):
+        self.now += seconds
+        await _real_sleep(0)
+        return result
+
+
+@pytest.fixture
+def clock(monkeypatch) -> _Clock:
+    held = _Clock()
+    monkeypatch.setattr(gateway_module, "_now", held)
+    monkeypatch.setattr(gateway_module.asyncio, "sleep", held.sleep)
+    return held
+
+
+class _Names:
+    async def addresses(self, host: str, port: int | None = None) -> list[str]:
+        return ["93.184.216.34"]
+
+
+def _live(settings, store, transport) -> Gateway:
+    """The gateway as a live run has it, politeness and memory on, over a mock transport."""
+    gw = Gateway(settings, store, transport=transport)
+    gw.resolver = _Names()                          # type: ignore[assignment]
+    return gw
+
+
+def _busy_web(*, on: str, retry_after: str = "3600"):
+    """A site that answers its first request for ``on`` with a 429 naming ``retry_after``, and is well afterwards.
+    Returns the transport and the (host, path) of everything asked of it."""
+    asked: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        first = not any(path == on for _host, path in asked)
+        asked.append((request.url.host, request.url.path))
+        if request.url.path == on and first:
+            return httpx.Response(429, text="slow down",
+                                  headers={"content-type": "text/html", "retry-after": retry_after})
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=PAGE, headers={"content-type": "text/html"})
+
+    return httpx.MockTransport(handler), asked
+
+
+def _other_workspace(settings, tmp_path) -> tuple[Settings, Store]:
+    theirs = dataclasses.replace(settings, data_dir=tmp_path / "theirs")
+    theirs.data_dir.mkdir()
+    return theirs, Store(theirs.db_path)
+
+
+@pytest.mark.parametrize("same_workspace", [True, False])
+def test_the_next_run_waits_too_whoever_it_is_for(settings, store, tmp_path, clock, same_workspace):
+    transport, asked = _busy_web(on="/page1")
+    [first] = _fetch(_live(settings, store, transport), "https://busy.example/page1")
+    assert first.status == 429
+    later_settings, later_store = (settings, store) if same_workspace else _other_workspace(settings, tmp_path)
+    later = _live(later_settings, later_store, transport)
+    told: list[dict] = []
+    later.on_fetch = told.append
+    before = len(asked)
+
+    async def go():
+        waiting = await later.fetch("https://busy.example/page2")
+        clock.now += politeness.REST_MAX_S + 1
+        return waiting, await later.fetch("https://busy.example/page2")
+    waiting, served = asyncio.run(go())
+    assert (waiting.outcome, waiting.transient, waiting.detail) == (
+        "gateway_refused", True, "this site asked us to wait before asking again")
+    # it is only a delay: no refusal by rule, no slower pace, and the answer is not kept once the time has passed
+    assert told[0]["outcome"] == "error" and later.refused == 0 and later._slow == {}
+    assert served.ok and [path for _host, path in asked[before:] if path != "/robots.txt"] == ["/page2"]
+
+
+def test_a_wait_named_on_robots_txt_delays_another_run_and_is_no_refusal_by_rule(settings, store, tmp_path, clock):
+    transport, asked = _busy_web(on="/robots.txt", retry_after="600")
+    [first] = _fetch(_live(settings, store, transport), "https://busy.example/a")
+    assert first.outcome == "robots_refused" and first.transient
+    theirs, their_store = _other_workspace(settings, tmp_path)
+    other = _live(theirs, their_store, transport)
+
+    async def go():
+        waiting = await other.fetch("https://busy.example/a")
+        during = list(asked)
+        clock.now += 601
+        return waiting, during, await other.fetch("https://busy.example/a")
+    waiting, during, served = asyncio.run(go())
+    assert (waiting.outcome, waiting.transient) == ("gateway_refused", True) and other.refused == 0
+    assert during == [("busy.example", "/robots.txt")] and served.ok
+
+
+def test_the_rest_keeps_only_the_site_and_the_time_is_capped_and_is_dropped_once_passed(settings, store, clock):
+    def rest(host: str, retry_after: str) -> None:
+        transport, _asked = _busy_web(on="/a", retry_after=retry_after)
+        _fetch(_live(settings, store, transport), f"https://{host}/a")
+
+    rest("www.long.example", "999999")
+    rest("short.example", "30")
+    assert gateway_module._SITE_REST == {"long.example": clock.now + politeness.REST_MAX_S,
+                                         "short.example": clock.now + 30.0}
+    clock.now += 31
+    rest("third.example", "60")
+    assert sorted(gateway_module._SITE_REST) == ["long.example", "third.example"]
+
+
+def test_a_site_that_asked_us_to_wait_is_not_opened_in_a_browser_either(settings, store, clock):
+    class Scripted:
+        def __init__(self) -> None:
+            self.resolver, self.rendered = _Names(), 0
+
+        async def http(self, url, *, stealth=False):
+            gw._heed(url, 429, {"retry-after": "600"})           # another request to the site was told to wait meanwhile
+            return Fetched(status=200, final_url=url, html="<a><b>tiny</b></a>", content_type="text/html")
+
+        async def browser(self, url, *, stealth=False):
+            self.rendered += 1
+            return Fetched(status=200, final_url=url, html=PAGE, content_type="text/html", tier="render")
+
+    async def allowed(url: str) -> bool:
+        return True
+
+    scraper = Scripted()
+    gw = Gateway(settings, store, scraper=scraper)              # type: ignore[arg-type]
+    gw._robots_allows = allowed                                 # type: ignore[method-assign]
+    [result] = _fetch(gw, "https://busy.example/")
+    assert result.ok and result.tier == "http" and scraper.rendered == 0

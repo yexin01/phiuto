@@ -177,6 +177,9 @@ _ASKED_TO_WAIT = "this site asked us to wait before asking again"       # a Retr
 _BUSY = frozenset({_QUEUE_FULL, _ASKED_TO_WAIT})
 # When a request was last SENT to a domain: turns are reserved before a fetch slot is free, so they are checked again.
 _DOMAIN_LAST_SENT: dict[str, float] = {}
+# Sites that asked to be left alone (a long ``Retry-After``): site -> not before, monotonic. For the whole process, so the
+# next run waits too, whoever it is for; only the site and the time are kept, and a time that has passed is dropped.
+_SITE_REST: dict[str, float] = {}
 _now = time.monotonic
 
 
@@ -303,7 +306,6 @@ class Gateway:
         self._run_cache_bytes = 0
         self._inflight: dict[str, asyncio.Future[None]] = {}      # one read of one URL at a time
         self._slow: dict[str, float] = {}      # domain -> the interval it is paced at since it said it was too busy
-        self._rest: dict[str, float] = {}      # domain -> not before (monotonic): a longer Retry-After
         # what earlier runs of this workspace learned about hosts; the offline fixture web has none to learn
         self._memory = None if trust_transport else politeness.HostMemory(store)
         self._agent = politeness.agent_token(settings.user_agent)
@@ -409,7 +411,8 @@ class Gateway:
                     try:
                         rp, durable = await self._fetch_robots(origin)
                     except GatewayRefused as exc:       # the connection-time check said no: a fact about the origin
-                        self._robots_unsafe[origin] = str(exc)
+                        if str(exc) not in _BUSY:       # (a site we are waiting for is a fact about the moment)
+                            self._robots_unsafe[origin] = str(exc)
                         raise
                     if durable and memory is not None:
                         memory.save_robots(origin, rp)
@@ -476,7 +479,10 @@ class Gateway:
         (ledger Ruling 38). The client's timeout bounds each read, so a host that drips a byte just inside it — for
         ever — held the fetch, its slot and the run with it. Past the deadline the answer is the one a transport
         failure gets: we could not read the rules, so this fetch is disallowed, and the next one asks again."""
-        if not self._skip_dns and self._rest.get(isolated_site(origin), 0.0) > _now():
+        if not self._skip_dns and _SITE_REST.get(isolated_site(origin), 0.0) > _now():
+            # a run that has not tried these rules only waits, as for any page: robots.txt has not refused it
+            if origin not in self._robots_unread:
+                raise GatewayRefused(_ASKED_TO_WAIT)
             return politeness.unreadable("the site asked us to wait", transient=True), False
         async with self._slot(origin, spaced=False):
             deadline = asyncio.timeout(self.s.fetch_timeout_s)
@@ -570,7 +576,7 @@ class Gateway:
         # queue behind one another and the full queue would refuse their pages as "busy"
         domain = isolated_site(url)
         now = _now()
-        if getattr(self, "_rest", {}).get(domain, 0.0) > now:
+        if _SITE_REST.get(domain, 0.0) > now:
             raise GatewayRefused(_ASKED_TO_WAIT)
         slot = max(now, _DOMAIN_NEXT_SLOT.get(domain, 0.0))
         if slot - now > _MAX_POLITE_WAIT_S:
@@ -596,7 +602,7 @@ class Gateway:
         if self._skip_dns:
             return 0.0
         domain, now = isolated_site(url), _now()
-        if self._rest.get(domain, 0.0) > now:
+        if _SITE_REST.get(domain, 0.0) > now:
             raise GatewayRefused(_ASKED_TO_WAIT)        # it asked while this one stood in the queue
         sent = _DOMAIN_LAST_SENT.get(domain)
         wait = 0.0 if sent is None else sent + self._interval(url, domain) - now
@@ -628,7 +634,7 @@ class Gateway:
     def _heed(self, url: str, status: int, headers: dict[str, str]) -> None:
         """What an answer asks of the next request to its site. ``Retry-After`` moves the site's next turn (on any
         status); 429 and 503 also slow it down for the rest of the run; asked to wait longer than a fetch sits out,
-        the site is left alone until then."""
+        the site is left alone until then, by every run of the process."""
         if self._skip_dns:
             return
         domain, now = isolated_site(url), _now()
@@ -638,7 +644,9 @@ class Gateway:
                                                    max(self.s.per_domain_interval_s, self._crawl_delay(url)))
         again = status in politeness.RETRY_STATUSES
         if again and asked is not None and asked > politeness.RETRY_WAIT_MAX_S:
-            self._rest[domain] = max(self._rest.get(domain, 0.0), now + min(asked, politeness.REST_MAX_S))
+            for passed in [d for d, until in _SITE_REST.items() if until <= now]:     # bounded: a stranger names them
+                del _SITE_REST[passed]
+            _SITE_REST[domain] = max(_SITE_REST.get(domain, 0.0), now + min(asked, politeness.REST_MAX_S))
             return
         wait = min(asked, politeness.RETRY_WAIT_MAX_S) if asked is not None else (
             politeness.RETRY_DEFAULT_S if again else 0.0)
@@ -922,6 +930,8 @@ class Gateway:
         host = urlparse(asked).hostname or "?"
         try:
             async with self._slot(asked, spaced=False):
+                if not self._skip_dns and _SITE_REST.get(isolated_site(asked), 0.0) > _now():
+                    raise GatewayRefused(_ASKED_TO_WAIT)        # asked since the page was answered, or with that answer
                 got = await self.scraper.browser(asked, stealth=stealth)
             # a DOM larger than any page we read — the browser tier stopped it, or it came back over the byte or the
             # tag cap (the render branch had no size cap of its own: Ruling 38) — is not read and is not the page's

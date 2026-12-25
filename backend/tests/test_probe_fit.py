@@ -43,14 +43,15 @@ def test_the_interval_narrows_with_a_larger_sample():
 
 
 def _finished(store, run_id, est_cost, est_min, cost, seconds, scale=1.0, *, termination="goal_satisfied",
-              review=False, pre_plan=0.0):
+              review=False, pre_plan=0.0, same_count=False):
     store.create_run(run_id, "https://s.se", {"review": review})
     costs = [{"seam": "company.assess", "est_eur": cost}]
     if pre_plan:
         costs += [{"seam": "product.model", "est_eur": pre_plan}, {"seam": "strategy.buyers", "est_eur": pre_plan}]
     store.update_run(run_id, status="done",
                      plan_json={"preview": {"est_cost_eur": est_cost, "est_minutes": est_min,
-                                            "cost_scale": scale, "time_scale": scale}},
+                                            "cost_scale": scale, "time_scale": scale,
+                                            **({"same_count_at_review": True} if same_count else {})}},
                      result_json={"costs": costs, "elapsed_seconds": seconds,
                                   "gap_report": {"requested": 1, "termination": termination}})
 
@@ -116,7 +117,8 @@ def test_only_a_run_that_ran_its_course_calibrates_and_only_its_own_spend_counts
         _finished(store, run_id, 2.0, 5.0, 1.0, 600, pre_plan=5.0)       # reading the seller's site is not in the estimate
     for run_id, kind in (("d", "budget_ceiling"), ("e", "wall_clock_ceiling"), ("f", "cancelled")):
         _finished(store, run_id, 2.0, 5.0, 4.0, 6000, termination=kind)  # stopped by a ceiling: says nothing
-    _finished(store, "g", 2.0, 5.0, 1.0, 36000, review=True)             # waited on the seller: cost counts, time does not
+    # waited on the seller, lead count left alone: cost counts, time does not
+    _finished(store, "g", 2.0, 5.0, 1.0, 36000, review=True, same_count=True)
     cost, time = store.estimate_calibration()
     assert (cost, time) == (0.5, 2.0)
 
@@ -169,12 +171,19 @@ def test_one_odd_row_in_the_history_does_not_switch_the_calibration_off(store):
     assert store.estimate_calibration() == (0.5, 2.0)
 
 
-def test_a_cost_line_without_a_seam_still_counts_and_a_review_run_calibrates_neither_ratio(store):
+def test_a_cost_line_without_a_seam_still_counts_and_a_review_run_of_a_changed_count_calibrates_neither(store):
     for run_id in "abc":
         _finished(store, run_id, 2.0, 5.0, 1.0, 600)
     store.create_run("noseam", "https://s.se", {})
     store.update_run("noseam", status="done", plan_json={"preview": {"est_cost_eur": 2.0, "est_minutes": 5.0}},
                      result_json={"costs": [{"est_eur": 1.0}], "elapsed_seconds": 600,
                                   "gap_report": {"termination": "goal_satisfied"}})
-    _finished(store, "rv", 2.0, 5.0, 9.0, 36000, review=True)                      # waited for the seller: says nothing
+    for run_id in ("rv1", "rv2", "rv3", "rv4"):     # the lead count was changed at the pause (or is not known)
+        _finished(store, run_id, 2.0, 5.0, 8.0, 36000, review=True)
     assert store.estimate_calibration() == (0.5, 2.0)
+
+
+def test_reviewed_runs_whose_lead_count_was_left_alone_calibrate_cost_and_never_time(store):
+    for run_id in "abc":                                    # the hosted default: every run is reviewed
+        _finished(store, run_id, 2.0, 5.0, 1.0, 36000, review=True, same_count=True)
+    assert store.estimate_calibration() == (0.5, 1.0)

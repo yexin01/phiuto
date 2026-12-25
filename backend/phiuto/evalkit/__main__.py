@@ -146,7 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     card.add_argument("--run-id", action="append", default=None, help="only this run (repeatable); default every finished run")
     card.add_argument("--k", type=int, default=scorecard.DEFAULT_K, help="precision at k (default %(default)s, the one the default gates read)")
     card.add_argument("--manifest", type=_path, default=None,
-                      help="what `versions` printed when these runs were made; default: the code building the card")
+                      help="what `versions` printed when these runs were made; default: what the database recorded with "
+                           "them, else the code building the card")
     card.add_argument("--out", type=_path, default=None, help="file to create (owner-only; refuses to overwrite)")
     cmp_ = sub.add_parser("compare", help="did a change make the scout better or worse? two scorecards through the ratchet")
     cmp_.add_argument("before", type=_path, help="a scorecard, a liverun report or a run result, as JSON")
@@ -203,13 +204,17 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "scorecard":
         if args.k < 1:
             parser.error("--k is 1 or more")
-        # a stored run does not say which code made it, so the operator may hand over what they recorded then
-        made_by = _json_file(parser, args.manifest) if args.manifest else manifest(_settings(parser))
-        if not isinstance(made_by, dict) or not isinstance(made_by.get("prompts"), dict):
+        # what made the runs: what the operator recorded then and hands over, else what the database recorded with them
+        given = _json_file(parser, args.manifest) if args.manifest else None
+        if args.manifest and not (isinstance(given, dict) and isinstance(given.get("prompts"), dict)):
             parser.error(f"{args.manifest} is not what `versions` prints")
+        kept = None if args.manifest else _from_database(
+            parser, args.db, lambda conn: dbread.recorded_manifest(conn, args.run_id))
+        made_by = given or kept or manifest(_settings(parser))
         built = _from_database(parser, args.db, lambda conn: scorecard.build(
             dbread.finished_runs(conn, args.run_id), _labels(conn), k=args.k, manifest=made_by))
-        built["source"]["manifest"] = "recorded" if args.manifest else "of the code that built the card"
+        built["source"]["manifest"] = ("recorded" if args.manifest else "recorded with the runs" if kept
+                                       else "of the code that built the card")
         text = json.dumps(built, indent=2, ensure_ascii=False)
         if args.out:
             _create(parser, args.out, text + "\n")

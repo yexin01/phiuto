@@ -2,8 +2,8 @@
 
 The evaluation commands look at a client's results, so they open the file with SQLite's ``mode=ro``: opening it through
 ``Store`` would create missing tables, migrate columns and write an erasure pepper. What is read here: finished runs,
-the seller's marks and the Jev decisions of the event ledger; :class:`ReadOnlyStore` gives the commands that use the
-store's own readers the same guarantee."""
+the seller's marks, the version each run was recorded with and the Jev decisions of the event ledger;
+:class:`ReadOnlyStore` gives the commands that use the store's own readers the same guarantee."""
 
 from __future__ import annotations
 
@@ -73,6 +73,23 @@ def finished_runs(conn: sqlite3.Connection, run_ids: Sequence[str] | None = None
     wanted = set(run_ids or ())
     ids = [i for i, status in held.items() if status in TERMINAL and (not wanted or i in wanted)]
     return _runs(conn, ids)
+
+
+def recorded_manifest(conn: sqlite3.Connection, run_ids: Sequence[str] | None = None) -> dict[str, Any] | None:
+    """The version manifest the finished runs being carded were recorded with (``run_records``, docs/adr/0029) — when
+    every one of them that has a result has a record and all say the same; else None, and the caller says which code
+    built the card instead."""
+    if not _has_table(conn, "run_records"):
+        return None
+    wanted = set(run_ids or ())
+    found: list[dict[str, Any] | None] = []
+    for row in conn.execute("SELECT r.id, r.status, v.manifest_json FROM runs r LEFT JOIN run_records v "
+                            "ON v.run_id=r.id WHERE r.result_json IS NOT NULL"):
+        if row["status"] in TERMINAL and (not wanted or row["id"] in wanted):
+            found.append(_object(row["manifest_json"]))
+    if not found or not found[0] or not isinstance(found[0].get("prompts"), dict):
+        return None
+    return found[0] if all(manifest == found[0] for manifest in found) else None
 
 
 def runs_by_id(conn: sqlite3.Connection, run_ids: Collection[str]) -> Iterator[dict[str, Any]]:

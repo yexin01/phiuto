@@ -977,7 +977,8 @@ def test_leads_with_equal_scores_are_ranked_by_a_stable_company_key_whatever_ord
     assert first == second
 
 
-def test_two_offline_runs_deliver_the_same_lead_order(run_engine):
+def test_two_offline_runs_deliver_the_same_lead_order(settings, run_engine):
+    settings.history = False        # the second would otherwise search in the order the first one's yields suggest
     _run1, one = run_engine(n_leads=4)
     _run2, two = run_engine(n_leads=4, include_seen=True)       # the same store: skip nothing it already delivered
     assert [l.company.domain for l in one.leads] == [l.company.domain for l in two.leads]

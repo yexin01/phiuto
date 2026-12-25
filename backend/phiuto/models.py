@@ -266,6 +266,20 @@ class PlanPreview(BaseModel):
     # none. Kept so the next calibration divides it out and measures the raw estimate, not an already-corrected one
     cost_scale: float = 1.0
     time_scale: float = 1.0
+    # how many earlier runs the cost was priced from (``history.py``); 0 = the plan's own constants
+    history_runs: int = 0
+    # set on a reviewed run whose lead count was not changed at the plan pause: its spend can be held against this
+    same_count_at_review: bool = False
+    # what the cost arithmetic counted on, by the keys of ``plan._EST``; kept by the run's history, never serialised
+    _planned: dict[str, float] = PrivateAttr(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_does_not_apply(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        for name in ("history_runs", "same_count_at_review"):
+            if not data.get(name):
+                data.pop(name, None)
+        return data
 
 
 class Plan(BaseModel):

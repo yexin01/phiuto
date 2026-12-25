@@ -123,6 +123,19 @@ def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str])
     return db.execute("DELETE FROM host_memory").rowcount
 
 
+HISTORY_DAYS = 400      # what runs cost and yielded: a year, so last year's season is still there (docs/adr/0029)
+
+
+def _erase_yields(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import history       # at call time, as above
+    return history.erase_yields(db, scrub, domains)
+
+
+def _erase_sites(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import history       # at call time, as above
+    return history.erase_sites(db, scrub, domains)
+
+
 # One block per feature, under a comment that names the feature and its module; a blank line between blocks.
 FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what the seller marked on a lead, and the companies a workspace already knows (marks.py, memory.py) --
@@ -195,6 +208,39 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
             "CREATE INDEX IF NOT EXISTS watch_runs_run ON watch_runs(run_id)"),
 
     # -- what runs cost and what each source yielded (history.py) --
+    FeatureTable(
+        name="seam_costs", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,
+        holds="What one seam of one finished run cost: its calls, its euros and the count that drives them.",
+        erase_note="a run id, a seam's name, counts and euros; no words from a page or a person",
+        ddl="CREATE TABLE IF NOT EXISTS seam_costs (run_id TEXT NOT NULL, ts TEXT NOT NULL, seam TEXT NOT NULL, "
+            "calls INTEGER NOT NULL, cost_eur REAL NOT NULL, unit TEXT NOT NULL DEFAULT '', "
+            "units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (run_id, seam))"),
+    FeatureTable(
+        name="run_records", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,
+        holds="One finished run: the version of the engine that made it and what its approved plan had counted on.",
+        erase_note="a run id, hashes of the engine's version, flags and planned counts",
+        ddl="CREATE TABLE IF NOT EXISTS run_records (run_id TEXT PRIMARY KEY, ts TEXT NOT NULL, "
+            "offline INTEGER NOT NULL DEFAULT 0, comparable INTEGER NOT NULL DEFAULT 0, "
+            "planned_json TEXT NOT NULL DEFAULT '{}', manifest TEXT NOT NULL DEFAULT '', "
+            "manifest_json TEXT NOT NULL DEFAULT '{}')"),
+    FeatureTable(
+        name="yield_obs", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,
+        holds="What one source gave one run: an origin, a list host, a register or a query (by hash), as counts.",
+        # a list page's address is a page's words: the one column here a name could be in
+        erase=_erase_yields,
+        ddl="CREATE TABLE IF NOT EXISTS yield_obs (run_id TEXT NOT NULL, ts TEXT NOT NULL, "
+            "offline INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, key TEXT NOT NULL, "
+            "country TEXT NOT NULL DEFAULT '', asked INTEGER NOT NULL DEFAULT 0, "
+            "candidates INTEGER NOT NULL DEFAULT 0, fit INTEGER NOT NULL DEFAULT 0, miss INTEGER NOT NULL DEFAULT 0, "
+            "delivered INTEGER NOT NULL DEFAULT 0, leads_json TEXT NOT NULL DEFAULT '[]', "
+            "page TEXT NOT NULL DEFAULT '', PRIMARY KEY (run_id, kind, key))"),
+    FeatureTable(
+        name="resolved_sites", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,
+        holds="The website found for one registered limited company, or that a lookup found none.",
+        erase=_erase_sites,
+        ddl="CREATE TABLE IF NOT EXISTS resolved_sites (orgnr TEXT NOT NULL, country TEXT NOT NULL DEFAULT '', "
+            "offline INTEGER NOT NULL DEFAULT 0, website TEXT NOT NULL DEFAULT '', how TEXT NOT NULL DEFAULT '', "
+            "run_id TEXT NOT NULL DEFAULT '', ts TEXT NOT NULL, PRIMARY KEY (orgnr, country, offline))"),
 
     # -- rules the seller approved (rules.py) --
     FeatureTable(

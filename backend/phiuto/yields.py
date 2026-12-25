@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 
@@ -25,6 +25,7 @@ class YieldEstimator:
     prior_weight: int = 8
     seen: int = 0
     counted: int = 0
+    learned: bool = False       # the prior came from earlier runs (history.py), so it speaks before this run has seen any
 
     def observe(self, counted: bool) -> None:
         """One company that was read ended — as a lead the goal counts or as anything else."""
@@ -37,10 +38,10 @@ class YieldEstimator:
         return (self.counted + prior * self.prior_weight) / (self.seen + self.prior_weight)
 
     def multiplier(self, default: int, *, lo: int = 2, hi: int = 8) -> int:
-        """Candidates to look for per lead still wanted: the configured ``default`` until something is seen, then
-        ``ceil(1 / rate)`` held between ``lo`` and ``hi`` — so a run that passes nobody cannot ask for more than ``hi``
-        times what it needs, and one that passes everybody still looks for ``lo`` times."""
-        if self.seen == 0:
+        """Candidates to look for per lead still wanted: the configured ``default`` until something is seen (or a prior
+        was learned), then ``ceil(1 / rate)`` held between ``lo`` and ``hi`` — so a run that passes nobody cannot ask for
+        more than ``hi`` times what it needs, and one that passes everybody still looks for ``lo`` times."""
+        if self.seen == 0 and not self.learned:
             return default
         return max(lo, min(hi, math.ceil(1.0 / self.rate)))
 
@@ -59,11 +60,11 @@ class SourceBandit:
     floor: float = 0.2
 
     @staticmethod
-    def worth(assessed: int, counted: int) -> float:
+    def worth(assessed: float, counted: float) -> float:
         return (counted + 1) / (assessed + 2)
 
     def rank(self, angles: Sequence[str], origin_of: Callable[[str], str],
-             assessed: dict[str, int], counted: dict[str, int]) -> list[str]:
+             assessed: Mapping[str, float], counted: Mapping[str, float]) -> list[str]:
         """``angles`` best first. Nothing is dropped or added; with no history the order is the one given."""
         if len(angles) < 2 or not assessed:
             return list(angles)

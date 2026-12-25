@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 
 from .models import GoalSpec, Plan, PlanPreview, ProductModel, Rung
 
@@ -126,7 +127,7 @@ def seed_angles(goal: GoalSpec, model: ProductModel, wave: int = 1, found: list[
 def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
                universe_sources: list[str] | None = None, free_first: bool = False,
                profile_lookup: bool = False, *, people: bool = True, visitor: bool = False,
-               people_broker: str = "", jev: bool = False) -> Plan:
+               people_broker: str = "", jev: bool = False, unit_costs: Mapping[str, float] | None = None) -> Plan:
     """``universe_sources`` is what the discovery ladder has configured, cheapest first
     (``free_first`` = at least one of them costs the client nothing); without it the universe
     comes from the provider's web search alone. ``profile_lookup`` adds the one personal-data
@@ -161,18 +162,19 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
     sentence = (parts[0].capitalize() + (", " + ", ".join(parts[1:]) if len(parts) > 1 else "")
                 + f"; at each that fits, {at_each}then check timing and how your competitors show up there.")
 
+    unit = {**_EST, **(unit_costs or {})}       # what earlier runs showed, where they showed it
     rungs = [
         Rung(id="A", title="Build the company universe",
              purpose=f"~{universe} candidate companies, deduplicated, exclusions applied",
              capabilities=(["register.enumerate", "directory.enumerate"] if free_first else [])
                           + ["search.pattern", "search.provider_grounded", "lookalike.expand", "list.resolve"],
              sources=seed_sources + ["your named customers as lookalike seed"],
-             est_cost_eur=round((1 if free_first else 4) * _EST["seed_query"], 2), est_minutes=1.0),
+             est_cost_eur=round((1 if free_first else 4) * unit["seed_query"], 2), est_minutes=1.0),
         Rung(id="A′", title="Qualify each company",
              purpose="Website acceptance, then each criterion tested against the company's own words",
              capabilities=["web.fetch", "site.map", "doc.extract", "criterion.evaluate"],
              sources=["each company's own website"],
-             est_cost_eur=round(universe * _EST["assess"], 2), est_minutes=2.0),
+             est_cost_eur=round(universe * unit["assess"], 2), est_minutes=2.0),
         Rung(id="B", title="Find the person",
              purpose=f"Who owns {owner} — from team, management and contact pages; if those name nobody, "
                      + ("a lookup at the people-data provider (metered per person returned, capped per run), then " if people_broker else "")
@@ -184,18 +186,18 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
                          "before the exploration; its answer is a lead, marked as provider-reported"]
                         if people_broker else []),
                       "any page the exploration opens — capped, fetched by us, grounded", "dated press"],
-             est_cost_eur=round(universe * 0.5 * _EST["people"], 2), est_minutes=2.5),
+             est_cost_eur=round(universe * 0.5 * unit["people"], 2), est_minutes=2.5),
         Rung(id="C", title="Signals and competitor view",
              purpose="A dated reason to call now, and where your competitors already are",
              capabilities=["jobs.search", "news.search", "tech.detect", "competitor.footprint", "signal.detect"],
              sources=["careers pages", "news and press", "the company's own markup"],
-             est_cost_eur=round(n * 1.5 * _EST["signals"], 2), est_minutes=3.0),
+             est_cost_eur=round(n * 1.5 * unit["signals"], 2), est_minutes=3.0),
         Rung(id="D", title="Verify, score, draft",
              purpose="Corroborate the person from an independent source; compute confidence; draft the approach",
              capabilities=["verify.corroborate", "confidence.compute", "fit.explain", "route.recommend",
                            "angle.draft", "opener.draft"],
              sources=["a second independence group where one exists"],
-             est_cost_eur=round(n * _EST["approach"], 2), est_minutes=1.5),
+             est_cost_eur=round(n * unit["approach"], 2), est_minutes=1.5),
     ]
     if not people:
         # no person is looked for, so none is found, corroborated or written to: rung D keeps what it
@@ -289,7 +291,9 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
                        free_seed: bool = False, people: bool = True, visitor: bool = False,
                        free_web: bool = True, company_pages: bool = False, study_cap: int = 0,
                        reddit_api: bool = False, fit_hits: int = 0, fit_screened: int = 0,
-                       cost_scale: float = 1.0, time_scale: float = 1.0) -> PlanPreview:
+                       cost_scale: float = 1.0, time_scale: float = 1.0,
+                       unit_costs: Mapping[str, float] | None = None, history_runs: int = 0,
+                       basis: str = "") -> PlanPreview:
     """``14`` §5.2 — the cheapest possible probe, extrapolated honestly. ``universe_note`` is the
     register's own count of matching companies, when there is one: the only number in this
     paragraph that is a fact rather than an extrapolation. ``people`` off: every company that fits is
@@ -297,7 +301,10 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     preview, but the sentence does not say it. The studies of the market (B5) add their themes call and
     what :func:`study_searches` expects them to buy (``free_web``: the run has a free search tier for
     per-company work; ``company_pages``: the LinkedIn company-page lookup is on; ``study_cap``: the run's
-    study cap, 0 when paid search is off; ``reddit_api``: the operator's Reddit API answers the Reddit study)."""
+    study cap, 0 when paid search is off; ``reddit_api``: the operator's Reddit API answers the Reddit study).
+    ``unit_costs``: EUR per unit as earlier runs showed it (``history.unit_costs``, from ``history_runs`` runs),
+    in place of :data:`_EST`; ``basis``: what the sentence says the cost rests on."""
+    unit = {**_EST, **(unit_costs or {})}
     n = goal.n_leads
     site_rate = usable / sampled if sampled else 0.0
     people_rate = people_pages / usable if usable else 0.0
@@ -327,10 +334,11 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     fits = min(est_fit, n * 1.5)            # the companies that reach signals — and the LinkedIn lookup
     studies = study_searches(fits, free_web=free_web, company_pages=company_pages, visitor=visitor, cap=study_cap,
                              reddit_api=reddit_api)
-    cost = ((1 if free_seed else 4) * _EST["seed_query"] + universe * _EST["assess"]
-            + (est_fit * _EST["people"] if people else 0.0)
-            + fits * _EST["signals"] + n * _EST["approach"]
-            + _EST["study_themes"] + studies * _EST["study_search"])
+    seeds = 1 if free_seed else 4
+    cost = (seeds * unit["seed_query"] + universe * unit["assess"]
+            + (est_fit * unit["people"] if people else 0.0)
+            + fits * unit["signals"] + n * unit["approach"]
+            + unit["study_themes"] + studies * unit["study_search"])
     raw_minutes = 3 + universe * 0.12
     cost *= cost_scale              # what earlier runs of this store showed the constants above to be off by
     if sampled == 0:
@@ -353,9 +361,13 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
         found = (f"{usable} had a usable website. Extrapolated to ~{universe} candidates: about {est_co} "
                  f"{'company' if est_co == 1 else 'companies'} that fit ({_span(co_lo, co_hi)})")
     narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}"
-                 + ("" if visitor else f", for roughly €{cost:.2f}")
+                 + ("" if visitor else f", for roughly €{cost:.2f}{basis}")
                  + f". The binding constraint is {constraint}.")
-    return PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
-                       est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
-                       est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
-                       narrative=narrative, cost_scale=cost_scale, time_scale=time_scale)
+    preview = PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
+                          est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
+                          est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
+                          narrative=narrative, cost_scale=cost_scale, time_scale=time_scale,
+                          history_runs=history_runs)
+    preview._planned = {"seed_query": seeds, "assess": universe, "people": est_fit if people else 0.0,
+                        "signals": fits, "approach": n, "study_themes": 1, "study_search": studies}
+    return preview

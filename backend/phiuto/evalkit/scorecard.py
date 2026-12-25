@@ -292,7 +292,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
                    "leads": leads_seen, "marked_leads": marked, "k": k,
                    "labelled_companies": {"fitted": fitted, "did_not_fit": len(labels.companies) - fitted},
                    "marked_leads_without_a_stored_result": labels.unplaced},
-        # the code that BUILT this card; a stored result does not say which code made it
+        # the code that made the runs where it was recorded, else the code that built this card (``source.manifest``)
         "manifest": dict(manifest) if manifest else None,
         "models_billed": {seam: sorted(found) for seam, found in sorted(models.items())},
         "metrics": metrics,

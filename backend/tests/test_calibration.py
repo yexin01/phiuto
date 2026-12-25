@@ -116,7 +116,7 @@ def test_the_cli_prints_the_report_for_a_store(tmp_path, capsys, monkeypatch):
 def test_nothing_at_runtime_imports_calibration():
     """Calibration reads outcomes and may only ever be read by a person: the offline evaluation kit imports it, and
     no module the engine or the server runs imports either of them (so neither reaches the runtime through the other).
-    One thing of the kit is read at runtime: ``versions``, the stamp a mark is kept with (``marks._manifest``). It
+    One thing of the kit is read at runtime: ``versions``, the stamp a mark is kept with (``marks.version_stamp``). It
     reads no outcome, and it imports nothing else of the kit."""
     import ast
     import pathlib

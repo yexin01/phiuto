@@ -61,7 +61,8 @@ def test_a_second_run_skips_what_the_first_delivered_and_says_so(run_engine, sto
     assert {row["company_key"] for row in memory.companies(store)} == delivered | _domains(second)
 
 
-def test_include_seen_searches_the_remembered_companies_again(run_engine, store):
+def test_include_seen_searches_the_remembered_companies_again(settings, run_engine, store):
+    settings.history = False        # or the second search starts with what the first one's sources yielded
     _first_run, first = run_engine(n_leads=4)
     second_run, second = run_engine(n_leads=4, include_seen=True)
 
@@ -157,6 +158,7 @@ def test_a_public_scout_neither_reads_nor_writes_the_memory(settings, store):
 def test_the_setting_switches_the_memory_off(settings, store, run_engine):
     assert Settings().memory
     settings.memory = False
+    settings.history = False        # or the second search starts with what the first one's sources yielded
     _first_run, first = run_engine(n_leads=4)
     assert memory.companies(store) == []
     _second_run, second = run_engine(n_leads=4)

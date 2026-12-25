@@ -2,6 +2,7 @@
 
     uv run python -m phiuto                 # serve the UI (local: http://127.0.0.1:8000)
     uv run python -m phiuto run <website>   # one run in the terminal, report written to var/ (local mode only)
+    uv run python -m phiuto history [workspace]   # what runs cost per seam and which sources paid, as counts
     PHIUTO_OFFLINE=1 uv run python -m phiuto run nordlys.example   # no key, synthetic web
     uv run python -m phiuto run <website> --plan-only     # the plan and its estimated cost, nothing searched
 
@@ -1228,6 +1229,9 @@ def _parser() -> argparse.ArgumentParser:
     doctor = sub.add_parser("doctor", help="check this machine and its settings before the first run; --online also tries the key")
     doctor.add_argument("--online", action="store_true", help="one tiny call on your own key: does it work, may it use moderation")
 
+    history = sub.add_parser("history", help="what a workspace's runs cost per seam and which sources paid, as counts")
+    history.add_argument("workspace", nargs="?", default="local", help="a hosted workspace's id (default: local)")
+
     jev_help = ("benchmark and test the Jev System One decision engine at TypeSafe's own address, with the key in "
                 "TYPESAFE_API_KEY (or PHIUTO_JEV_API_KEY): never on the command line, where every process list shows it")
     test_jev = sub.add_parser("test-jev", help=jev_help, description=jev_help)
@@ -1278,6 +1282,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _history(args: argparse.Namespace) -> int:
+    """Read-only: the database is opened with ``mode=ro`` and nothing is created or migrated."""
+    from .history import workspace_report
+
+    settings = _settings_or_exit()
+    if settings is None:
+        return 2
+    try:
+        print(json.dumps(workspace_report(settings.data_dir, args.workspace), indent=2, ensure_ascii=False))
+    except ValueError as exc:
+        print(f"\n{exc}\n", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _test_jev(args: argparse.Namespace) -> int:
     from .jev import TYPESAFE_API_URL, run_diagnostics
 
@@ -1324,6 +1343,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _watch(args)
     if args.cmd == "test-jev":
         return _test_jev(args)
+    if args.cmd == "history":
+        return _history(args)
     if args.cmd == "doctor":
         from . import doctor
         return doctor.main(check_online=args.online)      # it reads the settings itself: a data dir it cannot create is a FAIL

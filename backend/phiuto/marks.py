@@ -108,14 +108,16 @@ def facts_of(run: dict[str, Any], lead: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _manifest(settings: Settings) -> str:
+def version_stamp(settings: Settings) -> tuple[str, str]:
+    """``(hash, manifest as JSON)`` of the code, formula, prompts and models in use — what a mark and a run's record say
+    made them; ``("", "")`` when it cannot be read."""
     try:
         from .evalkit import versions       # here: evaluation code, not otherwise loaded by a server
         stamp = json.dumps(versions.manifest(settings), sort_keys=True)
     except (ImportError, OSError, ValueError) as exc:
         log.warning("the version of the engine could not be read: %s", type(exc).__name__)
-        return ""
-    return hashlib.sha256(stamp.encode()).hexdigest()[:16]
+        return "", ""
+    return hashlib.sha256(stamp.encode()).hexdigest()[:16], stamp
 
 
 def _stored_lead(store: Store, run_id: str, lead_id: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -185,7 +187,7 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
         raise ValueError(f"unknown mark: {mark}")
     if not reason_allowed(mark, reason):
         raise ValueError(f"not a reason of the mark {mark}")
-    manifest = _manifest(settings)
+    manifest = version_stamp(settings)[0]
     with store.tx():
         earlier = history(store, run_id=run_id, lead_id=lead_id) if lead_id else []
         found = _stored_lead(store, run_id, lead_id)
@@ -212,7 +214,7 @@ def _repropose(store: Store, settings: Settings) -> None:
 
 def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, actor: str = "") -> bool:
     """Takes the current mark of a lead back, as one more event. False when the lead has none."""
-    manifest = _manifest(settings)
+    manifest = version_stamp(settings)[0]
     with store.tx():
         if lead_id not in store.get_outcomes(run_id):
             return False

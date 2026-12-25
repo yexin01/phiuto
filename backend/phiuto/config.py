@@ -208,6 +208,7 @@ class Settings:
     assess_cache_days: int = 7      # …and for how long (the sweep removes it at the pages' own age if that is sooner)
     prompt_cache_key: bool = True   # D9: the model provider is told which prompts share a prefix
     source_bandit: bool = True      # D10: paid search angles are ordered by what the earlier waves yielded
+    history: bool = True            # docs/adr/0029: what runs cost and yielded prices and orders the next run
     # docs/PIPELINE-STEP-5-6-7: what happens between waves and at delivery
     early_stop: str = "visitor"     # E2: "off" | "visitor" | "always" — end a run whose next wave is not worth its price
     marginal_omega: float = 0.25    # E2: a wave that counts at most this share of the first wave's gain ends the run
@@ -478,6 +479,7 @@ def get_settings() -> Settings:
     s.assess_cache_days = env_int(env, "PHIUTO_ASSESS_CACHE_DAYS", 7, low=1, high=60)
     s.prompt_cache_key = env_flag(env, "PHIUTO_PROMPT_CACHE_KEY", True)
     s.source_bandit = env_flag(env, "PHIUTO_SOURCE_BANDIT", True)
+    s.history = env_flag(env, "PHIUTO_HISTORY", True)
     tier = env_text(env, "PHIUTO_EXPLORE_TIER", "strong").lower()
     s.explore_tier = tier if tier in {"strong", "fast"} else "strong"
     early = env_text(env, "PHIUTO_EARLY_STOP", "visitor").lower()

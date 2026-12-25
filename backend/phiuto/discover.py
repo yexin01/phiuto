@@ -30,6 +30,7 @@ ladder has one rung and behaves exactly as the engine did before it existed.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import math
 import re
@@ -40,7 +41,7 @@ from itertools import zip_longest
 from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 
-from . import namesafe
+from . import history, namesafe
 from .adaptive import Ledger, rank_list_pages
 from .apiclient import ApiUnavailable
 from .context import Ctx, failure_frames, lane
@@ -416,6 +417,9 @@ class Discovery:
         self._unreadable: set[str] = set()          # list pages the gateway could not fetch
         self._followups_made = 0
         self._mined: set[str] = set()
+        self._looked: set[str] = set()              # …and those whose links were judged, not only asked for
+        # nothing read before an erasure is remembered after it (a ladder asked for its codes alone has no store)
+        self.erasures = history.erasure_mark(getattr(ctx, "store", None))
         self._claimed: dict[str, tuple[str, str]] = {}   # website host → the (orgnr, name) already worked from it
         self._resolve_searches = 0                       # free queries website resolution has spent this run
         self._resolve_share_told = False
@@ -1082,6 +1086,13 @@ class Discovery:
         :meth:`_confirmed`. A name match alone is how the wrong "Nordic Steel" gets a lead written about it."""
         if not _registration_number(hit.orgnr):
             return "", ""
+        # what an earlier run found out about this limited company (docs/adr/0029), lately failed lookups included
+        earlier = history.remembered_site(self.ctx.store, self.ctx.s, hit, self.ctx.run_id)
+        if earlier is not None:
+            return earlier
+        remember = functools.partial(history.remember_site, self.ctx.store, self.ctx.s, hit, self.ctx.run_id,
+                                     erased_since=self.erasures)
+        passed_over = False      # a candidate already taken up is not looked at, so "none was theirs" is not known
         stated: list[str] = []
         for reg in self.sources.registers:
             if hasattr(reg, "websites_for"):
@@ -1089,11 +1100,16 @@ class Discovery:
         tried_sites: set[str] = set()
         for root in [*stated, *(f"https://{domain}/" for domain in domain_guesses(hit.name, hit.country))]:
             site = isolated_site(root)
-            if site and site not in self.known and site not in tried_sites:
-                tried_sites.add(site)
-                how = await self._confirmed(root, hit)
-                if how:
-                    return root, how
+            if not site or site in tried_sites:
+                continue
+            tried_sites.add(site)
+            if site in self.known:
+                passed_over = True
+                continue
+            how = await self._confirmed(root, hit)
+            if how:
+                remember(root, how)
+                return root, how
         web = self.resolve_web
         if not web:
             if self.sources.web_capped or self.web is not None:         # the run's cap, or resolution's share of it
@@ -1108,7 +1124,10 @@ class Discovery:
         self._refused_in_flight(web, [query], [results])
         tried = 0
         for r in results:
-            if _no_company(r) or r.domain in self.known:
+            if _no_company(r):
+                continue
+            if r.domain in self.known:
+                passed_over = True
                 continue
             tried += 1
             if tried > _RESOLVE_CANDIDATES:
@@ -1116,7 +1135,10 @@ class Discovery:
             root = normalise_url(_front_page(r.url))
             how = await self._confirmed(root, hit)
             if how:
+                remember(root, how)
                 return root, how
+        if results and not passed_over:     # the search answered and none of it was theirs: not asked again for a while
+            remember("", "")
         return "", ""
 
     # -- the playbook's recipes join the free tier (docs/adr/0011 §9) ------------------------------
@@ -1178,10 +1200,7 @@ class Discovery:
 
     async def _adapt(self, wave: int, companies: list[Company], leads: list[Lead], rejected: list[Rejected],
                      finishing: bool) -> None:
-        # a lead the spine could not decide is not a fit (the engine's own ``fit_count`` agrees), and a processing crash
-        # filed as "unresolvable" is not a finding about the company that query found
-        fit = {lead.company.domain: lead.company for lead in leads if lead.status != "undecidable"}
-        missed = {r.domain for r in rejected if r.reason_code in _MERIT and r.stage != "internal_error"}
+        fit, missed = judged(leads, rejected)
         fitting: list[Company] = []
         for company in companies:
             if not company.found_via or (company.domain not in fit and company.domain not in missed):
@@ -1221,15 +1240,21 @@ class Discovery:
                                   f"from what the {len(fitting)} companies that fit have in common",
                           wave=wave, followups=len(fresh))
 
-    async def mine_many(self, urls: list[str]) -> list[Company]:
+    async def mine_many(self, urls: list[str], *, why: str = "On a list page the playbook verified",
+                        tier: str = "playbook list") -> list[Company]:
         """``directory.enumerate`` over list pages the playbook already *opened and verified*
         (association members, exhibitors, award lists, a competitor's customer page). Each is
         fetched through the gateway again and mined exactly like a page the search found — the
         model chooses among the page's own links, nothing else — capped per wave, never twice.
         Fenced like every free tier: nothing it raises can cost the run."""
-        return await self._tier("playbook list", self._mine_many(urls))
+        return await self._tier(tier, self._mine_many(urls, why))
 
-    async def _mine_many(self, urls: list[str]) -> list[Company]:
+    def looked_at(self, urls: tuple[str, ...]) -> list[str]:
+        """Which of ``urls`` were opened and their links judged: a page a ceiling left unopened, one that did not load or
+        one the model could not be asked about has shown nothing about what is on it."""
+        return [u for u in urls if u in self._looked]
+
+    async def _mine_many(self, urls: list[str], why: str) -> list[Company]:
         out: list[Company] = []
         for url in [u for u in dict.fromkeys(urls) if u and u not in self._mined][:_LIST_PAGES_PER_WAVE]:
             if self.ctx.llm.meter.exhausted:
@@ -1240,7 +1265,7 @@ class Discovery:
             except BudgetExceeded:
                 break
             for company in got:
-                company.origin_note = f"On a list page the playbook verified: {company.origin_note}"
+                company.origin_note = f"{why}: {company.origin_note}"
             out += got
         if out:
             self.ctx.llm.meter.note_free("search.pattern", len(out))
@@ -1549,6 +1574,7 @@ class Discovery:
                 break
             seen.add(page_key(current.final_url))
         if len(links) < _MIN_LIST_LINKS:
+            self._looked.add(url)
             return []
         shown = list(links.values())[:_LINKS_PER_PAGE * min(len(texts), 2)]
         listing = "\n".join(f"- {text} → {href}" for text, href, _on in shown)
@@ -1559,6 +1585,7 @@ class Discovery:
             CandidatesOut, tier="fast"), None)
         if picked is None:
             return []
+        self._looked.add(url)
         batch: list[tuple[str, str, str, str]] = []
         found_on: dict[str, str] = {}
         for c in picked.candidates:
@@ -1593,6 +1620,15 @@ class Discovery:
             if len(text) < 2 or self.ctx.untrusted.addressed(unquote(link.url)):
                 continue
             links[domain] = (text, link.url, fetched.final_url)
+
+
+def judged(leads: list[Lead], rejected: list[Rejected]) -> tuple[dict[str, Company], set[str]]:
+    """``(the companies that fit by domain, the domains rejected on their own merits)``: what a run says about where its
+    candidates came from. A lead the spine could not decide is not a fit (the engine's own ``fit_count`` agrees), and a
+    processing crash filed as "unresolvable" is not a finding about the company."""
+    fit = {lead.company.domain: lead.company for lead in leads if lead.status != "undecidable"}
+    missed = {r.domain for r in rejected if r.reason_code in _MERIT and r.stage != "internal_error"}
+    return fit, missed
 
 
 async def triage_search_candidates(

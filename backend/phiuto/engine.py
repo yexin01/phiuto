@@ -26,7 +26,7 @@ import re
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import continuation, extras, memory, namesafe, rules, scoutbrief, techdetect, watch
+from . import continuation, extras, history, memory, namesafe, rules, scoutbrief, techdetect, watch
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -44,9 +44,9 @@ from .deliver import (
     PEOPLE_SEARCH_FAILED, apply_capacity, calibrate_lead_route, compute_confidence, cost_note, draft_approach, explain,
     gap_report, lead_allow, raise_confidence, rank, recommend_route, scrub_lead, scrub_rejected,
 )
-from .discover import Discovery, make_sources
+from .discover import Discovery, judged, make_sources
 from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport
-from .geo import country_code
+from .geo import country_code, target_countries
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
 from .llm import LLM, BudgetExceeded, LLMFatal, LLMUnavailable, OpenAILLM, OutOfTime, aclose_llm, soft
 from .models import (
@@ -211,6 +211,11 @@ def _as_listed(companies: list[Company], names: list[str]) -> None:
             company.origin, company.origin_note = "seller_list", "From your own target list"
 
 
+def _plus(earlier: Mapping[str, float], here: Mapping[str, int]) -> dict[str, float]:
+    """Counts by key, the earlier runs' discounted ones and this run's own, added."""
+    return {key: earlier.get(key, 0) + here.get(key, 0) for key in {**earlier, **here}}
+
+
 @dataclass
 class _Probe:
     """What the cheap probe learned, kept so that an edit at the plan pause is re-estimated without probing again."""
@@ -218,6 +223,7 @@ class _Probe:
     sampled: int
     usable: list[FetchResult]
     scales: tuple[float, float]     # what earlier runs showed the cost and time estimates to be off by
+    costs: history.UnitCosts        # what earlier runs spent per planned unit (docs/adr/0029)
 
 
 @dataclass
@@ -689,10 +695,12 @@ class Engine:
         disc = Discovery(ctx, goal, model, known, rejected)
         # preparing the free sources costs a model call: a continuing run makes it only if it has to search again
         clock_hit = False if resume else (await _in_time(ctx, disc.prepare(), None))[1]
+        erasures = history.erasure_mark(store)      # what was read before an erasure is not remembered after it
+        costs = history.unit_costs(store, ctx.s)    # what earlier runs spent per planned unit (docs/adr/0029)
         plan = resume.plan if resume else build_plan(
             goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
             free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup, people=s.people, visitor=s.visitor,
-            people_broker=_broker_name(ctx), jev=ctx.jev is not None)
+            people_broker=_broker_name(ctx), jev=ctx.jev is not None, unit_costs=costs.units)
         await self._store_shown(ctx, plan_json=plan)
         for note in goal.assumptions:
             ctx.emit("info", f"Assumption: {note}")
@@ -711,7 +719,7 @@ class Engine:
         homes, cut = await _in_time(ctx, together(*(ctx.gw.fetch(c.website) for c in sample)), [])
         clock_hit |= cut
         scales = (await asyncio.to_thread(ctx.store.estimate_calibration) if ctx.store is not None else (1.0, 1.0))
-        probed = _Probe(sampled=len(homes), scales=scales,      # none sampled where the clock cut the probe
+        probed = _Probe(sampled=len(homes), scales=scales, costs=costs,      # none sampled where the clock cut the probe
                         usable=[h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS])
         paid_ok = ctx.sources.paid_allowed if ctx.sources is not None else True
         plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool), queries=len(angles))
@@ -719,6 +727,7 @@ class Engine:
         ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
 
         if options.review:
+            shown_leads = goal.n_leads
             edits = await self._await_user(handle, ctx, "plan", "This is the plan and what a cheap probe found. Edit or approve.")
             options = RunOptions.model_validate(store.get_run(run_id)["options"])   # as at the first pause
             # the row holds the model as read: the size the seller chose is put back on what the search works from
@@ -744,7 +753,7 @@ class Engine:
                 plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
                                   free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
                                   people=s.people, visitor=s.visitor,
-                                  people_broker=_broker_name(ctx), jev=ctx.jev is not None)
+                                  people_broker=_broker_name(ctx), jev=ctx.jev is not None, unit_costs=costs.units)
                 angles = _first_angles(ctx, goal, plan, names, ruled.angles(goal))
                 if names:
                     asked.add(_named_angle(names))      # resolved by the probe or just now
@@ -752,6 +761,9 @@ class Engine:
                 plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool), queries=len(angles))
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
                 ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
+            if goal.n_leads == shown_leads and plan.preview is not None:
+                plan.preview.same_count_at_review = True        # so what it spends calibrates later estimates
+                await self._store_shown(ctx, plan_json=plan)
 
         if ruled.rules:     # ids only: what ``rules.lessons`` reads back for this run
             ctx.emit("rules", f"Rules of yours applied to this run: {len(ruled.rules)}",
@@ -787,14 +799,20 @@ class Engine:
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
             pool = resume.reread(store, run_id, pool)
             studies = dict(resume.studies)
+        # what earlier runs of this workspace's sources yielded (docs/adr/0029); empty changes nothing
+        past = history.source_history(store, ctx.s, target_countries(goal.geographies),
+                                      multiplier=s.candidate_multiplier)
+        supply = YieldEstimator(prior_rate=past.prior_rate or 1.0 / max(1, s.candidate_multiplier),
+                                learned=past.prior_rate is not None)
         state = _FindState(goal=goal, model=model, rejected=rejected, candidates=len(pool), people=s.people,
-                           studies=studies, supply=YieldEstimator(prior_rate=1.0 / max(1, s.candidate_multiplier)),
-                           known=known, calls=handle.calls, time_hit=clock_hit, ruled=ruled)
+                           studies=studies, supply=supply, known=known, calls=handle.calls, time_hit=clock_hit,
+                           ruled=ruled)
         if resume:
             resume.seed(state)
         covered, uncovered = disc.coverage()
         state.register = {"register_count": disc.register_total, "countries": covered, "uncovered": uncovered,
                           "narrowed": bool(disc.areas) and "SE" in covered}
+        handed: list[Company] = []      # every company the spine is given, for what each source yielded
         excl = Exclusions(goal)
         termination = "goal_satisfied"
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked]
@@ -817,6 +835,14 @@ class Engine:
             if resume is not None and not reading_held and not resume.prepared:
                 resume.prepared = True
                 state.time_hit |= (await _in_time(ctx, disc.prepare(), None))[1]
+            if wave == 1 and past.list_pages and not reading_held:     # pages that paid before, first
+                mined, cut = await self._discover(ctx, disc.mine_many(
+                    list(past.list_pages), why="On a list page that yielded leads in an earlier run",
+                    tier="proven list page"), known, rejected)
+                state.time_hit |= cut
+                queue = queue + mined
+                ctx.emit("info", f"{len(past.list_pages)} list page(s) that yielded leads before mined first",
+                         list_pages=len(past.list_pages), candidates=len(mined))
             if urls or recipe_queries:
                 disc.add_queries(recipe_queries)
                 mined, cut = await self._discover(ctx, disc.mine_many(urls), known, rejected)
@@ -825,11 +851,13 @@ class Engine:
                 ctx.emit("info", f"Playbook · wave {wave}: {len(urls)} verified list page(s) mined, "
                                  f"{len(recipe_queries)} recipe quer{'y' if len(recipe_queries) == 1 else 'ies'} "
                                  "queued for the free search", wave=wave, list_pages=len(urls), queries=len(recipe_queries))
-            if s.source_bandit and wave > 1 and state.origin_assessed:
-                # the paid search is spent on the angles whose kind of company has counted most so far (D10); seeded from
-                # the run, so the same run asks the same questions in the same order
+            read_by_origin = _plus(past.assessed, state.origin_assessed)
+            if s.source_bandit and read_by_origin and (wave > 1 or past.assessed):
+                # the paid search is spent on the angles whose kind of company has counted most so far (D10), in earlier
+                # runs too; seeded from the run, so the same run asks the same questions in the same order
                 bandit = SourceBandit(random.Random(zlib.crc32(f"{run_id}:{wave}".encode())))
-                pending_angles = bandit.rank(pending_angles, angle_origin, state.origin_assessed, state.origin_counted)
+                pending_angles = bandit.rank(pending_angles, angle_origin, read_by_origin,
+                                             _plus(past.counted, state.origin_counted))
             if not reading_held and (pending_angles or disc.has_free_tiers):
                 multiplier = (state.supply.multiplier(s.candidate_multiplier) if s.adaptive_supply
                               else s.candidate_multiplier)
@@ -843,6 +871,7 @@ class Engine:
                 # nobody new to assess, and no ceiling to blame: a scout stops here, having paid for the search alone
                 termination, state.nothing_new = "diminishing_returns", True
                 break
+            handed += queue
             fit_before = state.fit_count
             try:
                 await self._process_wave(ctx, state, excl, queue)
@@ -957,6 +986,14 @@ class Engine:
         self._snapshot(ctx, state, termination=termination, final=True)
         # before "done": whoever sees it can rely on the memory
         memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
+        fit, missed = judged(leads, rejected)
+        # a continuation and a standing scout's run do a part of what their plan counted on: they price nothing
+        history.record_run(store, ctx.s, run_id, plan=plan, termination=termination, reviewed=options.review,
+                           countries=target_countries(goal.geographies), companies=handed, leads=leads, fit=fit,
+                           missed=missed, lines=ctx.llm.meter.lines, failed=handle.calls.failed,
+                           assessed=state.assessed, fits=state.fit_count, ledger=disc.ledger,
+                           erased_since=erasures, proven=disc.looked_at(past.list_pages),
+                           partial=resume is not None or bool(standing))
         store.update_run(run_id, status="done", stage="done")
         rules.propose_quietly(store, ctx.s)     # the proposals' previews count this run's result too
         result = state.result
@@ -976,6 +1013,9 @@ class Engine:
         free_web, paid_ok = ((ctx.sources.free_search is not None, ctx.sources.paid_allowed) if ctx.sources is not None
                              else (False, True))
         cost_scale, time_scale = probed.scales
+        costs = probed.costs
+        if costs.units is not None:     # priced from the history: the whole-run correction of the constants is not for it
+            cost_scale = 1.0
         return preview_from_probe(goal, candidates, probed.sampled, len(usable), with_people,
                                   s.candidate_multiplier, queries,
                                   universe_note=disc.universe_note(), free_seed=disc.has_free_tiers,
@@ -985,7 +1025,8 @@ class Engine:
                                   # the operator's Reddit app answers the study with no search bought
                                   reddit_api=RedditConfig.from_settings(s) is not None and not s.offline,
                                   fit_hits=fit_hits, fit_screened=len(usable),
-                                  cost_scale=cost_scale, time_scale=time_scale)
+                                  cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units,
+                                  history_runs=costs.priced_runs, basis=costs.basis)
 
     async def _discover(self, ctx: Ctx, wave: Awaitable[list[Company]], known: set[str],
                         rejected: list[Rejected]) -> tuple[list[Company], bool]:

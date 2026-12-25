@@ -603,6 +603,7 @@ def test_a_run_with_a_playbook_consumes_the_ordered_batches_exactly_as_one_witho
     """The hook inside the real engine, offline: the golden run's batches land on the plan's angles
     whether or not a playbook runs in front of them."""
     settings.memory = False         # two runs on one store are compared: the second skips nothing (ADR-0024)
+    settings.history = False        # …and does not search in the order the first one's yields suggest (ADR-0029)
     captured: dict[str, Any] = {}
 
     class Capturing(Engine):
@@ -692,6 +693,7 @@ def _run_through_engine(settings: Settings, store: Store, extras: dict[str, Any]
 
 def test_the_plans_own_angles_get_the_same_ordered_batches_with_a_playbook_in_front(settings, store):
     settings.memory = False         # as above
+    settings.history = False
     plain, _waves, plain_angles = _run_through_engine(settings, store, None)
     hosted, _waves, hosted_angles = _run_through_engine(settings, store, {"strategy": "auto", "refresh": True})
     assert plain["status"] == hosted["status"] == "done" and hosted["strategy"]
@@ -703,6 +705,7 @@ def test_the_probe_runs_the_plans_own_first_angle_whether_or_not_a_playbook_runs
     # The plan preview is extrapolated from the probe, so the probe must run the plan's own first angle:
     # one playbook recipe aimed at one segment is not a representative sample (engine.py, 2026-09-22).
     settings.memory = False         # as above
+    settings.history = False
     _plain, plain_waves, _angles = _run_through_engine(settings, store, None)
     _hosted, hosted_waves, _angles = _run_through_engine(settings, store, {"strategy": "auto", "refresh": True})
     assert hosted_waves == plain_waves

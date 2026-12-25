@@ -863,7 +863,10 @@ class Store:
         times: a calibration corrects a constant, it does not replace the estimate.
 
         Only a run that ran its course says anything: one that stopped on its budget or its clock, or was cancelled, cost
-        what its ceiling said; and a run that paused for the seller's review spent most of its minutes waiting for them.
+        what its ceiling said; and a run that paused for the seller's review spent most of its minutes waiting for them,
+        so it says nothing about time. It says what it cost when the lead count was not changed at the plan pause
+        (``same_count_at_review``). An estimate priced from the run history (``history.py``, ``history_runs``) is left
+        out of the cost ratio: the ratio corrects the plan's own constants, which that estimate did not use.
         The spend counted is the plan's own (the model call that read the seller's site and the playbook, made before
         the plan existed, are left out). Read in SQL, so a result of any size is never parsed here; a row that will not
         parse costs that row, never the estimate."""
@@ -875,6 +878,8 @@ class Store:
                 "       json_extract(plan_json,'$.preview.est_minutes') AS est_minutes,"
                 "       json_extract(plan_json,'$.preview.cost_scale') AS cost_scale,"
                 "       json_extract(plan_json,'$.preview.time_scale') AS time_scale,"
+                "       json_extract(plan_json,'$.preview.history_runs') AS history_runs,"
+                "       json_extract(plan_json,'$.preview.same_count_at_review') AS same_count,"
                 "       json_extract(result_json,'$.elapsed_seconds') AS seconds,"
                 "       json_extract(options_json,'$.review') AS review,"
                 f"      (SELECT COALESCE(SUM(json_extract(c.value,'$.est_eur')), 0)"
@@ -890,8 +895,9 @@ class Store:
         costs: list[float] = []
         times: list[float] = []
         for row in rows:
+            comparable = not row["history_runs"] and (not row["review"] or row["same_count"])
             for ratios, estimate, actual, scale in (
-                    (costs, row["est_cost"], None if row["review"] else row["spent"], row["cost_scale"]),
+                    (costs, row["est_cost"], row["spent"] if comparable else None, row["cost_scale"]),
                     (times, row["est_minutes"], None if row["review"] else (row["seconds"] or 0) / 60,
                      row["time_scale"])):
                 try:

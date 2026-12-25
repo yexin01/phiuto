@@ -22,7 +22,7 @@ from ..policy import recruiting_refusal
 from ..store import OUTCOME_MARKS, Store
 from ..tenancy import RunRefused
 from ..understand import review_questions
-from ..urls import isolated_site
+from ..urls import seller_key
 from . import streams, views
 from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstorable, website_or_400
 from .deps import ENGINE_ID, audit, document_or_404, enforce, require_principal, run_or_404, store_of
@@ -326,7 +326,7 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
         # an approved edit is a NEW immutable version — the STORED key first: the posted one came
         # back from the browser and is the client's to change
         # the seller's website travels with it: how a later run finds it once what is read has changed
-        saved = {**playbook, "seller_site": isolated_site(run["website"])}
+        saved = {**playbook, "seller_site": seller_key(run["website"])}
         version = store.save_strategy(str(stored.get("content_key") or playbook.get("content_key") or ""), saved,
                                       status="approved")
         # the run's own copy is what the search reads; it carries the version it now is, so the run's

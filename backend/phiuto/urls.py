@@ -236,6 +236,13 @@ def page_key(url: str) -> str:
     return parsed.netloc.removeprefix("www.") + parsed.path.rstrip("/") + (f"?{parsed.query}" if parsed.query else "")
 
 
+def seller_key(website: str) -> str:
+    """What a seller's approved Product Model and playbook are found again by: the whole address, path included
+    (:func:`page_key`). Not :func:`isolated_site`: two sellers on one path-hosted platform (``sites.google.com/view/…``,
+    ``linktr.ee/…``), or on a platform no table lists, would share an approval. A fresh read is the cheap mistake."""
+    return page_key(website)
+
+
 def is_or_under(host: str, domain: str) -> bool:
     """``js.hs-scripts.com`` is under ``hs-scripts.com``; ``evil-hs-scripts.com`` and ``hs-scripts.com.evil.example``
     are not. False when either is empty."""

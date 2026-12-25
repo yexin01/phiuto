@@ -14,10 +14,11 @@ from phiuto import offline, understand
 from phiuto.engine import Engine
 from phiuto.models import RunOptions
 from phiuto.understand import settle_model
+from phiuto.urls import normalise_url
 from tests.conftest import await_status, hosted_config, join, wait_until
 from tests.test_api_hosted import upload
 from tests.test_engine_robustness import _at_the_clock
-from tests.test_seller_profile import FIXTURE_WEB, approve, read
+from tests.test_seller_profile import ADDED, FIXTURE_WEB, add_criterion, approve, read, reused
 from tests.test_understand_documents import add_text
 
 PERSON = "Tora Syntetsson"
@@ -205,3 +206,64 @@ def test_a_clock_that_ends_during_the_playbook_research_costs_the_playbook_only(
     assert run["status"] == "done", run["error"]
     assert run["model"]["seller_name"] and run["strategy"] is None
     assert any(e["kind"] == "warn" and "without a playbook" in e["message"] for e in store.events_after(run_id, 0))
+
+
+# ── whose approval a later run reuses ─────────────────────────────────────────
+
+
+def tenants(web, *addresses: str) -> None:
+    """Home pages on one path-hosted platform, word for word the same: only the address tells them apart."""
+    home = (FIXTURE_WEB / "nordlys.example" / "index.html").read_text()
+    for address in addresses:
+        page = web / f"{address}.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(home)
+
+
+def test_two_sellers_on_one_path_hosted_platform_do_not_share_an_approval(serve, tmp_path, monkeypatch):
+    tenants(tmp_path / "web", "sites.google.com/view/acme-ab", "sites.google.com/view/beta-oy")
+    monkeypatch.setattr(engine_module, "FIXTURE_WEB", tmp_path / "web")
+    client = serve(hosted_config())
+    karin = join(client, "karin@nordlys.example")
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+
+    def paused(name: str) -> tuple[str, dict]:
+        run_id = karin.run_to("awaiting_user", website=f"https://sites.google.com/view/{name}", options=REVIEWED)
+        return run_id, karin.get(f"/api/runs/{run_id}").json()
+
+    def added(run: dict) -> bool:
+        return ADDED in [a["value"] for a in run["model"]["qualifying_attributes"]]
+
+    run_id, shown = paused("acme-ab")
+    model, playbook = shown["model"], {**shown["strategy"], "summary": "Manufacturers first."}
+    model["qualifying_attributes"].append({"value": ADDED})
+    assert karin.post(f"/api/runs/{run_id}/approve", json={
+        "stage": "model", "model": model, "strategy": playbook, "review_token": shown["review_token"],
+    }).json() == {"ok": True}
+    parked(store, run_id, "plan")
+    stop(client, karin, run_id)
+
+    run_id, other = paused("beta-oy")
+    assert not added(other) and other["strategy"]["summary"] != "Manufacturers first."
+    stop(client, karin, run_id)
+
+    run_id, again = paused("acme-ab")
+    assert added(again) and again["strategy"]["summary"] == "Manufacturers first."
+    stop(client, karin, run_id)
+
+
+def test_a_version_saved_under_a_platforms_name_is_not_served_to_its_tenants(settings, store, tmp_path):
+    tenants(tmp_path / "web", "linktr.ee/acme-ab")
+    old = read(settings, store, "r0").model.model_dump()
+    old["qualifying_attributes"].append({"value": ADDED, "status": "stated", "evidence": []})
+    store.save_seller_model("k", {**old, "seller_site": "linktr.ee"}, status="approved")     # the earlier key
+
+    run = read(settings, store, "r1", web=tmp_path / "web", site=normalise_url("linktr.ee/acme-ab"))
+    assert ADDED not in [a.value for a in run.model.qualifying_attributes] and not reused(run, "product_model")
+    assert store.latest_seller_model(status="approved", site="linktr.ee")           # kept, and still erasable
+
+
+def test_an_approval_of_a_seller_on_their_own_host_is_still_found_however_the_address_is_typed(settings, store):
+    approve(read(settings, store, "r1"), add_criterion)
+    later = read(settings, store, "r2", site="https://www.nordlys.example/")
+    assert ADDED in [a.value for a in later.model.qualifying_attributes]

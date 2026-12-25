@@ -79,7 +79,7 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
         for company in companies:
             # discovery holds its companies across waits: an erasure made meanwhile has already been through the rows,
             # and a business that trades under the erased person's name must not be written back after it
-            if store.is_erased(company.name, company.domain):
+            if memory.is_erased_find(store, company.name, company.domain):
                 continue
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
                         "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))

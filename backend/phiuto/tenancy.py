@@ -80,7 +80,7 @@ from .publicplane import AdmissionReason, PublicScout
 from .publicview import PUBLIC_VOCAB
 from .scoutbrief import CompanyInputs
 from .store import TERMINAL, WORKSPACE_LEDGER, Store
-from .urls import registrable_domain
+from .store import fingerprint_keys
 
 try:
     import fcntl
@@ -437,8 +437,8 @@ def _fingerprints_for(ws_dir: Path, company_domain: str) -> int | None:
     except sqlite3.Error:
         return None
     try:
-        row = con.execute("SELECT count(*) FROM storage WHERE identifier LIKE ?",
-                          (registrable_domain(company_domain).casefold() + ":%",)).fetchone()
+        row = con.execute("SELECT count(*) FROM storage WHERE identifier LIKE ? OR identifier LIKE ?",
+                          fingerprint_keys(company_domain)).fetchone()
         return int(row[0])
     except sqlite3.OperationalError as exc:
         return 0 if "no such table" in str(exc) else None

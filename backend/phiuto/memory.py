@@ -21,7 +21,7 @@ from typing import Any
 from .config import Settings
 from .models import Lead, Rejected, RunOptions, now_iso
 from .redact import without_personnummer
-from .store import Store
+from .store import Store, was_erased_from
 from .tables import KNOWN_DAYS, Scrub
 from .urls import isolated_site, registrable_domain
 
@@ -139,10 +139,20 @@ def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
 def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] = ()) -> bool:
     """Whether the company at ``key`` is itself a person this server was asked to erase, so that ``erase`` would forget it
     whole: its name holds a name the index has at this domain, or its domain spells one. Asked before writing what no
-    erasure has run over: the leads a run still holds, and a mark made afterwards on a stored lead."""
+    erasure has run over: the leads a run still holds, and a mark made afterwards on a stored lead. A stored name an
+    erasure has already been through says so itself."""
+    if was_erased_from(name):
+        return True
     name = _name(name)          # no more of it than would be written, however long a page made it
     scrub = store.erased_scrub(_spellings(key, name, people), key)
     return scrub is not None and (scrub(name) != name or spells_name(key, scrub))
+
+
+def is_erased_find(store: Store, name: str, domain: str) -> bool:
+    """``is_erased_company`` for a company a search has just returned, of which there are hundreds: the exact name is
+    asked of every index, the other spellings of this workspace's own (one read, ``Store.holds_erased``)."""
+    key = company_key(domain)
+    return store.is_erased(name, domain) or store.holds_erased(_spellings(key, _name(name), ()), key)
 
 
 def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iterable[Lead]) -> int:

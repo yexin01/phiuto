@@ -14,8 +14,10 @@ a forgotten ``WHERE`` cannot leak. What hosting adds to this module:
 
 * **Erasure that holds across workspaces and across time.** ``is_erased`` also asks a callable the
   control plane supplies, erasing reports the hash back to it, cached page bodies go with the
-  person, and a result snapshot written by a run that is *still going* is tombstoned on the way in
-  — otherwise the engine's next snapshot would quietly bring an erased person back.
+  person, and what a run that is *still going* writes — its result snapshots, its other columns,
+  events and provenance rows — is cleared on the way in: otherwise its next write would quietly
+  bring an erased person back. The index holds hashes, so that check can only find a name the
+  written words offer it.
 * **A client's key can never land here.** ``runs.error``, ledger messages and ledger data pass
   through ``redact.scrub`` before they are written.
 * **Restarts are honest.** ``interrupted`` is a terminal status; a row left ``running`` by a dead
@@ -48,6 +50,7 @@ refuses any use of the connection outside the lock, by inspection and at run tim
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import html
 import json
@@ -197,6 +200,10 @@ _DOCUMENT_COLUMNS = "id,name,kind,doc_type,bytes,sha256,status,provenance,chars,
 _NARRATIVE_FIELDS = ("why", "why_not", "raise_confidence")
 _SCAN_CHUNK = 20        # cached pages looked at per lock hold while searching for a name; a page can be a megabyte
 _NEEDLE_MIN, _NEEDLE_MAX = 3, 4
+_NAME_WORDS = 6             # the longest name looked for inside what a run writes, in words ("Anna-Karin von Ek Öberg")
+# in place of a name, the index entry saying SOMEBODY was erased at a company: no folded name holds a line break
+_SOMEBODY = "\n"
+_RUNS_REMEMBERED = 64       # runs whose company domains a Store keeps in memory (``Store._touched``)
 # Python's locks are not fair: a scan that lets go of the lock and takes it straight back wins it
 # every time, and a writer on the event loop waits for the whole scan after all. A millisecond
 # between chunks is what actually hands the lock over.
@@ -207,7 +214,7 @@ _SWEPT = ("result_json=NULL, model_json=NULL, strategy_json=NULL, goal_json=NULL
 _UNSWEPT = ("(result_json IS NOT NULL OR model_json IS NOT NULL OR strategy_json IS NOT NULL OR goal_json IS NOT NULL "
             "OR plan_json IS NOT NULL OR extras_json IS NOT NULL OR error IS NOT NULL OR options_json<>'{}')")
 # the columns of a run an erasure reaches into, and those a deleted document is taken out of
-_ERASABLE = ("result_json", "error", "model_json", "strategy_json")
+_ERASABLE = ("result_json", "error", *_PERSONNUMMER_FREE)
 _FORGOTTEN = ("options_json", "model_json", "goal_json", "plan_json", "strategy_json", "result_json")
 _LIST_DOCUMENT_KINDS = frozenset({"customers", "targets", "exclusions"})     # documents.LIST_KINDS, without the import
 # The provenance record (plan workstream D): a search Phiuto issued, a result it got back, a page it fetched. The
@@ -270,6 +277,25 @@ def _legacy_domain(domain: str) -> str:
     if len(labels) > 2:
         labels = labels[-3:] if ".".join(labels[-2:]) in _LEGACY_TWO_LABEL else labels[-2:]
     return ".".join(labels).casefold()
+
+
+def _index_hash(pepper: str, folded_name: str, company: str) -> str:
+    """One entry of the erasure index; ``company`` is already as ``_norm_domain`` reads it."""
+    return hashlib.sha256(f"{pepper}|{folded_name}|{company}".encode()).hexdigest()
+
+
+@functools.lru_cache(maxsize=4096)
+def _company_marks(pepper: str, domain: str) -> frozenset[str]:
+    """The entries that would say somebody was erased at ``domain``, under either reading of it. Cached: every event and
+    provenance row of a run asks about each company the run has written about."""
+    return frozenset(_index_hash(pepper, _SOMEBODY, _norm_domain(d)) for d in (domain, _legacy_domain(domain)))
+
+
+def fingerprint_keys(company_domain: str) -> tuple[str, str]:
+    """The ``LIKE`` patterns a company's page fingerprints are filed under in Scrapling's store (``people._grid_people``):
+    its registrable domain, and the reading before the public-suffix table (``_legacy_domain``), under which a firm under
+    "co.at" saved them then. For most domains the two are the same."""
+    return _norm_domain(company_domain) + ":%", _legacy_domain(company_domain) + ":%"
 
 
 def _scrubbed(value: Any) -> Any:
@@ -378,6 +404,11 @@ def _without_names(value: Any, names: list[str]) -> Any:
     return value
 
 
+def was_erased_from(text: str) -> bool:
+    """Whether an erasure has taken a name out of ``text``: the index can no longer tell from what is left."""
+    return _ERASED_TEXT in text
+
+
 # How an address spells a name: "karin-lindqvist-1a2b", "asa-oberg" for "Åsa Öberg". These letters have no
 # decomposed form, so they are written out.
 _URL_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "đ": "d", "ł": "l", "þ": "th", "ð": "d"})
@@ -417,6 +448,45 @@ def _studies_without(studies: dict[str, Any], name: str) -> dict[str, Any]:
     return {key: {field: [item_without(item) for item in value] if field == "top" and isinstance(value, list)
                   else _without_names(value, [name]) for field, value in study.items()}
             if isinstance(study, dict) else _without_names(study, [name]) for key, study in studies.items()}
+
+
+def _offered(value: Any) -> set[str]:
+    """Every name the strings under ``value`` could spell, for an index that holds hashes and can only be asked: each run
+    of up to ``_NAME_WORDS`` words as written, also without a genitive "s", and an address's words set apart, since it
+    writes a name with hyphens."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return set().union(*map(_offered, value))
+    if not isinstance(value, str):
+        return set()
+    texts = [_fold(value)]
+    if "://" in value:
+        texts.append(" ".join(_WORDS.findall(_fold(unquote_plus(value)))))
+    names: set[str] = set()
+    for text in texts:
+        words = [match.span() for match in _WORDS.finditer(text)]
+        for index, (start, _) in enumerate(words):
+            for _, end in words[index:index + _NAME_WORDS]:
+                names.add(text[start:end])
+                if text[end - 1] == "s":
+                    names.add(text[start:end - 1])
+                if text.startswith(".", end):               # "Jr." ends in its full stop
+                    names.add(text[start:end + 1])
+    return names
+
+
+def _row_without(words: dict[str, str], meta: dict[str, Any],
+                 names: list[str]) -> tuple[dict[str, str], dict[str, Any]]:
+    """``_erase_from_sources``' rule for a provenance row on its way in: a row that spells the person out keeps no title,
+    snippet, query or redirect's end, and its address only where the address does not spell them."""
+    runs = set().union(*map(_slug_runs, names))
+    spelt = _url_names(words["url"], runs)
+    if spelt or _url_names(str(meta.get("final_url") or ""), runs) \
+            or any(_mentions(words[key], names) for key in ("title", "snippet", "query")):
+        words = {**words, "title": "", "snippet": "", "query": "", **({"url": ""} if spelt else {})}
+        meta = {key: value for key, value in meta.items() if key != "final_url"}
+    return words, _without_names(meta, names)
 
 
 def _scrubber(names: list[str]) -> tables.Scrub:
@@ -487,6 +557,20 @@ def _tombstone(result: dict[str, Any], is_target: Callable[[str, str], bool],
     return (deliver.rerank_stored(out) if persons_gone else out), removed, True
 
 
+def _cleared(result: dict[str, Any], is_target: Callable[[str, str], bool], name: str,
+             domains: frozenset[str]) -> tuple[dict[str, Any], int, bool]:
+    """What an erasure of ``name`` (folded) at ``domains`` does to a run's result: to the stored copy, and to every
+    snapshot written after it. Returns as ``_tombstone`` does."""
+    result, removed, changed = _tombstone(result, is_target, (name, domains))
+    studies = result.get("studies")
+    if isinstance(studies, dict):
+        # a study's posts are about no company, so the tombstone's "about that company" never reaches them
+        cleaned = _studies_without(studies, name)
+        if cleaned != studies:
+            result, changed = {**result, "studies": cleaned}, True
+    return result, removed, changed
+
+
 def _rewrite(value: Any, *, evidence_gone: Callable[[dict[str, Any]], bool],
              item_gone: Callable[[dict[str, Any]], bool], string_gone: Callable[[str], bool],
              text: Callable[[str], str]) -> tuple[Any, int]:
@@ -543,6 +627,19 @@ def _erasing(names: list[str]) -> dict[str, Callable[..., Any]]:
 
     return {"evidence_gone": mentions, "item_gone": mentions,
             "string_gone": lambda value: _fold(value) in names, "text": lambda value: _without_names(value, names)}
+
+
+_ASKED = ("goal_json", "plan_json", "options_json")     # what a run was asked for, and what it planned
+
+
+def _erasing_column(column: str, names: list[str]) -> dict[str, Callable[..., Any]]:
+    """``_erasing`` for one column of a run. In what the run was asked and planned, a list entry that names the person
+    goes whole: what would be left of it is nothing to exclude by, and a changed entry on the seller's own list is
+    searched for as a newly named company."""
+    rules = _erasing(names)
+    if column in _ASKED:
+        rules["string_gone"] = lambda value: _mentions(value, names)
+    return rules
 
 
 _REMOVED_TEXT = "[removed with a deleted document]"
@@ -608,6 +705,8 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._closed = False
+        # run → the company domains written about through this Store, never stored (``_touched``)
+        self._seen: dict[str, dict[str, None]] = {}
         # an unsound registry entry stops the workspace from opening: a table whose retention or erasure is undecided
         # must not half-work (docs/adr/0030)
         unsound = tables.check() + [f"{t.name} is one of the store's own tables" for t in tables.registered()
@@ -798,17 +897,29 @@ class Store:
             raise ValueError(f"not a column of runs: {', '.join(unknown)}")
         if fields.get("error") is not None:
             fields["error"] = scrub(fields["error"])
-        if fields.get("result_json") is not None:
-            fields["result_json"] = self._without_erased(fields["result_json"])
         for column in _PERSONNUMMER_FREE:
             if fields.get(column) is not None:
                 fields[column] = without_personnummer(fields[column])
-        cols, args = [], []
-        for key, value in fields.items():
-            cols.append(f"{key}=?")
-            args.append(value if isinstance(value, (str, int, float, type(None))) else _dumps(value))
-        args += [now_iso(), run_id]
-        self._run(f"UPDATE runs SET {', '.join(cols)}, updated_at=? WHERE id=?", tuple(args))
+        # a snapshot's check and its write are one transaction: an erasure on another connection (the server's runs in a
+        # thread of its own) is then seen by the check, or rewrites what was written — it cannot land between the two
+        with self._tx():
+            said = {column: fields[column] for column in _ERASABLE if fields.get(column) is not None}
+            if said:
+                index = self._index()
+                result = said.pop("result_json", None)
+                if result is not None:
+                    fields["result_json"] = self._without_erased(index, run_id, result)
+                # what else a run writes from memory — an exception's text, the goal, the plan, the options
+                names = self._erased_written(index, run_id, (), said) if said else []
+                if names:
+                    for column, value in said.items():
+                        fields[column] = _rewrite(value, **_erasing_column(column, names))[0]
+            cols, args = [], []
+            for key, value in fields.items():
+                cols.append(f"{key}=?")
+                args.append(value if isinstance(value, (str, int, float, type(None))) else _dumps(value))
+            args += [now_iso(), run_id]
+            self._run(f"UPDATE runs SET {', '.join(cols)}, updated_at=? WHERE id=?", tuple(args))
 
     def set_run_extras(self, run_id: str, extras: dict[str, Any]) -> None:
         """What the server attached to a run beyond the engine's own options (document ids, the
@@ -946,7 +1057,9 @@ class Store:
     def _purge_assessments(self, name: str, company_domain: str) -> int:
         """Erasure: every proposal read from the company's pages, and any that prints the person's name."""
         domain, target = _norm_domain(company_domain), _norm_name(name)
-        gone = self._run("DELETE FROM assessments WHERE domain=?", (domain,)) if domain else 0
+        # an older row may be filed under the domain as it read before the public-suffix table (``_legacy_domain``)
+        gone = self._run("DELETE FROM assessments WHERE domain IN (?,?)",
+                         (domain, _legacy_domain(company_domain))) if domain else 0
         if target:
             # read as the payload cache is: the name as a reader sees it, folded the way the pages' are — SQLite's own
             # lower() folds ASCII only, and a proposal is stored with its accents as written
@@ -988,14 +1101,20 @@ class Store:
 
     # -- the ledger: identifiers, counts and messages; never field values
     def add_event(self, run_id: str, kind: str, message: str, data: dict[str, Any] | None = None) -> int:
+        message, data = scrub(message), _scrubbed(data or {})
         with self._tx() as db:      # MAX(seq)+1 then INSERT: two connections would otherwise pick the same seq
+            # a run still going names its companies from memory: a name erased meanwhile is taken out on the way in
+            domains = [str(data.get(key) or "") for key in ("domain", "target")]
+            names = self._erased_written(self._index(), run_id, domains, [message, data])
+            if names:
+                message, data = _without_names(message, names), _without_names(data, names)
             row = db.execute(
                 "SELECT COALESCE(MAX(seq),0)+1 AS n FROM events WHERE run_id=?", (run_id,)
             ).fetchone()
             seq = int(row["n"])
             db.execute(
                 "INSERT INTO events(run_id,seq,ts,kind,message,data_json) VALUES(?,?,?,?,?,?)",
-                (run_id, seq, now_iso(), kind, scrub(message), _dumps(_scrubbed(data or {}))),
+                (run_id, seq, now_iso(), kind, message, _dumps(data)),
             )
         return seq
 
@@ -1026,14 +1145,21 @@ class Store:
             raise ValueError(f"not a provenance lane: {lane!r}")
         if meta is not None and not isinstance(meta, dict):
             raise ValueError("a source row's meta is an object")
+        kept = _scrubbed(meta or {})
         try:
-            meta_json = json.dumps(_scrubbed(meta or {}), allow_nan=False)
+            meta_json = json.dumps(kept, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise ValueError("a source row's meta is plain JSON: identifiers, counts and flags") from exc
         words = {name: scrub(value)[:cap] for name, cap, value in (
             ("query", _SOURCE_CAPS["query"], query), ("url", _SOURCE_CAPS["url"], url),
             ("title", _SOURCE_CAPS["title"], title), ("snippet", _SOURCE_CAPS["snippet"], snippet))}
         with self._tx() as db:      # MAX(seq)+1 then INSERT, in one transaction — as add_event does
+            # as in ``add_event``: a row written after an erasure does not bring the name back
+            domains = (words["url"], str(kept.get("final_url") or ""))
+            names = self._erased_written(self._index(), run_id, domains, [words, kept])
+            if names:
+                words, kept = _row_without(words, kept, names)
+                meta_json = json.dumps(kept, allow_nan=False)
             row = db.execute("SELECT COALESCE(MAX(seq),0)+1 AS n FROM sources WHERE run_id=?", (run_id,)).fetchone()
             seq = int(row["n"])
             db.execute(
@@ -1210,7 +1336,7 @@ class Store:
     # -- erasure: one primitive (03 constraint 8, 12 §6.4)
     @staticmethod
     def _digest(pepper: str, folded_name: str, company_domain: str) -> str:
-        return hashlib.sha256(f"{pepper}|{folded_name}|{_norm_domain(company_domain)}".encode()).hexdigest()
+        return _index_hash(pepper, folded_name, _norm_domain(company_domain))
 
     def _person_hash(self, name: str, company_domain: str) -> str:
         return self._digest(self._pepper, _norm_name(name), company_domain)
@@ -1245,12 +1371,95 @@ class Store:
         found = [n for n in dict.fromkeys(map(_norm_name, names)) if n and self.is_erased(n, company_domain)]
         return _scrubber(found) if found else None
 
-    def _without_erased(self, result: Any) -> Any:
+    def holds_erased(self, names: Iterable[str], company_domain: str) -> bool:
+        """Whether this workspace's own index holds any of ``names`` at this company. The index is read once, so a writer
+        of many companies, each spelling its name many ways, stays cheap; ``names`` is not read while nobody is erased."""
+        index = self._index()
+        return bool(index) and bool(self._held(index, names, company_domain))
+
+    def _index(self) -> frozenset[str]:
+        """This workspace's own erasure index, whole: a few entries per erasure ever filed."""
+        return frozenset(row["hash"] for row in self._all("SELECT hash FROM erasure_index"))
+
+    def _touched(self, run_id: str, domains: Iterable[str]) -> list[str]:
+        """Every company domain written about for a run, ``domains`` added: held in memory, never stored. An erasure
+        filed after a company's pages were recorded must still find its name in what comes later."""
+        new = dict.fromkeys(d for d in map(_norm_domain, domains) if d)
+        with self._lock:
+            seen = self._seen.pop(run_id, {})       # taken and put back: the run written to longest ago is first out
+            seen.update(new)
+            if seen:
+                self._seen[run_id] = seen
+                while len(self._seen) > _RUNS_REMEMBERED:
+                    del self._seen[next(iter(self._seen))]
+            return list(seen)
+
+    def _at_erased(self, index: frozenset[str], domains: Iterable[str]) -> list[str]:
+        """Those of ``domains`` where this workspace has erased somebody (the mark ``erase_person_report`` files)."""
+        peppers = (self._pepper, *self._older_peppers)
+        return [d for d in domains if any(not index.isdisjoint(_company_marks(pepper, d)) for pepper in peppers)]
+
+    def _held(self, index: frozenset[str], names: Iterable[str], domain: str) -> set[str]:
+        """Which of ``names`` this workspace's index holds at ``domain``: the hashes ``is_erased`` asks, against the index
+        as read once, since what a company's pages say spells names by the thousand."""
+        companies = dict.fromkeys(_norm_domain(d) for d in (domain, _legacy_domain(domain)))
+        peppers = (self._pepper, *self._older_peppers)
+        found = set()
+        for name in names:
+            folded = _norm_name(name)
+            forms = dict.fromkeys((folded, " ".join(name.casefold().split())))
+            if folded and any(_index_hash(pepper, form, company) in index
+                              for pepper in peppers for form in forms for company in companies):
+                found.add(folded)
+        return found
+
+    def _erased_written(self, index: frozenset[str], run_id: str, domains: Iterable[str], values: Any) -> list[str]:
+        """The names erased in this workspace that ``values`` — an event, a provenance row or a run's column on its way
+        in — spell, at a company the run has written about. A press page or a query names no company of its own, hence
+        every one."""
+        touched = self._touched(run_id, domains)
+        at = self._at_erased(index, touched) if index else []
+        if not at:
+            return []
+        offered = _offered(values)
+        # longest first: where one erased name is part of another, the whole of the longer one goes
+        return sorted(set().union(*(self._held(index, offered, domain) for domain in at)), key=len, reverse=True)
+
+    def _erased_in(self, index: frozenset[str], run_id: str, result: dict[str, Any]) -> dict[str, set[str]]:
+        """``{name: company domains}`` of everybody this workspace has erased whom a run's result spells. The index holds
+        hashes, so every name a value could spell is offered to it, at each company where somebody was erased: the
+        company's name and address as company memory reads them (``memory._spellings``), every run of words of what is
+        said about it, and of the studies' posts, which are about no company."""
+        from . import memory       # at call time: ``memory`` imports this module
+        about: dict[str, list[tuple[str, str, list[str], Any]]] = {}
+        for lead in result.get("leads") or []:
+            company = lead.get("company") or {}
+            people = [str(p.get("name", "")) for p in (lead.get("person"), *(lead.get("buying_group") or [])) if p]
+            domain = str(company.get("domain", ""))
+            about.setdefault(_norm_domain(domain), []).append((domain, str(company.get("name", "")), people, lead))
+        for entry in result.get("rejected") or []:
+            domain = str(entry.get("domain", ""))
+            about.setdefault(_norm_domain(domain), []).append((domain, str(entry.get("company_name", "")), [], entry))
+        at = self._at_erased(index, self._touched(run_id, about))
+        studied = _offered(result.get("studies")) if at else set()
+        found: dict[str, set[str]] = {}
+        for company in at:
+            names = set(studied)
+            for domain, name, people, entry in about.get(company, []):
+                names |= _offered(entry)
+                names.update(memory._spellings(memory.company_key(domain), memory._name(name), people))
+            for erased in self._held(index, names, company):
+                found.setdefault(erased, set()).update((company, _legacy_domain(company)))
+        return found
+
+    def _without_erased(self, index: frozenset[str], run_id: str, result: Any) -> Any:
         """The live-run race: the engine holds its leads in memory and rewrites the whole result on
         every snapshot, so an erasure applied to the stored copy would be undone by the next one.
-        Every incoming result is therefore checked against the erasure index. Skipped outright
-        while nobody has been erased, so an ordinary run pays one indexed lookup per snapshot."""
-        if self._is_globally_erased is None and not self._one("SELECT 1 FROM erasure_index LIMIT 1"):
+        Every incoming result is therefore checked against the erasure index: each person record,
+        and — where this workspace has filed an erasure — what is said about a company, which is
+        then cleared as the stored copy was (``_cleared``). Skipped outright while nobody has been
+        erased, so an ordinary run pays one indexed lookup per snapshot."""
+        if self._is_globally_erased is None and not index:
             return result
         parsed = result
         if isinstance(result, str):
@@ -1260,7 +1469,17 @@ class Store:
                 return result
         if not isinstance(parsed, dict):
             return result
-        cleaned, _, changed = _tombstone(parsed, lambda name, domain: bool(name) and self.is_erased(name, domain))
+
+        def is_target(name: str, domain: str) -> bool:
+            return bool(name) and self.is_erased(name, domain)
+
+        cleaned, _, changed = _tombstone(parsed, is_target)
+        if index:
+            # asked of the result as it came in: a name its person record has just lost is still offered
+            found = self._erased_in(index, run_id, parsed)
+            for name in sorted(found, key=lambda held: (-len(held), held)):         # longest first
+                cleaned, _, about_it = _cleared(cleaned, is_target, name, frozenset(found[name]))
+                changed = changed or about_it
         if not changed:
             return result
         return _dumps(cleaned) if isinstance(result, str) else cleaned
@@ -1276,7 +1495,8 @@ class Store:
                 # deleted must mean gone from the FILE, as in the workspace database: zeroed, not left in a
                 # free page, and folded out of the write-ahead log Scrapling's store may keep beside it
                 con.execute("PRAGMA secure_delete=ON")
-                con.execute("DELETE FROM storage WHERE identifier LIKE ?", (_norm_domain(company_domain) + ":%",))
+                for like in fingerprint_keys(company_domain):
+                    con.execute("DELETE FROM storage WHERE identifier LIKE ?", (like,))
                 con.commit()
                 con.execute("PRAGMA wal_checkpoint(TRUNCATE)")      # runs on its first step; close() finalises it
             except sqlite3.Error:
@@ -1323,10 +1543,11 @@ class Store:
         another connection can land a newer snapshot between the read and the write-back — which
         would replace a run's final result with a tombstoned copy of an older one.
 
-        The result loses the person record and what is said about their company; the Product Model
-        and the playbook the run worked from lose every quote and claim that spells the name out,
-        wherever it was read — a trade-press sentence a playbook specialist quoted is on nobody's
-        company domain, and a reused playbook would carry it into every later run.
+        The result loses the person record and what is said about their company; the Product Model,
+        the playbook, the goal, the plan and the options the run worked from lose every quote, claim
+        and list entry that spells the name out, wherever it was read — a trade-press sentence a
+        playbook specialist quoted is on nobody's company domain, and a reused playbook would carry it
+        into every later run.
 
         ``domains`` are the company's registrable domain as it reads now and as it read before the public-suffix
         table: a lead stored then carries the old reading, and the person in it must go all the same."""
@@ -1339,22 +1560,16 @@ class Store:
                 return 0, False
             removed, sets, args = 0, [], []
             if row["result_json"]:
-                result, removed, changed = _tombstone(_loads(row["result_json"]), is_target, (target, domains))
-                studies = result.get("studies")
-                if isinstance(studies, dict):
-                    # a study's posts are about no company, so the tombstone's "about that company" never reaches them
-                    cleaned = _studies_without(studies, target)
-                    if cleaned != studies:
-                        result, changed = {**result, "studies": cleaned}, True
+                result, removed, changed = _cleared(_loads(row["result_json"]), is_target, target, domains)
                 if changed:
                     sets, args = ["result_json=?"], [_dumps(result)]
             error = _without_names(row["error"], [target]) if row["error"] else row["error"]
             if error != row["error"]:
                 sets, args = [*sets, "error=?"], [*args, error]
-            for column in ("model_json", "strategy_json"):
+            for column in _PERSONNUMMER_FREE:
                 if row[column]:
                     value = _loads(row[column])
-                    cleaned, _gone = _rewrite(value, **_erasing([target]))
+                    cleaned, _gone = _rewrite(value, **_erasing_column(column, [target]))
                     if cleaned != value:
                         sets, args = [*sets, f"{column}=?"], [*args, _dumps(cleaned)]
             if sets:
@@ -1422,6 +1637,28 @@ class Store:
             time.sleep(_HANDOVER_S)
         return blanked
 
+    def _erase_from_events(self, target: str) -> None:
+        """Every ledger entry that spells the name out — a stage line about a sole trader carries their name — loses it,
+        in its message and its data; the entry stays. Read as ``_erase_from_sources`` reads the provenance rows."""
+        needles = _needles(target)
+        columns = ("message", "data_json")
+        holds = " OR ".join(f"({_holds(column, needles)})" for column in columns) if needles else "1"
+        bounds = self._one("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM events")
+        if bounds is None or bounds["lo"] is None:
+            return
+        sql = f"SELECT rowid AS id, message, data_json FROM events WHERE rowid BETWEEN ? AND ? AND ({holds})"
+        for start in range(int(bounds["lo"]), int(bounds["hi"]) + 1, _SOURCES_CHUNK):
+            doomed: list[tuple[str, str, int]] = []
+            for row in self._all(sql, (start, start + _SOURCES_CHUNK - 1, *needles * len(columns))):
+                data = _loads(row["data_json"] or "{}")
+                message, cleaned = _without_names(row["message"], [target]), _without_names(data, [target])
+                if (message, cleaned) != (row["message"], data):
+                    doomed.append((message, _dumps(cleaned), row["id"]))
+            if doomed:
+                with self._tx() as db:
+                    db.executemany("UPDATE events SET message=?, data_json=? WHERE rowid=?", doomed)
+            time.sleep(_HANDOVER_S)
+
     def _erase_from_features(self, target: str, domains: frozenset[str]) -> int:
         """The registered tables that can carry somebody's words (``tables.FeatureTable.erase``): each takes the name
         out of its own rows, one transaction a table. A table without a hook has said why nobody is in it."""
@@ -1455,8 +1692,10 @@ class Store:
         It reads a lot. A server calls it through ``asyncio.to_thread`` (``Workspaces.erase_person``
         does) and rate-limits the route; the lock is held for one row at a time."""
         h = self._person_hash(name, company_domain)
-        # the index first: from here on is_erased() is true and no snapshot can carry the person in
-        self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?)", (h, now_iso()))
+        # the index first: from here on is_erased() is true and no snapshot can carry the person in. The second entry
+        # says only that somebody was erased at this company, so what a run writes later is searched for the name there
+        mark, ts = self._digest(self._pepper, _SOMEBODY, company_domain), now_iso()
+        self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?),(?,?)", (h, ts, mark, ts))
         self._forget_adaptive(company_domain)
         purged = self._purge_payloads(name, company_domain)
         self._purge_assessments(name, company_domain)
@@ -1465,6 +1704,8 @@ class Store:
         needles = _needles(target)
         versions = self._erase_from_versions(target, needles) if target else 0
         sources = self._erase_from_sources(target) if target else 0
+        if target:
+            self._erase_from_events(target)
         featured = self._erase_from_features(target, domains) if target else 0
         run_ids = [str(r["id"]) for r in self._all(
             "SELECT id FROM runs WHERE " + " OR ".join(f"{column} IS NOT NULL" for column in _ERASABLE) + " ORDER BY rowid")]

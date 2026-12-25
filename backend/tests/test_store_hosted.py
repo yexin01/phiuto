@@ -1192,6 +1192,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.erase_person(KARIN, HALLSTA) == 1 and store.is_erased(KARIN, HALLSTA)
     assert store.sources_after("r1", 0)[0]["title"] == ""                  # the erasure's scan ran under the guard too
     assert store.erased_scrub([KARIN], HALLSTA) and store.erased_scrub(["Nobody"], HALLSTA) is None
+    assert store.holds_erased([KARIN], HALLSTA) and not store.holds_erased(["Nobody"], HALLSTA)
     assert store.erase_person_report("Nobody Atall-Testperson", "nowhere.example")["runs_rewritten"] == 0
     doc = store.add_document(name="deck.pptx", kind="customers", doc_type="pptx", size=10, sha256="a" * 64, text="Acme AB")
     assert store.list_documents() and store.get_document(doc["id"], with_text=True) and store.find_document_by_sha("a" * 64)

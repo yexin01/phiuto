@@ -744,7 +744,8 @@ class Store:
     def __init__(self, path: Path, *, pepper: str | None = None,
                  is_globally_erased: Callable[[str], bool] | None = None,
                  on_erase: Callable[[str], None] | None = None,
-                 previous_peppers: Sequence[str] = ()) -> None:
+                 previous_peppers: Sequence[str] = (), keeps_memory: bool = True) -> None:
+        from . import memory       # at call time: ``memory`` imports this module
         path.parent.mkdir(parents=True, exist_ok=True)
         self._path = path
         self._file = os.path.realpath(path)         # the key of ``_going`` and ``_since``
@@ -762,6 +763,7 @@ class Store:
             self._db.close()
             raise RuntimeError("The feature-table registry is unsound: " + "; ".join(unsound))
         with self._lock:
+            memory.note_upgrade(self._db)           # before any table is made
             self._db.executescript(_SCHEMA)
             feature_schema = tables.schema()
             if feature_schema:
@@ -780,6 +782,10 @@ class Store:
         # after PHIUTO_SECRET is rotated, the peppers of the secrets before it are still ASKED about
         # (new erasures are written under the current one). Without them a rotation forgets everyone.
         self._older_peppers = tuple(dict.fromkeys(p for p in older if p and p != self._pepper))
+        # last, since it asks the erasure index about every company. False — memory switched off, or a public scout's
+        # workspace — leaves it owed to a later opening
+        if keeps_memory:
+            memory.fill_from_history(self)
 
     @property
     def path(self) -> Path:

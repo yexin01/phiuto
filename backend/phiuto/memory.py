@@ -2,7 +2,8 @@
 
 A company is remembered by the address discovery keys it on (``urls.isolated_site``: its registrable domain, or its own
 name on a hosting platform — the table ``company_memory``). It is written at delivery, from a run's
-FINAL leads, and when the seller says something about it (``marks``). A later run takes none of them up: they are turned
+FINAL leads, and when the seller says something about it (``marks``); once, from what it had kept, for a workspace
+written before there was a memory (``fill_from_history``). A later run takes none of them up: they are turned
 away before anything is paid to assess them, and listed in its rejected set with why. The memory is one workspace's own,
 never pooled, and a public scout neither reads nor writes it. A row holds a company's name and domain: no person, and no
 organisation number.
@@ -10,16 +11,20 @@ organisation number.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import sqlite3
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from .config import Settings
 from .models import Lead, Rejected, RunOptions, now_iso
+from .outcomes import MARKS
 from .redact import without_personnummer
 from .store import Store, was_erased_from
 from .tables import KNOWN_DAYS, Scrub
@@ -44,6 +49,9 @@ _SKIPPED = {
     "snoozed": ("already_known", "You snoozed this company until {until}."),
 }
 _NAME_CHARS = 200
+# in ``meta``: when a workspace written before the memory was first opened by a version that keeps one, until the memory
+# has been filled from what it had kept; "" from then on
+_UPGRADE = "company_memory_due"
 
 
 def state_of(mark: str, reason: str = "") -> str:
@@ -57,6 +65,19 @@ def company_key(domain_or_url: str) -> str:
     there is none."""
     key = isolated_site(domain_or_url or "").casefold()
     return key if "." in key else ""
+
+
+def _text(value: object) -> str:
+    """A string of a stored result as it can be hashed and stored again (JSON may hold half of a surrogate pair), or ""."""
+    return value.encode("utf-8", "replace").decode("utf-8") if isinstance(value, str) else ""
+
+
+def stored_key(company: Mapping[str, Any]) -> str:
+    """``company_key`` of a stored lead's company. A result written before a hosting platform's customers were told apart
+    gives the platform as the domain ("wixsite.com"); its website still names the customer."""
+    key = company_key(_text(company.get("domain")))
+    site = company_key(_text(company.get("website")))
+    return site if key and site.endswith("." + key) else key
 
 
 def remembers(settings: Settings) -> bool:
@@ -203,6 +224,140 @@ def note_withdrawal(store: Store, *, key: str, event_ids: list[int], ts: str) ->
         store.write("UPDATE company_memory SET state='delivered', until='', last_seen=?, source_mark_id=0 "
                     f"WHERE company_key=? AND source_mark_id IN ({','.join('?' * len(event_ids))})",
                     (ts, key, *event_ids))
+
+
+def seeded_mark_id(run_id: str, lead_id: str) -> int:
+    """``source_mark_id`` of a row filled from a mark made before marks had a history: no event carries such a mark's id,
+    so it is named by its lead, below zero, and taking the mark back still finds what it set."""
+    return -1 - int.from_bytes(hashlib.sha256(f"{run_id}\x1f{lead_id}".encode()).digest()[:7], "big")
+
+
+def note_upgrade(db: sqlite3.Connection) -> None:
+    """For ``Store``, before it creates any table: a file that has runs and no company memory was written by a version
+    that kept none. It is noted now, because once the table exists nothing tells such a file from a new one."""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if {"runs", "meta"} <= tables and "company_memory" not in tables \
+            and db.execute("SELECT 1 FROM meta WHERE key=?", (_UPGRADE,)).fetchone() is None:
+        db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)", (_UPGRADE, now_iso()))
+
+
+@dataclass
+class _Kept:
+    """What a workspace written before the memory had kept about one company."""
+
+    first_run_id: str
+    last_run_id: str
+    name: str = ""
+    names: set[str] = field(default_factory=set)        # every spelling, for the erasure index to be asked about
+    people: set[str] = field(default_factory=set)
+    last_seen: str = ""
+    state: str = "delivered"
+    marked_at: str = ""
+    source_mark_id: int = 0
+
+
+def _each_row(store: Store, table: str, columns: str, where: str, until: str) -> Iterator[sqlite3.Row]:
+    """The rows one at a time, so that a value SQLite cannot decode costs its own row and no other."""
+    for found in store.rows(f"SELECT rowid AS id FROM {table} WHERE {where} ORDER BY rowid", (until,)):
+        try:
+            row = store.row(f"SELECT {columns} FROM {table} WHERE rowid=?", (found["id"],))
+        except sqlite3.Error as exc:
+            log.warning("a row of %s could not be read: %s", table, type(exc).__name__)
+            continue
+        if row is not None:
+            yield row
+
+
+def _stored_leads(raw: str) -> list[tuple[str, str, str, list[str]]]:
+    """``(lead id, company key, company name, people)`` of each lead of a stored result that names a company."""
+    try:
+        leads = json.loads(raw)["leads"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return []
+    out = []
+    for lead in leads if isinstance(leads, list) else []:
+        company = lead.get("company") if isinstance(lead, dict) else None
+        key = stored_key(company) if isinstance(company, dict) else ""
+        if not key:
+            continue
+        group = lead.get("buying_group")
+        people = [lead.get("person"), *(group if isinstance(group, list) else [])]
+        out.append((_text(lead.get("id")), key, _text(company.get("name")),
+                    [_text(p.get("name")) for p in people if isinstance(p, dict)]))
+    return out
+
+
+def _kept_before(store: Store, until: str) -> dict[str, _Kept]:
+    """By company: the leads of the finished runs made up to ``until`` that still have a result, and the marks made up to
+    then, the newest mark of a company deciding its state. A row that cannot be read costs that row only."""
+    marked: dict[str, dict[str, tuple[str, str]]] = {}          # run id → lead id → (when, mark)
+    for row in _each_row(store, "outcomes", "run_id,lead_id,mark,ts", "ts<=?", until):
+        if row["mark"] in MARKS:
+            marked.setdefault(row["run_id"], {})[row["lead_id"]] = (str(row["ts"]), row["mark"])
+    found: dict[str, _Kept] = {}
+    for run in _each_row(store, "runs", "id,status,updated_at,result_json",
+                         "result_json IS NOT NULL AND created_at<=?", until):
+        run_id, marks = run["id"], marked.get(run["id"], {})
+        if run["status"] != "done" and not marks:
+            continue
+        for lead_id, key, name, people in _stored_leads(run["result_json"]):
+            delivered, mark = run["status"] == "done", marks.get(lead_id)
+            if not (delivered or mark):
+                continue
+            kept = found.setdefault(key, _Kept(run_id, run_id))
+            kept.name = name or kept.name
+            kept.names.add(name)
+            kept.people.update(people)
+            if delivered:
+                kept.last_run_id, kept.last_seen = run_id, max(kept.last_seen, str(run["updated_at"]))
+            if mark:
+                when, word = mark
+                kept.last_seen = max(kept.last_seen, when)
+                if when >= kept.marked_at:          # a mark of that version had no reason
+                    kept.state, kept.marked_at = state_of(word), when
+                    kept.source_mark_id = seeded_mark_id(run_id, lead_id)
+    return found
+
+
+def _unerased(store: Store, found: Mapping[str, _Kept]) -> dict[str, _Kept]:
+    """Those of ``found`` that are not a person this server was asked to erase (``is_erased_company``)."""
+    return {key: kept for key, kept in found.items()
+            if not any(is_erased_company(store, key, name, kept.people) for name in kept.names)}
+
+
+def _erasures(store: Store) -> int:
+    return store.row("SELECT COUNT(*) AS n FROM erasure_index")["n"]
+
+
+def fill_from_history(store: Store) -> int:
+    """Once, for a workspace ``note_upgrade`` noted: the companies of its finished runs that still have a result, and what
+    its marks said, are remembered as this version would have remembered them; returns how many rows were written. Nobody
+    erased comes back, and a row already there stays. Never raises: the workspace opens either way, and until this has
+    gone through, the next opening tries it again."""
+    try:
+        noted = store.row("SELECT value FROM meta WHERE key=?", (_UPGRADE,))
+        if noted is None or not noted["value"]:
+            return 0
+        # read and asked about before the write lock is taken: a large file takes seconds, and others wait for that lock
+        filed = _erasures(store)
+        found = _unerased(store, _kept_before(store, str(noted["value"])))
+        written = 0
+        with store.tx() as db:      # the file's write lock: of two openers at once, one fills and the other finds it done
+            if not db.execute("SELECT value FROM meta WHERE key=?", (_UPGRADE,)).fetchone()["value"]:
+                return 0
+            if _erasures(store) != filed:       # one was filed meanwhile, over rows that were not there yet
+                found = _unerased(store, found)
+            for key, kept in found.items():
+                written += db.execute(
+                    "INSERT OR IGNORE INTO company_memory"
+                    "(company_key,state,until,name,first_run_id,last_run_id,last_seen,source_mark_id) "
+                    "VALUES(?,?,'',?,?,?,?,?)", (key, kept.state, _name(kept.name), kept.first_run_id,
+                                                 kept.last_run_id, kept.last_seen, kept.source_mark_id)).rowcount
+            db.execute("UPDATE meta SET value='' WHERE key=?", (_UPGRADE,))
+    except Exception as exc:  # noqa: BLE001 — whatever an old file holds, it opens; the type only, never a row's words
+        log.error("the companies of earlier runs were not remembered: %s", type(exc).__name__)
+        return 0
+    return written
 
 
 def forget(store: Store, domain: str) -> bool:

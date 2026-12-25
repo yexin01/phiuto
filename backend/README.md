@@ -527,7 +527,9 @@ list is checked.
 
 **Marks and company memory** are kept 730 days, longer than a run's result: each mark with a few facts about the
 company (no person, no page's words), and the companies the workspace was given or marked, so that a later run does not
-deliver them again. A sole trader's company name can be a person's name; an erasure removes it.
+deliver them again. A sole trader's company name can be a person's name; an erasure removes it. A workspace written by a
+version that had no such memory is filled once, when it is first opened: from the leads of its finished runs that still
+have a result, and from its marks. That waits while `PHIUTO_MEMORY=0`, and a public scout's workspace is never filled.
 
 **Retention.** In hosted mode, cached page bodies and old results are swept at boot and every 24 hours
 (`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — a cached page is served as it is for 24 hours, and after that only

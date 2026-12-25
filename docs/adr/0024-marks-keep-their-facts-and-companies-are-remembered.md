@@ -8,6 +8,10 @@
 > An erasure also recognises a domain that writes the whole name run together, without its accents or surname first ("ylvaqvarnstrom.example" for Ylva Qvarnström), so a company restored before the erasure loses its name-domain from the mark history too. Letters inside a longer word still do not count ("karinlindqvistbygg.example"): the same rule would take "boekonomi.example" for a Bo Ek. A company restored beforehand on such a domain keeps it in its history.
 > For a company that is an erased person, a run that was already going writes no memory row, and a mark made later is kept without its domain and facts and writes none either. The erasure index holds only hashes, so those two writers ask it about each name the company could be spelling. They therefore act only for a company on the domain the erasure named, and miss one whose domain drops accents or runs three or more words together when neither its name nor a person on the lead spells the name.
 
+> **Update 2026-12-25:** a workspace written before `company_memory` existed no longer starts with an empty memory.
+> When such a file is first opened, the table is filled once (`memory.fill_from_history`): a `delivered` row for each company among the leads of its finished runs that still have a result, then what its marks in `outcomes` say (they carry no reason, so `bad_fit` gives `dismissed`). The rules of any other write hold: an erased person's company is not added and a row already there stays. Nothing is written while `PHIUTO_MEMORY=0` (it waits for the first opening with it on) or in public mode, and a file opened read-only is left alone.
+> A run whose result was already swept, and a mark on one of its leads, name no company and are not recovered. Taking such an old mark back restores the company, as for a later mark.
+
 ## Context
 
 A seller's mark on a lead was one row in `outcomes`, replaced by the next one, with nothing about the lead. The run's result, which said what the mark was about, is swept after 180 days, and a mark could name a lead that was in no run. Nothing carried from one run to the next either: the same search delivered, and billed for, the same companies again.

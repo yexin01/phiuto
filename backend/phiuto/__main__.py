@@ -220,7 +220,7 @@ async def _run_once(website: str, options: RunOptions, *, plan_only: bool = Fals
         return 2
     from .tenancy import claim_run, release_run
 
-    store = Store(settings.db_path)
+    store = Store(settings.db_path, keeps_memory=settings.memory)
     engine = Engine(settings, store)
     run_id = engine.start(website, options)
     # claimed before the task takes a step: a server started beside this terminal must not close
@@ -312,7 +312,7 @@ def _watch(args: argparse.Namespace) -> int:
             print("OPENAI_API_KEY is not set (backend/.env). Or use PHIUTO_OFFLINE=1.", file=sys.stderr)
             return 2
         return asyncio.run(_watch_run_due(settings, hosting))
-    store = Store(settings.db_path)
+    store = Store(settings.db_path, keeps_memory=settings.memory)
     try:
         return _watch_command(args, settings, store)
     except watch.WatchRefused as exc:

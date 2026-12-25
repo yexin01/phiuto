@@ -532,7 +532,8 @@ class Workspaces:
         # parent directory, would bring a retired workspace back where no control row, link or sweep reaches it.
         with self._lock:
             return Store(self.dir_for(ws_id) / _DB_NAME, pepper=pepper, previous_peppers=previous,
-                         is_globally_erased=self._is_globally_erased, on_erase=self._attributed_erase(ws_id))
+                         is_globally_erased=self._is_globally_erased, on_erase=self._attributed_erase(ws_id),
+                         keeps_memory=self.base.memory and not self.hosting.public)
 
     def _attributed_erase(self, ws_id: str) -> Callable[[str], None] | None:
         """The one-argument callback a ``Store`` calls, carrying this workspace's id to the control

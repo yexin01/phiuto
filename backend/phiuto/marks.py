@@ -139,7 +139,7 @@ def _stored_lead(store: Store, run_id: str, lead_id: str) -> tuple[dict[str, Any
 
 
 def _key_of(lead: dict[str, Any]) -> str:
-    return memory.company_key(str((lead.get("company") or {}).get("domain") or ""))
+    return memory.stored_key(lead.get("company") or {})
 
 
 def _about(store: Store, run: dict[str, Any], lead: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
@@ -251,7 +251,8 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
         event = _append(store, settings, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):
-            memory.note_withdrawal(store, key=key, event_ids=told, ts=event.ts)
+            memory.note_withdrawal(store, key=key, event_ids=[*told, memory.seeded_mark_id(run_id, lead_id)],
+                                   ts=event.ts)
     _repropose(store, settings)
     return True
 

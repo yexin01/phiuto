@@ -47,7 +47,7 @@ from .apiclient import ApiUnavailable
 from .context import Ctx, failure_frames, lane
 from .geo import COUNTRY_TLD as _COUNTRY_TLD, REGIONS as _REGIONS, target_countries  # noqa: F401 — moved to phiuto.geo; the old names stay until 2026-10-13
 from .geo import LANGUAGE, swedish_areas, whole_countries
-from .gateway import DENY_HOSTS
+from .gateway import DENY_HOSTS, FetchResult
 from .htmltext import fold_letters as _fold, is_grounded
 from .jev import decide
 from .llm import BudgetExceeded, LLMFatal, soft
@@ -61,6 +61,7 @@ from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
 from .schemas import CandidatesOut, DiscoveryPlanOut, FollowupOut, SearchQueryOut
 from .seed import _NOT_A_COMPANY_SITE, _accept, _brief, seed_wave
 from .sources import PaidSearch, Sources, make_sources  # noqa: F401 — moved to phiuto.sources; the old names stay until 2026-10-13
+from .understand import printed_by_the_site
 from .urls import host_key, hostname, isolated_site, normalise_url, on_company_site, page_key, registrable_domain
 from .websearch import RunSearch, WebResult
 
@@ -127,6 +128,13 @@ _NOT_IN_A_DOMAIN = {"ab", "aktiebolag", "aktiebolaget", "publ", "as", "asa", "oy
 
 _LEGAL_IDENTITY_PAGE = re.compile(r"integritet|privacy|gdpr|personuppgift|dataskydd|kontakt|contact|om-oss|omoss|"
                                   r"about|villkor|terms|cookie|impressum", re.I)
+
+
+def _not_just_now(page: FetchResult) -> bool:
+    """A fetch that says nothing about the site — asked again another day it may answer: what the gateway marks
+    ``transient``, and what ``Gateway.forget_passing_failure`` reads again."""
+    return (page.transient or page.outcome == "timeout" or (page.outcome == "error" and "(DNS)" not in page.detail)
+            or (page.outcome == "http_error" and page.status >= 500))
 
 
 def _registration_number(orgnr: str) -> str:
@@ -525,8 +533,12 @@ class Discovery:
 
     async def _learn_from_customers(self) -> None:
         """The classes, sizes and towns of the seller's named customers, from the open registers
-        (:mod:`phiuto.registers_customers`): no model call, a handful of name lookups. Nothing matched, nothing changes."""
-        self.customers = await match_customers(self.model.named_customers, self.sources.registers)
+        (:mod:`phiuto.registers_customers`): no model call, a handful of name lookups. Nothing matched, nothing changes.
+        A name goes out only when the seller's own site prints it (never one known from an upload alone), and only to
+        the registers of the goal's countries: a namesake elsewhere would hand the run its classes and be turned away."""
+        names = self.model.named_customers
+        printed = await asyncio.to_thread(printed_by_the_site, names, self.ctx.seller_site) if names else []
+        self.customers = await match_customers(printed, [reg for _c, reg in self.registers])
         if self.customers.asked and not self.customers.matched:
             self.ctx.emit("info", "None of your named customers could be matched to exactly one company in the open "
                                   "registers — the search plan's own industry classes are used.",
@@ -656,18 +668,19 @@ class Discovery:
                areas: bool = True) -> RegisterQuery:
         """``areas`` False: the whole country — a class is kept or dropped by what the country's register holds."""
         terms = tuple(self.plan.industry_terms[:4]) if self.plan else ()
-        size_min, size_max = self._size_band()
         return RegisterQuery(country=country, industry_codes=codes, industry_terms=terms,
-                             size_min=size_min, size_max=size_max,
+                             size_min=self.model.icp.size_min, size_max=self.model.icp.size_max,
                              page=page, limit=limit, areas=self.areas if areas and country == "SE" else ())
 
-    def _size_band(self) -> tuple[int | None, int | None]:
-        """The head-count a register is asked for: the seller's own band, else the one their customers span (which
-        orders the register's queue only — no company is judged by it)."""
+    def _by_customer_size(self, hits: list[RegisterHit]) -> list[RegisterHit]:
+        """A register's page with the companies the size of the seller's customers first, when the seller stated no
+        size. An order only: the register is not asked for that span and nothing is left out or judged by it — a site
+        shows off its biggest customers, and as a filter their span hid every smaller company."""
         icp = self.model.icp
-        if icp.size_min or icp.size_max or not self.customers.replaces:
-            return icp.size_min, icp.size_max
-        return self.customers.size_band()
+        low, high = self.customers.size_band() if self.customers.replaces else (None, None)
+        if icp.size_min or icp.size_max or low is None or high is None:
+            return hits
+        return sorted(hits, key=lambda h: not (h.employees is not None and low <= h.employees <= high))
 
     # -- what the seller is told ---------------------------------------------------------------
 
@@ -729,7 +742,7 @@ class Discovery:
         covered, uncovered = self.coverage()
         names = " and ".join(dict.fromkeys(reg.name for _c, reg in self.registers if reg.countries))
         band = ""
-        size_min, size_max = self._size_band()
+        size_min, size_max = self.model.icp.size_min, self.model.icp.size_max
         if (size_min or size_max) and any(r.filters_size for _c, r in self.registers):
             band = f" with {size_min or 1}–{size_max or 'any number of'} employees"
         where = _and(covered)
@@ -848,7 +861,7 @@ class Discovery:
             self._register_page[key] = page_no + 1
             if not page.hits and not page.more:
                 self._exhausted.add(key)
-            buffer.extend(page.hits)
+            buffer.extend(self._by_customer_size(page.hits))
         return buffer.pop(0) if buffer else None
 
     def _listed(self, reg: Register, hit: RegisterHit, website: str) -> int:
@@ -1048,11 +1061,11 @@ class Discovery:
         into.append(company)
         return True
 
-    async def _confirmed(self, root: str, hit: RegisterHit) -> str:
+    async def _confirmed(self, root: str, hit: RegisterHit) -> str | None:
         """Is this the company's own site? Returns how it was confirmed — ``"number"``,
-        ``"name+town"`` — or ``""``. Shaped by a live sample of Swedish machining firms
-        (2026-09-21): a guessed domain usually *is* a live site, but only about one in eight prints
-        the organisation number on its front page — and first-word guesses also land on
+        ``"name+town"`` — or ``""``; ``None`` when a page that could have told could not be read just now. Shaped by
+        a live sample of Swedish machining firms (2026-09-21): a guessed domain usually *is* a live site, but only about
+        one in eight prints the organisation number on its front page — and first-word guesses also land on
         **municipalities** (``gnosjo.se``, ``alvesta.se``), which name the town and nothing else.
 
         1. The **registration number**, on the front page or on the pages that state a legal
@@ -1063,8 +1076,10 @@ class Discovery:
            site fails it, because it never carries the company's name."""
         digits = re.sub(r"\D", "", hit.orgnr)
         home = await self.ctx.gw.fetch(root)
-        if not home.ok or isolated_site(home.final_url) != isolated_site(root):
-            return ""                       # unreadable, or the domain forwards somewhere else (parked, sold)
+        if not home.ok:
+            return None if _not_just_now(home) else ""
+        if isolated_site(home.final_url) != isolated_site(root):
+            return ""                       # the domain forwards somewhere else (parked, sold)
 
         def has_number(text: str) -> bool:
             return len(digits) >= 8 and digits in re.sub(r"[^0-9A-Za-z]", "", text)
@@ -1074,10 +1089,12 @@ class Discovery:
         host = isolated_site(home.final_url)
         legal = [l.url for l in home.page.links
                  if on_company_site(l.url, host) and _LEGAL_IDENTITY_PAGE.search(f"{l.url} {l.text}")]
-        for page in await asyncio.gather(*(self.ctx.gw.fetch(u) for u in list(dict.fromkeys(legal))[:3])):
-            if page.ok and has_number(page.page.text):
-                return "number"
-        return "name+town" if _named_in(hit.name, hit.city, home.page.text) else ""
+        pages = await asyncio.gather(*(self.ctx.gw.fetch(u) for u in list(dict.fromkeys(legal))[:3]))
+        if any(page.ok and has_number(page.page.text) for page in pages):
+            return "number"
+        if _named_in(hit.name, hit.city, home.page.text):
+            return "name+town"
+        return None if any(not page.ok and _not_just_now(page) for page in pages) else ""
 
     async def _resolve_website(self, hit: RegisterHit) -> tuple[str, str]:
         """``entity.resolve_company`` for a register row with no website on file → ``(site, how)``.
@@ -1093,6 +1110,7 @@ class Discovery:
         remember = functools.partial(history.remember_site, self.ctx.store, self.ctx.s, hit, self.ctx.run_id,
                                      erased_since=self.erasures)
         passed_over = False      # a candidate already taken up is not looked at, so "none was theirs" is not known
+        unread = False           # …nor when one could not be read just now (a timeout, a server error, asked to wait)
         stated: list[str] = []
         for reg in self.sources.registers:
             if hasattr(reg, "websites_for"):
@@ -1110,6 +1128,7 @@ class Discovery:
             if how:
                 remember(root, how)
                 return root, how
+            unread = unread or how is None
         web = self.resolve_web
         if not web:
             if self.sources.web_capped or self.web is not None:         # the run's cap, or resolution's share of it
@@ -1137,7 +1156,9 @@ class Discovery:
             if how:
                 remember(root, how)
                 return root, how
-        if results and not passed_over:     # the search answered and none of it was theirs: not asked again for a while
+            unread = unread or how is None
+        # the search answered and everything looked at said it was not theirs: not asked again for a while
+        if results and not passed_over and not unread:
             remember("", "")
         return "", ""
 

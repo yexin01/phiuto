@@ -58,6 +58,21 @@ _TWO_LABEL_SUFFIXES = frozenset({
     "pri.ee", "fie.ee", "net.pl", "org.pl", "biz.pl", "edu.pl", "gov.pl", "org.es", "nom.es", "edu.es", "gob.es",
     "net.pt", "org.pt", "edu.pt", "gov.pt", "com.fr", "org.se", "org.sk", "ac.be", "gov.cz", "gov.ie",
     "gov.lt",
+    # Poland's functional and regional zones (dns.pl, as the list's ICANN section has them): a firm registers under
+    # "waw.pl" or "sklep.pl" as under "com.pl". Those the list keeps as private are in data/tenant_platforms.txt
+    *(f"{zone}.pl" for zone in (
+        "agro aid atm auto gmina gsm info mail media miasta mil nieruchomosci nom pc powiat priv realestate rel sex "
+        "shop sklep sos szkola targi tm tourism travel turystyka "
+        "augustow babia-gora bedzin beskidy bialowieza bialystok bielawa bieszczady boleslawiec bydgoszcz bytom "
+        "cieszyn czeladz czest dlugoleka elblag elk glogow gniezno gorlice grajewo ilawa jaworzno jelenia-gora jgora "
+        "kalisz karpacz kartuzy kaszuby katowice kazimierz-dolny kepno ketrzyn klodzko kobierzyce kolobrzeg konin "
+        "konskowola kutno lapy lebork legnica lezajsk limanowa lomza lowicz lubin lukow malbork malopolska mazowsze "
+        "mazury mielec mielno mragowo naklo nowaruda nysa olawa olecko olkusz olsztyn opoczno opole ostroda ostroleka "
+        "ostrowiec ostrowwlkp pila pisz podhale podlasie polkowice pomorskie pomorze prochowice pruszkow przeworsk "
+        "pulawy radom rawa-maz rybnik rzeszow sanok sejny skoczow slask slupsk sosnowiec stalowa-wola starachowice "
+        "stargard suwalki swidnica swiebodzin swinoujscie szczecin szczytno tarnobrzeg tgory turek tychy ustka "
+        "walbrzych warmia warszawa waw wegrow wielun wlocl wloclawek wodzislaw wolomin wroclaw zachpomor zagan zarow "
+        "zgora zgorzelec").split()),
 })
 _TWO_LETTER_SECOND_LEVEL = frozenset({"uk", "au", "nz", "za", "in", "jp", "br", "cn", "tr"})
 _HAS_SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*://")

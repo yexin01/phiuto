@@ -311,9 +311,10 @@ _SENTENCE_END = re.compile(r"(?<=\w{4})\.(?=\s)")          # not "St. Eriks"
 
 
 def _elsewhere_at(preposition: str, org: str, title: str, company: Company, own_page: bool) -> bool:
-    """Do "<preposition> <org>" name another organisation? On the company's own team, about or contact page one word
-    does only when it says it is one (a legal form is caught before this, an organisation word here) or the title heads
-    a whole organisation ("CEO at Examplecorp"). Anywhere else — where customers are quoted — any such name does."""
+    """Do "<preposition> <org>" name another organisation? Where the title is read as the company's own staff's
+    (``own_page``, :func:`_read_as_own_staff`) one word does only when it says it is one (a legal form is caught before
+    this, an organisation word here) or the title heads a whole organisation ("CEO at Examplecorp"). Anywhere else —
+    where customers are quoted — any such name does."""
     org = _SENTENCE_END.split(org)[0].rstrip(".")
     if _department_or_place(org) or _own_org(org, company):
         return False
@@ -323,7 +324,7 @@ def _elsewhere_at(preposition: str, org: str, title: str, company: Company, own_
 
 def _names_other_org(title: str, company: Company, own_page: bool = False) -> bool:
     """Does this title say the person holds it SOMEWHERE ELSE — "VD, Annat Bolag AB", "Platschef på Kundbolaget"?
-    ``own_page``: it was read on the company's team, about or contact page (:func:`_elsewhere_at`)."""
+    ``own_page``: it is read as the company's own staff's title (:func:`_read_as_own_staff`)."""
     if any(not _own_org(m.group(0), company) for p in (_LEGAL_ORG, _LEGAL_FIRST) for m in p.finditer(title)):
         return True
     if any(not _own_org(m.group(1), company) for m in _SET_APART_ORG.finditer(title)):
@@ -400,6 +401,7 @@ def _credited_elsewhere(name: str, title: str, text: str, company: Company, own_
 # ── reading one page ─────────────────────────────────────────────────────────
 
 _STAFF_PAGES = ("team", "about", "contact")
+_WORD = re.compile(r"[^\W\d_]+")        # letters only: a telephone number is no running text
 _SOMEBODY_ELSES = frozenset({"customers", "news"})      # pages whose people are as likely another company's
 _PAGE_EXTENSION = re.compile(r"\.(?:html?|php|aspx?|jsp)(?=/|$)", re.I)
 # Card parsing and relocation take seconds on a large page (13 s of relocation at 2.3 MB, 2026-10) and the page is a
@@ -465,12 +467,26 @@ def _read_text(html: str, url: str, text: str, want_schema: bool) -> _Read:
     return read
 
 
+def _runs_on(line: str) -> bool:
+    """Is this line of a card running text (something said) rather than a label: a sentence, or four words or more?
+    An address is no word of it."""
+    words = len(_WORD.findall(" ".join(t for t in line.split() if "@" not in t and "www." not in t)))
+    return words >= 4 or (words >= 2 and line.rstrip("\"'”’»)").endswith((".", "!", "?", "…")))
+
+
+def _read_as_own_staff(kind: str, cards: Iterable[dom.Card]) -> bool:
+    """May "på <one word>" in a title be a department or site of the company's own? On its team page. On its about and
+    contact pages only for a person with a card that says nothing in running text: customers are quoted on those pages
+    too, often with nothing marking the quote, and "Inköpschef på Volvo" under one is theirs."""
+    return kind == "team" or (kind in _STAFF_PAGES and any(not any(map(_runs_on, c.lines)) for c in cards))
+
+
 def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
     """May this card be one of the company's own people? Not a testimonial, not a title held elsewhere — and on a page
     that is not the team, about or contact page, only a card that carries an address on the company's own domain."""
     if card.quoted or (card.has_quote and kind != "team"):
         return False
-    if (_names_other_org(card.title, company, kind in _STAFF_PAGES)
+    if (_names_other_org(card.title, company, _read_as_own_staff(kind, [card]))
             or any(_is_other_org_line(line, company) for line in card.lines)):
         return False
     return kind in _STAFF_PAGES or any(on_company_site(e.rpartition("@")[2], company.domain) for e in card.emails)
@@ -531,7 +547,8 @@ def _only_a_customer(name: str, read: _Read, kind: str) -> bool:
 def _refused_as_outsider(ctx: Ctx, company: Company, name: str, title: str, page: FetchResult, read: _Read,
                          kind: str) -> bool:
     """The page names this person, but not as this company's: counted, and said nowhere."""
-    own_page = kind in _STAFF_PAGES
+    theirs = normalise(name)
+    own_page = _read_as_own_staff(kind, [c for c in read.cards if normalise(c.name) == theirs])
     if (_names_other_org(title, company, own_page)
             or _credited_elsewhere(name, title, page.page.text, company, own_page)):
         count_refusal(ctx.llm, "people.other_organisation")

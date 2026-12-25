@@ -2,6 +2,11 @@
 
 **Status:** Accepted (2026-12-25) — built and tested offline. Never run against a live model, search engine or register: every constant below is a choice, not a measurement.
 **Decided:** 2026-12-25
+
+> **Update 2026-12-25:** item 7: a failed lookup is also not recorded when a page that could have told could not be read
+> just then (a timeout, a dropped connection, a server error, a request to wait). That says nothing about the company,
+> and the next run looks again.
+
 **Review trigger:** the first twenty live runs of one workspace. Compare what the preview said with what the runs cost, and look at which list pages were mined again, before changing any constant here.
 
 > **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2), and one that

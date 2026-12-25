@@ -41,7 +41,7 @@ def _page(url: str, *lines: str, title: str = "", links: list[tuple[str, str]] |
 
 
 class _Gateway:
-    """Pages from memory; an address it does not serve cannot be reached."""
+    """Pages from memory; an address it does not serve is on a domain that does not exist."""
 
     def __init__(self, *pages: FetchResult) -> None:
         self.pages = {p.url: p for p in pages}
@@ -49,7 +49,8 @@ class _Gateway:
 
     async def fetch(self, url: str, **_kw: Any) -> FetchResult:
         self.asked.append(url)
-        return self.pages.get(url) or FetchResult(url=url, final_url=url, outcome="error", detail="not served")
+        return self.pages.get(url) or FetchResult(url=url, final_url=url, outcome="error",
+                                                  detail="the domain does not exist (DNS)")
 
 
 class _Search:

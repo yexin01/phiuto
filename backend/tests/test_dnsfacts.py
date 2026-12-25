@@ -1744,7 +1744,7 @@ def test_a_long_non_ascii_label_is_refused_before_any_idna_work(monkeypatch):
 
 @pytest.mark.parametrize("host", [
     "firma.pp.se", "acme.tm.se", "acme.parti.se", "acme.press.se", "acme.priv.no", "acme.asso.fr", "acme.tm.fr",
-    "acme.web.id", "acme.gv.at", "acme.info.pl", "acme.in.ua", "acme.k12.ca.us",
+    "acme.web.id", "acme.gv.at", "acme.in.ua", "acme.k12.ca.us",
     "https://www.acme.pp.se/", "pp.se", "tm.se", "acme.bd.se", "acme.komvux.se", "acme.c.se",
 ])
 def test_a_registry_suffix_is_not_a_companys_domain(host):
@@ -1753,7 +1753,7 @@ def test_a_registry_suffix_is_not_a_companys_domain(host):
 
 
 @pytest.mark.parametrize("host", ["acme.net.au", "acme.com.cn", "acme.co.in", "acme.ltd.uk", "acme.me.uk",
-                                  "acme.id.au", "acme.firm.in"])
+                                  "acme.id.au", "acme.firm.in", "acme.info.pl"])
 def test_a_national_two_label_suffix_is_never_itself_the_company(host):
     """`models.registrable_domain` is being taught these suffixes (then `acme.id.au` is the company's own domain) and
     collapses the ones it does not know to the bare suffix (then this module refuses it): either way the registry's

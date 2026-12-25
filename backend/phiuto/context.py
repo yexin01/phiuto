@@ -226,6 +226,9 @@ class Ctx:
     # what this run built its Product Model on, before the playbook (``understand.SellerRead``): what a correction
     # at the review pause is saved against
     seller_read: Any = None
+    # the seller's own site as this run read it, documents apart (``understand.crawl_seller``): a customer is looked up
+    # in an open register only by a name these pages print. Empty for a run that read no site (a continuation)
+    seller_site: Any = ()
     _held: dict[str, list[dict[str, Any]]] = field(default_factory=dict, init=False, repr=False)
     _fetch_totals: dict[str, dict[str, int]] = field(default_factory=dict, init=False, repr=False)
     _fetch_pending: bool = field(default=False, init=False, repr=False)

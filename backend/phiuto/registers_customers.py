@@ -6,7 +6,8 @@ postal towns of the ones found drive the register enumeration and the query word
 
 Deterministic (no model), bounded (:data:`MAX_NAMES` lookups, each remembered for the run by its register) and careful:
 a name that reads as a person's is never looked up, and a name that could be more than one company is skipped rather
-than guessed at. Only company names are sent, and only to registers the run already uses. France's is not asked: that
+than guessed at. Only company names are sent, only those the seller's own site prints
+(``understand.printed_by_the_site``), and only to the registers of the goal's countries. France's is not asked: that
 adapter is built so that it cannot look anybody up (``registers_fr``).
 """
 
@@ -30,6 +31,9 @@ _REPLACES_FROM = 2        # this many customers with a class replace the guessed
 _NAME_CHARS = 80
 # classes that say how a company is owned, not what it does: holding companies and head offices, and "not stated"
 _NOT_A_TRADE = frozenset({"6420", "6421", "6422", "7010", "0000", "9999"})
+# one legal form, spelled out or short, and a company's form listed or not: neither contradicts the other
+_SAME_FORM = {"aktiebolag": "ab", "aktiebolaget": "ab", "handelsbolag": "hb", "kommanditbolag": "kb", "limited": "ltd",
+              "incorporated": "inc", "corporation": "corp", "asa": "as", "oyj": "oy"}
 
 
 @dataclass(frozen=True)
@@ -99,13 +103,26 @@ def _written(name: str) -> str:
     return " ".join(namesafe.fold(word) for word in re.findall(r"[^\W_]+", name))
 
 
+def _forms(name: str) -> set[str]:
+    words = (namesafe.fold(word) for word in re.findall(r"[^\W_]+(?:/[^\W_]+)*", name))
+    return {_SAME_FORM.get(word, word) for word in words if word in namesafe.LEGAL_FORMS}
+
+
+def _another_form(written: str, registered: str) -> bool:
+    """"Nordwerk GmbH" is not "Nordwerk AS": both names carry a legal form and they share none."""
+    mine, theirs = _forms(written), _forms(registered)
+    return bool(mine and theirs and not mine & theirs)
+
+
 def _the_one(name: str, answers: list[tuple[list[CompanyRecord], bool]]) -> CompanyRecord | None:
     """The one company ``name`` can only be, from every register that answered, else None."""
     if not answers or not all(complete for _found, complete in answers):
         return None                       # a register had more answers than it showed: a namesake may be among them
     found = list({(r.country, r.orgnr): r for records, _c in answers for r in records}.values())
-    if len(found) > 1 and namesafe.has_legal_form(name):
-        found = [r for r in found if _written(r.name) == _written(name)]
+    if namesafe.has_legal_form(name):
+        if len(found) > 1:
+            found = [r for r in found if _written(r.name) == _written(name)]
+        found = [r for r in found if not _another_form(name, r.name)]     # a single hit too: a namesake elsewhere
     return found[0] if len(found) == 1 else None
 
 

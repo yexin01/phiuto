@@ -181,9 +181,10 @@ async def _spider_crawl(ctx: Ctx, home: FetchResult) -> list[FetchResult]:
             continue
         result = await parse_off_loop(FetchResult(url=url, final_url=item["url"], status=item["status"], html=html,
                                                   content_type="text/html", fetched_at=home.fetched_at, tier="spider"))
+        # read for this run only, never put in the page cache: the spider reads no AI-use preference, so a cached copy
+        # would answer a later run — where this site may be a candidate — as a page its owner had not refused
         if len(result.page.main_text) > MIN_READABLE_CHARS:
             pages.append(result)
-            ctx.store.put_payload(url, item["url"], item["status"], "text/html", html)
     return pages
 
 
@@ -199,6 +200,7 @@ async def crawl_seller(ctx: Ctx, website: str) -> list[FetchResult]:
         try:
             pages = await _crawl_site(ctx, website)
             if pages[0].ok:
+                ctx.seller_site = tuple(pages)          # before the documents: what the site itself prints
                 pages = pages + await _document_pages(ctx)
             return pages
         except BudgetExceeded:
@@ -652,6 +654,14 @@ class _Corpus:
         word = re.compile(rf"(?<!\w){re.escape(needle)}(?!\w)") if whole_word else None
         return next((self.pages[i] for i in order if needle in self._text(i)
                      and (word is None or word.search(self._text(i)))), None)
+
+
+def printed_by_the_site(names: list[str], pages: list[FetchResult]) -> list[str]:
+    """Those of ``names`` that ``pages`` print, by the rule a customer name is grounded by. Given the seller's own site,
+    these are the only customers looked up in an open register: a name known only from an uploaded list or document
+    stays with the run (docs/security/SUBPROCESSORS.md)."""
+    corpus = _Corpus(list(pages))
+    return [n for n in names if corpus.find(n, whole_word=True) is not None or corpus.has_logo(n)]
 
 
 def _evidence(page: FetchResult, quote: str) -> Evidence:

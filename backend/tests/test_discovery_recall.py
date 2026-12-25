@@ -22,6 +22,7 @@ from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.context import Ctx
 from phiuto.deliver import gap_report, rerank_stored, to_csv
 from phiuto.discover import Discovery, Sources
+from phiuto.gateway import FetchResult
 from phiuto.models import BuyingRole, Company, Confidence, GoalSpec, Icp, Lead, ModelField, ProductModel
 from phiuto.places_osm import BANDS, OVERPASS_HOST, OsmPlaces, Sector, overpass_query, rows_from
 from phiuto.provenance import record_capped
@@ -103,7 +104,11 @@ def _discovery(settings, store, sources: Sources, *, model: ProductModel | None 
     store.create_run(run_id, "nordlys.example", {})
     llm = LadderLLM(settings, 4.0, {"plan.discovery": plan or _plan()})
     ctx = Ctx(run_id=run_id, s=settings, store=store, gw=gw, llm=llm, sources=sources)  # type: ignore[arg-type]
-    return Discovery(ctx, goal or _goal(), model or _model(), {"nordlys.example"}, [])
+    model = model or _model()
+    # the seller's site prints the customers its model names: only such a name is looked up in a register
+    html = "".join(f"<p>{name}</p>" for name in model.named_customers)
+    ctx.seller_site = [FetchResult(url="https://nordlys.example/", final_url="https://nordlys.example/", html=html)]
+    return Discovery(ctx, goal or _goal(), model, {"nordlys.example"}, [])
 
 
 def _events(store, run_id: str = "r") -> list[str]:
@@ -276,14 +281,14 @@ def test_without_a_matched_customer_the_plan_stands(settings, store):
     assert any("None of your named customers could be matched" in m for m in _events(store))
 
 
-def test_the_customers_span_narrows_the_register_queue_only_when_the_seller_named_no_size(settings, store):
+def test_the_customers_span_never_narrows_the_register_query_and_a_stated_size_does(settings, store):
     known = {"Hallsta Verkstad": [_record("Hallsta Verkstad AB", "1", employees=40)],
              "Östgöta Gjuteri": [_record("Östgöta Gjuteri AB", "2", code="2550", employees=300)]}
     customers = ["Hallsta Verkstad", "Östgöta Gjuteri"]
     disc = _discovery(settings, store, Sources(registers=[_Register(known=known)]), model=_model(customers))
     asyncio.run(disc.prepare())
     query = disc._query("SE", ("2562",), disc.registers[0][1])
-    assert (query.size_min, query.size_max) == (20, 600) and "with 20–600 employees" in disc.universe_note()
+    assert (query.size_min, query.size_max) == (None, None) and "employees" not in disc.universe_note()
 
     disc = _discovery(settings, store, Sources(registers=[_Register("fx3", known=known)]),
                       model=_model(customers, size_min=5, size_max=50), run_id="stated")

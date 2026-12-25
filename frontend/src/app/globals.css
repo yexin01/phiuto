@@ -866,6 +866,11 @@ button.row-hover {
   border-color: var(--color-text);
   color: var(--color-bg);
 }
+.chip:disabled {
+  border-style: dashed;
+  color: var(--color-graphite);
+  cursor: not-allowed;
+}
 
 /* Form controls. */
 .label {
@@ -2323,12 +2328,44 @@ button.btn-quiet:not(.btn) {
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 0 var(--space-6);
 }
-.op-start > article {
+.op-start-card {
   display: grid;
-  gap: 2px;
+  align-content: start;
+  gap: var(--space-1);
   min-width: 0;
   padding: var(--space-3) 0;
+  border: 0;
   border-top: 1px solid var(--color-hairline);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.op-start-why {
+  display: grid;
+  gap: 2px;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-divider);
+  font-size: var(--text-note);
+  color: var(--color-ink-2);
+}
+.op-start-from,
+.op-start-count {
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  color: var(--color-graphite);
+}
+.op-start-from {
+  font-weight: 650;
+}
+.op-start-go {
+  font-family: var(--font-sans);
+  font-size: var(--text-note);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* A dossier lies on its desk: the one sheet that is lifted off the paper. */

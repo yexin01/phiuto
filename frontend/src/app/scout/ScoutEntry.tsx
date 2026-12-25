@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from "react";
 
+import { BriefFields, MAX_SIGNALS, SIGNAL_CHOICES, refusedFields, type BriefField, type BriefProblem } from "./BriefFields";
+import { rememberBrief, takeDraft } from "./briefMemory";
 import { probeCapacity, readBrief, startRun } from "./engineClient";
 import { PRIVACY_URL, RETENTION_DAYS } from "./live";
 import { RunStatusBanner, bannerReasonFor, isBannerReason, type BannerReason } from "./RunStatusBanner";
@@ -17,6 +19,7 @@ import { MICRO, Note, VISUALLY_HIDDEN, buttonClass, plural, useInterval } from "
 const PROBE_MS = 60_000;
 
 const NOT_A_WEBSITE = "That doesn't look like a website. Try yourcompany.com.";
+const PLAN_UNUSABLE = "The scout could not use that brief. Check the fields and try again.";
 
 /**
  * The notice beside the button, word for word as the privacy notice's Part C gives it (frontend
@@ -26,18 +29,6 @@ const NOT_A_WEBSITE = "That doesn't look like a website. Try yourcompany.com.";
 const NOTICE =
   "Phiuto reads public sources for the website you enter. Your IP address is kept in memory only, to limit abuse, " +
   `and your scout is deleted after ${plural(RETENTION_DAYS, "day")}.`;
-
-/** The signals the engine accepts in a brief (its own list, `PUBLIC_SIGNAL_TYPES`), in the words the page uses. */
-const SIGNAL_CHOICES: readonly { value: SignalType; label: string }[] = [
-  { value: "hiring_relevant_role", label: "Hiring for a relevant role" },
-  { value: "regulatory_obligation", label: "Regulatory obligation" },
-  { value: "funding", label: "Funding" },
-  { value: "leadership_change", label: "Leadership change" },
-  { value: "expansion", label: "Expansion" },
-  { value: "product_launch", label: "Product launch" },
-  { value: "news_mention", label: "News mention" },
-  { value: "competitor_footprint", label: "Competitor footprint" },
-];
 
 /** The engine's refusals that are about the plan's own fields, not the website. */
 const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "market_too_many", "market_unknown"];
@@ -101,12 +92,17 @@ export function ScoutEntry() {
   const [market, setMarket] = useState("");
   const [signals, setSignals] = useState<SignalType[]>([]);
   const [readback, setReadback] = useState<BriefReadback | null>(null);
+  const [contextOpen, setContextOpen] = useState(false);
+  // the form was filled from a scout this tab ran or looked at ("Change the brief and scout again")
+  const [restored, setRestored] = useState(false);
+  // a refused field to focus once it is on screen (the context block may first have to open)
+  const toFocus = useRef<BriefField | null>(null);
   const [previewing, setPreviewing] = useState(false);
   // the plan was edited after the engine read it: it is checked again before the scout starts
   const [stale, setStale] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
   const readbackHeading = useRef<HTMLHeadingElement>(null);
-  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<BriefProblem | null>(null);
   const [state, dispatch] = useReducer(scoutReducer, initialScoutState);
   const [capacity, setCapacity] = useState<BannerReason | null>(null);
   const [until, setUntil] = useState(0);
@@ -118,6 +114,20 @@ export function ScoutEntry() {
     return () => {
       mounted.current = false;
     };
+  }, []);
+
+  // read after hydration: the server renders an empty form
+  useEffect(() => {
+    const draft = takeDraft();
+    if (!draft) return;
+    const picked = SIGNAL_CHOICES.map((choice) => choice.value).filter((value) => draft.signals.includes(value));
+    setWebsite(draft.website);
+    setOffer(draft.offer);
+    setPersonas(draft.personas);
+    setMarket(draft.market);
+    setSignals(picked.slice(0, MAX_SIGNALS));
+    setContextOpen(Boolean(draft.offer || draft.personas || draft.market || picked.length));
+    setRestored(true);
   }, []);
 
   useEffect(() => {
@@ -144,6 +154,15 @@ export function ScoutEntry() {
     };
   }, []);
 
+  // a refusal about one field takes the visitor to it
+  useEffect(() => {
+    const field = toFocus.current;
+    if (!problem || !field) return;
+    toFocus.current = null;
+    if (field === "website") input.current?.focus();
+    else document.getElementById(`${inputId}-${readback ? "plan-" : ""}${field}`)?.focus();
+  }, [problem, readback, inputId]);
+
   // The read-back appears below the fold of a long form: move focus to it so it is seen and announced.
   useEffect(() => {
     if (readback) readbackHeading.current?.focus();
@@ -167,6 +186,7 @@ export function ScoutEntry() {
     setPreviewing(false);
     setStale(false);
     setPlanError(null);
+    setProblem(null);
   };
 
   // an edit in the plan keeps the plan on screen, and asks the engine to read it again before anything starts
@@ -175,18 +195,25 @@ export function ScoutEntry() {
     setPreviewing(false);
     setStale(true);
     setPlanError(null);
+    setProblem(null);
+  };
+
+  /** Puts a refusal under the field it is about, and goes there. */
+  const refuse = (fields: readonly BriefField[], message: string) => {
+    toFocus.current = fields[0] ?? null;
+    if (!readback && fields.some((field) => field !== "website")) setContextOpen(true);
+    setProblem({ fields, message });
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!hydrated || busy || blocked) return;
-    const problem = websiteProblem(website);
-    if (problem) {
-      setFieldError(problem);
-      input.current?.focus();
+    const unfit = websiteProblem(website);
+    if (unfit) {
+      refuse(["website"], unfit);
       return;
     }
-    setFieldError(null);
+    setProblem(null);
     const brief = {
       ...(market.trim() ? { market: market.trim() } : {}),
       ...(offer.trim() ? { offer: offer.trim() } : {}),
@@ -205,11 +232,15 @@ export function ScoutEntry() {
         setStale(false);
         return;
       }
+      if (PLAN_REFUSALS.includes(preview.code)) {
+        refuse(refusedFields(preview.code, brief), visitorText(preview.message) || PLAN_UNUSABLE);
+        return;
+      }
       // an engine we could not reach is not a fault in the brief: say so, rather than blame what was typed
       const unreachable = bannerReasonFor(preview.code, preview.status) === "network";
       const message = preview.message || (unreachable ? "We can't reach the scout right now. Try again in a moment." : "We could not read that brief yet.");
       if (readback) setPlanError(message);
-      else setFieldError(message);
+      else setProblem({ fields: ["website"], message });
       return;
     }
     dispatch({ type: "START", website: website.trim() });
@@ -218,14 +249,15 @@ export function ScoutEntry() {
     // the visitor has left /scout meanwhile: never pull them back to a run page
     if (!mounted.current) return;
     if (res.ok) {
+      rememberBrief(res.data.id, { website: website.trim(), offer, personas, market, signals });
       dispatch({ type: "STARTED", runId: res.data.id });
       router.push(scoutRunHref(res.data.id));
       return;
     }
     if (res.status === 400 && PLAN_REFUSALS.includes(res.code)) {
-      // the engine's sentence about the plan's own fields: it belongs in the plan, not under the website
+      // the engine's sentence about the plan's own fields: it belongs under them, not under the website
       dispatch({ type: "REFUSED", code: res.code, message: res.message });
-      setPlanError(visitorText(res.message) || "The scout could not use that plan. Check the fields and update it.");
+      refuse(refusedFields(res.code, brief), visitorText(res.message) || PLAN_UNUSABLE);
       setStale(true);
       return;
     }
@@ -233,8 +265,7 @@ export function ScoutEntry() {
       // only these two are about what was typed: the engine's own sentence for a 400, ours for
       // a 422 ("validation" is a machine's) — under the field it is about
       dispatch({ type: "REFUSED", code: res.code, message: res.message });
-      setFieldError((res.status === 400 && visitorText(res.message)) || NOT_A_WEBSITE);
-      input.current?.focus();
+      refuse(["website"], (res.status === 400 && visitorText(res.message)) || NOT_A_WEBSITE);
       return;
     }
     // Anything the banner has no words for — a 404 or 405 from a mistyped engine address, a 403
@@ -252,6 +283,19 @@ export function ScoutEntry() {
   };
 
   const shown = displayWebsite(website);
+  const websiteError = problem?.fields.includes("website") ? problem.message : null;
+  // the same fields under "Add context" and in the plan; an edit in the plan keeps the plan on screen
+  const fieldProps = (edited: () => void) => ({
+    offer,
+    personas,
+    market,
+    signals,
+    problem,
+    onOffer: (value: string) => { setOffer(value); edited(); },
+    onPersonas: (value: string) => { setPersonas(value); edited(); },
+    onMarket: (value: string) => { setMarket(value); edited(); },
+    onSignals: (value: SignalType[]) => { setSignals(value); edited(); },
+  });
 
   return (
     <div style={{ maxWidth: 680, minWidth: 0 }}>
@@ -292,18 +336,16 @@ export function ScoutEntry() {
             value={website}
             onChange={(e) => {
               setWebsite(e.target.value);
-              setReadback(null);
               invalidatePreview();
-              if (fieldError) setFieldError(null);
             }}
-            aria-invalid={fieldError ? true : undefined}
+            aria-invalid={websiteError ? true : undefined}
             aria-describedby={`${privacyId} ${noteId}`}
             style={{
               flex: "1 1 280px",
               width: "auto",
               minWidth: "min(280px, 100%)",
               minHeight: 50,
-              ...(fieldError ? { borderColor: "var(--color-cut)" } : null),
+              ...(websiteError ? { borderColor: "var(--color-cut)" } : null),
             }}
           />
           <button
@@ -327,21 +369,15 @@ export function ScoutEntry() {
 
         {/* once the plan is on screen its own fields take over: the same inputs are not shown twice */}
         {readback ? null : (
-          <details style={{ marginTop: "var(--space-4)" }}>
+          <details style={{ marginTop: "var(--space-4)" }} open={contextOpen} onToggle={(event) => setContextOpen(event.currentTarget.open)}>
             <summary style={{ cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650 }}>Add context (optional)</summary>
             <div style={{ display: "grid", gap: "var(--space-3)", marginTop: "var(--space-3)", padding: "var(--space-3)", border: "1px solid var(--color-hairline)" }}>
-              <label className="label" htmlFor={`${inputId}-offer`}>What do you sell?</label>
-              <input id={`${inputId}-offer`} className="input" value={offer} onChange={(event) => { setOffer(event.target.value); invalidatePreview(); }} placeholder="A short description of the offer" maxLength={500} />
-              <label className="label" htmlFor={`${inputId}-personas`}>Which roles do you sell to?</label>
-              <input id={`${inputId}-personas`} className="input" value={personas} onChange={(event) => { setPersonas(event.target.value); invalidatePreview(); }} placeholder="Roles, separated by commas" maxLength={2500} />
-              <label className="label" htmlFor={`${inputId}-market`}>Where should it look?</label>
-              <input id={`${inputId}-market`} className="input" value={market} onChange={(event) => { setMarket(event.target.value); invalidatePreview(); }} placeholder="Countries or regions, separated by commas" maxLength={200} />
-              <label className="label" htmlFor={`${inputId}-signals`}>Which signals matter?</label>
-              <select id={`${inputId}-signals`} className="input" multiple value={signals} onChange={(event) => { setSignals(Array.from(event.target.selectedOptions, (option) => option.value as SignalType)); invalidatePreview(); }}>
-                {SIGNAL_CHOICES.map((choice) => (
-                  <option key={choice.value} value={choice.value}>{choice.label}</option>
-                ))}
-              </select>
+              <BriefFields
+                idPrefix={inputId}
+                labels={{ offer: "What do you sell?", personas: "Which roles do you sell to?", market: "Where should it look?", signals: "Which signals matter?" }}
+                marketNote="Up to five countries or regions."
+                {...fieldProps(invalidatePreview)}
+              />
               <p className="hint" style={{ margin: 0 }}>This context guides the search. The scout still shows the public evidence behind each result.</p>
             </div>
           </details>
@@ -353,11 +389,13 @@ export function ScoutEntry() {
           never a named person.
         </p>
 
-        <Note id={noteId} live="polite" tone={fieldError ? "cut" : "graphite"} style={{ marginTop: "var(--space-2)" }}>
-          {fieldError ??
+        <Note id={noteId} live="polite" tone={websiteError ? "cut" : "graphite"} style={{ marginTop: "var(--space-2)" }}>
+          {websiteError ??
             (busy && shown
               ? `Starting your scout for ${shown}…`
-              : "No account and no email. You get a link, and that link is the only way back to your scout.")}
+              : restored && !readback
+                ? "Filled in from that scout. Change what you like, then review the brief. No account and no email."
+                : "No account and no email. You get a link, and that link is the only way back to your scout.")}
         </Note>
         {readback ? (
           <section aria-labelledby={`${inputId}-plan`} className="op-panel">
@@ -367,36 +405,12 @@ export function ScoutEntry() {
             <p style={{ margin: 0, color: "var(--color-ink-2)" }}>{readback.plan_summary}</p>
             <p className="op-panel-note">Change any of these. They are sent to the scout when it starts. Nothing has run yet.</p>
 
-            <label className="label" htmlFor={`${inputId}-plan-offer`}>What you sell</label>
-            <input id={`${inputId}-plan-offer`} className="input" value={offer} onChange={(event) => { setOffer(event.target.value); editPlan(); }} placeholder="A short description of the offer" maxLength={500} />
-            <label className="label" htmlFor={`${inputId}-plan-personas`}>Roles to reach</label>
-            <input id={`${inputId}-plan-personas`} className="input" value={personas} onChange={(event) => { setPersonas(event.target.value); editPlan(); }} placeholder="Roles, separated by commas" maxLength={2500} />
-            <label className="label" htmlFor={`${inputId}-plan-market`}>Region</label>
-            <input id={`${inputId}-plan-market`} className="input" value={market} onChange={(event) => { setMarket(event.target.value); editPlan(); }} placeholder="Countries or regions, separated by commas" maxLength={200} aria-describedby={`${inputId}-plan-market-note`} />
-            <p id={`${inputId}-plan-market-note`} className="hint" style={{ margin: 0 }}>Up to five. Left blank, the scout uses the region your site names, then your own country, then Sweden.</p>
-
-            <div role="group" aria-labelledby={`${inputId}-plan-signals`} style={{ display: "grid", gap: "var(--space-2)" }}>
-              <span id={`${inputId}-plan-signals`} className="label" style={{ margin: 0 }}>Signals to look for</span>
-              <div className="op-pick">
-                {SIGNAL_CHOICES.map((choice) => {
-                  const on = signals.includes(choice.value);
-                  return (
-                    <button
-                      key={choice.value}
-                      type="button"
-                      className="chip"
-                      aria-pressed={on}
-                      onClick={() => {
-                        setSignals(on ? signals.filter((value) => value !== choice.value) : [...signals, choice.value]);
-                        editPlan();
-                      }}
-                    >
-                      {choice.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <BriefFields
+              idPrefix={`${inputId}-plan`}
+              labels={{ offer: "What you sell", personas: "Roles to reach", market: "Region", signals: "Signals to look for" }}
+              marketNote="Up to five. Left blank, the scout uses the region your site names, then your own country, then Sweden."
+              {...fieldProps(editPlan)}
+            />
 
             <div style={{ display: "grid", gap: "var(--space-1)", fontSize: "var(--text-ui)" }}>
               <p className="op-panel-title">Sources it will use</p>
@@ -418,7 +432,7 @@ export function ScoutEntry() {
               {planError ?? (stale ? "You changed the plan. Update it so the scout checks it before anything starts." : "")}
             </Note>
             <p style={{ margin: 0, color: "var(--color-ink-2)", fontSize: "var(--text-ui)" }}>Pressing “Confirm and scout” starts a real search.</p>
-            <button type="button" className={buttonClass("quiet")} onClick={() => { setReadback(null); setStale(false); setPlanError(null); input.current?.focus(); }} style={{ marginTop: "var(--space-2)", justifySelf: "start" }}>Back to the brief</button>
+            <button type="button" className={buttonClass("quiet")} onClick={() => { invalidatePreview(); input.current?.focus(); }} style={{ marginTop: "var(--space-2)", justifySelf: "start" }}>Back to the brief</button>
           </section>
         ) : null}
 

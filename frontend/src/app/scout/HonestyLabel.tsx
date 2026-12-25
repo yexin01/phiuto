@@ -20,6 +20,7 @@ export const HONESTY = {
   linkedin: "Read from search results — LinkedIn itself is never opened.",
   redditApi: "Via Reddit's official API.",
   redditSearch: "From search results — Reddit's own pages are not opened.",
+  hackernews: "From Hacker News's public search — Hacker News itself is never opened.",
   unused: "Not used in this scout.",
   robotsRefused: "The site asked robots not to read this page, so we didn't.",
   gatewayRefused: "Not a page we read (private, social or blocked address).",
@@ -90,7 +91,6 @@ const ENGINE_LABEL: Record<string, string> = {
   sitemap: "the site's sitemap",
   wayback_cdx: "a web archive",
   ...Object.fromEntries(STATISTICS_ENGINES.map((id) => [id, "official statistics"])),
-  // C3's Hacker News study (the id its brief names; its lane joins LANES with C5)
   hn_algolia: "Hacker News search",
 };
 
@@ -158,10 +158,11 @@ export const FOUND_IN_SEARCH_RESULTS = "Found in search results";
 
 /**
  * The lanes whose sites are never opened (common.md: the scout never fetches linkedin.com or
- * reddit.com): a row in them was found in search results, or through Reddit's official API.
+ * reddit.com, and the Hacker News study asks only its public search): a row in them was found in
+ * search results, or through Reddit's official API.
  */
 export function neverOpened(lane: Lane): boolean {
-  return lane === "linkedin" || lane === "reddit";
+  return lane === "linkedin" || lane === "reddit" || lane === "hackernews";
 }
 
 /**
@@ -323,6 +324,7 @@ function resolve(label: HonestyKind): Resolved | null {
   switch (label.kind) {
     case "lane":
       if (label.lane === "linkedin") return { text: HONESTY.linkedin, mark: "failed", tone: "graphite" };
+      if (label.lane === "hackernews") return { text: HONESTY.hackernews, mark: "failed", tone: "graphite" };
       if (label.lane === "reddit" && label.redditSource === "api") return { text: HONESTY.redditApi, mark: "read", tone: "graphite" };
       if (label.lane === "reddit" && label.redditSource === "search")
         return { text: HONESTY.redditSearch, mark: "failed", tone: "graphite" };

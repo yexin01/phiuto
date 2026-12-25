@@ -1,14 +1,15 @@
 "use client";
 
 import type { Lead, Rejected } from "../types";
-import { fitWords } from "../LeadDossier";
+import { fitWords, reasonToCall } from "../LeadDossier";
 import { plural } from "../ui";
 
 export function ExecutiveSummary({ leads, rejected }: { leads: Lead[]; rejected: Rejected[] }) {
   const totalLeads = leads.length;
   // the same bar as the table's "Strong fit" word
   const highFitCount = leads.filter((l) => typeof l.confidence?.headline === "number" && fitWords(l.confidence.headline) === "Strong fit").length;
-  const triggerCount = leads.filter((l) => l.signals && l.signals.length > 0).length;
+  // only a signal the scout confirmed at its source counts: the same bar as the highlighted reason to call
+  const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
   const totalEvaluated = totalLeads + rejected.length;
 
   return (
@@ -23,9 +24,9 @@ export function ExecutiveSummary({ leads, rejected }: { leads: Lead[]; rejected:
       </div>
 
       <div className="op-stat">
-        <span className="op-stat-l">With a timing signal</span>
-        <div className="op-stat-n"><span data-num>{triggerCount}</span></div>
-        <p>{plural(triggerCount, "company has", "companies have")} a dated signal, such as hiring or a leadership change.</p>
+        <span className="op-stat-l">With a reason to call</span>
+        <div className="op-stat-n"><span data-num>{callCount}</span></div>
+        <p>{plural(callCount, "company has", "companies have")} a timing signal the scout confirmed at its source.</p>
       </div>
 
       <div className="op-stat">

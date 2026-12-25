@@ -1,7 +1,12 @@
 "use client";
 
+import type { CSSProperties } from "react";
+
+import { FramedText, QuoteFrame, ReadFrom, anySource, checkedSource, hostOf, reasonToCall, roleName, roleToReach, signalLabel, text } from "../LeadDossier";
 import type { GoalSpec, Lead } from "../types";
 import { buttonClass } from "../ui";
+
+const LINE: CSSProperties = { fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", color: "var(--color-text)", margin: 0 };
 
 export function PrioritySpotlight({
   lead,
@@ -13,12 +18,10 @@ export function PrioritySpotlight({
   onWorkLead: (id: string) => void;
 }) {
   const company = lead.company;
-  const targetRole = goal?.persona?.[0]?.titles?.[0] ?? goal?.persona?.[0]?.function ?? "Role not settled";
-  const hook =
-    lead.signals?.[0]?.summary ||
-    lead.approach?.facts_to_mention?.[0] ||
-    lead.approach?.angle ||
-    "No angle found yet. Open the company for the evidence.";
+  const targetRole = roleName(roleToReach(goal)) || "Role not settled";
+  const call = reasonToCall(lead);
+  const source = call ? (checkedSource(call.evidence) ?? anySource(call.evidence)) : null;
+  const drafted = text(lead.approach?.facts_to_mention?.[0]) || text(lead.approach?.angle);
 
   const fitPercent =
     typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : null;
@@ -48,9 +51,28 @@ export function PrioritySpotlight({
         </button>
       </div>
 
-      <p style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", color: "var(--color-text)", margin: 0 }}>
-        <strong style={{ color: "var(--color-ink-2)" }}>Angle to lead with:</strong> <span className="mk-signal">{hook}</span>
-      </p>
+      {/* the highlighter is for the one confirmed reason to call; a model's draft is framed and plain */}
+      {call ? (
+        <div style={{ minWidth: 0 }}>
+          <p style={LINE}>
+            <strong style={{ color: "var(--color-ink-2)" }}>Reason to call now:</strong> <span className="mk-signal">{signalLabel(call)}</span>
+          </p>
+          {text(call.summary) ? (
+            <ReadFrom host={source ? hostOf(source.url) : ""}>
+              <FramedText>{text(call.summary)}</FramedText>
+            </ReadFrom>
+          ) : null}
+        </div>
+      ) : (
+        <div style={{ minWidth: 0 }}>
+          <p style={LINE}>No confirmed reason to call yet. Open the company for the evidence.</p>
+          {drafted ? (
+            <QuoteFrame label="Angle drafted by the scout from what it read">
+              <FramedText>{drafted}</FramedText>
+            </QuoteFrame>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

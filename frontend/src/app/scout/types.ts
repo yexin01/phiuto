@@ -32,19 +32,27 @@ export type Lane =
   | "linkedin"
   | "reddit"
   | "tech"
-  | "filings";
+  | "filings"
+  | "hackernews"
+  | "visibility"
+  | "statistics"
+  | "archive";
 
 /** Display order: the seller's own site first, then open data, then the open web. */
 export const LANES: readonly Lane[] = [
   "website",
   "registers",
+  "statistics",
   "job_ads",
   "web_search",
   "news",
   "linkedin",
   "reddit",
+  "hackernews",
+  "visibility",
   "tech",
   "filings",
+  "archive",
 ];
 
 /** "website" covers the seller's own site AND the companies' sites: both are pages we read. */
@@ -58,6 +66,10 @@ export const LANE_LABEL: Record<Lane, string> = {
   reddit: "Reddit",
   tech: "Tech stack",
   filings: "Filings",
+  hackernews: "Hacker News",
+  visibility: "AI answers",
+  statistics: "Public statistics",
+  archive: "Web archive",
 };
 
 export function isLane(value: unknown): value is Lane {
@@ -78,7 +90,7 @@ export const COMPANY_DATA_LANES: ReadonlySet<Lane> = new Set<Lane>(["registers",
  * in them (the free and the paid search file theirs under the study's lane, and none runs inside
  * these), so a result row the sources feed counts in one of them is a record.
  */
-export const LOOKUP_LANES: ReadonlySet<Lane> = new Set<Lane>(["registers", "job_ads", "tech", "filings"]);
+export const LOOKUP_LANES: ReadonlySet<Lane> = new Set<Lane>(["registers", "job_ads", "tech", "filings", "statistics", "archive"]);
 
 /**
  * The engines of the scout's two web-search tiers: the only engines a `search` event names
@@ -574,7 +586,7 @@ export type StudyPost = {
 export type StudyTheme = { theme: string; posts: number[] };
 
 export type Study = {
-  study: "reddit" | "linkedin";
+  study: "reddit" | "linkedin" | "hackernews";
   source: "api" | "search";
   n_queries: number;
   n_hits: number;
@@ -582,7 +594,10 @@ export type Study = {
   top: StudyPost[];
 };
 
-export type Studies = { reddit?: Study; linkedin?: Study };
+export type Studies = { reddit?: Study; linkedin?: Study; hackernews?: Study };
+
+/** One vendor the leads' own pages load, and how many of those companies load it (engine `_stack_summary`). */
+export type StackSummaryRow = { vendor: string; category: string; n_companies: number };
 
 export type RunResult = {
   leads: Lead[];
@@ -598,6 +613,10 @@ export type RunResult = {
   people?: boolean;
   /** Absent on a result stored before studies existed. */
   studies?: Studies;
+  /** The gate's code when the scout stopped before searching ("nothing_to_sell" or "consumer_facing"), else "". */
+  stop_reason?: string;
+  /** Absent on a result stored before stack detections existed. */
+  stack_summary?: StackSummaryRow[];
 };
 
 // ── the public run ───────────────────────────────────────────────────────────
@@ -643,6 +662,8 @@ export type PublicRun = {
   error: string | null;
   error_help: ErrorHelp | null;
   options: PublicRunOptions;
+  /** The places the visitor asked for, as the engine read them; [] when none was given. */
+  market?: string[];
   model: ProductModel | null;
   goal: GoalSpec | null;
   plan: Plan | null;

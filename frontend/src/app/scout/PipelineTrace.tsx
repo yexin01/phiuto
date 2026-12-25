@@ -77,7 +77,7 @@ export function stepsDone(state: ScoutState): ReadonlySet<StepId> {
   if (reported(state, "plan") || Boolean(run?.plan?.preview) || past("plan")) done.add("plan");
   if (counters.leads > 0) done.add("fit");
   if (counters.rejected > 0) done.add("aside");
-  if (state.phase === "done") done.add("finished");
+  if (state.phase === "done" && !state.gate) done.add("finished");
   return done;
 }
 
@@ -100,6 +100,10 @@ const WORKING_THROUGH: Record<Lane, string> = {
   reddit: "Reddit",
   tech: "tech stacks",
   filings: "filings",
+  hackernews: "Hacker News",
+  visibility: "AI answers",
+  statistics: "public statistics",
+  archive: "the web archive",
 };
 
 /** "a", "a and b", "a, b and c". */
@@ -117,6 +121,7 @@ function joined(parts: string[]): string {
  * place of any idle animation.
  */
 export function traceLine(state: ScoutState, recent: readonly Lane[]): string {
+  if (state.gate) return "The scout stopped before searching.";
   if (state.phase === "done") return "The scout has finished.";
   if (state.phase === "failed") return "The scout stopped before it finished.";
   if (state.run?.status === "awaiting_user") return "Waiting.";

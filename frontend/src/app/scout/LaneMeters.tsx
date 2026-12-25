@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 import { countersOf, laneRecords, lookupsUnplaced, type ScoutState } from "./scoutReducer";
+import { shownLanes } from "./lanes";
 import { LANES, LANE_LABEL, type FetchTotals } from "./types";
 import { VISUALLY_HIDDEN, formatCount } from "./ui";
 
@@ -50,7 +51,7 @@ function Count({ n, cut = false, style }: { n: number; cut?: boolean; style?: CS
  */
 export function LaneMeters({ state, settled }: { state: ScoutState; settled: boolean }) {
   const used = LANES.filter((lane) => state.lanes[lane].active);
-  const unused = LANES.filter((lane) => !state.lanes[lane].active);
+  const unused = shownLanes(() => false).filter((lane) => !state.lanes[lane].active);
   const total = countersOf(state);
   // the rows then add up to less than the total: a study named a lane this page does not know
   const partial = lookupsUnplaced(state) > 0;

@@ -17,6 +17,7 @@ import { HonestyLabel } from "./HonestyLabel";
 import { SourceLane, type DrawerEntry, type KindFilter, type OutcomeFilter, type SourceFilters } from "./SourceLane";
 import { MICRO, buttonClass, formatCount, plural } from "./ui";
 import { countItems, laneTotal, type LaneCounts, type Sources } from "./useSources";
+import { shownLanes } from "./lanes";
 import { LANES, LANE_LABEL, LOOKUP_LANES, type Lane, type SourceItem } from "./types";
 
 /**
@@ -191,11 +192,13 @@ function Explorer({ sources, live, paused }: { sources: Sources; live: boolean; 
 
   // the first lane with rows is selected until the visitor picks one, and then it stays put
   const [chosen, setChosen] = useState<Lane | null>(null);
+  // a lane held back by a pause, or counted by the server but not loaded, has its tab too
+  const visible = shownLanes((lane) => laneTotal(counts, lane) + laneTotal(sources.counts, lane) + laneTotal(sources.reported, lane) > 0);
   const firstActive = LANES.find((lane) => laneTotal(counts, lane) > 0) ?? null;
   useEffect(() => {
     if (chosen === null && firstActive !== null) setChosen(firstActive);
   }, [chosen, firstActive]);
-  const selected: Lane = chosen ?? firstActive ?? LANES[0];
+  const selected: Lane = chosen ?? firstActive ?? visible[0];
 
   const [kinds, setKinds] = useState<KindFilter>({ query: true, hit: true, fetch: true });
   const [outcome, setOutcome] = useState<OutcomeFilter>("all");
@@ -233,12 +236,12 @@ function Explorer({ sources, live, paused }: { sources: Sources; live: boolean; 
   };
 
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const at = LANES.indexOf(selected);
+    const at = visible.indexOf(selected);
     const next =
-      e.key === "ArrowRight" ? LANES[(at + 1) % LANES.length]
-      : e.key === "ArrowLeft" ? LANES[(at - 1 + LANES.length) % LANES.length]
-      : e.key === "Home" ? LANES[0]
-      : e.key === "End" ? LANES[LANES.length - 1]
+      e.key === "ArrowRight" ? visible[(at + 1) % visible.length]
+      : e.key === "ArrowLeft" ? visible[(at - 1 + visible.length) % visible.length]
+      : e.key === "Home" ? visible[0]
+      : e.key === "End" ? visible[visible.length - 1]
       : null;
     if (next === null) return;
     e.preventDefault();
@@ -273,7 +276,7 @@ function Explorer({ sources, live, paused }: { sources: Sources; live: boolean; 
         ) : null}
 
         <div role="tablist" aria-label="Where the sources came from" className="tabs" onKeyDown={onTabKey}>
-          {LANES.map((lane) => {
+          {visible.map((lane) => {
             const total = laneTotal(counts, lane);
             const isSelected = lane === selected;
             return (
@@ -344,7 +347,7 @@ function Explorer({ sources, live, paused }: { sources: Sources; live: boolean; 
         </div>
         {outcome !== "all" ? <p style={NOTE}>An outcome applies to pages, so searches and results are hidden while one is chosen.</p> : null}
 
-        {LANES.map((lane) => {
+        {visible.map((lane) => {
           const total = laneTotal(counts, lane);
           return (
             <div

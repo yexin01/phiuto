@@ -4,6 +4,7 @@ import { Claim, Endnotes, Galley, Mark, Tick, type Note as ProofNote } from "@/c
 
 import { DossierHeader } from "./dossier/DossierHeader";
 import { DossierTabs, type DossierTabId } from "./dossier/DossierTabs";
+import { CompanyFacts, CompanyTimeline, HiringByTeam, StackFacts, leadExtras } from "./extras";
 import { PersonaOpenerSelector } from "./workflow/PersonaOpenerSelector";
 import { RegistryDeepLinks } from "./workflow/RegistryDeepLinks";
 import type { LeadDisposition } from "./workflow/workflowTypes";
@@ -20,8 +21,7 @@ import type {
   SignalType,
   SourceKind,
 } from "./types";
-import { HonestyLabel } from "./HonestyLabel";
-import { fitWords, items, lines, roleName, roleToReach } from "./words.ts";
+import { fitWords, items, lines, reasonToCall, roleName, roleToReach, strongestSignal } from "./words.ts";
 import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "./ui";
 
 /**
@@ -52,7 +52,7 @@ import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "
 // ── the shared words ─────────────────────────────────────────────────────────
 
 // The pure helpers live in words.ts (no React, so the export utilities and the node checks can load them).
-export { fitWords, items, lines, roleName, roleToReach };
+export { fitWords, items, lines, reasonToCall, roleName, roleToReach, strongestSignal };
 
 /** Where a company stands, in the seller's terms (frontend contract, "People-free results"). */
 export const ROUTE_LABEL: Record<Route, string> = {
@@ -126,37 +126,6 @@ export const SIGNAL_LABEL: Record<SignalType, string> = {
 
 export function signalLabel(signal: Signal): string {
   return Object.hasOwn(SIGNAL_LABEL, signal.type) ? SIGNAL_LABEL[signal.type] : "A signal";
-}
-
-/** The engine's bar for a live signal (deliver.py: the funnel's "With a live signal", the routes). */
-const LIVE_SIGNAL = 0.3;
-
-/**
- * The strongest live signal, or null: a verified one before an unverified one of the same strength,
- * then the most recent. `confirmedOnly` leaves out the signals whose page could not be read.
- */
-export function strongestSignal(lead: Lead, confirmedOnly = false): Signal | null {
-  let best: Signal | null = null;
-  for (const signal of items<Signal>(lead.signals)) {
-    if (!(signal.strength >= LIVE_SIGNAL) || (confirmedOnly && !signal.verified)) continue;
-    if (best === null || outranks(signal, best)) best = signal;
-  }
-  return best;
-}
-
-/**
- * The one reason to get in touch now, or null: the strongest live signal the scout confirmed. It
- * alone takes the highlighter. A signal whose page could not be read is shown struck, never
- * highlighted: yellow and red never mark the same claim (DESIGN.md palette law).
- */
-export function reasonToCall(lead: Lead): Signal | null {
-  return strongestSignal(lead, true);
-}
-
-function outranks(a: Signal, b: Signal): boolean {
-  if (a.strength !== b.strength) return a.strength > b.strength;
-  if (a.verified !== b.verified) return a.verified;
-  return (a.age_days ?? Infinity) < (b.age_days ?? Infinity);
 }
 
 /** When a signal happened: its age if the engine dated it, else its date as given, else "Undated". */
@@ -496,7 +465,7 @@ function unverifiedOf(lead: Lead): Unverified[] {
     seen.add(key);
     out.push({ line, reason });
   };
-  const open = items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "undecidable" && !isSegmentTest(c));
+  const open = undecided(lead);
   // a fitting company with an untested must-have: the engine's "uncertain" fit (qualify.assess)
   if (fits(lead) && open.some((c) => c.kind === "hard")) push("Some must-haves could not be tested from public pages, so the fit is probable, not proven.");
   for (const criterion of open) {
@@ -507,6 +476,11 @@ function unverifiedOf(lead: Lead): Unverified[] {
   const employees = lead.company.employees;
   if (typeof employees === "string" && !employees.trim()) push("Headcount is not stated on its site, so company size is unconfirmed.");
   return out;
+}
+
+/** The criteria the scout could not settle either way from public pages (segment tests aside). */
+export function undecided(lead: Lead): CriterionResult[] {
+  return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "undecidable" && !isSegmentTest(c));
 }
 
 /**
@@ -556,6 +530,7 @@ export function LeadDossier({
   const competitors = items<CompetitorView>(lead.competitor_view);
   const approach = lead.approach;
   const facts = lines(approach?.facts_to_mention);
+  const extras = leadExtras(lead);
   const site = hostOf(company.website);
   const route = routeOf(lead);
   const tabBaseId = useId();
@@ -654,7 +629,7 @@ export function LeadDossier({
             <CompanyRoute route={lead.company_route} />
           </section>
 
-          <PersonaOpenerSelector lead={lead} />
+          <PersonaOpenerSelector lead={lead} goal={goal} />
         </Galley>
       </div>
 
@@ -702,6 +677,8 @@ export function LeadDossier({
             </section>
           ) : null}
 
+          <CompanyFacts site={extras.site} />
+
           <section style={SECTION}>
             <h4 style={LABEL}>Timing signals</h4>
             {signals.length ? (
@@ -711,9 +688,12 @@ export function LeadDossier({
                 ))}
               </ul>
             ) : (
-              <p style={SUPPORT}>No dated signal was found, so there is no sign yet that now is the moment.</p>
+              <p style={SUPPORT}>No timing signal was found, so there is no sign yet that now is the moment.</p>
             )}
           </section>
+
+          <HiringByTeam hiring={extras.hiring} />
+          <CompanyTimeline events={extras.timeline} newsroom={extras.newsroom} signals={signals} />
 
           {competitors.length ? (
             <section style={SECTION}>
@@ -725,6 +705,9 @@ export function LeadDossier({
               </ul>
             </section>
           ) : null}
+
+          {/* one highlighter a company: a competitor in their DNS takes it only when no signal has */}
+          <StackFacts dns={extras.dns} siteVendors={extras.pageVendors} competitors={competitors} highlightCompetitor={!call} />
         </Galley>
 
         <WhereFrom lead={lead} />
@@ -904,12 +887,8 @@ function CompanyRoute({ route }: { route: ContactRoute | null }) {
 
 type Site = { host: string; kinds: string[]; read: Evidence[]; seen: Evidence[] };
 
-/**
- * Every evidence behind the company, by site: addresses are shown as their host only (Addendum 5),
- * so one line per site says how many of its pages the scout read, and when last, and how many it
- * only saw in search results. Each claim above links its own page.
- */
-function sitesOf(lead: Lead): Site[] {
+/** Every evidence behind a company, once per address; a page the scout read outranks the same address seen in search. */
+function evidenceByUrl(lead: Lead): Map<string, Evidence> {
   const all = [
     ...items<Evidence>(lead.company.evidence),
     ...items<CriterionResult>(lead.criteria).flatMap((c) => items<Evidence>(c.evidence)),
@@ -922,11 +901,24 @@ function sitesOf(lead: Lead): Site[] {
     const url = safeHttpUrl(e.url);
     if (!url) continue;
     const had = byUrl.get(url);
-    // a page the scout read outranks the same address seen only as a search result
     if (!had || (!had.grounded && e.grounded)) byUrl.set(url, e);
   }
+  return byUrl;
+}
+
+/** How many distinct addresses stand behind a company: one page cited three times is one source. */
+export function sourceCount(lead: Lead): number {
+  return evidenceByUrl(lead).size;
+}
+
+/**
+ * Every evidence behind the company, by site: addresses are shown as their host only (Addendum 5),
+ * so one line per site says how many of its pages the scout read, and when last, and how many it
+ * only saw in search results. Each claim above links its own page.
+ */
+function sitesOf(lead: Lead): Site[] {
   const sites = new Map<string, Site>();
-  for (const e of byUrl.values()) {
+  for (const e of evidenceByUrl(lead).values()) {
     const host = hostOf(e.url);
     const site = sites.get(host) ?? { host, kinds: [], read: [], seen: [] };
     if (!site.kinds.includes(sourceKind(e))) site.kinds.push(sourceKind(e));
@@ -958,8 +950,7 @@ function siteLine(site: Site): string {
 /** Every source behind the company, once each: read by the scout, or seen only as a search result. */
 function WhereFrom({ lead }: { lead: Lead }) {
   const sites = sitesOf(lead);
-  const profiles = items<Evidence>(lead.company.profiles).filter((e) => hostOf(e.url));
-  if (!sites.length && !profiles.length) return null;
+  if (!sites.length) return null;
   return (
     <section style={{ ...SECTION, marginTop: "var(--space-4)" }}>
       <h4 style={LABEL}>Where this came from</h4>
@@ -969,13 +960,6 @@ function WhereFrom({ lead }: { lead: Lead }) {
             <span style={{ color: "var(--color-text)" }}>{kindsLine(site.kinds)}: </span>
             <ExternalLink href={(site.read[0] ?? site.seen[0]).url} />
             <span style={{ display: "block" }}>{siteLine(site)}</span>
-          </li>
-        ))}
-        {profiles.map((e) => (
-          <li key={`profile-${e.url}`} style={{ ...SUPPORT, padding: "var(--space-2) 0", borderBottom: "1px solid var(--color-hairline)" }}>
-            <span style={{ color: "var(--color-text)" }}>The company&apos;s LinkedIn page: </span>
-            <ExternalLink href={e.url} />
-            <HonestyLabel label={{ kind: "lane", lane: "linkedin" }} style={{ marginTop: 2 }} />
           </li>
         ))}
       </ol>

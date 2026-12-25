@@ -8,10 +8,10 @@ import type { Studies, Study, StudyPost, StudyTheme } from "./types";
 import { ExternalLink, plural, relativeTime } from "./ui";
 
 /**
- * What buyers say, as the run's studies found it (ledger Rulings 9 and 13): the Reddit study's
- * themes, each with the posts it cites, and the LinkedIn company pages seen in search results. A
- * study the run did not make renders nothing. Every study says how it was read, in the frontend
- * contract's exact honesty copy.
+ * What buyers say, as the run's studies found it (ledger Rulings 9 and 13): the Reddit and Hacker
+ * News studies' themes, each with the posts it cites, and the LinkedIn company pages seen in search
+ * results. A study the run did not make renders nothing. Every study says how it was read, in the
+ * frontend contract's exact honesty copy.
  *
  * Roles only (Ruling 46): a post is its title as link text and its community, score and age:
  * never an author, never a body. Themes are a model's reading of those posts, so they sit in the
@@ -40,30 +40,32 @@ function postShown(post: StudyPost): boolean {
 }
 
 /**
- * Whether one study has anything to show, judged by what its view renders: Reddit its posts or a
- * named theme, LinkedIn its company pages (it shows no themes). A study with nothing to show gets
- * no section and no heading.
+ * Whether one study has anything to show, judged by what its view renders: Reddit and Hacker News
+ * their posts or a named theme, LinkedIn its company pages (it shows no themes). A study with
+ * nothing to show gets no section and no heading.
  */
-export function studyShown(studies: Studies | undefined, which: "reddit" | "linkedin"): boolean {
+export function studyShown(studies: Studies | undefined, which: keyof Studies): boolean {
   const one = study(studies?.[which]);
   if (one === null) return false;
-  return items<StudyPost>(one.top).some(postShown) || (which === "reddit" && items<StudyTheme>(one.themes).some((t) => text(t.theme)));
+  return items<StudyPost>(one.top).some(postShown) || (which !== "linkedin" && items<StudyTheme>(one.themes).some((t) => text(t.theme)));
 }
 
 /** Whether the run made a study worth a section. */
 export function hasStudies(studies: Studies | undefined): boolean {
-  return studyShown(studies, "reddit") || studyShown(studies, "linkedin");
+  return studyShown(studies, "reddit") || studyShown(studies, "hackernews") || studyShown(studies, "linkedin");
 }
 
 export function StudiesPanel({ studies }: { studies: Studies | undefined }) {
   // the clock is read once: an age that ticked while it was read would be a number nobody asked for
   const [now] = useState(() => Date.now());
   const reddit = studyShown(studies, "reddit") ? study(studies?.reddit) : null;
+  const hackernews = studyShown(studies, "hackernews") ? study(studies?.hackernews) : null;
   const linkedin = studyShown(studies, "linkedin") ? study(studies?.linkedin) : null;
-  if (!reddit && !linkedin) return null;
+  if (!reddit && !hackernews && !linkedin) return null;
   return (
     <div style={{ display: "grid", gap: "var(--space-8)", minWidth: 0 }}>
       {reddit ? <RedditStudy study={reddit} now={now} /> : null}
+      {hackernews ? <HackerNewsStudy study={hackernews} now={now} /> : null}
       {linkedin ? <LinkedInStudy study={linkedin} /> : null}
     </div>
   );
@@ -82,15 +84,60 @@ function Tally({ hits, queries, one, many }: { hits: unknown; queries: unknown; 
 }
 
 function RedditStudy({ study, now }: { study: Study; now: number }) {
-  const top = items<StudyPost>(study.top);
-  const themes = items<StudyTheme>(study.themes).filter((t) => text(t.theme));
   const source = study.source === "api" || study.source === "search" ? study.source : "search";
   return (
+    <ThemedStudy
+      title="On Reddit"
+      label={<HonestyLabel label={{ kind: "lane", lane: "reddit", redditSource: source }} />}
+      frame={source === "api" ? "Read from Reddit" : "Read from search results"}
+      one="post"
+      many="posts"
+      study={study}
+      now={now}
+    />
+  );
+}
+
+/** Hacker News is asked through its public search and never opened: titles, points and dates only. */
+function HackerNewsStudy({ study, now }: { study: Study; now: number }) {
+  return (
+    <ThemedStudy
+      title="On Hacker News"
+      label={<HonestyLabel label={{ kind: "lane", lane: "hackernews" }} />}
+      frame="Read from Hacker News search results"
+      one="story"
+      many="stories"
+      study={study}
+      now={now}
+    />
+  );
+}
+
+function ThemedStudy({
+  title,
+  label,
+  frame,
+  one,
+  many,
+  study,
+  now,
+}: {
+  title: string;
+  label: ReactNode;
+  frame: string;
+  one: string;
+  many: string;
+  study: Study;
+  now: number;
+}) {
+  const top = items<StudyPost>(study.top);
+  const themes = items<StudyTheme>(study.themes).filter((t) => text(t.theme));
+  return (
     <section style={{ minWidth: 0 }}>
-      <h3 style={{ ...LABEL, marginBottom: 2 }}>On Reddit</h3>
-      <HonestyLabel label={{ kind: "lane", lane: "reddit", redditSource: source }} />
-      <Tally hits={study.n_hits} queries={study.n_queries} one="post" many="posts" />
-      <QuoteFrame label={source === "api" ? "Read from Reddit" : "Read from search results"} style={{ marginTop: "var(--space-4)" }}>
+      <h3 style={{ ...LABEL, marginBottom: 2 }}>{title}</h3>
+      {label}
+      <Tally hits={study.n_hits} queries={study.n_queries} one={one} many={many} />
+      <QuoteFrame label={frame} style={{ marginTop: "var(--space-4)" }}>
         {themes.length ? (
           <ol style={RULED}>
             {themes.map((theme, i) => {
@@ -107,7 +154,7 @@ function RedditStudy({ study, now }: { study: Study; now: number }) {
                       ))}
                     </ul>
                   ) : (
-                    <p style={{ ...SUPPORT, marginTop: 3 }}>No post is cited for this theme.</p>
+                    <p style={{ ...SUPPORT, marginTop: 3 }}>No {one} is cited for this theme.</p>
                   )}
                 </li>
               );
@@ -115,8 +162,8 @@ function RedditStudy({ study, now }: { study: Study; now: number }) {
           </ol>
         ) : (
           <>
-            {/* "found", not "read": from search results the scout never opens Reddit's pages */}
-            <p style={{ ...SUPPORT, color: "var(--color-text)", fontWeight: 650 }}>Posts the scout found</p>
+            {/* "found", not "read": from search results the scout never opens these pages */}
+            <p style={{ ...SUPPORT, color: "var(--color-text)", fontWeight: 650 }}>{many.charAt(0).toUpperCase() + many.slice(1)} the scout found</p>
             <ul style={{ ...RULED, marginTop: "var(--space-2)" }}>
               {top.filter(postShown).map((post, j) => (
                 <li key={`${j}-${post.url}`} style={ITEM}>

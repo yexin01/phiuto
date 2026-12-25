@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, type Ref } from "react";
+import { GroupNote, leadExtras } from "../extras";
 import type { GoalSpec, Lead } from "../types";
 import { DATA_FONT, buttonClass, safeHttpUrl, toneColor, type Tone } from "../ui";
 import { DispositionTagger } from "../workflow/DispositionTagger";
 import { DossierQueueNav } from "../workflow/DossierQueueNav";
-import { openerObservation } from "../workflow/personaOpeners";
+import { openerRoles, openingMessage } from "../workflow/personaOpeners";
 import type { LeadDisposition } from "../workflow/workflowTypes";
 
 /**
@@ -21,13 +22,6 @@ export function ExternalLink({ href, label }: { href: string; label?: string }) 
       {label ?? new URL(url).hostname}
     </a>
   );
-}
-
-/** A short opening message from what the scout found. The seller edits it; nothing is sent from here. */
-function generateOpener(lead: Lead, goal: GoalSpec | null): string {
-  const company = lead.company?.name || "Company";
-  const role = goal?.persona?.[0]?.titles?.[0] || goal?.persona?.[0]?.function || "the team";
-  return `Hi, I'm writing to ${role} at ${company}.\n\n${openerObservation(lead)}\n\n[One line on what you sell and why it matters here.]\n\nWould a short call this week make sense?`;
 }
 
 export function DossierHeader({
@@ -57,7 +51,8 @@ export function DossierHeader({
   const [copied, setCopied] = useState(false);
 
   const onCopyOpener = async () => {
-    const text = generateOpener(lead, goal);
+    // the same message the panel below offers, for the first role the run's goal names
+    const text = openingMessage(lead, openerRoles(goal)[0]).body;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -75,7 +70,8 @@ export function DossierHeader({
     <header style={{ display: "grid", gap: "var(--space-2)", paddingBottom: "var(--space-4)" }}>
       {/* Top Queue Stepper Row if available */}
       {queueProps && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--color-hairline)", paddingBottom: "var(--space-2)", marginBottom: "var(--space-2)" }}>
+        // wraps: the stepper and the three marks do not fit one line at 320px
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--color-hairline)", paddingBottom: "var(--space-2)", marginBottom: "var(--space-2)" }}>
           <DossierQueueNav
             currentIndex={queueProps.currentIndex}
             totalCount={queueProps.totalCount}
@@ -141,6 +137,8 @@ export function DossierHeader({
           ) : null}
         </p>
       ) : null}
+
+      <GroupNote group={leadExtras(lead).group} />
 
       {/* Badges and Metrics */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--space-1) var(--space-6)", marginTop: "var(--space-2)" }}>

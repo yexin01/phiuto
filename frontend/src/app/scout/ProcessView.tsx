@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Stamp } from "@/components/Proof";
 
@@ -121,7 +121,16 @@ function finishedOn(state: ScoutState): string {
   return Number.isNaN(at.getTime()) ? "" : `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()}`;
 }
 
-export function ProcessView({ state: engine, rows = null }: { state: ScoutState; rows?: SourceRows | null }) {
+export function ProcessView({
+  state: engine,
+  rows = null,
+  focusOnOpen = false,
+}: {
+  state: ScoutState;
+  rows?: SourceRows | null;
+  /** Opened by a press: the figure's heading takes the focus once it is there. */
+  focusOnOpen?: boolean;
+}) {
   const headingId = useId();
   // the same object while neither feed moved, so the marks see growth only
   const state = useMemo(() => withSourceRows(engine, rows), [engine, rows]);
@@ -135,7 +144,8 @@ export function ProcessView({ state: engine, rows = null }: { state: ScoutState;
   const drawing = useLaneMarks(shown, live);
   const recent = recentLanes(shown, drawing);
   const settled = shown.phase === "done" || shown.phase === "failed";
-  const done = shown.phase === "done";
+  // a scout the gate stopped earns no "Scouted" stamp: it searched nothing
+  const done = shown.phase === "done" && !shown.gate;
   const stampLive = useDrawnLive(done ? ["stamp"] : [], live).has("stamp");
 
   // the control is offered while the run can still change by itself, and while paused
@@ -155,6 +165,9 @@ export function ProcessView({ state: engine, rows = null }: { state: ScoutState;
       if (document.activeElement === node) moveFocus.current = true;
     };
   }, []);
+  useEffect(() => {
+    if (focusOnOpen) headingRef.current?.focus();
+  }, [focusOnOpen]);
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;

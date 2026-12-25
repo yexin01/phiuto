@@ -1,6 +1,18 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type Ref,
+  type RefObject,
+} from "react";
 
 import { LeadBoard } from "./LeadBoard";
 import { LeadDossier, StillProof } from "./LeadDossier";
@@ -25,12 +37,15 @@ import type { LeadFilterCriteria } from "./workflow/workflowTypes";
  * From 1280px the dossier is a sheet beside the list instead of a third tab: the tablist then has
  * two tabs (Table, Board), only one tabpanel is exposed, and the sheet is a labelled region that
  * sticks under the header and scrolls on its own. Below 1280px it stays the third tab. Either way
- * `Escape` closes the dossier and hands focus back to the company that opened it.
+ * `Escape` closes the dossier and hands focus back to the company (or the card) that opened it.
  * While the scout runs, a "Pause updates" control freezes the list (WCAG 2.2.2, DESIGN.md); it
  * goes when the run ends, and if it held the keyboard focus, the selected tab takes it.
  */
 
 type View = "table" | "board" | "dossier";
+
+/** What the page outside the list can ask of it: open a company's dossier, as a "Start here" card does. */
+export type LeadViewsHandle = { open: (id: string, from: HTMLElement) => void };
 
 const TABS: readonly { id: View; label: string }[] = [
   { id: "table", label: "Table" },
@@ -62,7 +77,7 @@ function ranked(leads: Lead[]): Lead[] {
   return [...leads].sort((a, b) => rank(a) - rank(b));
 }
 
-export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec | null; live: boolean }) {
+export function LeadViews({ leads, goal, live, ref }: { leads: Lead[]; goal: GoalSpec | null; live: boolean; ref?: Ref<LeadViewsHandle> }) {
   const base = useId();
   const wide = useWide();
   // the list the seller reads in (table or board) and, apart from it, whether a dossier is open: below
@@ -84,6 +99,8 @@ export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec
   const [closeTick, setCloseTick] = useState(0);
   const refocus = useRef(false);
   const openedBy = useRef<string | null>(null);
+  // the control outside the list that opened the dossier, which then takes the focus back
+  const openedFrom = useRef<HTMLElement | null>(null);
   // set by the Pause control as it leaves when the run ends, if it held the keyboard focus
   const pauseHadFocusRef = useRef(false);
   // polite status for screen readers: opening and closing the dossier is otherwise silent
@@ -142,9 +159,12 @@ export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec
     if (!refocus.current) return;
     refocus.current = false;
     const id = openedBy.current;
-    const back = [...(split.current?.querySelectorAll<HTMLElement>("[data-open-lead]") ?? [])].find(
-      (el) => el.dataset.openLead === id && el.getClientRects().length > 0,
-    );
+    const outside = openedFrom.current?.isConnected ? openedFrom.current : null;
+    const back =
+      outside ??
+      [...(split.current?.querySelectorAll<HTMLElement>("[data-open-lead]") ?? [])].find(
+        (el) => el.dataset.openLead === id && el.getClientRects().length > 0,
+      );
     (back ?? tabRefs.current[view])?.focus();
   }, [closeTick, view]);
 
@@ -156,6 +176,7 @@ export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec
   }, [live, selected]);
 
   const open = (id: string) => {
+    openedFrom.current = null;
     openedBy.current = id;
     setPicked(id);
     setDossierOpen(true);
@@ -163,6 +184,16 @@ export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec
     const name = ordered.find((lead) => lead.id === id)?.company.name;
     setSaid(name ? `Dossier open for ${name}. Escape closes it.` : "Dossier open. Escape closes it.");
   };
+
+  // a card above the list can name a company the filters or a pause hide: show it, never its neighbour
+  useImperativeHandle(ref, () => ({
+    open: (id, from) => {
+      if (!ordered.some((lead) => lead.id === id)) setFrozen(null);
+      if (!displayLeads.some((lead) => lead.id === id)) setCriteria(DEFAULT_FILTER_CRITERIA);
+      open(id);
+      openedFrom.current = from;
+    },
+  }));
 
   const close = () => {
     // a company opened from a row: focus goes back to the row of the company the dossier shows now
@@ -176,6 +207,7 @@ export function LeadViews({ leads, goal, live }: { leads: Lead[]; goal: GoalSpec
   const choose = (id: View) => {
     if (id === "dossier") {
       openedBy.current = null;
+      openedFrom.current = null;
       setDossierOpen(true);
       return;
     }

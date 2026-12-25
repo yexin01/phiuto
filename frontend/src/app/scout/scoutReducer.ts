@@ -31,6 +31,7 @@ import {
   type StageId,
 } from "./types";
 import { formatDuration, plural, type Tone } from "./ui";
+import { gateStopOf, type GateStop } from "./words.ts";
 
 /**
  * The scout's whole client state, driven by two feeds: the ledger's events (SSE, in order, each
@@ -128,6 +129,8 @@ export type ScoutState = {
   lanes: Record<Lane, LaneState>;
   lastSeq: number;
   run: PublicRun | null;
+  /** Set when the understanding gate stopped the scout before any search (the `done` event, the result). */
+  gate: GateStop | null;
   error: ScoutError | null;
   /** Seconds, from a refusal's Retry-After. */
   retryAfter: number | null;
@@ -280,6 +283,10 @@ const SEARCHED: Record<Lane, string> = {
   reddit: "Reddit",
   tech: "for tech stacks",
   filings: "filings",
+  hackernews: "Hacker News",
+  visibility: "AI answers",
+  statistics: "public statistics",
+  archive: "the web archive",
 };
 
 /** What a study read, as it reads inside the ticker's sentence ("Studied Reddit: 12 results."). */
@@ -293,6 +300,10 @@ const STUDIED: Record<Lane, string> = {
   reddit: "Reddit",
   tech: "tech stacks",
   filings: "filings",
+  hackernews: "Hacker News",
+  visibility: "AI answers",
+  statistics: "public statistics",
+  archive: "the web archive",
 };
 
 function results(hits: number): string {
@@ -387,6 +398,7 @@ export const initialScoutState: ScoutState = {
   lanes: idleLanes(),
   lastSeq: 0,
   run: null,
+  gate: null,
   error: null,
   retryAfter: null,
   connection: "closed",
@@ -597,7 +609,8 @@ function applyEvent(state: ScoutState, event: LedgerEvent): ScoutState {
       return {
         ...counted,
         lanes: touch(base.lanes, lane, event.seq, { studies: current.studies + 1, records: current.records + records }),
-        ticker: withLine(base.ticker, line(studiedLine(lane, hits, !searched), "ink", lane, domain)),
+        // Hacker News answers a search: its stories are results, though no `search` event counted them
+        ticker: withLine(base.ticker, line(studiedLine(lane, hits, !searched && lane !== "hackernews"), "ink", lane, domain)),
       };
     }
     case "lead": {
@@ -610,6 +623,9 @@ function applyEvent(state: ScoutState, event: LedgerEvent): ScoutState {
       // one-person-business check (Ruling 61, engine.py `_process_wave`), never for one it left out
       return { ...say(rejectedLine(d.reason), "graphite", undefined, d.domain), tally: { ...tally, eventRejected: tally.eventRejected + 1 } };
     case "done": {
+      // the gate's stop sends `seconds` too, so it is told apart first: nothing was searched for
+      const gate = gateStopOf(d);
+      if (gate) return { ...say("Stopped before searching.", "graphite"), gate };
       // Only delivery sends the run's `seconds` (engine.py `_execute`). A cancel, whether by the
       // visitor, the watchdog (Ruling 19) or the supervisor's net (tenancy `_close_row`), also
       // ends with `done`, but with no data: that scout stopped, it did not finish. A delivered
@@ -659,6 +675,7 @@ function applySnapshot(state: ScoutState, served: PublicRun): ScoutState {
   const result = run.result;
   return {
     ...state,
+    gate: gateStopOf(result) ?? state.gate,
     phase,
     run,
     runId: run.id,

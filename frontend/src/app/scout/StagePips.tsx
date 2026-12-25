@@ -32,6 +32,8 @@ export function reachedStage(state: ScoutState): number {
 }
 
 export function pipStates(state: ScoutState): PipState[] {
+  // the gate's stop: the site was read, and no later stage was started
+  if (state.gate) return STAGES.map((_, i) => (i === 0 ? "done" : "upcoming"));
   if (state.phase === "done") return STAGES.map(() => "done");
   const at = reachedStage(state);
   const ended = state.phase === "failed";

@@ -1,4 +1,4 @@
-import type { BuyingRole, GoalSpec } from "./types";
+import type { BuyingRole, GoalSpec, Lead, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -16,6 +16,9 @@ export function lines(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap((x) => (typeof x === "string" && x.trim() ? [x.trim()] : [])) : [];
 }
 
+/** The headline confidence from which a company is called a strong fit, in the words and in the filter. */
+export const STRONG_FIT = 0.7;
+
 /**
  * The headline confidence in words. The bands are the engine's own routing bars (deliver.py:
  * 0.7 with a fresh signal is "this week", 0.6 is "the right kind of company"), so the words and the
@@ -23,9 +26,56 @@ export function lines(value: unknown): string[] {
  */
 export function fitWords(value: number): string {
   if (!Number.isFinite(value)) return "Fit not scored";
-  if (value >= 0.7) return "Strong fit";
+  if (value >= STRONG_FIT) return "Strong fit";
   if (value >= 0.6) return "Good fit";
   return "Weak fit";
+}
+
+/** The engine's bar for a live signal (deliver.py: the funnel's "With a live signal", the routes). */
+const LIVE_SIGNAL = 0.3;
+
+/**
+ * The strongest live signal, or null: a verified one before an unverified one of the same strength,
+ * then the most recent. `confirmedOnly` leaves out the signals whose page could not be read.
+ */
+export function strongestSignal(lead: Lead, confirmedOnly = false): Signal | null {
+  let best: Signal | null = null;
+  for (const signal of items<Signal>(lead.signals)) {
+    if (!(signal.strength >= LIVE_SIGNAL) || (confirmedOnly && !signal.verified)) continue;
+    if (best === null || outranks(signal, best)) best = signal;
+  }
+  return best;
+}
+
+/**
+ * The one reason to get in touch now, or null: the strongest live signal the scout confirmed. It
+ * alone takes the highlighter. A signal whose page could not be read is shown struck, never
+ * highlighted: yellow and red never mark the same claim (DESIGN.md palette law).
+ */
+export function reasonToCall(lead: Lead): Signal | null {
+  return strongestSignal(lead, true);
+}
+
+function outranks(a: Signal, b: Signal): boolean {
+  if (a.strength !== b.strength) return a.strength > b.strength;
+  if (a.verified !== b.verified) return a.verified;
+  return (a.age_days ?? Infinity) < (b.age_days ?? Infinity);
+}
+
+/**
+ * The understanding gate's codes (`result.stop_reason`): the scout stopped after reading the seller's
+ * site and searched for nothing, which is never to be told as a search that found nothing.
+ */
+export type GateStop = "nothing_to_sell" | "consumer_facing";
+
+export const GATE_STOP_WORDS: Record<GateStop, string> = {
+  nothing_to_sell: "The scout could not find what this site sells to other businesses, so it stopped before searching.",
+  consumer_facing: "This site reads as selling to consumers. The scout looks for business buyers, so it stopped before searching.",
+};
+
+export function gateStopOf(result: { stop_reason?: unknown } | null | undefined): GateStop | null {
+  const code = result?.stop_reason;
+  return code === "nothing_to_sell" || code === "consumer_facing" ? code : null;
 }
 
 /**

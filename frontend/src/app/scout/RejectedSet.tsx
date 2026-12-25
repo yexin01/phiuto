@@ -43,6 +43,17 @@ function groupOf(code: unknown): Group["key"] {
   return typeof code === "string" && code !== "other" && GROUPS.some((g) => g.key === code) ? (code as RejectReason) : "other";
 }
 
+/** The commonest reason with words of its own for setting companies aside, and how many it covers, or null. */
+export function mainRejection(rejected: Rejected[]): { title: string; n: number; total: number } | null {
+  const all = items<Rejected>(rejected);
+  let best: { title: string; n: number; total: number } | null = null;
+  for (const group of GROUPS) {
+    const n = group.key === "other" ? 0 : all.filter((r) => groupOf(r.reason_code) === group.key).length;
+    if (n > 0 && (best === null || n > best.n)) best = { title: group.title, n, total: all.length };
+  }
+  return best;
+}
+
 export function RejectedSet({ rejected }: { rejected: Rejected[] }) {
   void RejectionsSummary;
   const base = useId();

@@ -1,5 +1,5 @@
-import type { GoalSpec, Lead } from "../types";
-import { fitWords, roleName, roleToReach } from "../words.ts";
+import type { GoalSpec, Lead, Signal } from "../types";
+import { fitWords, items, reasonToCall, roleName, roleToReach, strongestSignal } from "../words.ts";
 import type { LeadDisposition } from "./workflowTypes";
 
 /** The seller's triage in the words the buttons use. */
@@ -9,6 +9,22 @@ const DISPOSITION_WORDS: Record<LeadDisposition, string> = {
   contacted: "Done",
   disqualified: "Dropped",
 };
+
+/** The signal worth a column: the strongest live one (a confirmed one first), else whatever came first. */
+function leadingSignal(lead: Lead): Signal | null {
+  return strongestSignal(lead) ?? items<Signal>(lead.signals)[0] ?? null;
+}
+
+/** A signal as a cell or a line says it, marked by whether the scout could read the page it came from. */
+function signalWords(signal: Signal | null): string {
+  if (!signal) return "";
+  return `${signal.summary || signal.type || "Signal"} (${signal.verified ? "confirmed" : "not confirmed"})`;
+}
+
+/** The pitch the scout drafted: model-written, so every export names it as a draft, never as a reason. */
+function draftedAngle(lead: Lead): string {
+  return lead.approach?.angle || (lead.approach?.facts_to_mention?.[0] ?? "");
+}
 
 /**
  * Sanitizes a cell value for RFC 4180 compliance and mitigates
@@ -45,8 +61,8 @@ export function exportLeadsToCsv(
     "Company Fit Score",
     "Timing Score",
     "Target Buying Role",
-    "Top Reason to Call",
-    "Primary Timing Signal",
+    "Drafted Angle (model-written)",
+    "Strongest Timing Signal",
     "Switchboard Phone Route",
     "Workflow Disposition",
     "Exported At UTC",
@@ -58,8 +74,6 @@ export function exportLeadsToCsv(
     const comp = lead.company;
     const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : "";
     const timing = typeof lead.confidence?.timing === "number" ? Math.round(lead.confidence.timing * 100) : "";
-    const reason = lead.approach?.angle || (lead.approach?.facts_to_mention?.[0] ?? "");
-    const topSignal = lead.signals?.[0]?.summary || lead.signals?.[0]?.type || "";
     const phone = lead.company_route?.kind === "phone" ? lead.company_route.value : "";
     const disposition = dispositions?.[lead.id] ?? "unreviewed";
 
@@ -73,8 +87,8 @@ export function exportLeadsToCsv(
       sanitizeCsvCell(fit !== "" ? `${fit}%` : ""),
       sanitizeCsvCell(timing !== "" ? `${timing}%` : ""),
       sanitizeCsvCell(role),
-      sanitizeCsvCell(reason),
-      sanitizeCsvCell(topSignal),
+      sanitizeCsvCell(draftedAngle(lead)),
+      sanitizeCsvCell(signalWords(leadingSignal(lead))),
       sanitizeCsvCell(phone),
       sanitizeCsvCell(disposition),
       sanitizeCsvCell(now),
@@ -93,7 +107,7 @@ export function exportTerritoryMarkdownBrief(
   dispositions?: Record<string, LeadDisposition> | undefined
 ): string {
   const highFitCount = leads.filter((l) => typeof l.confidence?.headline === "number" && fitWords(l.confidence.headline) === "Strong fit").length;
-  const timingCount = leads.filter((l) => (l.signals?.length ?? 0) > 0).length;
+  const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
   const territoryTitle = typeof goalOrTerritory === "string" ? goalOrTerritory : (goalOrTerritory?.statement ?? "Companies that fit");
 
   let md = `# Lead brief: ${territoryTitle}\n\n`;
@@ -102,7 +116,7 @@ export function exportTerritoryMarkdownBrief(
   if (typeof goalOrTerritory === "object" && goalOrTerritory?.statement) {
     md += `**Goal:** ${goalOrTerritory.statement}  \n`;
   }
-  md += `**Companies:** ${leads.length} (${highFitCount} strong fit, ${timingCount} with a timing signal)\n\n`;
+  md += `**Companies:** ${leads.length} (${highFitCount} strong fit, ${callCount} with a confirmed reason to call)\n\n`;
   md += `## Companies\n\n`;
 
   for (let i = 0; i < leads.length; i++) {
@@ -110,20 +124,18 @@ export function exportTerritoryMarkdownBrief(
     const comp = lead.company;
     const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : null;
     const role = typeof goalOrTerritory === "object" && goalOrTerritory ? roleName(roleToReach(goalOrTerritory)) : "";
-    const angle = lead.approach?.angle || (lead.approach?.facts_to_mention?.[0] ?? "");
+    const angle = draftedAngle(lead);
+    const call = reasonToCall(lead);
+    const signal = leadingSignal(lead);
     const status = dispositions?.[lead.id] ? `(${DISPOSITION_WORDS[dispositions[lead.id]]})` : "";
 
     md += `### ${i + 1}. ${comp.name} ${status} (Fit: ${fit !== null ? `${fit}%` : "unknown"})\n`;
     if (comp.website) md += `- **Domain:** ${comp.website}\n`;
     if (comp.country || comp.city) md += `- **Based in:** ${[comp.city, comp.country].filter(Boolean).join(", ")}\n`;
     if (role) md += `- **Role to reach:** ${role}\n`;
-    if (angle) md += `- **Reason to call:** ${angle}\n`;
-
-    if (lead.signals && lead.signals.length > 0) {
-      const topSignal = lead.signals[0];
-      const title = topSignal.summary || topSignal.type || "Signal";
-      md += `- **Signal:** ${title}\n`;
-    }
+    if (call) md += `- **Reason to call (confirmed):** ${call.summary || call.type}\n`;
+    else if (signal) md += `- **Signal:** ${signalWords(signal)}\n`;
+    if (angle) md += `- **Drafted angle (model-written):** ${angle}\n`;
     md += `\n`;
   }
 

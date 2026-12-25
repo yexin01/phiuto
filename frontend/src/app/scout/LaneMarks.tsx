@@ -4,7 +4,8 @@ import { Tick } from "@/components/Proof";
 
 import { HONESTY, SourceMark } from "./HonestyLabel";
 import { laneRecords, type ScoutState } from "./scoutReducer";
-import { LANES, LANE_LABEL, type Lane } from "./types";
+import { shownLanes } from "./lanes";
+import { LANE_LABEL, type Lane } from "./types";
 import { VISUALLY_HIDDEN, plural } from "./ui";
 import type { Drawing, Drawn, TraceKind } from "./useLaneMarks";
 import { drawIn } from "./useLiveDrawing";
@@ -37,6 +38,7 @@ const NOTE_TEXT: CSSProperties = {
  */
 function laneNote(lane: Lane, state: ScoutState): string | null {
   if (lane === "linkedin") return HONESTY.linkedin;
+  if (lane === "hackernews") return HONESTY.hackernews;
   if (lane !== "reddit") return null;
   const source = state.run?.result?.studies?.reddit?.source;
   if (source === "api") return HONESTY.redditApi;
@@ -185,7 +187,7 @@ export function LaneMarks({ state, drawing, settled, recent = [] }: { state: Sco
     <div style={{ minWidth: 0 }}>
       <Legend />
       <ul role="list" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: "1px solid var(--color-divider)" }}>
-        {LANES.map((lane) => (
+        {shownLanes((lane) => state.lanes[lane].active).map((lane) => (
           <Row key={lane} lane={lane} state={state} drawing={drawing} settled={settled} reading={!settled && recent.includes(lane)} />
         ))}
       </ul>

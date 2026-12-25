@@ -20,8 +20,12 @@ export function deriveFriendlyStatus(
   stage: string | null,
   leadCount: number,
   hits: number,
-  terminal: boolean
+  terminal: boolean,
+  stoppedBeforeSearching = false
 ): string {
+  if (stoppedBeforeSearching) {
+    return "Stopped before searching.";
+  }
   if (terminal) {
     return leadCount > 0
       ? `Finished. ${leadCount} ${leadCount === 1 ? "company fits" : "companies fit"}, each with the public sources behind it.`

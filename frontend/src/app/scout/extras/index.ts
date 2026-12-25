@@ -16,6 +16,7 @@ export { GroupNote } from "./GroupNote";
 export { HiringByTeam } from "./HiringByTeam";
 export { MarketSize } from "./MarketSize";
 export { StackFacts } from "./StackFacts";
+export { StackSummary } from "./StackSummary";
 
 export { dnsHitsOf, leadExtras, newsroomSignalsOf, runExtras, siteTimelineOf, withheldOf } from "./data";
 export { HELD_BACK, HeldBackNote, NOT_USED, type HeadingLevel, type PanelProps } from "./shared";

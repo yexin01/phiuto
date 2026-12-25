@@ -1,23 +1,29 @@
 "use client";
 
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, useRef, type CSSProperties, type ReactNode } from "react";
 
+import { HeldBackNote, MarketSize, StackSummary, runExtras } from "./extras";
 import { GapReport } from "./GapReport";
 import { InsightsNarrative } from "./InsightsNarrative";
+import { Learned, learnedLines } from "./Learned";
 import { ExecutiveSummary } from "./dashboard/ExecutiveSummary";
 import { StillProof, fits, items } from "./LeadDossier";
-import { LeadViews } from "./LeadViews";
+import { LeadViews, type LeadViewsHandle } from "./LeadViews";
 import { RejectedSet } from "./RejectedSet";
 import { ResultSummary } from "./ResultSummary";
+import { ScoutAgainLink } from "./ScoutAgainLink";
 import { StudiesPanel, hasStudies, studyShown } from "./StudiesPanel";
 import { TERMINAL_STATUSES, type Lead, type PublicRun, type Rejected } from "./types";
-import { plural } from "./ui";
+import { buttonClass, plural } from "./ui";
+import { GATE_STOP_WORDS, gateStopOf } from "./words.ts";
 
 /**
- * What a scout found, section by section, each appearing as its data arrives: what we understood
- * (the seller model), what buyers say (the studies), the companies to work, the ones set aside,
- * and — once the run has ended — how the search went. Each section is a sheet for the run
- * screen's layout board: mount `<Results>` directly on that `.board`, not inside another sheet.
+ * What a scout found, section by section, each appearing as its data arrives: where to start, the
+ * companies to work, what we understood (the seller model), the market's figures, what people say
+ * (the studies), the ones set aside, and — once the run has ended — what the scout learned and how
+ * the search went. A scout the understanding gate stopped says so instead of showing an empty search.
+ * Each section is a sheet for the run screen's layout board: mount `<Results>` directly on that
+ * `.board`, not inside another sheet.
  * Every heading is an h2 that carries its own weight (no eyebrow, DESIGN.md). While the run is
  * live, a section's marks draw once as it scrolls into view; once the run has ended (a finished or
  * reopened scout) everything is drawn and still (DESIGN.md "The live scout").
@@ -34,7 +40,7 @@ import { plural } from "./ui";
  */
 const AI_DISCLOSURE = "Written by an AI language model from public pages. It can be wrong.";
 
-type Section = "leads" | "model" | "studies" | "rejected" | "gap";
+type Section = "gate" | "start" | "learned" | "leads" | "model" | "market" | "studies" | "rejected" | "gap";
 
 const H2: CSSProperties = {
   fontSize: "var(--text-h3)",
@@ -91,21 +97,55 @@ export function Results({ run }: { run: PublicRun }) {
   const rejected = items<Rejected>(result?.rejected);
   const finished = TERMINAL_STATUSES.includes(run.status);
   const studies = result?.studies;
+  const extras = runExtras(result);
+  // the gate stopped the scout before any search: there is no list, and "nothing fit" would be false
+  const gate = gateStopOf(result);
+  const listed = !gate && (leads.length > 0 || (finished && Boolean(result)));
+  const learned = finished && !gate ? learnedLines(leads, rejected) : [];
+  // the cards above the list open the dossier inside it
+  const views = useRef<LeadViewsHandle>(null);
 
   // each section appears once its data exists
-  // in the order they are laid out: the first one shown carries the disclosure
+  // in the order they are laid out: the first one shown that a model wrote into carries the disclosure
   const shown: Record<Section, boolean> = {
-    leads: leads.length > 0 || (finished && Boolean(result)),
+    gate: gate !== null,
+    start: listed && (leads.some(fits) || rejected.length > 0),
+    learned: learned.length > 0,
+    leads: listed,
     model: Boolean(model),
+    market: extras.marketSize.length > 0 || extras.marketContext.length > 0,
     studies: hasStudies(studies),
     rejected: rejected.length > 0,
     gap: finished && Boolean(result?.gap_report),
   };
-  const first = (Object.keys(shown) as Section[]).find((section) => shown[section]) ?? null;
+  // the gate's sentence is the site's own, so the disclosure waits for what a model did write
+  const first = (Object.keys(shown) as Section[]).find((section) => section !== "gate" && shown[section]) ?? null;
+  const heldBack = <HeldBackNote withheld={extras.moderationWithheld} style={{ margin: "0 0 var(--space-4)" }} />;
 
   return (
     <div style={{ display: "grid", minWidth: 0 }}>
-      {(leads.length > 0 || (finished && Boolean(result))) ? <ResultSummary leads={leads} rejected={rejected} /> : null}
+      {gate ? (
+        <Sheet title="We stopped before searching" disclose={false} lede={GATE_STOP_WORDS[gate]}>
+          <p style={LEDE}>
+            No company was looked for. If the scout read your site wrongly, say what you sell and who buys it in the brief.
+          </p>
+          {heldBack}
+          <div>
+            <ScoutAgainLink run={run} className={buttonClass("ink")} />
+          </div>
+        </Sheet>
+      ) : null}
+
+      {shown.start ? (
+        <ResultSummary
+          leads={leads}
+          rejected={rejected}
+          disclosure={first === "start" ? <p style={DISCLOSURE}>{AI_DISCLOSURE}</p> : null}
+          onOpen={(id, from) => views.current?.open(id, from)}
+        />
+      ) : null}
+
+      {shown.learned ? <Learned lines={learned} disclosure={first === "learned" ? <p style={DISCLOSURE}>{AI_DISCLOSURE}</p> : null} /> : null}
 
       {shown.leads ? (
         <Sheet
@@ -114,15 +154,23 @@ export function Results({ run }: { run: PublicRun }) {
           lede={
             leads.length
               ? `${leadsLede(leads)} Public scouts show companies and the role to reach, never names.`
-              : `The scout found no company that fits closely enough to show.${result?.gap_report ? " How the search went, below, says why." : ""}`
+              : run.status === "done"
+                ? `The scout found no company that fits closely enough to show.${result?.gap_report ? " How the search went, below, says why." : ""}`
+                : "The scout stopped before it had a company to show."
           }
         >
+          {heldBack}
           {leads.length ? (
             <>
               <ExecutiveSummary leads={leads} rejected={rejected} />
-              <LeadViews leads={leads} goal={run.goal} live={!finished} />
+              <LeadViews ref={views} leads={leads} goal={run.goal} live={!finished} />
+              <StackSummary rows={result?.stack_summary} headingLevel={3} />
             </>
-          ) : null}
+          ) : (
+            <div>
+              <ScoutAgainLink run={run} className={buttonClass("outline")} />
+            </div>
+          )}
         </Sheet>
       ) : null}
 
@@ -131,11 +179,39 @@ export function Results({ run }: { run: PublicRun }) {
           <StillProof still={finished}>
             {(still) => <InsightsNarrative model={model} goal={run.goal} strategy={run.strategy} website={run.website} still={still} />}
           </StillProof>
+          {finished && !gate ? (
+            <p style={{ ...LEDE, margin: "var(--space-4) 0 0" }}>
+              Not quite right? <ScoutAgainLink run={run} className={buttonClass("inline")} />
+            </p>
+          ) : null}
+        </Sheet>
+      ) : null}
+
+      {shown.market ? (
+        <Sheet title="Your market" disclose={first === "market"}>
+          <MarketSize
+            bare
+            headingLevel={2}
+            sizes={extras.marketSize}
+            context={extras.marketContext}
+            omitted={extras.marketOmitted}
+            contextFor={extras.marketContextFor}
+            scoutSentence={extras.marketScout}
+          />
         </Sheet>
       ) : null}
 
       {shown.studies ? (
-        <Sheet title={studyShown(studies, "reddit") ? "What buyers say" : "A company's LinkedIn page, from search results"} disclose={first === "studies"}>
+        <Sheet
+          title={
+            studyShown(studies, "hackernews")
+              ? "What people say about your market"
+              : studyShown(studies, "reddit")
+                ? "What buyers say"
+                : "A company's LinkedIn page, from search results"
+          }
+          disclose={first === "studies"}
+        >
           <StudiesPanel studies={studies} />
         </Sheet>
       ) : null}

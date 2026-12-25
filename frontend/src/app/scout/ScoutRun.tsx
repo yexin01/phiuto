@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
@@ -13,15 +14,25 @@ import { startedInThisTab } from "./engineClient";
 import { RETENTION_DAYS } from "./live";
 import { CalmProgressBar } from "./run/CalmProgressBar";
 import { ExportPanel } from "./ExportPanel";
-import { ProcessView } from "./ProcessView";
 import { Results } from "./Results";
 import { RunStatusBanner, bannerReasonFor } from "./RunStatusBanner";
+import { ScoutAgainLink } from "./ScoutAgainLink";
 import type { ScoutState, SourceRows } from "./scoutReducer";
 import { SourcesExplorer } from "./SourcesExplorer";
 import { SCOUT_PATH, isScoutId, type PublicRun, type ScoutId } from "./types";
 import { DATA_FONT, VISUALLY_HIDDEN, Digits, StatusText, buttonClass, domainOf, formatDuration, plural, useInterval, type Tone } from "./ui";
 import { useScoutRun } from "./useScoutRun";
 import { heldCounts, useSources } from "./useSources";
+
+/** The process figure is drawn only after "Show the process" is pressed, so its code waits for that too. */
+const ProcessView = dynamic(() => import("./ProcessView").then((m) => m.ProcessView), {
+  ssr: false,
+  loading: () => (
+    <p className="hint" role="status">
+      Opening the process…
+    </p>
+  ),
+});
 
 // ── the token in the fragment (ledger Ruling 16, revised) ────────────────────
 
@@ -172,9 +183,10 @@ function stoppedSentence(run: PublicRun | null): string {
   const code = run?.error_help?.code ?? "";
   if (code === "site_unreadable")
     return "We couldn't read that website, so there was nothing to search from. Check the address, and that the site opens in an ordinary browser without a login. A site that refuses automated readers is reported as blocked, not worked around.";
-  if (code === "interrupted" || run?.status === "interrupted")
-    return "The scout was restarted before it finished. What it had found is kept below.";
-  if (run?.status === "cancelled") return "This scout was stopped before it finished. What it had found is kept below.";
+  // "kept below" only when there is something below: a scout stopped early has no companies to keep
+  const kept = run?.result?.leads.length || run?.result?.rejected.length ? " What it had found is kept below." : "";
+  if (code === "interrupted" || run?.status === "interrupted") return `The scout was restarted before it finished.${kept}`;
+  if (run?.status === "cancelled") return `This scout was stopped before it finished.${kept}`;
   return "The scout stopped on a problem on our side.";
 }
 
@@ -197,7 +209,7 @@ function Stopped({ run }: { run: PublicRun | null }) {
 function statusOf(state: ScoutState, deletedHere: boolean): { label: string; tone: Tone; done: boolean } {
   switch (state.phase) {
     case "done":
-      return { label: "Done", tone: "ink", done: true };
+      return state.gate ? { label: "Stopped before searching", tone: "graphite", done: false } : { label: "Done", tone: "ink", done: true };
     case "failed":
       return { label: "Stopped", tone: state.run?.status === "failed" ? "cut" : "graphite", done: false };
     case "gone":
@@ -300,7 +312,7 @@ function RunScreen({ id }: { id: ScoutId }) {
           {live && state.connection === "retrying" ? <StatusText tone="graphite">Reconnecting…</StatusText> : null}
           <Elapsed state={state} />
         </div>
-        {state.phase === "gone" || state.phase === "refused" ? null : <StageRail current={state.phase === "done" ? "leads" : "run"} />}
+        {state.phase === "gone" || state.phase === "refused" ? null : <StageRail current={state.phase === "done" && !state.gate ? "leads" : "run"} />}
         {state.phase === "gone" ? null : (
           <>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 var(--space-4)" }}>
@@ -345,7 +357,7 @@ function RunScreen({ id }: { id: ScoutId }) {
               forget();
             }}
           />
-          {settled ? <NextSteps /> : null}
+          {settled ? <NextSteps run={state.run} /> : null}
           {ABUSE_CONTACT ? <ReportLink /> : null}
         </>
       )}
@@ -354,8 +366,8 @@ function RunScreen({ id }: { id: ScoutId }) {
   );
 }
 
-/** What to do with a finished scout: another site, or a person to talk to. Never a dead end. */
-function NextSteps() {
+/** What to do with a finished scout: change this brief, another site, or a person to talk to. Never a dead end. */
+function NextSteps({ run }: { run: PublicRun | null }) {
   return (
     <section aria-labelledby="next-steps" style={{ display: "grid", gap: "var(--space-3)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--color-hairline)" }}>
       <h2 id="next-steps" style={{ margin: 0, fontSize: "var(--text-h3)", fontWeight: 540 }}>
@@ -369,6 +381,7 @@ function NextSteps() {
         <Link href={SCOUT_PATH} className={buttonClass("ink")}>
           Scout another site
         </Link>
+        {run ? <ScoutAgainLink run={run} className={buttonClass("outline")} /> : null}
         <a href={LINKEDIN_URL} target="_blank" rel="noopener" className={buttonClass("outline")}>
           {CONTACT_LABEL}
           <span style={VISUALLY_HIDDEN}> (opens in a new tab)</span>
@@ -413,29 +426,14 @@ function Board({ id, state, live, settled, onDeleted }: { id: ScoutId; state: Sc
 function Process({ state, rows }: { state: ScoutState; rows: SourceRows }) {
   const [opened, setOpened] = useState(false);
 
-  const figure = useRef<HTMLDivElement>(null);
-  const focusFigure = useRef(false);
-  useEffect(() => {
-    if (!focusFigure.current) return;
-    focusFigure.current = false;
-    figure.current?.querySelector<HTMLElement>("h2")?.focus();
-  });
-
   return (
     <div style={{ display: "grid", gap: "var(--space-3)" }}>
       <CalmProgressBar
         state={state}
         isInspectorOpen={opened}
-        onToggleInspector={() => {
-          if (!opened) focusFigure.current = true;
-          setOpened((prev) => !prev);
-        }}
+        onToggleInspector={() => setOpened((prev) => !prev)}
       />
-      {opened ? (
-        <div ref={figure} style={{ display: "contents" }}>
-          <ProcessView state={state} rows={rows} />
-        </div>
-      ) : null}
+      {opened ? <ProcessView state={state} rows={rows} focusOnOpen /> : null}
     </div>
   );
 }

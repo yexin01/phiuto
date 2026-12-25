@@ -239,14 +239,23 @@ def relocate_cards(html: str, url: str, title_re: Pattern[str], *, storage_file:
 # ── whose voice a piece of a page is ─────────────────────────────────────────
 
 # Words in a class or id that mark a container as other people's words about the company (en, sv, no, da, de). A
-# class name that also says staff is the company's own ("team-quotes"), and a "customer" one that says service is the
-# department ("customer-service").
-_VOICE_WORDS = frozenset(
-    "testimonial testimonials quote quotes review reviews reference references referens referenser referanse "
-    "referanser referencer referenz referenzen citat citaten sitat sitater zitat zitate omdome omdomen omdöme "
-    "omdömen kundcase kundcitat kundroster kundröster kundenstimmen kundestemmer kundeudtalelser".split())
-_CUSTOMER_WORDS = frozenset("customer customers client clients kund kunder kunde kunden".split())
-_SERVICE_WORDS = frozenset("service services support success care relations portal center centre tjanst tjänst".split())
+# class name that also says staff is the company's own ("team-quotes").
+_VOICE_WORDS = frozenset(           # a testimonial word says it on its own
+    "testimonial testimonials citat citaten sitat sitater zitat zitate omdome omdomen omdöme omdömen kundcase "
+    "kundcitat kundroster kundröster kundenstimmen kundestemmer kundeudtalelser".split())
+# A CMS also writes these for its own plumbing ("entity-reference", "quote-button", "client-only"): each marks a block
+# only where the class name says nothing else but how it is laid out, or pairs it with a second of the three kinds.
+_SAID_SECTIONS = frozenset("quotes reviews references referenser referanser referencer referenzen".split())
+_SAID_ONE = frozenset("quote review reference referens referanse referenz".split())
+_CUSTOMER_SECTIONS = frozenset("customers clients kunder kunden".split())
+_CUSTOMER_ONE = frozenset("customer client kund kunde".split())
+_STORY_WORDS = frozenset("story stories case cases voices feedback say says logo logos happy nöjda".split())
+_LAYOUT_WORDS = frozenset(
+    "section block blocks container wrapper wrap list grid row col column item items card cards slider carousel swiper "
+    "slide slides area box module widget content inner main page featured latest author text our my vara våra vare "
+    "vores unsere wp elementor paragraph field name type node view views".split())
+# "has-testimonials", "js-reviews", "quotes-enabled": what a page has switched on, not what this block is
+_FLAG = re.compile(r"^(?:has|with|no|js)[-_]|[-_](?:enabled|disabled)$")
 _STAFF_WORDS = frozenset("team teams staff medarbetare personal employee employees people management ledning ansatte "
                          "medarbejdere mitarbeiter contact kontakt".split())
 _CAMEL = re.compile(r"(?<=[a-zåäöæø])(?=[A-ZÅÄÖÆØ])")
@@ -280,14 +289,42 @@ class Voices:
     quoted: str = ""
 
 
-def _class_marks(value: str) -> bool:
+def _class_marks(value: str) -> str:
+    """What a class or id says of its block: "voice" (testimonials, reviews, customers, references), "bare" (one such
+    word in the singular and nothing but layout beside it, which a page's own wrapper may carry too) or ""."""
+    found = ""
     for name in value[:500].split():
-        words = set(re.findall(r"[^\W\d_]+", _CAMEL.sub("-", name).lower()))
-        if words & _STAFF_WORDS:
+        lowered = _CAMEL.sub("-", name).lower()
+        words = set(re.findall(r"[^\W\d_]+", lowered))
+        if words & _STAFF_WORDS or _FLAG.search(lowered):
             continue
-        if words & _VOICE_WORDS or (words & _CUSTOMER_WORDS and not words & _SERVICE_WORDS):
-            return True
-    return False
+        if words & _VOICE_WORDS:
+            return "voice"
+        said = words & (_SAID_SECTIONS | _SAID_ONE)
+        customer = words & (_CUSTOMER_SECTIONS | _CUSTOMER_ONE)
+        if not said and not customer:
+            continue
+        if bool(said) + bool(customer) + bool(words & _STORY_WORDS) >= 2:
+            return "voice"
+        if any(len(w) > 1 for w in words - said - customer - _LAYOUT_WORDS):    # a single letter is a prefix ("c-quote")
+            continue
+        if said & _SAID_SECTIONS or customer & _CUSTOMER_SECTIONS:
+            return "voice"
+        found = "bare"
+    return found
+
+
+def _page_wrappers(root: Any, among: list[Any]) -> set[Any]:
+    """Which of ``among`` hold the page's h1 or most of its text: those wrap the page, whatever their class says. One
+    pass over the tree, however many are asked about."""
+    h1 = next(root.iter("h1"), None)
+    above_h1 = set() if h1 is None else set(h1.iterancestors())
+    sizes: dict[Any, int] = {}
+    for _event, element in etree.iterwalk(root, events=("end",), tag=etree.Element):
+        own = 0 if element.tag in {"script", "style"} else len((element.text or "").strip())
+        sizes[element] = own + sum(sizes.get(child, 0) + len((child.tail or "").strip()) for child in element)
+    total = sizes.get(root, 0)
+    return {e for e in among if e in above_h1 or sizes.get(e, 0) * 2 > total}
 
 
 def _heading_text(element: Any) -> str:
@@ -324,6 +361,7 @@ def _voice_containers(root: Any) -> dict[Any, str]:
     """The containers of a parsed page that hold somebody else's words: node -> "marked" or "quote"."""
     out: dict[Any, str] = {}
     headings: list[Any] = []
+    bare: list[Any] = []
     for element in root.iter(etree.Element):
         tag = element.tag
         if tag in _HEADINGS and len(headings) < _MAX_VOICE_HEADINGS:
@@ -343,8 +381,15 @@ def _voice_containers(root: Any) -> dict[Any, str]:
                     if parent.tag == "figure":
                         out.setdefault(parent, "quote")
                         break
-        elif _class_marks(marks) or "schema.org/Review" in kind or kind.strip().endswith("review"):
+        elif "schema.org/Review" in kind or kind.strip().endswith("review"):
             out[element] = "marked"
+        elif (said := _class_marks(marks)) == "voice":
+            out[element] = "marked"
+        elif said:
+            bare.append(element)
+    if bare:
+        wrappers = _page_wrappers(root, bare)
+        out.update((element, "marked") for element in bare if element not in wrappers)
     for heading in headings:
         for block in _under_heading(heading):
             out[block] = "marked"

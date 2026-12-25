@@ -63,10 +63,8 @@ MASKS: Mapping[str, Sku] = MappingProxyType({
     LINK_MASK: Sku("Text Search Essentials (IDs Only)", "ids"),          # not charged, as read
     DETAILS_MASK: Sku("Place Details Pro", "pro"),
 })
-# The month's counters and the setting that caps each. No request above draws on "enterprise" (a website or a rating
-# would): its cap is here so a row added for one is capped from the first request.
-MONTHLY_CAPS: Mapping[str, str] = MappingProxyType(
-    {"pro": "google_maps_monthly_pro", "enterprise": "google_maps_monthly_enterprise"})
+# The month's counters and the setting that caps each. A request of another billed class needs its row here.
+MONTHLY_CAPS: Mapping[str, str] = MappingProxyType({"pro": "google_maps_monthly_pro"})
 
 LINK_DAYS = 365          # ``tables.py``'s keep_days for ``place_links``: an ID this old is looked up afresh
 _KEY_SHAPE = re.compile(r"[!-~]{1,200}")                 # printable ASCII: anything else cannot be a header

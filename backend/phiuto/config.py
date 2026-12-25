@@ -279,7 +279,6 @@ class Settings:
     google_maps_ack: bool = False
     google_maps_per_run: int = 25
     google_maps_monthly_pro: int = 4500
-    google_maps_monthly_enterprise: int = 900
     # OpenStreetMap places as a lead source (phiuto/places_osm.py): businesses on the map that state a website, in the sectors a
     # plan names. OFF by default (a new third-party recipient: it is sent a country code and a sector tag set, nothing a client
     # wrote) and refused in public mode; ``osm_places_max`` bounds the objects one query returns.
@@ -428,7 +427,6 @@ def get_settings() -> Settings:
     s.google_maps_ack = env_flag(env, "PHIUTO_GOOGLE_MAPS_TERMS_ACK")
     s.google_maps_per_run = env_int(env, "PHIUTO_GOOGLE_MAPS_PER_RUN", 25, low=0, high=200)
     s.google_maps_monthly_pro = env_int(env, "PHIUTO_GOOGLE_MAPS_MONTHLY_PRO", 4500, low=0, high=100_000)
-    s.google_maps_monthly_enterprise = env_int(env, "PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE", 900, low=0, high=100_000)
     s.osm_places = env_flag(env, "PHIUTO_OSM_PLACES")
     s.osm_places_max = env_int(env, "PHIUTO_OSM_PLACES_MAX", 400, low=10, high=400)
     s.osm_overpass_url = env_text(env, "PHIUTO_OVERPASS_URL")

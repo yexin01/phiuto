@@ -383,15 +383,14 @@ def test_the_settings_are_read_from_the_environment_and_bounded(monkeypatch, tmp
     monkeypatch.setattr("phiuto.config.load_env", lambda: dict(os.environ))          # not the developer's backend/.env
     plain = get_settings()
     assert (plain.google_maps_api_key, plain.google_maps_check, plain.google_maps_ack) == ("", False, False)
-    assert (plain.google_maps_per_run, plain.google_maps_monthly_pro, plain.google_maps_monthly_enterprise) == (
-        25, 4500, 900)
+    assert (plain.google_maps_per_run, plain.google_maps_monthly_pro) == (25, 4500)
     for name, value in (("GOOGLE_MAPS_API_KEY", f" {KEY} "), ("PHIUTO_GOOGLE_MAPS_CHECK", "1"),
                         ("PHIUTO_GOOGLE_MAPS_TERMS_ACK", "yes"), ("PHIUTO_GOOGLE_MAPS_PER_RUN", "100000"),
-                        ("PHIUTO_GOOGLE_MAPS_MONTHLY_PRO", "-5"), ("PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE", "nonsense")):
+                        ("PHIUTO_GOOGLE_MAPS_MONTHLY_PRO", "-5")):
         monkeypatch.setenv(name, value)
     read = get_settings()
     assert (read.google_maps_api_key, read.google_maps_check, read.google_maps_ack) == (KEY, True, True)
-    assert (read.google_maps_per_run, read.google_maps_monthly_pro, read.google_maps_monthly_enterprise) == (200, 0, 900)
+    assert (read.google_maps_per_run, read.google_maps_monthly_pro) == (200, 0)
 
 
 @pytest.mark.parametrize("change", [{"GOOGLE_MAPS_API_KEY": KEY}, {"PHIUTO_GOOGLE_MAPS_CHECK": "1"}])

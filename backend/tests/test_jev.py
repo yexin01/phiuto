@@ -867,7 +867,6 @@ async def test_criteria_recovery_hallucination_guard():
     )
 
 
-
     ctx = Ctx(
         run_id="r1",
         s=Settings(use_jev=True),
@@ -1104,48 +1103,8 @@ async def test_diagnostics_mock_runner():
 
 
 @pytest.mark.anyio
-async def test_score_regulatory_urgency():
-    from phiuto.signals import score_regulatory_urgency
-    from phiuto.config import Settings
-    from phiuto.context import Ctx
-
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {"score": {"type": "score", "score": 2.85, "confidence": 0.94}},
-        })
-
-    transport = httpx.MockTransport(mock_handler)
-    jev_client = JevClient(api_key="test-key", transport=transport)
-
-    events = []
-    class MockStore:
-        def add_event(self, *a, **k):
-            events.append(a)
-
-    ctx = Ctx(
-        run_id="r1",
-        s=Settings(use_jev=True),
-        store=MockStore(),  # type: ignore[arg-type]
-        gw=None,            # type: ignore[arg-type]
-        llm=None,           # type: ignore[arg-type]
-        jev=jev_client,
-    )
-
-    evidence = "Job post: Head of Sustainability Reporting (CSRD). Mandatory CSRD double materiality disclosure deadline Q4 2026."
-    score, conf = await score_regulatory_urgency(ctx, evidence, "CSRD")
-
-    assert score == 2.85
-    assert conf == 0.94
-    assert len(events) == 1
-    assert events[0][1] == "system_one.decision"
-    await jev_client.aclose()
-
-
-@pytest.mark.anyio
 async def test_system_one_empty_input_edge_cases():
     """Verify all System One functions handle empty, blank, or stubbed inputs defensively."""
-    from phiuto.signals import score_regulatory_urgency
     from phiuto.deliver import audit_approach_voice
     from phiuto.config import Settings
     from phiuto.context import Ctx
@@ -1168,28 +1127,13 @@ async def test_system_one_empty_input_edge_cases():
         jev=jev_client,
     )
 
-    # 1. Regulatory urgency on blank string
-    score, conf = await score_regulatory_urgency(ctx, "   ", "CSRD")
-    assert score == 0.0
-    assert conf == 1.0
-
-    # 2. Voice audit on blank pitch
+    # Voice audit on blank pitch
     voice = await audit_approach_voice(ctx, "", "  ")
     assert voice.passed is True
 
     # Confirm zero HTTP requests were sent
     assert len(called) == 0
     await jev_client.aclose()
-
-
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.anyio

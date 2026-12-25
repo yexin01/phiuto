@@ -78,7 +78,8 @@ def record_capped(ctx: Ctx, seam: str, queries: Iterable[str], *, person_scoped:
     these say WHICH questions went unasked; a search the cap refused in flight is filed the same way by
     ``Ctx.record_free_search``). A search about a person keeps no words (Ruling 7). Returns the rows stored."""
     with lane("web_search"), person_scope_on() if person_scoped else nullcontext():
-        return sum(ctx.record_source("query", engine="searxng", tier="free", query=query, outcome="capped",
+        # the engine whose cap it was: the free search, under its own name, as the queries it did ask are filed
+        return sum(ctx.record_source("query", engine=ctx.search_name(), tier="free", query=query, outcome="capped",
                                      meta={"seam": seam}) is not None for query in queries)
 
 

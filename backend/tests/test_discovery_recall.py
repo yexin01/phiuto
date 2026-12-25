@@ -21,6 +21,7 @@ from phiuto.deliver import gap_report, to_csv
 from phiuto.discover import Discovery, Sources
 from phiuto.models import BuyingRole, Company, Confidence, GoalSpec, Icp, Lead, ModelField, ProductModel
 from phiuto.places_osm import BANDS, OVERPASS_HOST, OsmPlaces, Sector, overpass_query, rows_from
+from phiuto.provenance import record_capped
 from phiuto.querypacks import pack, places_in
 from phiuto.registers import Brreg, CompanyRecord, Prh, RegisterHit, RegisterPage, RegisterQuery
 from phiuto.registers_customers import MAX_NAMES, lookup_names, match_customers
@@ -28,6 +29,7 @@ from phiuto.registers_se import SwedenRegister
 from phiuto.searchapis import KeyedSearch
 from phiuto.seed import companies_from_target_list, deep_seed, seed_wave
 from phiuto.sourceyield import LIST_SOURCE, PAID_SOURCE, source_label
+from phiuto.strategy import _record_capped, _Stage
 from phiuto.urls import isolated_site
 from phiuto.websearch import RunSearch, WebResult
 from tests.test_discover import PLAN, REGISTER, SITES, FakeRegister, LadderLLM, _hit, run_ladder  # noqa: F401
@@ -636,3 +638,14 @@ def test_the_maps_website_is_confirmed_before_a_domain_is_guessed_or_a_search_as
     gw.printed = "elsewhere.example"
     assert asyncio.run(disc._resolve_website(row)) == ("", "")
     assert [q for q, _l in search.asked] == ["Vimmerby Mekan AB Vimmerby"]
+
+
+def test_a_query_the_cap_left_unasked_is_filed_under_the_search_that_was_capped(settings, store):
+    store.create_run("capped", "nordlys.example", {})
+    search = _Search()                                  # a free search that is not SearXNG
+    ctx = Ctx(run_id="capped", s=settings, store=store, gw=None,  # type: ignore[arg-type]
+              llm=LadderLLM(settings, 4.0, {}), sources=Sources(web=RunSearch(search, cap=0)))
+    record_capped(ctx, "signals.free", ["ett företag"])
+    _record_capped(ctx, _Stage(ctx=ctx, ceiling_eur=1.0, start_eur=0.0), None)
+    rows = [r for r in store.sources_after("capped", 0) if r["outcome"] == "capped"]
+    assert [r["engine"] for r in rows] == ["fixture-search", "fixture-search"]

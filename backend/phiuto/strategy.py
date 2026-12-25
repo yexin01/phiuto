@@ -1616,7 +1616,8 @@ def _record_capped(ctx: Ctx, stage: _Stage, allowance: _Allowance | None) -> Non
     if seam in stage.capped_told:
         return
     stage.capped_told.add(seam)
-    ctx.record_source("query", lane="web_search", engine="searxng", tier="free", outcome="capped", meta={"seam": seam})
+    ctx.record_source("query", lane="web_search", engine=ctx.search_name(), tier="free", outcome="capped",
+                      meta={"seam": seam})
 
 
 def _specialist_tools(ctx: Ctx, ledger: Ledger, stage: _Stage,

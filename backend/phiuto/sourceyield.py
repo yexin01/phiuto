@@ -6,6 +6,7 @@ seller's own list: whatever ``Company.source_name`` says. A leaf: it reads model
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 
 from .models import Company, FunnelStep, Lead
@@ -16,6 +17,7 @@ LIST_SOURCE = "your target list"
 # as it always has
 _ALWAYS_THERE = frozenset({PAID_SOURCE, LIST_SOURCE})
 _FITS = frozenset({"qualifying", "unreachable", "company_only"})     # an undecidable lead did not fit
+_COUNTED = re.compile(r"(\d+) candidates ")          # how a per-source row's note starts
 
 
 def source_label(company: Company) -> str:
@@ -27,6 +29,12 @@ def count_candidates(into: dict[str, int], queue: Iterable[Company]) -> None:
     for company in queue:
         label = source_label(company)
         into[label] = into.get(label, 0) + 1
+
+
+def candidates_in(rows: Iterable[FunnelStep]) -> dict[str, int] | None:
+    """The candidates per source, read back from the rows :func:`yield_by_source` wrote — a stored report is counted
+    again after an erasure and keeps no other record of them. None for a report by origin, which stays one."""
+    return {row.label: int(found[1]) for row in rows if (found := _COUNTED.match(row.note))} or None
 
 
 def yield_by_source(leads: list[Lead], candidates: Mapping[str, int], *, people: bool) -> list[FunnelStep]:

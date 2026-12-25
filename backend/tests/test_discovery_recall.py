@@ -20,7 +20,7 @@ from phiuto import jevprior, places_osm, registers_se
 from phiuto.angles import propose_angles
 from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.context import Ctx
-from phiuto.deliver import gap_report, to_csv
+from phiuto.deliver import gap_report, rerank_stored, to_csv
 from phiuto.discover import Discovery, Sources
 from phiuto.models import BuyingRole, Company, Confidence, GoalSpec, Icp, Lead, ModelField, ProductModel
 from phiuto.places_osm import BANDS, OVERPASS_HOST, OsmPlaces, Sector, overpass_query, rows_from
@@ -600,6 +600,16 @@ def test_a_run_counts_every_candidate_under_its_source(run_ladder):
     (row,) = result.gap_report.source_yield
     assert row.label == REGISTER and row.count == len(result.leads)
     assert int(row.note.split(" candidates")[0]) >= len(result.leads)
+
+
+def test_a_report_counted_again_after_an_erasure_keeps_its_sources_and_their_candidates(run_ladder):
+    register = FakeRegister([_hit(*s) for s in SITES], counts={"2562": 7})
+    _run, result, _llm = run_ladder(Sources(registers=[register], paid_search="never"), {"plan.discovery": PLAN}, n_leads=4)
+    again = rerank_stored(result.model_dump())
+    assert again["gap_report"]["source_yield"] == result.model_dump()["gap_report"]["source_yield"]
+    by_origin = result.model_dump()
+    by_origin["gap_report"]["source_yield"] = [{"label": "register", "count": len(result.leads), "note": ""}]
+    assert [r["label"] for r in rerank_stored(by_origin)["gap_report"]["source_yield"]] == ["register"]
 
 
 def test_an_export_gains_source_columns_only_for_a_source_with_a_page_or_a_licence(run_ladder):

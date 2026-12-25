@@ -59,7 +59,7 @@ from .models import (
 )
 from .politeness import model_may_use_words_of
 from .schemas import ApproachOut
-from .sourceyield import yield_by_source
+from .sourceyield import candidates_in, yield_by_source
 from .strategy import (GtmStrategy, best_segment, is_not_for_criterion, is_segment_criterion, load_strategy,
                        messaging_facts)
 
@@ -503,7 +503,8 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
         report = gap_report(GoalSpec(statement="", n_leads=stored.requested), parsed.leads, parsed.rejected,
                             stored.termination, counts.get("Candidate companies", 0), counts.get("Usable website", 0),
                             cost=stored.cost_note, skipped_known=stored.skipped_known,
-                            source_failures=stored.source_failures)
+                            source_failures=stored.source_failures,
+                            source_candidates=candidates_in(stored.source_yield))
         out["gap_report"] = report.model_dump()
     return out
 
@@ -1004,8 +1005,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                     for k, v in origins.items()]
     # where free or keyed sources took part, per source instead. Never for a visitor: the public page knows the origin
     # labels only, and a list's host is not theirs to be shown
-    if not visitor:
-        source_yield = yield_by_source(leads, source_candidates or {}, people=people) or source_yield
+    if not visitor and source_candidates is not None:
+        source_yield = yield_by_source(leads, source_candidates, people=people) or source_yield
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]

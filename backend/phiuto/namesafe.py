@@ -773,8 +773,9 @@ def safe_url(url: str, known: set[str] | frozenset[str] = frozenset(), allow: fr
 #
 # The brief asks for what the seller sells and the ROLES they sell to, so it is held harder than a page's words. These
 # rules are no part of :func:`has_name`: a page quotes a company's own street, and a title alone would cost a scout the
-# whole quote. A lower-case full name cannot be told from ordinary words without a list of family names, so it is read
-# only as a listed given name before a Nordic family name; "john smith" and "hans müller" in lower case stay through.
+# whole quote. In an offer a lower-case full name cannot be told from ordinary words without a list of family names, so
+# it is read only as a listed given name before a Nordic family name; "john smith" and "hans müller" in lower case stay
+# through. A role is a job title and is held harder still (:func:`_named_in_a_role`).
 
 # A title before a name. One written all in capitals is as often an acronym ("MR scanners", "DR planning", "FRU
 # stock"), and then counts only before a listed given name or a Nordic family name.
@@ -798,6 +799,28 @@ _FAMILY_ENDINGS = ("sson", "rson", "nson", "lson", "kson", "dson", "tson", "nsen
 _NOT_FAMILY_NAMES = _words("lesson parson arson iceberg blind maelstrom")
 # Listed given names that are also a word of an offer or a team: "per person", "liv" (life), "mark" (land), "marine"
 _ORDINARY_GIVEN = _words("per liv bo mark stig rut saga bas gård marina marine tine finn")
+# Listed given names that are a programming language's too: "Julia developers" is a role, "VD Julia" is not
+_LANGUAGE_NAMES = _words("julia ada pascal")
+_LANGUAGE_WORKERS = _words("developer developers engineer engineers programmer programmers utvecklare utvikler utviklere "
+                           "udvikler udviklere kehittäjä kehittäjät entwickler")
+_COMPOUND_HALF = re.compile(r"[-‐](?:[ \t]*[&/,]|[ \t]+(?:och|og|and|und|eller)\b)")   # "Dag- och nattpersonal"
+_ONE_LETTER_WORDS = _words("a i o e y u")       # "a", "i" (in), "å", "ö": no initials when written small and undotted
+# Role words only a person bears, so a first name right after one is that person's: "our founder Anna", "VD Johan". Not
+# "head", "partner" or "chef", which stand before things too ("head lamps", "chef knives")
+_PERSONS_ROLES = _words("ceo cfo coo cto vd vvd founder cofounder co-founder grundare medgrundare gründer perustaja "
+                        "toimitusjohtaja")
+# What a brand's name stands before in an offer (:func:`_a_brand`)
+_TRADE_WORDS = _words(
+    "brand brands product products reseller resellers retailer retailers supplier suppliers bottler bottlers dealer "
+    "dealers distributor distributors wholesaler wholesalers importer importers stockist stockists franchise "
+    "franchises franchisee franchisees store stores shop shops gear equipment software boots shoes lamps cosmetics",
+    "återförsäljare leverantör leverantörer produkter butiker grossist grossister skor",
+    "forhandler forhandlere leverandør leverandører butikker sko",
+    "jälleenmyyjä jälleenmyyjät tuotteet maahantuoja maahantuojat toimittajat myymälät")
+_BRAND_GAP = re.compile(r"['’]?[ \t]{1,3}")          # "Dr. Martens' retailers"
+# "Contact Alex, our AI agent": what follows says the name is a program's. "our agent", "our AI consultant" may be anyone
+_A_PROGRAM_AFTER = re.compile(r"[ \t]{0,2}[,(–—-][ \t]{0,3}(?:(?:our|your|an?|the|vår|vårt|en)[ \t]+)?"
+                              r"(?:AI[ \t-]+(?:agent|assistant|assistent|chatbot|bot)|chatbot|bot)\b", re.I)
 # Words that say a person follows (:data:`_PERSON_BEFORE`, and these), with "for", "efter", "nach" … between
 _ASKS_FOR = _PERSON_BEFORE | _words("frage fragen demandez contactez spørg spør")
 _ASKED_AFTER = _words("for efter etter nach till to sie")
@@ -839,9 +862,10 @@ def _first_name(folded: str) -> bool:
     return _given(folded) and folded not in _ORDINARY_GIVEN
 
 
-def _titled_name(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+def _titled_name(text: str, toks: list[re.Match[str]], folded: list[str], *, offer: bool = False) -> bool:
     """"Mr. Lindqvist", "fru Andersson", "M. Dupont": a title, then a word that reads as a name. Particles and initials
-    between them are stepped over."""
+    between them are stepped over. In an ``offer`` a word that is no listed given name and no Nordic family name may be
+    a brand's (:func:`_a_brand`); a role keeps the wider rule."""
     for i, m in enumerate(toks[:-1]):
         title, word = folded[i], m.group(0)
         dotted = text[m.end():m.end() + 1] == "."
@@ -870,7 +894,26 @@ def _titled_name(text: str, toks: list[re.Match[str]], folded: list[str]) -> boo
         # "M. Sc", "M. Tech": a degree. "L. M. …": initials, which :func:`has_name` reads with a firm's name in mind
         if title == "m" and (len(said) < 4 or said in _DEGREES or (i and len(toks[i - 1].group(0)) == 1)):
             continue
+        if offer and _a_brand(text, toks, folded, i, j):
+            continue
         return True
+    return False
+
+
+def _a_brand(text: str, toks: list[re.Match[str]], folded: list[str], i: int, j: int) -> bool:
+    """"Dr Oetker suppliers", "Herr Voss barbershop software", "Dr Martens-återförsäljare": the word ``toks[j]`` after
+    the title ``toks[i]`` stands before what is sold under it, so it is a brand and no person — unless a role word, or a
+    word that says a person follows, stands before the title ("our founder Dr Jones software")."""
+    if i and (_is_cue(folded[i - 1]) or folded[i - 1] in _PERSON_BEFORE):
+        return False
+    parts = _parts(folded[j])
+    if len(parts) > 1 and parts[-1] in _TRADE_WORDS:
+        return not any(_first_name(p) or _family_name(p) for p in parts)
+    for k in range(j, min(j + 3, len(toks) - 1)):
+        if not _BRAND_GAP.fullmatch(text[toks[k].end():toks[k + 1].start()]):
+            break
+        if folded[k + 1] in _TRADE_WORDS:
+            return True
     return False
 
 
@@ -896,10 +939,49 @@ def _asked_for(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
         j = i + 1
         while j < len(toks) - 1 and j - i <= 2 and folded[j] in _ASKED_AFTER:
             j += 1
-        if _first_name(folded[j]) and all(_ASKS_GAP.fullmatch(text[toks[k].end():toks[k + 1].start()])
-                                          for k in range(i, j)):
+        if (_first_name(folded[j]) and not _A_PROGRAM_AFTER.match(text, toks[j].end())
+                and all(_ASKS_GAP.fullmatch(text[toks[k].end():toks[k + 1].start()]) for k in range(i, j))):
             return True
     return False
+
+
+def _named_in_a_role(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+    """A role is a job title, so a listed given name anywhere in it is a person's, in any case: "VD Johan", "Anna på
+    inköp", "SVENSSON ANNA"; so is an initial before a Nordic family name ("J Andersson", "a.svensson"). Not read as
+    one: the first half of a compound ("Dag- och nattpersonal"), a programming language before the people who write it
+    ("Julia developers"), and — unless a family name stands beside it ("per olsson", "SVENSSON PER") — a given name
+    that is an ordinary word too ("Marine", "Per diem") or a short word in capitals ("SAM", "EVA")."""
+    def family(k: int) -> bool:         # a bare ending is a word of its own: "gren" (branch), "holm", "berg"
+        return 0 <= k < len(toks) and _family_name(folded[k]) and folded[k] not in _FAMILY_ENDINGS
+
+    def beside(a: int, b: int) -> bool:
+        return _SPACE.fullmatch(text[toks[a].end():toks[b].start()]) is not None
+
+    last = len(toks) - 1
+    for i, m in enumerate(toks):
+        word, said = m.group(0), folded[i]
+        if len(word) == 1:
+            if i == last or (m.start() and text[m.start() - 1] not in " \t(,;/\"") or not _family_name(folded[i + 1]):
+                continue
+            if (_INITIAL_DOT.fullmatch(text[m.end():toks[i + 1].start()])
+                    or (beside(i, i + 1) and (word.isupper() or said not in _ONE_LETTER_WORDS))):
+                return True
+            continue
+        if not _given(said) or _COMPOUND_HALF.match(text, m.end()):
+            continue
+        if said in _LANGUAGE_NAMES and i < last and folded[i + 1] in _LANGUAGE_WORKERS:
+            continue
+        if said not in _ORDINARY_GIVEN and not (word.isupper() and len(word) <= 3):
+            return True
+        if (family(i + 1) and beside(i, i + 1)) or (i == last and family(i - 1) and beside(i - 1, i)):
+            return True
+    return False
+
+
+def _named_after_a_role(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+    """"our founder Anna", "VD Johan": a first name right after a word of :data:`_PERSONS_ROLES`."""
+    return any(folded[i] in _PERSONS_ROLES and _first_name(folded[i + 1])
+               and _SPACE.fullmatch(text[toks[i].end():toks[i + 1].start()]) for i in range(len(toks) - 1))
 
 
 def _street_address(text: str) -> bool:
@@ -910,15 +992,14 @@ def _street_address(text: str) -> bool:
 
 def unfit_for_a_brief(text: str, *, role: bool = False) -> bool:
     """Does a visitor's offer or role name a person in a way :func:`has_name` lets through — a title before a name, a
-    lower-case name, a name asked for — or give a street address? With ``role``, a listed given name standing alone is
-    one too: no job title is "Anna" (an acronym in capitals, "SAM", is not read as one)."""
+    lower-case name, a name asked for — or give a street address? With ``role``, a first name anywhere in it is one too
+    (:func:`_named_in_a_role`), and a title is never read as a brand's."""
     text = clean(text)
     toks = list(_WORD.finditer(text))
     folded = [fold(m.group(0)) for m in toks]
-    if role and len(toks) == 1 and _first_name(folded[0]) and not toks[0].group(0).isupper():
-        return True
-    return (_titled_name(text, toks, folded) or _lower_case_name(text, toks, folded)
-            or _asked_for(text, toks, folded) or _street_address(text))
+    return ((role and _named_in_a_role(text, toks, folded)) or _titled_name(text, toks, folded, offer=not role)
+            or _lower_case_name(text, toks, folded) or _asked_for(text, toks, folded)
+            or _named_after_a_role(text, toks, folded) or _street_address(text))
 
 
 # ── Ruling 61: one person's own business ─────────────────────────────────────

@@ -130,9 +130,11 @@ def test_the_words_the_brief_offers_as_signals_and_sizes_are_kept():
 
 
 def test_the_documented_residual_is_the_one_documented():
-    """No list of family names: a lower-case name outside the Nordic endings is not told from ordinary words."""
-    assert not _refused(role="john smith")
-    assert not _refused(role="hans müller")
+    """No list of family names: a lower-case name outside the Nordic endings is not told from ordinary words. A role
+    is refused for its first name alone, so the residual there is a first name the list does not hold."""
+    assert not _refused(offer="john smith")
+    assert not _refused(offer="hans müller")
+    assert not _refused(role="vd zorblat")
 
 
 def test_the_brief_rules_do_not_change_what_has_name_reads_in_a_page():

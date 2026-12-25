@@ -1198,7 +1198,8 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.documents_with_sha("a" * 64) and store.set_document_kind(doc["id"], "targets")
     assert store.set_document_text(doc["id"], "Acme AB\nBeta AB", "parsed") and store.documents_bytes() == 10
     assert store.delete_document(doc["id"])
-    store.save_seller_model("key-a", {"seller_name": "Nordlys"})
+    saved = store.save_seller_model("key-a", {"seller_name": "Nordlys"})
+    assert store.seller_model(saved) == {"seller_name": "Nordlys"}
     assert store.latest_seller_model(content_key="key-a") and store.save_strategy("key-a", {"summary": "s"}) == 1
     assert store.latest_strategy(content_key="key-a", status="draft") and store.export_all()["runs"]
     # a finished run's booking link and pages (K1)

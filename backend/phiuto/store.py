@@ -1591,20 +1591,25 @@ class Store:
 
     def _forget_document(self, doc_id: str, entries: list[str]) -> None:
         """Joins ``delete_document``'s transaction: the versions derived from the document, and the
-        runs that chose it (their ``extras`` name it) — with the searches those runs recorded: a query the
+        runs that chose it, quote it, or reused a version read from it (``extras`` name the latter too) — with the
+        searches those runs recorded: a query the
         provider formed from a list ("the official website of each of these companies: …") or one asked about
         a listed company carries the entry, so it is blanked, as an erasure blanks a query that names a person."""
         marker = json.dumps(doc_id)             # as the id is written into a JSON list
         prefix = f"upload://{doc_id}/"
         without_entries = _forgetting(doc_id, entries)["text"]
+        quotes = " OR ".join(f"instr(COALESCE({column},''), ?)>0" for column in _FORGOTTEN)
         with self._tx() as db:
             for table in ("seller_models", "strategies"):
                 db.execute(f"DELETE FROM {table} WHERE instr(document_ids, ?)>0 OR instr(json, ?)>0", (marker, prefix))
-            runs = db.execute("SELECT id, extras_json FROM runs WHERE instr(COALESCE(extras_json,''), ?)>0",
-                              (marker,)).fetchall()
+            runs = db.execute(f"SELECT id, extras_json, ({quotes}) AS quoting FROM runs "
+                              "WHERE quoting OR instr(COALESCE(extras_json,''), ?)>0",
+                              (*[prefix] * len(_FORGOTTEN), marker)).fetchall()
             for run in runs:
                 chosen = _loads(run["extras_json"]) if run["extras_json"] else {}
-                if not isinstance(chosen, dict) or doc_id not in (chosen.get("document_ids") or []):
+                chosen = chosen if isinstance(chosen, dict) else {}
+                read = [*(chosen.get("document_ids") or []), *(chosen.get("inherited_document_ids") or [])]
+                if not run["quoting"] and doc_id not in read:
                     continue
                 row = db.execute(f"SELECT {', '.join(_FORGOTTEN)} FROM runs WHERE id=?", (run["id"],)).fetchone()
                 sets, args = [], []
@@ -1644,6 +1649,13 @@ class Store:
                   (model_id, content_key, status, _dumps(without_personnummer(model)), now_iso(),
                    json.dumps(list(dict.fromkeys(document_ids)))))
         return model_id
+
+    def seller_model(self, model_id: str) -> dict[str, Any] | None:
+        """One stored version's JSON as it is now, which a run that waited reads again: an erasure rewrites it. None
+        when it is gone (a deleted document takes its versions with it)."""
+        row = self._one("SELECT json FROM seller_models WHERE id=?", (model_id,))
+        payload = _loads(row["json"]) if row else None
+        return payload if isinstance(payload, dict) else None
 
     def latest_seller_model(self, content_key: str | None = None, status: str | None = None, *,
                             site: str | None = None) -> dict[str, Any] | None:

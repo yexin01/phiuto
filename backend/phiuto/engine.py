@@ -74,7 +74,7 @@ from .store import Store
 from .studies import run_studies
 from .studies.reddit import RedditConfig
 from .understand import (
-    GATE_WARNINGS, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
+    GATE_WARNINGS, as_stored, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
     playbook_angles, playbook_sources,
 )
 from .urls import isolated_site, normalise_url, on_company_site
@@ -656,6 +656,8 @@ class Engine:
         if options.review and not resume:
             edits = await self._await_user(handle, ctx, "model",
                                            "Here is what I read from your site. I marked what I inferred. Correct me, then continue.")
+            # a deletion rewrites the run row while the run waits: what was read before the wait is read again
+            options = RunOptions.model_validate(store.get_run(run_id)["options"])
             # what the seller corrected (the model, or the playbook it is drawn from) is what the search reads
             # and what later runs start from (docs/adr/0011 §9)
             settled = settle_model(ctx, model, edits)
@@ -712,12 +714,15 @@ class Engine:
 
         if options.review:
             edits = await self._await_user(handle, ctx, "plan", "This is the plan and what a cheap probe found. Edit or approve.")
+            options = RunOptions.model_validate(store.get_run(run_id)["options"])   # as at the first pause
+            model = disc.model = as_stored(ctx, model)
             patch = edits.get("options") or {}
             if patch:
                 options = options.model_copy(update=patch)
                 self._apply_envelope(ctx, options)
-                before = goal
-                goal = compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads, people=s.people)
+            before, goal = goal, compile_goal(model, options, default_n=s.default_n_leads, max_n=s.max_n_leads,
+                                              people=s.people)
+            if patch or goal != before:         # edited, or a deletion took something the goal was drawn from
                 if goal.geographies != disc.goal.geographies:
                     # a different market means different registers and different classes to confirm
                     disc = Discovery(ctx, goal, model, known, rejected)

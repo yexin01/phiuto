@@ -2,6 +2,12 @@
 
 **Status:** Accepted — built, **not yet run for a real client** (see "What this does not settle")
 **Decided:** 2026-09-21
+
+> **Update 2026-12-25:** the review token of decision 9 did not by itself keep an erased person out: the server held its
+> own copies from before a pause and wrote them after it. What a run read before a pause now comes from the store again
+> before it is used or written (the run's row, and the stored Product Model version it was built on), and a run saves no
+> approved Product Model once a document it was read from has been deleted.
+
 **Review trigger:** any of — (1) a feature that needs the client's key while the client is away
 (scheduled or monitored runs): that is the moment decision 3 stops fitting and a server-side vault,
 and therefore the `cryptography` dependency, has to be decided; (2) a second application instance,

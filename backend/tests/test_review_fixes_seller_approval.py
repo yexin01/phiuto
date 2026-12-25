@@ -1,0 +1,179 @@
+"""What the seller approves at a review pause, and what the engine keeps of it: nothing erased or deleted while the
+run waited comes back through the approval. Offline, synthetic companies and people only."""
+
+from __future__ import annotations
+
+import json
+import shutil
+
+import pytest
+
+from phiuto import engine as engine_module
+from phiuto import offline
+from phiuto.understand import settle_model
+from tests.conftest import await_status, hosted_config, join, wait_until
+from tests.test_api_hosted import upload
+from tests.test_seller_profile import FIXTURE_WEB, approve, read
+from tests.test_understand_documents import add_text
+
+PERSON = "Tora Syntetsson"
+SAID = f"Nordlys saved us weeks of reporting work, says {PERSON} at Bergslagen."
+DECK = "Our own deck says Fiktivia Pumpar cut its reporting time in half."
+REVIEWED = {"n_leads": 3, "review": True}
+
+
+def holds(value: object, words: str) -> bool:
+    return words in json.dumps(value, ensure_ascii=False, default=str)
+
+
+def quoting(monkeypatch, quote: str, source_url: str) -> None:
+    """The offline model quotes ``quote`` as the proof of its first value proposition."""
+    original = offline._product_model
+
+    def patched(user):
+        out = json.loads(json.dumps(original(user)))
+        out["value_props"][0].update(quote=quote, source_url=source_url)
+        return out
+
+    monkeypatch.setattr(offline, "_product_model", patched)
+
+
+# ── a person erased while the run waits ───────────────────────────────────────
+
+
+@pytest.fixture
+def client(serve, tmp_path, monkeypatch):
+    web = tmp_path / "web"
+    shutil.copytree(FIXTURE_WEB, web)
+    about = web / "nordlys.example" / "about.html"
+    about.write_text(about.read_text().replace("</body>", f"<p>{SAID}</p></body>"))
+    monkeypatch.setattr(engine_module, "FIXTURE_WEB", web)
+    quoting(monkeypatch, SAID, "https://nordlys.example/about")
+    return serve(hosted_config())
+
+
+def parked(store, run_id: str, stage: str) -> None:
+    wait_until(lambda: (store.get_run(run_id)["status"], store.get_run(run_id)["stage"]) == ("awaiting_user", stage))
+
+
+def stop(client, tenant, run_id: str) -> None:
+    tenant.post(f"/api/runs/{run_id}/cancel")
+    await_status(client, run_id, "cancelled", tenant.workspace_id)
+
+
+@pytest.mark.parametrize("edit", ["model", "playbook", "none"])
+def test_a_person_erased_at_the_model_pause_does_not_come_back_with_the_approval(client, edit):
+    karin = join(client, "karin@nordlys.example")
+    run_id = karin.run_to("awaiting_user", options=REVIEWED)
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+    assert holds(store.get_run(run_id)["model"], PERSON), "the model the seller is shown quotes the person"
+
+    store.erase_person_report(PERSON, "nordlys.example")
+    shown = karin.get(f"/api/runs/{run_id}").json()                       # the reload a stale tab is told to make
+    body = {"stage": "model", "review_token": shown["review_token"]}
+    if edit == "model":
+        body["model"] = {**shown["model"], "tone": "Short and plain."}
+    if edit == "playbook":
+        body["strategy"] = {**shown["strategy"], "summary": "Manufacturers first."}
+    assert karin.post(f"/api/runs/{run_id}/approve", json=body).json() == {"ok": True}
+    parked(store, run_id, "plan")
+
+    run = store.get_run(run_id)
+    for column in ("model", "strategy", "goal", "plan"):
+        assert not holds(run[column], PERSON), column
+    assert not holds(store.latest_seller_model(status="approved"), PERSON)
+    stop(client, karin, run_id)
+    again = karin.run_to("awaiting_user", options=REVIEWED)
+    assert not holds(store.get_run(again)["model"], PERSON), "the next run's model"
+    assert not holds(store.export_all(), PERSON)
+    stop(client, karin, again)
+
+
+@pytest.mark.parametrize("patch", [{}, {"n_leads": 2}])
+def test_a_person_erased_at_the_plan_pause_does_not_reach_the_search_that_follows(client, monkeypatch, patch):
+    real, drafted_from = engine_module.draft_approach, []
+
+    async def draft(ctx, lead, model, goal, **kw):
+        drafted_from.append(model.model_dump())
+        return await real(ctx, lead, model, goal, **kw)
+
+    monkeypatch.setattr(engine_module, "draft_approach", draft)
+    karin = join(client, "karin@nordlys.example")
+    run_id = karin.run_to("awaiting_user", options=REVIEWED)
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+    assert karin.post(f"/api/runs/{run_id}/approve", json={"stage": "model"}).json() == {"ok": True}
+    parked(store, run_id, "plan")
+
+    store.erase_person_report(PERSON, "nordlys.example")
+    assert karin.post(f"/api/runs/{run_id}/approve",
+                      json={"stage": "plan", "options": patch}).json() == {"ok": True}
+    await_status(client, run_id, "done", karin.workspace_id)
+
+    assert drafted_from and not holds(drafted_from, PERSON), "what the drafts were written from"
+    run = store.get_run(run_id)
+    for column in ("model", "goal", "plan", "result"):
+        assert not holds(run[column], PERSON), column
+
+
+# ── a document deleted while the run waits ────────────────────────────────────
+
+
+@pytest.fixture
+def deck(store, monkeypatch):
+    doc = add_text(store, "deck.md", "material", f"# Deck\n\n{DECK}\n")
+    quoting(monkeypatch, DECK, f"upload://{doc['id']}/1")
+    return doc
+
+
+def nothing_kept_of_the_deck(settings, store, settled) -> None:
+    assert not holds(settled.model_dump(), DECK), "the model this run searches with"
+    assert not holds(store.latest_seller_model(status="approved"), DECK)
+    assert not holds(store.export_all(), DECK)
+    assert not holds(read(settings, store, "later").model.model_dump(), DECK), "the next run's model"
+
+
+def test_a_deleted_documents_quotes_do_not_come_back_with_an_edit(settings, store, deck):
+    run = read(settings, store, "r1", documents=(deck["id"],))
+    assert holds(run.model.model_dump(), DECK)
+
+    store.delete_document(deck["id"])
+    posted = {**store.get_run("r1")["model"], "tone": "Short."}              # the scrubbed copy, as reloaded
+    nothing_kept_of_the_deck(settings, store, settle_model(run.ctx, run.model, {"model": posted}))
+
+
+def test_a_run_that_reused_a_version_read_from_the_document_loses_it_too(settings, store, deck):
+    approve(read(settings, store, "r1", documents=(deck["id"],)), lambda model: setattr(model, "tone", "Short."))
+    second = read(settings, store, "r2")                       # the deck not chosen: the approved model quotes it
+    assert holds(second.model.model_dump(), DECK)
+
+    store.delete_document(deck["id"])
+    assert not holds(store.get_run("r2")["model"], DECK)
+    posted = {**store.get_run("r2")["model"], "tone": "Plain."}
+    nothing_kept_of_the_deck(settings, store, settle_model(second.ctx, second.model, {"model": posted}))
+
+
+def test_a_run_that_quotes_a_deleted_document_is_scrubbed_though_it_never_chose_it(store):
+    doc = add_text(store, "deck.md", "material", f"# Deck\n\n{DECK}\n")
+    store.create_run("r1", "https://nordlys.example/", {})
+    quoted = {"summary": "x", "segments": [{"rationale": {
+        "text": "y", "status": "stated", "evidence": [{"url": f"upload://{doc['id']}/1", "quote": DECK}]}}]}
+    store.update_run("r1", strategy_json=quoted)                             # a reused playbook
+    store.delete_document(doc["id"])
+    assert not holds(store.get_run("r1")["strategy"], DECK)
+
+
+def test_a_deleted_lists_entries_do_not_return_in_the_options_the_run_holds(client):
+    karin = join(client, "karin@nordlys.example")
+    listing = upload(karin, "customers.csv", b"Company\nFiktivia Kunder AB\n", "customers").json()
+    run_id = karin.run_to("awaiting_user", document_ids=[listing["id"]],
+                          options={**REVIEWED, "exclusions": ["Fiktivia Kunder AB"]})
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+    assert karin.delete(f"/api/documents/{listing['id']}").status_code == 200
+
+    assert karin.post(f"/api/runs/{run_id}/approve",
+                      json={"stage": "model", "options": {"n_leads": 2}}).json() == {"ok": True}
+    parked(store, run_id, "plan")
+    run = store.get_run(run_id)
+    for column in ("options", "goal", "model"):
+        assert not holds(run[column], "Fiktivia Kunder AB"), column
+    stop(client, karin, run_id)

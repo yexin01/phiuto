@@ -60,10 +60,10 @@ def state_of(mark: str, reason: str = "") -> str:
 
 
 def company_key(domain_or_url: str) -> str:
-    """What a company is remembered by — the same address discovery asks the known set with (``Company.domain``): its
-    registrable domain, or its own name on a hosting platform, whose customers are companies of their own. "" when
-    there is none."""
-    key = isolated_site(domain_or_url or "").casefold()
+    """What a company is remembered by — the same address discovery asks the known set with (``Company.domain``), in the
+    same spelling: its registrable domain, or its own name on a hosting platform, whose customers are companies of their
+    own. "" when there is none."""
+    key = isolated_site(domain_or_url or "")        # no further folding: "straße.de" is not "strasse.de"
     return key if "." in key else ""
 
 
@@ -217,13 +217,21 @@ def note_mark(store: Store, *, key: str, name: str, run_id: str, mark: str, reas
         (key, state_of(mark, reason), _name(name), run_id, run_id, ts, event_id))
 
 
-def note_withdrawal(store: Store, *, key: str, event_ids: list[int], ts: str) -> None:
-    """A withdrawn mark takes back what it said: the company is "delivered" again. Only where one of ``event_ids`` set
+def note_withdrawal(store: Store, *, key: str, event_ids: list[int], ts: str, mark: str = "", reason: str = "",
+                    mark_id: int = 0) -> None:
+    """A withdrawn mark takes back what it said: the company takes what the newest mark still standing for it says
+    (``mark``, ``reason``, ``mark_id``), and is "delivered" again where none does. Only where one of ``event_ids`` set
     the state, so a snooze since, or a company restored since, is left as it is. For ``marks``."""
     if event_ids:
-        store.write("UPDATE company_memory SET state='delivered', until='', last_seen=?, source_mark_id=0 "
+        store.write("UPDATE company_memory SET state=?, until='', last_seen=?, source_mark_id=? "
                     f"WHERE company_key=? AND source_mark_id IN ({','.join('?' * len(event_ids))})",
-                    (ts, key, *event_ids))
+                    (state_of(mark, reason), ts, mark_id, key, *event_ids))
+
+
+def snoozed_after(store: Store, key: str, ts: str) -> bool:
+    """Whether the company was snoozed later than ``ts``."""
+    return store.row("SELECT 1 FROM company_memory WHERE company_key=? AND state='snoozed' AND last_seen>?",
+                     (key, ts)) is not None
 
 
 def seeded_mark_id(run_id: str, lead_id: str) -> int:

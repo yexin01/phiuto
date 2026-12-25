@@ -834,6 +834,8 @@ class Store:
         # workspace — leaves it owed to a later opening
         if keeps_memory:
             memory.fill_from_history(self)
+            from . import marks      # at call time, as ``memory`` above
+            marks.tell_memory_what_it_missed(self)
 
     @property
     def path(self) -> Path:

@@ -316,6 +316,12 @@ def test_a_lead_later_marked_a_bad_fit_counts_against_the_source_that_found_it(s
     assert past.counted == {"search": pytest.approx(0.5 * 2)}       # "already a customer" did fit
     assert past.assessed == {"search": pytest.approx(0.5 * 4)}
 
+    # "contacted", or a deal lost, says nothing about whether it fitted: what was said before stands
+    for lead_id, mark in (("l1", "contact"), ("l2", "lost")):
+        store.write("INSERT INTO mark_events(ts,run_id,lead_id,mark,reason) VALUES(?,?,?,?,'')",
+                    (now_iso(), "a", lead_id, mark))
+    assert history.source_history(store, settings, ["SE"], multiplier=4, now=NOW).counted == past.counted
+
 
 def test_list_pages_that_paid_come_best_first_and_a_dry_or_foreign_one_is_left_out(settings, store):
     def listed(run_id: str, host: str, **more: Any) -> None:

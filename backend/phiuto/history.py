@@ -209,7 +209,7 @@ def source_history(store: Store | None, settings: Settings, countries: Collectio
                           (int(settings.offline),))
         if not rows:
             return SourceHistory()
-        bad = {pair for m in marks.current(store) if m.mark == "bad_fit" and m.reason != "already_customer"
+        bad = {pair for m in marks.judging(store, "company_fit") if m.mark == "bad_fit" and m.reason != "already_customer"
                for pair in _as_found(store, m)}
         assessed: dict[str, float] = {}
         counted: dict[str, float] = {}

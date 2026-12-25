@@ -4,6 +4,7 @@ about a company decides whether and why it is skipped, and the memory is one wor
 from __future__ import annotations
 
 import asyncio
+import random
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
@@ -12,6 +13,8 @@ import pytest
 from phiuto import marks, memory
 from phiuto.config import Settings
 from phiuto.models import RunOptions, RunResult, short_id
+from phiuto.store import Store
+from phiuto.urls import isolated_site
 from tests.conftest import CSRF, SITE, _run, hosted_config, join
 
 TODAY = datetime.now(timezone.utc).date()
@@ -163,6 +166,96 @@ def test_the_setting_switches_the_memory_off(settings, store, run_engine):
     assert memory.companies(store) == []
     _second_run, second = run_engine(n_leads=4)
     assert _domains(second) == _domains(first) and not _skipped(second)
+
+
+def test_taking_a_mark_back_leaves_what_another_run_still_says(store, settings):
+    _remember(store, settings, "acme.example", "Acme AB", "won")
+    store.create_run("second", "https://nordlys.example", {})
+    store.update_run("second", status="done",
+                     result_json={"leads": [{"id": "lead1", "company": {"domain": "acme.example", "name": "Acme AB"}}]})
+    marks.record(store, settings, "second", "lead1", "skip")
+    assert _row(store, "acme.example")["state"] == "dismissed"
+    assert marks.withdraw(store, settings, "second", "lead1")
+    assert _row(store, "acme.example")["state"] == "customer"
+
+
+def test_after_any_run_of_marks_the_memory_says_what_the_newest_standing_one_does(store, settings):
+    """Marks and withdrawals on one company's leads in three runs, in a seeded random order."""
+    pick = random.Random(20260924)
+    runs = ["r1", "r2", "r3"]
+    for run_id in runs:
+        store.create_run(run_id, "https://nordlys.example", {})
+        store.update_run(run_id, status="done", result_json={"leads": [
+            {"id": lead, "company": {"domain": "acme.example", "name": "Acme AB"}} for lead in ("lead1", "lead2")]})
+    said = [("won", ""), ("skip", ""), ("contact", ""), ("bad_fit", "competitor"), ("bad_fit", "already_customer")]
+    standing: dict[tuple[str, str], tuple[int, str, str]] = {}
+    for step in range(300):
+        lead = (pick.choice(runs), pick.choice(("lead1", "lead2")))
+        if pick.random() < 0.4:
+            marks.withdraw(store, settings, *lead)
+            standing.pop(lead, None)
+        else:
+            mark, reason = pick.choice(said)
+            marks.record(store, settings, *lead, mark, reason=reason)
+            standing[lead] = (step, mark, reason)
+        if not memory.companies(store):
+            assert not standing
+            continue
+        newest = max(standing.values(), default=(0, "", ""))
+        assert _row(store, "acme.example")["state"] == memory.state_of(newest[1], newest[2]), step
+
+
+def test_what_was_marked_while_memory_was_off_is_read_when_it_is_on_again(store, settings):
+    off = replace(settings, memory=False)
+    _remember(store, settings, "kept.example", "Kept AB", "bad_fit")
+    taken_back = _remember(store, settings, "back.example", "Back AB", "bad_fit")
+    snoozed = _remember(store, settings, "later.example", "Later AB")
+    _remember(store, off, "new.example", "New AB", "won")
+    marks.withdraw(store, off, taken_back, "lead1")
+    marks.record(store, off, snoozed, "lead1", "skip")
+    store.write("UPDATE company_memory SET state='snoozed', until=?, last_seen='9999-01-01' WHERE company_key=?",
+                ((TODAY + timedelta(days=9)).isoformat(), "later.example"))
+    before = memory.companies(store)
+    assert {row["company_key"] for row in before} == {"kept.example", "back.example", "later.example"}, "off: no write"
+
+    again = Store(store.path, keeps_memory=False)               # still off: still nothing
+    assert memory.companies(again) == before
+    again.close()
+    on = Store(store.path)
+    states = {row["company_key"]: row["state"] for row in memory.companies(on)}
+    assert states == {"kept.example": "dismissed", "back.example": "delivered", "later.example": "snoozed",
+                      "new.example": "customer"}
+    assert memory.forget(on, "new.example")
+    on.close()
+    once = Store(store.path)                                    # read once: a restored company stays restored
+    assert "new.example" not in {row["company_key"] for row in memory.companies(once)}
+    once.close()
+
+
+def test_an_erasure_before_memory_is_on_again_is_not_written_back(store, settings):
+    off = replace(settings, memory=False)
+    run_id = _remember(store, off, "karin-lindqvist.example", "Karin Lindqvist Konsult", "bad_fit")
+    _remember(store, off, "acme.example", "Acme AB", "won")
+    store.erase_person("Karin Lindqvist", "karin-lindqvist.example")
+    store.write("UPDATE runs SET result_json=NULL WHERE id=?", (run_id,))       # and its result is long swept
+    on = Store(store.path)
+    assert [row["company_key"] for row in memory.companies(on)] == ["acme.example"]
+    on.close()
+
+
+def test_a_public_scouts_marks_are_never_noted_for_a_later_memory(store, settings):
+    visitor = replace(settings, visitor=True, memory=False)
+    _remember(store, visitor, "acme.example", "Acme AB", "bad_fit")
+    on = Store(store.path)
+    assert memory.companies(on) == []
+    on.close()
+
+
+@pytest.mark.parametrize("domain", ["straße.example", "müller.example", "İstanbul.example", "WWW.Acme.Example."])
+def test_a_company_is_remembered_in_the_spelling_discovery_asks_with(store, settings, domain):
+    asked = isolated_site(domain)                       # what ``Company.domain`` holds, and discovery asks with
+    _remember(store, settings, asked, "Acme AB")
+    assert asked in memory.known_companies(store, settings, RunOptions(), "nordlys.example")
 
 
 def test_the_sweep_keeps_the_memory_and_the_history_for_two_years(store, settings):

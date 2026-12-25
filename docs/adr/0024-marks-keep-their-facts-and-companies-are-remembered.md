@@ -12,6 +12,11 @@
 > When such a file is first opened, the table is filled once (`memory.fill_from_history`): a `delivered` row for each company among the leads of its finished runs that still have a result, then what its marks in `outcomes` say (they carry no reason, so `bad_fit` gives `dismissed`). The rules of any other write hold: an erased person's company is not added and a row already there stays. Nothing is written while `PHIUTO_MEMORY=0` (it waits for the first opening with it on) or in public mode, and a file opened read-only is left alone.
 > A run whose result was already swept, and a mark on one of its leads, name no company and are not recovered. Taking such an old mark back restores the company, as for a later mark.
 
+> **Update 2026-12-25:** Taking a mark back no longer resets the company to `delivered` while another mark on it still
+> stands: it takes what the newest standing one says. What is marked or taken back while `PHIUTO_MEMORY=0` is read into
+> the memory when the workspace is next opened with it on (off still writes nothing to it; a snooze made after such a
+> mark stays). A company is keyed in exactly the spelling discovery uses, so a domain with "ß" is recognised.
+
 ## Context
 
 A seller's mark on a lead was one row in `outcomes`, replaced by the next one, with nothing about the lead. The run's result, which said what the mark was about, is swept after 180 days, and a mark could name a lead that was in no run. Nothing carried from one run to the next either: the same search delivered, and billed for, the same companies again.

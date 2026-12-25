@@ -15,15 +15,16 @@ import json
 import logging
 import re
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from . import memory, namesafe
 from .config import Settings
 from .deliver import CONFIDENCE_VERSION, PLAYBOOK_MATCH
 from .geo import REGIONS, country_code
 from .models import now_iso
-from .outcomes import MARKS, reason_allowed
+from .outcomes import DIALS, MARKS, label, reason_allowed
 from .redact import without_personnummer
 from .store import Store
 from .tables import Scrub
@@ -32,6 +33,12 @@ from .urls import registrable_domain
 log = logging.getLogger("phiuto.marks")
 
 WITHDRAWN = "withdrawn"         # the ``mark`` of an event that takes the mark before it back
+# in ``meta``: the first mark event company memory was not told of, because it was switched off
+_UNREAD = "company_memory_unread"
+# What a register's file said about a row, which results and marks written before it had a field of its own
+# (``registers.RegisterHit.note``) hold as the company's sector. It names a file, not an industry: every company of that
+# register has it, so a rule made of it would take them all.
+_FILE_NOTE = re.compile(r"\bSNI \d{4} class match \(file of ")
 
 _DIALS = ("company_fit", "person_identification", "timing")
 _ORIGINS = frozenset({"search", "lookalike", "signal_first", "seller_list", "register", "directory"})
@@ -73,11 +80,17 @@ def size_band(employees: str) -> str:
     return "1-9" if count < 10 else "10-49" if count < 50 else "50-249" if count < 250 else "250+"
 
 
+def is_file_note(value: object) -> bool:
+    """Whether a stored "sector" is a register file's note (``_FILE_NOTE``) and so says nothing about the company."""
+    return bool(_FILE_NOTE.search(str(value or "")))
+
+
 def _label(value: object) -> str:
     """A sector as a short label, or "". It can come from a model's reading of a page, so nothing that reads as a
     sentence, names somebody or holds a contact detail is kept."""
     text = " ".join(str(value or "").split())
-    if len(text) > _LABEL_CHARS or len(text.split()) > _LABEL_WORDS or ". " in text or any(c in text for c in "!?@"):
+    if (is_file_note(text) or len(text) > _LABEL_CHARS or len(text.split()) > _LABEL_WORDS or ". " in text
+            or any(c in text for c in "!?@")):
         return ""
     return without_personnummer(namesafe.safe_text(text))
 
@@ -157,7 +170,10 @@ def _facts_json(facts: Any) -> str:
 
 def _event(row: sqlite3.Row) -> MarkEvent:
     values = dict(row)
-    return MarkEvent(facts=json.loads(values.pop("facts_json") or "{}"), **values)
+    facts = json.loads(values.pop("facts_json") or "{}")
+    if is_file_note(facts.get("sector")):       # kept as a sector by an earlier version
+        facts["sector"] = ""
+    return MarkEvent(facts=facts, **values)
 
 
 def history(store: Store, *, run_id: str = "", lead_id: str = "", company_key: str = "") -> list[MarkEvent]:
@@ -175,6 +191,42 @@ def current(store: Store, run_id: str = "") -> list[MarkEvent]:
     args = (run_id,) if run_id else ()
     rows = store.rows(f"SELECT * FROM mark_events WHERE id IN ({latest}) AND mark != ? ORDER BY id", (*args, WITHDRAWN))
     return [_event(row) for row in rows]
+
+
+T = TypeVar("T")
+
+
+def judgements(rows: Iterable[tuple[str, str, str, T]]) -> dict[tuple[str, str], dict[str, T]]:
+    """What the marks still say about each lead, one dial of its confidence at a time: for each dial a mark speaks about
+    (``outcomes.label``), what came with the newest such mark since the last withdrawal. "Contacted" and "lost" say
+    nothing about fit, so what was said before them stands. ``rows`` are ``(run_id, lead_id, mark, carried)`` in the order
+    the marks were made; every marked lead is a key, also one whose marks judge nothing. The rules, a run's lessons, the
+    source history and the evaluation kit all read marks through here."""
+    out: dict[tuple[str, str], dict[str, T]] = {}
+    for run_id, lead_id, mark, carried in rows:
+        if not mark or mark == WITHDRAWN:
+            out.pop((run_id, lead_id), None)
+            continue
+        out.setdefault((run_id, lead_id), {}).update({dial: carried for dial in DIALS if label(dial, mark) is not None})
+    return out
+
+
+def judging_of(events: Iterable[MarkEvent], dial: str) -> list[MarkEvent]:
+    """Of ``events`` (oldest first), per lead the one that still says something about ``dial``, oldest first."""
+    said = judgements((e.run_id, e.lead_id, e.mark, e) for e in events)
+    return sorted((held[dial] for held in said.values() if dial in held), key=lambda event: event.id)
+
+
+def judging(store: Store, dial: str, run_id: str = "") -> list[MarkEvent]:
+    """``judging_of`` the stored history, of one run or of all."""
+    return judging_of(history(store, run_id=run_id), dial)
+
+
+def _standing(events: Iterable[MarkEvent]) -> MarkEvent | None:
+    """Of one company's events (oldest first), the newest mark that still stands: of each of its leads the newest event,
+    those taken back left out."""
+    leads = {(event.run_id, event.lead_id): event for event in events}
+    return max((e for e in leads.values() if e.mark != WITHDRAWN), key=lambda event: event.id, default=None)
 
 
 def reasons(store: Store, run_id: str) -> dict[str, str]:
@@ -224,8 +276,68 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
         if key and memory.remembers(settings):
             memory.note_mark(store, key=key, name=name, run_id=run_id, mark=mark, reason=reason, event_id=event.id,
                              ts=event.ts)
+        elif key:
+            _left_unread(store, settings, event.id)
     _repropose(store, settings)
     return event
+
+
+def _left_unread(store: Store, settings: Settings, event_id: int) -> None:
+    """Memory is off, so nothing is written to it: only the first event it did not hear of is noted, for the next opening
+    with it on. Never for a visitor, whose scout keeps no memory at all."""
+    if not settings.visitor:
+        store.write("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)", (_UNREAD, str(event_id)))
+
+
+def tell_memory_what_it_missed(store: Store) -> None:
+    """For ``Store``, opened with company memory on: the marks are the record, so what was marked or taken back while the
+    memory was off is read into it once, now. Never raises: the workspace opens either way, and the next opening tries
+    again."""
+    try:
+        if store.row("SELECT 1 FROM meta WHERE key=?", (_UNREAD,)) is None:
+            return
+        with store.tx() as db:      # the file's write lock: of two openers at once, one reads and the other finds it done
+            noted = db.execute("SELECT value FROM meta WHERE key=?", (_UNREAD,)).fetchone()
+            if noted is None:
+                return
+            since = int(noted["value"])
+            companies: dict[str, list[MarkEvent]] = {}
+            for event in history(store):
+                if event.company_key:
+                    companies.setdefault(event.company_key, []).append(event)
+            runs: dict[str, dict[str, Any]] = {}
+            for key, events in companies.items():
+                if events[-1].id >= since:
+                    _retell(store, key, events, since, runs)
+            db.execute("DELETE FROM meta WHERE key=?", (_UNREAD,))
+    except Exception as exc:  # noqa: BLE001 — whatever an old file holds, it opens; the type only, never a row's words
+        log.error("what was marked while company memory was off was not read: %s", type(exc).__name__)
+
+
+def _retell(store: Store, key: str, events: list[MarkEvent], since: int, runs: dict[str, dict[str, Any]]) -> None:
+    """One company's marks into the memory, for events from ``since`` on. ``runs``: the stored runs read so far."""
+    last = _standing(events)
+    if last is None or last.id < since:             # something was taken back meanwhile
+        told = [e.id for e in events] + [memory.seeded_mark_id(e.run_id, e.lead_id) for e in events]
+        _take_back(store, key, told, events[-1].ts, last)
+        return
+    if last.run_id not in runs:
+        runs[last.run_id] = store.get_run(last.run_id) or {}
+    run = runs[last.run_id]
+    leads = (run.get("result") or {}).get("leads") or []
+    lead = next((found for found in leads if found.get("id") == last.lead_id), None)
+    name = str((lead.get("company") or {}).get("name") or "") if lead else ""
+    # nothing of an erased person is written back, and a snooze made after the mark stands
+    if not memory.is_erased_company(store, key, name) and not memory.snoozed_after(store, key, last.ts):
+        memory.note_mark(store, key=key, name=name, run_id=last.run_id, mark=last.mark, reason=last.reason,
+                         event_id=last.id, ts=last.ts)
+
+
+def _take_back(store: Store, key: str, event_ids: list[int], ts: str, last: MarkEvent | None) -> None:
+    """Where one of ``event_ids`` set the company's state, it takes what ``last``, the newest mark still standing for it,
+    says."""
+    memory.note_withdrawal(store, key=key, event_ids=event_ids, ts=ts, mark=last.mark if last else "",
+                           reason=last.reason if last else "", mark_id=last.id if last else 0)
 
 
 def _repropose(store: Store, settings: Settings) -> None:
@@ -251,8 +363,10 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
         event = _append(store, settings, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):
-            memory.note_withdrawal(store, key=key, event_ids=[*told, memory.seeded_mark_id(run_id, lead_id)],
-                                   ts=event.ts)
+            _take_back(store, key, [*told, memory.seeded_mark_id(run_id, lead_id)], event.ts,
+                       _standing(history(store, company_key=key)))
+        elif key:
+            _left_unread(store, settings, event.id)
     _repropose(store, settings)
     return True
 

@@ -265,7 +265,7 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
         key = row["company_key"]
         try:
             facts = json.loads(row["facts_json"])
-            cleaned = scrub(facts)
+            cleaned = scrub.named(facts)
         except ValueError:                      # nothing can read it: it does not stay
             facts, cleaned = None, {}
         if registrable_domain(key) in domains and memory.spells_name(key, scrub):

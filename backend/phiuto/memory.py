@@ -166,7 +166,7 @@ def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] =
         return True
     name = _name(name)          # no more of it than would be written, however long a page made it
     scrub = store.erased_scrub(_spellings(key, name, people), key)
-    return scrub is not None and (scrub(name) != name or spells_name(key, scrub))
+    return scrub is not None and (scrub.named(name) != name or spells_name(key, scrub))
 
 
 def is_erased_find(store: Store, name: str, domain: str) -> bool:
@@ -382,7 +382,7 @@ def spells_name(key: str, scrub: Scrub) -> bool:
     letters, and a match forgets a company and what the seller said about it."""
     parts = re.split(r"[-_]+", key.split(".", 1)[0])
     words = " ".join(parts)
-    if words and scrub(words) != words:
+    if words and scrub.named(words) != words:
         return True
     # ``slugs``: the erased name's words as an address may write them (``store._scrubber``)
     runs = [run for slug in getattr(scrub, "slugs", ()) for run in (slug, slug[-1:] + slug[:-1])]
@@ -397,7 +397,7 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     changed = 0
     for row in db.execute("SELECT company_key, name FROM company_memory").fetchall():
         key, name = row["company_key"], row["name"]
-        cleaned = scrub(name)
+        cleaned = scrub.named(name)      # on word edges: "An Li" is not in "Roman Lindberg"
         # ``domains`` are registrable domains (the store's reading); a platform's customer is under the platform's
         if registrable_domain(key) in domains and (cleaned != name or spells_name(key, scrub)):
             db.execute("DELETE FROM company_memory WHERE company_key=?", (key,))

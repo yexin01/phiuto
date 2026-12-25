@@ -14,12 +14,14 @@ from pathlib import Path
 
 import pytest
 
+from phiuto import marks, memory
 from phiuto import store as store_module
 from phiuto import tenancy
 from phiuto.config import BACKEND_DIR
 from phiuto.control import ControlPlane
 from phiuto.store import Store
 from tests.conftest import BASE_URL, CSRF, SITE, canary_key, join, service_secret
+from tests.test_memory import _remember
 from tests.test_public_mode import VISITOR, held, public_runs
 from tests.test_review_fixes_seller_approval import PERSON, REVIEWED, SAID, client, parked, stop  # noqa: F401
 from tests.test_understand_documents import add_text
@@ -384,3 +386,25 @@ def test_a_runs_next_snapshot_asks_only_about_what_is_new(tmp_path):
     for one in (mine, other):
         one.close()
     control.close()
+
+
+def test_a_short_name_leaves_a_company_that_only_holds_its_letters_in_memory_marks_and_candidates(store, settings):
+    # "An Li" works at Roman Lindberg AB: the letters are in the company's name and domain, the person is not
+    _remember(store, settings, "roman-lindberg.example", "Roman Lindberg AB", "won")
+    _remember(store, settings, "an-li.example", "An Li Konsult", "bad_fit")
+    candidate = {"id": "c1", "name": "Roman Lindberg AB", "domain": "roman-lindberg.example",
+                 "website": "https://roman-lindberg.example", "description": "German lingerie"}
+    store.write("INSERT INTO run_candidates(run_id,domain,company_json,status,ts) VALUES(?,?,?,'found',?)",
+                ("a" * 12, candidate["domain"], json.dumps(candidate), "2026-01-01T00:00:00+00:00"))
+    before = marks.history(store, company_key="roman-lindberg.example")
+
+    store.erase_person("An Li", "roman-lindberg.example")
+    store.erase_person("An Li", "an-li.example")
+
+    assert {row["company_key"]: row["name"] for row in memory.companies(store)} == {
+        "roman-lindberg.example": "Roman Lindberg AB"}
+    assert marks.history(store, company_key="roman-lindberg.example") == before and before[0].facts
+    [row] = store.rows("SELECT company_json FROM run_candidates")
+    assert json.loads(row["company_json"]) == candidate
+    assert not memory.is_erased_company(store, "roman-lindberg.example", "Roman Lindberg AB")
+    assert memory.is_erased_company(store, "an-li.example", "An Li Konsult")

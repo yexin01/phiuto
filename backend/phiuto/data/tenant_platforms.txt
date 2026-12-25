@@ -3253,4 +3253,25 @@ railway.app
 substack.com
 surge.sh
 wordpress.com
+// Site builders small companies use for their own front page.
+business.site
+godaddysites.com
+hemsida24.se
+jimdofree.com
+jimdosite.com
+mozellosite.com
+mystrikingly.com
+squarespace.com
+strikingly.com
+webnode.at
+webnode.com
+webnode.dk
+webnode.fi
+webnode.fr
+webnode.page
+webnode.se
+weebly.com
+// Austria's two-label public suffixes a company registers under (the ICANN section of the list is not loaded).
+co.at
+or.at
 // ===END PHIUTO ADDITIONS===

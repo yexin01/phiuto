@@ -1,16 +1,17 @@
 """URL and host identity — the one home of "which page, which host, which site is this?".
 
 Stdlib only and no import from the rest of the package, so anything may import it (a leaf: it can never be part of a
-cycle). Seven functions, each of which used to be written two to four times in different modules with slightly
-different edges:
+cycle). Each of these used to be written two to four times in different modules with slightly different edges:
 
 * :func:`normalise_url` — a URL as the gateway fetches it (moved from ``gateway``);
 * :func:`hostname` — the host a fetch of a URL would connect to, however the URL is dressed (userinfo, port, query,
   brackets, a bare host with no scheme). Parsed, never sliced: ``https://x.example?d=.acme.example`` is ``x.example``,
   and ``https://good.example@evil.example/`` is ``evil.example``;
 * :func:`host_key` — the host two places are COMPARED by: ASCII (punycode), lower case, no port, no ``www.``;
-* :func:`registrable_domain` — a cheap eTLD+1 for grouping sources by independence and deduplicating companies
+* :func:`registrable_domain` — a cheap eTLD+1, what the deny list and "one registered name" are read from
   (moved from ``models``; it used to slice the string, and read the ``?d=`` case above as ``acme.example``);
+* :func:`isolated_site` / :func:`on_company_site` — the same, except that a customer of a hosting platform, or a firm
+  under "co.at", is its own: what one company is known by, and whether an address is its;
 * :func:`page_key` — one page however it is spelled: scheme, host case, ``www.``, a fragment and a trailing slash do
   not make a different page, a query does;
 * :func:`same_site` / :func:`is_or_under` — two URLs on one registrable domain, and ``js.hs.com`` under ``hs.com``
@@ -195,15 +196,27 @@ def isolated_site(host_or_url: str) -> str:
     """:func:`registrable_domain`, except that on a multi-tenant hosting platform the TENANT's label stays part of it: two
     customers of one platform are two sites, and the platform's own host (``vercel.app``) is itself. For what must not
     treat them as one — the browser tier's route guard, where a hostile page on one tenant was "its own site" to every
-    other and could send a state-changing request to any of them from Phiuto's address — and the gateway's politeness
-    slots, where one slot a second for all of a platform would queue its customers behind one another. Not a replacement for
-    :func:`registrable_domain`, which the register filters and the dedupe read the platform's own name from
-    (``acme.github.io`` there is a platform host, not a company)."""
+    other and could send a state-changing request to any of them from Phiuto's address; the gateway's politeness
+    slots, where one slot a second for all of a platform would queue its customers behind one another; and discovery,
+    where it is what a company is keyed on (``Company.domain``): read as ``wixsite.com``, a small firm was replaced by
+    the platform's own front page, and two firms under ``co.at`` were one. Not a replacement for
+    :func:`registrable_domain`, which the deny list and the register filters read the platform's own name from."""
     labels = [label for label in _host(host_or_url).split(".") if label]
     suffix = _platform_suffix(labels)
     if suffix:
         return ".".join(labels[-(suffix + 1):])
     return registrable_domain(host_or_url)
+
+
+def on_company_site(url_or_host: str, domain: str) -> bool:
+    """Is this address on the company's own site? ``domain`` is ``Company.domain``: a registrable domain, or one
+    customer's name on a hosting platform. For the first every host under it is theirs, as before; for the second only
+    their own name is, never a neighbour's."""
+    if not domain:
+        return False
+    if isolated_site(domain) != registrable_domain(domain):
+        return isolated_site(url_or_host) == domain
+    return registrable_domain(url_or_host) == domain
 
 
 def page_key(url: str) -> str:

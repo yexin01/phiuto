@@ -322,7 +322,7 @@ def test_a_production_caller_that_spends_the_cap_leaves_the_runs_marker(settings
     assert backend.most_in_flight == cap                  # cap 2: both of the first company's queries out at once
     rows = _rows(store)
     (marker,) = [r for r in rows if r["outcome"] == "capped" and r["query"] == ""]
-    assert (marker["kind"], marker["lane"], marker["engine"], marker["tier"]) == ("query", "web_search", "searxng", "free")
+    assert (marker["kind"], marker["lane"], marker["engine"], marker["tier"]) == ("query", "web_search", "fixture-search", "free")
     asked = [r for r in rows if r["kind"] == "query" and r["outcome"] != "capped"]
     assert len(asked) == cap and all(r["seq"] < marker["seq"] for r in asked)
     # B4 (REVISION 6): the caller that did not ask says which questions went unasked — the second company's two, and

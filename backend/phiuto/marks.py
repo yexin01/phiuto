@@ -26,6 +26,7 @@ from .outcomes import MARKS, reason_allowed
 from .redact import without_personnummer
 from .store import Store
 from .tables import Scrub
+from .urls import registrable_domain
 
 log = logging.getLogger("phiuto.marks")
 
@@ -47,7 +48,7 @@ class MarkEvent:
     ts: str
     run_id: str
     lead_id: str
-    company_key: str            # registrable domain; "" when the lead had none or an erasure took it
+    company_key: str            # ``memory.company_key``; "" when the lead had none or an erasure took it
     mark: str                   # one of ``outcomes.MARKS``, or ``WITHDRAWN``
     reason: str                 # one of ``outcomes.REASONS[mark]``, or ""
     actor: str                  # the signed-in user's id ("local" on this machine)
@@ -225,7 +226,7 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
             cleaned = scrub(facts)
         except ValueError:                      # nothing can read it: it does not stay
             facts, cleaned = None, {}
-        if key in domains and memory.spells_name(key, scrub):
+        if registrable_domain(key) in domains and memory.spells_name(key, scrub):
             key, cleaned = "", {}
         if key != row["company_key"] or cleaned != facts:
             db.execute("UPDATE mark_events SET company_key=?, facts_json=? WHERE id=?",

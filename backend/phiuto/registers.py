@@ -39,7 +39,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
-from .apiclient import ApiClient, ApiUnavailable, expected_shape
+from .apiclient import ApiBudgetSpent, ApiClient, ApiUnavailable, expected_shape
+from .geo import LANGUAGE
 from .store import Store
 
 log = logging.getLogger("phiuto.registers")
@@ -56,6 +57,9 @@ _WD_COUNTRY: dict[str, str] = {}     # ISO code → Wikidata item; never changes
 # The public query service answers in 2-4 s or not at all (2 of 3 attempts timed out while this was
 # built). A fallback source must not stall the run it is a fallback for.
 _WD_TIMEOUT_S = 12.0
+# where a country's companies are named in more than the one language a search is put in (:data:`geo.LANGUAGE`)
+_WD_LABELS = {"NO": ("nb", "nn", "no"), "FI": ("fi", "sv"), "BE": ("nl", "fr"), "CH": ("de", "fr", "it"),
+              "LU": ("fr", "de")}
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class RegisterQuery:
     size_max: int | None = None
     page: int = 0
     limit: int = 50
+    areas: tuple[str, ...] = ()               # postal towns to narrow to, as the register writes them; () = the country
 
 
 @dataclass
@@ -344,6 +349,12 @@ class Wikidata(_Cached):
     countries: frozenset[str] = frozenset()
     filters_size = False
 
+    def describe(self, uncovered: str) -> str:
+        """This source's line in the plan. ``uncovered``: the goal's countries no national register reaches, as words."""
+        return ("Wikidata — companies with an official website on record; free, but biased toward well-known companies"
+                + (f" — the only source for {uncovered}, where no open register can be reached without a credential"
+                   if uncovered else ""))
+
     async def _industry_ids(self, terms: tuple[str, ...]) -> list[str]:
         ids: list[str] = []
         for term in terms[:4]:
@@ -376,17 +387,15 @@ class Wikidata(_Cached):
         country = await self._country_id(q.country)
         if not ids or not country:
             return RegisterPage([], None)
-        # No label SERVICE and no ORDER BY: measured live, either one turns a 2-second query into a
-        # 40-second timeout. rdfs:label costs nothing; rows with no English label are not leads anyway.
         window = min(q.limit * 4, 400)
-        sparql = (
-            "SELECT ?c ?name ?site ?emp ?end WHERE { "
-            f"VALUES ?industry {{ {' '.join('wd:' + i for i in ids)} }} "
-            f"?c wdt:P452 ?industry ; wdt:P17 wd:{country} ; wdt:P856 ?site ; rdfs:label ?name . "
-            'FILTER(LANG(?name) = "en") OPTIONAL { ?c wdt:P1128 ?emp } OPTIONAL { ?c wdt:P576 ?end } } '
-            f"LIMIT {window} OFFSET {q.page * window}")
-        data = await self.api.get_json(_WD_SPARQL, {"query": sparql, "format": "json"}, timeout_s=_WD_TIMEOUT_S,
-                                       headers={"Accept": "application/sparql-results+json"})
+        try:
+            data = await self._ask(self._sparql(ids, country, q.country, window, q.page, subclasses=True))
+        except ApiBudgetSpent:
+            raise
+        except ApiUnavailable:
+            # walking the subclasses is the dearer question, and this service answers in seconds or not at all: the
+            # plain one still finds the companies filed under the class itself
+            data = await self._ask(self._sparql(ids, country, q.country, window, q.page, subclasses=False))
         hits: dict[str, RegisterHit] = {}
         bindings = (data.get("results") or {}).get("bindings") or []
         for row in bindings:
@@ -411,6 +420,30 @@ class Wikidata(_Cached):
         page = RegisterPage(list(hits.values()), None)
         self._cache_put(key, page)
         return page
+
+    async def _ask(self, sparql: str) -> dict[str, Any]:
+        return await self.api.get_json(_WD_SPARQL, {"query": sparql, "format": "json"}, timeout_s=_WD_TIMEOUT_S,
+                                       headers={"Accept": "application/sparql-results+json"})
+
+    @staticmethod
+    def _sparql(ids: list[str], country: str, iso: str, window: int, page: int, *, subclasses: bool) -> str:
+        """The companies of ``country`` with a website, in any of the industries ``ids``.
+
+        No label SERVICE and no ORDER BY: measured live, either one turns a 2-second query into a 40-second timeout.
+        The name is the company's own language's label, else English, else the one label meant for every language: an
+        English label alone left out most companies outside the English-speaking world."""
+        local = _WD_LABELS.get(iso) or ((LANGUAGE[iso],) if iso in LANGUAGE else ())
+        languages = list(dict.fromkeys([*local, "en", "mul"]))
+        labels = "".join(f'OPTIONAL {{ ?c rdfs:label ?l{i} FILTER(LANG(?l{i}) = "{lang}") }} '
+                         for i, lang in enumerate(languages))
+        names = ", ".join(f"?l{i}" for i in range(len(languages)))
+        industry = "?class wdt:P279* ?industry . ?c wdt:P452 ?class" if subclasses else "?c wdt:P452 ?industry"
+        return ("SELECT DISTINCT ?c ?name ?site ?emp ?end WHERE { "
+                f"VALUES ?industry {{ {' '.join('wd:' + i for i in ids)} }} "
+                f"{industry} ; wdt:P17 wd:{country} ; wdt:P856 ?site . "
+                f"{labels}BIND(COALESCE({names}) AS ?name) FILTER(BOUND(?name)) "
+                "OPTIONAL { ?c wdt:P1128 ?emp } OPTIONAL { ?c wdt:P576 ?end } } "
+                f"LIMIT {window} OFFSET {page * window}")
 
 
 def registers_for(country: str, available: list[Register]) -> list[Register]:

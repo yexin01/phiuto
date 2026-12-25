@@ -217,6 +217,8 @@ services:
       TREG_TOKEN: ""
       SCB_API_KEY: ""
       GOOGLE_MAPS_API_KEY: ""
+      LINKUP_API_KEY: ""
+      MOJEEK_API_KEY: ""
       REDDIT_CLIENT_SECRET: ""
       REDDIT_CLIENT_ID: ""
       BRAVE_API_KEY: ""

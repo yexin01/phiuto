@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 # moved to phiuto.urls (2026-09-30); the name stays importable from here until 2026-10-13, for the modules another
 # session is still editing
-from .urls import registrable_domain  # noqa: F401
+from .urls import isolated_site, registrable_domain  # noqa: F401
 
 # ── locked vocabularies (identity/02) ────────────────────────────────────────
 
@@ -132,7 +132,8 @@ class Evidence(BaseModel):
 
     def model_post_init(self, _ctx: object) -> None:
         if not self.independence_group and self.url:
-            self.independence_group = registrable_domain(self.url)
+            # two customers of one hosting platform are two sources; a company's own page on one is its own
+            self.independence_group = isolated_site(self.url)
 
 
 # ── loop 1: the seller ───────────────────────────────────────────────────────
@@ -289,6 +290,11 @@ class Company(BaseModel):
     register_name: str = ""
     register_url: str = ""
     register_country: str = ""
+    # where discovery took this company from, when it was not the model's own search: the source's name, the address of
+    # the record or page it was read on, and the licence that asks to be named beside it (ODbL for a map object)
+    source_name: str = ""
+    source_url: str = ""
+    licence: str = ""
     evidence: list[Evidence] = []
     # the company's own page on a platform, as a SEARCH RESULT showed it (its LinkedIn company page, docs/adr/0012):
     # a link for the seller, recorded as a search hit — the page itself is never fetched

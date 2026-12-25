@@ -600,6 +600,13 @@ function mapsCheck(l, run) {
       link("https://policies.google.com/privacy", "Google Privacy Policy"), "."));
 }
 
+// where the company came from — a register, an open map, a search, a list page — and that source's licence
+function whereFrom(c) {
+  if (!c.source_name && !c.licence) return null;
+  return h("p", { class: "src" }, "Where from: ", c.source_url ? link(c.source_url, c.source_name || host(c.source_url)) : c.source_name,
+    c.licence ? " · " + c.licence : "");
+}
+
 function openDossier(l, opener) {
   const c = l.confidence, run = state.run;
   const [sLabel, sKind] = STATUS[l.status] || [l.status, ""];
@@ -635,6 +642,7 @@ function openDossier(l, opener) {
     h("div", { class: "dossier-head" }, h("h2", { id: "dossier-title" }, l.company.name), h("div", { class: "src byline" }, link(l.company.website, host(l.company.website)),
       l.company.orgnr ? h("span", {}, "org.nr ", h("code", {}, l.company.orgnr)) : null, l.company.employees ? h("span", {}, l.company.employees + " employees") : null),
       h("p", {}, l.company.description),
+      whereFrom(l.company),
       h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "Nobody in the target function is publicly identifiable.")),
       profileLink(l.person),
       h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", route.evidence && route.evidence.source_kind === "broker" ? chip("reported by a data provider, not published", "warn") : chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),

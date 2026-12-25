@@ -130,6 +130,8 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
 4. **Discover.** Candidates come from a cost-ordered ladder ([`docs/adr/0010`](../docs/adr/0010-cost-ordered-discovery-ladder.md),
    [`0012`](../docs/adr/0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md)): free open
    company registers (Sweden, Norway, Finland) and Wikidata first; the operator's own SearXNG next;
+   then, in local mode and only with the operator's key, a paid search provider
+   ([`0026`](../docs/adr/0026-keyed-search-providers-behind-the-search-seam.md));
    OpenAI web search on the client's key only for the shortfall. The playbook's recipes lead each
    wave. Anything a search returns is **a lead to fetch, never a fact**. Two optional open-data lead
    lists join the free tier when the operator switches them on, OpenStreetMap and Overture Maps — see
@@ -347,7 +349,9 @@ always win.
 | `PHIUTO_JEV_PRIOR`, `PHIUTO_JEV_PEOPLE_LINKS` | `1`, `1` | With Jev on: its ICP-fit judgement orders a wave's register rows, and it picks the homepage links that present a team before the exploration agent starts (`phiuto/jevprior.py`, `people.py`). Ignored while Jev is off |
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
 | `PHIUTO_PIXELRAG_URL` | — | Local demo only: adds Wikipedia article leads from [PixelRAG](https://github.com/StarTrail-org/PixelRAG)'s search API (`https://api.pixelrag.ai`) to the free search tier. Needs `PHIUTO_SEARXNG_URL`; queries leave the machine, except person and news queries (ADR-0014). Refused in hosted/public mode |
-| `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend |
+| `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend; also the most requests one run makes to the keyed providers |
+| `LINKUP_API_KEY`, `MOJEEK_API_KEY` | — | Local demo only: paid search providers behind the search seam (ADR-0026), asked only for what the free tiers could not supply. A run's discovery queries go to the provider. Never used when `PHIUTO_PAID_SEARCH=never`; refused in hosted/public mode. Confirm each provider's terms on storing results before setting a key. Neither has been run live |
+| `PHIUTO_LINKUP_EUR_PER_CALL`, `PHIUTO_MOJEEK_EUR_PER_CALL` | `0.01` | What one request is booked at against the run's budget, in EUR (set above list price) |
 | `PHIUTO_PAID_SEARCH` | `fallback` | `fallback` · `always` · `never` — when OpenAI's metered search runs |
 | `PHIUTO_LINKEDIN_LOOKUP` | `1` | Read a found person's public profile *link* from a search result. LinkedIn is never fetched. `0` = collect no profile links |
 | `PHIUTO_RENDER` / `PHIUTO_RENDER_CAP` | on / `25` | JavaScript rendering, and how many pages per run may use it |
@@ -511,6 +515,7 @@ phiuto/
   places_overture.py  imported Overture Maps places (off)
   jev.py         TypeSafe System One         jevprior.py      ICP-fit order (Jev on)
   websearch.py   SearXNG client              apiclient.py     polite open-data HTTP client
+  searchapis.py  keyed search (paid, off)
   seed.py        universe from search        qualify.py       website acceptance + criteria
   people.py      find the person; observed routes                 signals.py / research.py   signals, competitor view
   deliver.py     confidence, why/why-not, routing, approach, gap report, exports

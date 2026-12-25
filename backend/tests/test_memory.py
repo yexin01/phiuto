@@ -204,6 +204,26 @@ def test_an_erasure_takes_the_name_out_and_forgets_a_company_that_is_the_person(
     assert ledger[-1]["data"]["feature_rows"] >= 2
 
 
+def test_a_customer_of_a_hosting_platform_is_remembered_by_its_own_name(store, settings):
+    # discovery keys such a company on its own name under the platform's (``urls.isolated_site``); remembered by the
+    # platform's name it would never be recognised again, and every neighbour would share what was said about it
+    _remember(store, settings, "hallsta-verkstad.wixsite.com", "Hallsta Verkstad", "bad_fit")
+    _remember(store, settings, "karin-lindqvist.wixsite.com", "Karin Lindqvist Konsult")
+    _remember(store, settings, "nordsmide.wixsite.com", "Nordsmide")
+
+    known = memory.known_companies(store, settings, RunOptions(), "nordlys.example")
+    assert "hallsta-verkstad.wixsite.com" in known and "karin-lindqvist.wixsite.com" in known
+    assert "nagon-annan.wixsite.com" not in known and "wixsite.com" not in known
+    assert {r.domain: r.reason_code for r in known.skipped()} == {"hallsta-verkstad.wixsite.com": "already_known",
+                                                                 "karin-lindqvist.wixsite.com": "already_delivered"}
+    assert memory.forget(store, "https://nordsmide.wixsite.com/kontakt") and not memory.forget(store, "wixsite.com")
+
+    # the store erases by registered name: the sole trader's row goes, and no neighbour's does
+    store.erase_person("Karin Lindqvist", "karin-lindqvist.wixsite.com")
+    assert [row["company_key"] for row in memory.companies(store)] == ["hallsta-verkstad.wixsite.com"]
+    assert {e.company_key for e in marks.history(store)} == {"hallsta-verkstad.wixsite.com", "nordsmide.wixsite.com", ""}
+
+
 def test_an_erasure_keeps_the_employer_of_an_erased_person(store, settings):
     _remember(store, settings, "hallsta-verkstad.example", "Hallsta Verkstad AB", "won")
     store.erase_person(KARIN, "hallsta-verkstad.example")

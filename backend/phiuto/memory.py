@@ -1,6 +1,7 @@
 """The companies a workspace already knows, so that a later run finds new ones (docs/adr/0024).
 
-A company is remembered by its registrable domain (the table ``company_memory``). It is written at delivery, from a run's
+A company is remembered by the address discovery keys it on (``urls.isolated_site``: its registrable domain, or its own
+name on a hosting platform — the table ``company_memory``). It is written at delivery, from a run's
 FINAL leads, and when the seller says something about it (``marks``). A later run takes none of them up: they are turned
 away before anything is paid to assess them, and listed in its rejected set with why. The memory is one workspace's own,
 never pooled, and a public scout neither reads nor writes it. A row holds a company's name and domain: no person, and no
@@ -21,7 +22,7 @@ from .models import Lead, Rejected, RunOptions, now_iso
 from .redact import without_personnummer
 from .store import Store
 from .tables import KNOWN_DAYS, Scrub
-from .urls import registrable_domain
+from .urls import isolated_site, registrable_domain
 
 log = logging.getLogger("phiuto.memory")
 
@@ -50,8 +51,10 @@ def state_of(mark: str, reason: str = "") -> str:
 
 
 def company_key(domain_or_url: str) -> str:
-    """What a company is remembered by: its registrable domain, or "" when there is none."""
-    key = registrable_domain(domain_or_url or "").casefold()
+    """What a company is remembered by — the same address discovery asks the known set with (``Company.domain``): its
+    registrable domain, or its own name on a hosting platform, whose customers are companies of their own. "" when
+    there is none."""
+    key = isolated_site(domain_or_url or "").casefold()
     return key if "." in key else ""
 
 
@@ -194,7 +197,8 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     for row in db.execute("SELECT company_key, name FROM company_memory").fetchall():
         key, name = row["company_key"], row["name"]
         cleaned = scrub(name)
-        if key in domains and (cleaned != name or spells_name(key, scrub)):
+        # ``domains`` are registrable domains (the store's reading); a platform's customer is under the platform's
+        if registrable_domain(key) in domains and (cleaned != name or spells_name(key, scrub)):
             db.execute("DELETE FROM company_memory WHERE company_key=?", (key,))
             db.execute("UPDATE mark_events SET company_key='', facts_json='{}' WHERE company_key=?", (key,))
         elif cleaned != name:

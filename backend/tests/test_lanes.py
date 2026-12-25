@@ -138,7 +138,7 @@ def test_every_study_of_a_swedish_run_files_its_rows_in_its_own_lane_and_says_on
     # the free signal research: the company's own searches and the pages they led to are the news lane's
     news = by_lane["news"]
     assert '"Småland Plast AB"' in {r["query"] for r in news if r["kind"] == "query"}      # no owner: words kept
-    assert {r["engine"] for r in news if r["kind"] == "query"} == {"searxng"}
+    assert {r["engine"] for r in news if r["kind"] == "query"} == {"fixture-search"}
     # the corroboration of the owner is a search about a person: its lane is LinkedIn's, and it keeps addresses only
     linkedin = by_lane["linkedin"]
     corroboration = [r for r in linkedin if r["meta"].get("redacted")]
@@ -155,9 +155,9 @@ def test_every_study_of_a_swedish_run_files_its_rows_in_its_own_lane_and_says_on
     assert said[("registers", "scb_se", "")] == [len(registers)]
     assert said[("job_ads", "jobtech", "")] == [1]                                   # the employers hiring, once
     assert said[("job_ads", "jobtech", "hallsta-verkstad.example")] == [1]           # this company's own ads
-    assert said[("news", "searxng", "hallsta-verkstad.example")] == [0]              # asked, and nothing came back
+    assert said[("news", "fixture-search", "hallsta-verkstad.example")] == [0]              # asked, and nothing came back
     # the corroboration found the profile; the company-page lookup then found no company page
-    assert said[("linkedin", "searxng", "hallsta-verkstad.example")] == [1, 0]
+    assert said[("linkedin", "fixture-search", "hallsta-verkstad.example")] == [1, 0]
     assert_events_carry_no_address_and_no_query(run["events"], rows)
     assert "karin" not in json.dumps(run["events"], ensure_ascii=False).casefold()
 
@@ -194,7 +194,7 @@ def test_the_free_discovery_searches_and_the_list_pages_they_surface_are_the_web
     fetched = {r["url"]: r["lane"] for r in rows if r["kind"] == "fetch"}
     assert fetched["https://teknikforbundet.example/medlemmar"] == "web_search"
     assert fetched["https://hallsta-verkstad.example/"] == "website"
-    asked = {r["query"]: r["lane"] for r in rows if r["kind"] == "query" and r["engine"] == "searxng"}
+    asked = {r["query"]: r["lane"] for r in rows if r["kind"] == "query" and r["engine"] == "fixture-search"}
     assert asked["medlemsföretag teknikförbundet"] == "web_search"
     research = {lane_name for query, lane_name in asked.items()                               # '"<company>" …'
                 if query.startswith('"') and not query.endswith('" linkedin')}

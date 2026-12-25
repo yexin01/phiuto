@@ -273,6 +273,10 @@ def test_an_area_narrows_by_town_or_by_region_code(tmp_path):
     for areas, expected in ((("malmo",), [1]), (("SE-M",), [1, 2]), (("AC", "Lund"), [2, 3]), ((), [1, 2, 3])):
         adapter.areas = areas
         assert names(adapter, "manufacturing") == [f"Firma {n} AB" for n in expected], areas
+    # the towns a run narrows a country to arrive on the query (as Sweden's register writes them) and come first
+    adapter.areas = ("Lund",)
+    asked = asyncio.run(adapter.enumerate(RegisterQuery(country="SE", industry_terms=("manufacturing",), areas=("MALMÖ",))))
+    assert [hit.name for hit in asked.hits] == ["Firma 1 AB"]
 
 
 def test_one_company_per_website_pages_and_the_cap(tmp_path):
@@ -299,6 +303,8 @@ def test_a_row_carries_its_attribution_and_is_no_registration(tmp_path):
     assert first.source_url == ATTRIBUTION_URL and first.employees is None
     assert first.orgnr == "overture:08f2a1b0c0000000001" and _registration_number(first.orgnr) == ""
     assert adapter.official is False and adapter.countries == frozenset() and "Overture Maps" in adapter.describe()
+    # discovery hands every self-describing source the countries no register reaches (``Discovery.describe_sources``)
+    assert adapter.describe("Denmark") == adapter.describe()
 
 
 def test_an_index_that_cannot_be_read_is_unavailable_not_a_crash(tmp_path):

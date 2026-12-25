@@ -10,17 +10,18 @@ costs one cheap fetch and lands in the rejected set with its reason.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 
 from .context import Ctx
-from .geo import country_code
+from .geo import country_code, target_countries
 from .gateway import DENY_HOSTS
 from .htmltext import valid_orgnr
 from .llm import SearchOptions, soft
 from .models import Company, GoalSpec, ProductModel, Rejected, short_id
 from .priors import consensus_prior
 from .schemas import CandidatesOut
-from .urls import normalise_url, registrable_domain
+from .urls import isolated_site, normalise_url, registrable_domain
 
 # hosts that are never a company's own site — aggregators, registers, review and news sites
 _NOT_A_COMPANY_SITE = {
@@ -59,7 +60,7 @@ class Exclusions:
         self.orgnrs = {re.sub(r"\D", "", e) for e in goal.exclusions if valid_orgnr(e)}
         entries = [e for e in goal.exclusions if not valid_orgnr(e)]
         self.names = {_norm_name(e) for e in entries if "." not in e or " " in e}
-        self.domains = {registrable_domain(e) for e in entries if "." in e and " " not in e}
+        self.domains = {isolated_site(e) for e in entries if "." in e and " " not in e}
         self.names.discard("")
 
     def hit(self, name: str, domain: str, orgnr: str = "") -> str:
@@ -110,20 +111,25 @@ async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[
     # medium effort: the model searches agentically here — several queries, opening pages — and
     # universe recall is the one place that is worth paying for
     options = search_options(goal, effort="medium", context="medium", max_tool_calls=SEED_SEARCHES_PER_ANGLE)
+    markets = target_countries(goal.geographies)
 
-    async def one(angle: str) -> list[tuple[str, str, str, str]]:
+    async def one(turn: int, angle: str) -> list[tuple[str, str, str, str]]:
+        # one paid search is localised to one country: a goal that names several has its angles take them in turn,
+        # starting one further on each wave, or the first country named would be the only one searched from
+        localised = (dataclasses.replace(options, country=markets[(wave + turn) % len(markets)])
+                     if len(markets) > 1 else options)
         # one failed angle must not sink the wave; on the budget the engine reads the meter and terminates
         # on budget_ceiling
         found = await soft(ctx, "A seed search failed and was skipped: {kind}", lambda: ctx.llm.search(
             "seed.search", _SYSTEM, f"{brief}\n\nSEARCH ANGLE FOR THIS CALL: {angle}", CandidatesOut,
-            options=options), None, on_budget="default", angle=angle[:80])
+            options=localised), None, on_budget="default", angle=angle[:80])
         if found is None:
             return []
         out, _hits = found
         return [(c.name.strip(), c.website.strip(), c.why_candidate.strip(), c.source_url.strip())
                 for c in out.candidates if c.name.strip() and c.website.strip()]
 
-    batches = await asyncio.gather(*(one(a) for a in angles))
+    batches = await asyncio.gather(*(one(i, a) for i, a in enumerate(angles)))
     votes = consensus(batches)
     companies: list[Company] = []
     for angle, batch in zip(angles, batches):
@@ -163,12 +169,19 @@ async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains
     return companies
 
 
+# The words the angle templates themselves are written in (``plan``, the playbook's recipes). An angle also carries free
+# text — a sector, an attribute, a model's query — so one word of it ("hiring", "similar to") says nothing about its kind.
+_LOOKALIKE_ANGLE = re.compile(r"resemble these|similar to these good matches")
+_SIGNAL_ANGLE = re.compile(r"\bcompanies hiring\b|right now hiring for|are hiring right now|where this recently happened",
+                           re.IGNORECASE)
+
+
 def angle_origin(angle: str) -> str:
     """Where the companies one search angle returns will say they came from — the label ``Company.origin`` carries, and
     so what the run's yield by source is kept under (``yields.SourceBandit``)."""
-    if "resemble" in angle or "similar to" in angle:
+    if _LOOKALIKE_ANGLE.search(angle):
         return "lookalike"
-    if "hiring" in angle or "recently happened" in angle:
+    if _SIGNAL_ANGLE.search(angle):
         return "signal_first"
     return "search"
 
@@ -184,7 +197,7 @@ def consensus(batches: list[list[tuple[str, str, str, str]]]) -> dict[str, float
     for batch in batches:
         seen: set[str] = set()
         for rank, (_name, website, _why, _source) in enumerate(batch):
-            domain = registrable_domain(normalise_url(website))
+            domain = isolated_site(normalise_url(website))
             if domain and domain not in seen:
                 seen.add(domain)
                 score[domain] = score.get(domain, 0.0) + 1.0 / (_RRF_K + rank + 1)
@@ -193,16 +206,18 @@ def consensus(batches: list[list[tuple[str, str, str, str]]]) -> dict[str, float
 
 def _accept(goal: GoalSpec, batch: list[tuple[str, str, str, str]], origin: str,
             known_domains: set[str], rejected: list[Rejected], via: str = "") -> list[Company]:
-    """Dedupe by registrable domain, drop aggregators, apply the seller's exclusions."""
+    """Dedupe by the company's own address (:func:`urls.isolated_site`: a customer of a hosting platform is its own
+    company), drop aggregators, apply the seller's exclusions."""
     excl = Exclusions(goal)
     companies: list[Company] = []
     for name, website, why, source_url in batch:
         url = normalise_url(website)
-        domain = registrable_domain(url)
+        domain = isolated_site(url)
         if not domain or "." not in domain or domain in known_domains:
             continue
         known_domains.add(domain)
-        if domain in _NOT_A_COMPANY_SITE or domain in DENY_HOSTS:
+        # the deny list and the aggregator list are read by registered name, as ever
+        if {domain, registrable_domain(url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS):
             rejected.append(Rejected(company_name=name, domain=domain, reason_code="unresolvable_entity", stage="seed",
                                      reason=f"The search returned {domain}, which is an aggregator or social "
                                             "host, not the company's own site."))
@@ -226,7 +241,7 @@ def companies_from_target_list(goal: GoalSpec, known_domains: set[str]) -> tuple
     names: list[str] = []
     for item in goal.target_list:
         if "." in item and " " not in item.strip():
-            domain = registrable_domain(item)
+            domain = isolated_site(item)
             if domain and domain not in known_domains:
                 known_domains.add(domain)
                 companies.append(Company(id=short_id(domain), name=domain, domain=domain,

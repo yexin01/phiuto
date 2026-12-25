@@ -41,7 +41,7 @@ from .qualify import Assessed
 from .research import free_research, profile_from_hits
 from .schemas import QuoteCheckOut, ResearchOut
 from .seed import search_options
-from .urls import hostname, is_or_under, registrable_domain
+from .urls import hostname, is_or_under, on_company_site, registrable_domain
 
 log = logging.getLogger("phiuto.signals")
 
@@ -564,7 +564,7 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         if age is not None and age > _MAX_AGE_DAYS:
             return None
         kind = "job_post" if s.type == "hiring_relevant_role" else (
-            "company_site" if registrable_domain(s.url) == company.domain else "press")
+            "company_site" if on_company_site(s.url, company.domain) else "press")
         ev = Evidence(url=page.final_url if page else s.url, quote=quote if verified else "",
                       grounded=verified, fetched_at=page.fetched_at if page else "", source_kind=kind)
         sig = Signal(type=s.type, summary=s.summary.strip(), date=dated[:10] if age is not None else "",
@@ -581,7 +581,7 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         return sig
 
     async def check_mention(m) -> Evidence | None:  # type: ignore[no-untyped-def]
-        if not owner or registrable_domain(m.url) == company.domain:
+        if not owner or on_company_site(m.url, company.domain):
             return None                       # corroboration must be a second independence group
         if m.name.strip() and ctx.store.is_erased(m.name, company.domain):
             return None                       # a page proposed BECAUSE it names an erased person is not fetched at all
@@ -627,7 +627,7 @@ async def _corroborate_from_sources(ctx: Ctx, company_name: str, company_domain:
     model — for the person's name beside the company's. One independent page that names them is
     a second independence group, and that is what moves the person dial."""
     leads = [u for u in dict.fromkeys(urls)
-             if u not in skip and registrable_domain(u) not in DENY_HOSTS | {company_domain}][:4]
+             if u not in skip and registrable_domain(u) not in DENY_HOSTS and not on_company_site(u, company_domain)][:4]
     pages = await asyncio.gather(*(ctx.gw.fetch(u) for u in leads))
     for page in pages:
         if page.ok and is_grounded(owner.name, page.page.text) and names_company(company_name, company_domain, page.page.text):

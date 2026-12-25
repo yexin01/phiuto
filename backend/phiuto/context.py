@@ -25,7 +25,7 @@ from .htmltext import Page
 from .llm import LLM, SearchHit
 from .store import Store
 from .untrusted import instructs, shown, withhold_instructions
-from .urls import registrable_domain
+from .urls import isolated_site, on_company_site
 
 if TYPE_CHECKING:
     from .jev import JevClient
@@ -293,7 +293,7 @@ class Ctx:
             if self.s.visitor and url and not self._may_show(url):
                 self.sources_withheld += 1
                 if kind == "fetch":
-                    self._held.setdefault(registrable_domain(url), []).append(row)
+                    self._held.setdefault(isolated_site(url), []).append(row)
                 return None
             return self._write(kind, row)
         except Exception as exc:
@@ -304,7 +304,7 @@ class Ctx:
     def _may_show(self, url: str) -> bool:
         """Whether a visitor's scout may record an address: not on a site that reads as one person's own, unless the
         run cleared it (Ruling 61)."""
-        domain = registrable_domain(url)
+        domain = isolated_site(url)       # a person's own page on a hosting platform is theirs, not the platform's
         return domain in self.cleared_domains or not namesafe.looks_personal("", domain)
 
     def _write(self, kind: str, row: dict[str, Any]) -> int:
@@ -322,12 +322,12 @@ class Ctx:
         return self.store.add_source(self.run_id, kind, **row)
 
     def clear_domain(self, domain: str) -> None:
-        """Ruling 61, in the record: ``domain`` (a registrable domain or an address on it) belongs to a company or to
+        """Ruling 61, in the record: ``domain`` (a company's domain or an address on it) belongs to a company or to
         the visitor, so a visitor's scout records its rows although it reads as one person's own — the visitor's own
         website, a candidate shown a company by a register or its own pages. The pages fetched there while the check
         ran are written and counted now, so a lead the results show has its evidence in the explorer and in the
         live totals. A candidate left out is never cleared: its pages are never written."""
-        domain = registrable_domain(domain)
+        domain = isolated_site(domain)
         self.cleared_domains.add(domain)
         for row in self._held.pop(domain, []):
             self.sources_withheld -= 1
@@ -376,6 +376,26 @@ class Ctx:
         totals[_BUCKET_OF.get(outcome, "failed")] += 1
         self._aggregate_later()
 
+    def search_name(self) -> str:
+        """The free search backend's own name, for the rows and events that say who was asked."""
+        web = self.sources.web if self.sources is not None else None
+        return str(getattr(getattr(web, "backend", None), "name", "") or "searxng")
+
+    def record_keyed_search(self, provider: str, query: str, results: list[WebResult], seam: str) -> None:
+        """One query put to a keyed search provider (``searchapis``): its ``query`` row, the ADDRESS of each result and
+        one ``search`` event, all under the provider's own name and the paid tier. Titles and snippets are not kept: a
+        provider's terms may not allow its results to be stored."""
+        try:
+            lane_name = source_lane.get() or _DEFAULT_LANE["query"]
+            asked = self.record_source("query", lane=lane_name, engine=provider, tier="paid", query=query,
+                                       meta={"seam": seam})
+            stored = sum(self.record_source("hit", lane=lane_name, engine=provider, tier="paid", url=result.url)
+                         is not None for result in results)
+            if asked is not None:
+                self._said_search(lane_name, provider, "paid", stored)
+        except Exception as exc:
+            self._dropped(exc)
+
     def record_free_search(self, query: str, results: list[WebResult], person_scoped: bool,
                            meta: dict[str, Any]) -> None:
         """``RunSearch.on_search``: an answered query is a ``query`` row and a ``hit`` per result, and one aggregate
@@ -393,17 +413,18 @@ class Ctx:
                 if person_scoped:
                     scope.enter_context(person_scope_on())
                 lane_name = source_lane.get() or _DEFAULT_LANE["query"]
-                asked = self.record_source("query", lane=lane_name, engine="searxng", tier="free", query=query,
+                backend = self.search_name()
+                asked = self.record_source("query", lane=lane_name, engine=backend, tier="free", query=query,
                                            outcome="capped" if capped else "",
                                            meta={k: v for k, v in meta.items() if k != "capped"})
                 if capped:
                     return
-                stored = sum(self.record_source("hit", lane=lane_name, engine="+".join(result.engines) or "searxng",
+                stored = sum(self.record_source("hit", lane=lane_name, engine="+".join(result.engines) or backend,
                                                 tier="free", url=result.url, title=result.title, snippet=result.snippet,
                                                 meta={"published": result.published} if result.published else None)
                              is not None for result in results)
             if asked is not None:       # the live count says what /sources holds: nothing for a search it refused
-                self._said_search(lane_name, "searxng", "free", stored)
+                self._said_search(lane_name, backend, "free", stored)
         except Exception as exc:
             self._dropped(exc)
 
@@ -552,7 +573,7 @@ def classify_urls(urls: list[str], home_domain: str) -> dict[str, list[str]]:
     a sitemap's ``<loc>`` list. Shortest path first."""
     found: dict[str, list[tuple[int, str]]] = {}
     for url in urls:
-        if registrable_domain(url) != home_domain or _SKIP_EXT.search(url):
+        if not on_company_site(url, home_domain) or _SKIP_EXT.search(url):
             continue
         path = urlparse(url).path.lower().strip("/")
         segments = [seg for seg in path.split("/") if seg]
@@ -563,12 +584,12 @@ def classify_urls(urls: list[str], home_domain: str) -> dict[str, list[str]]:
 
 
 def site_map(page: Page) -> dict[str, list[str]]:
-    """Find the pages that matter from one fetched page's links. Same registrable
-    domain only; shortest path first, because ``/team`` beats ``/blog/2021/our-team-grew``."""
-    home_domain = registrable_domain(page.url)
+    """Find the pages that matter from one fetched page's links. Same site only (a hosting platform's other customers
+    are other sites); shortest path first, because ``/team`` beats ``/blog/2021/our-team-grew``."""
+    home_domain = isolated_site(page.url)
     found: dict[str, list[tuple[int, str]]] = {kind: [] for kind in PAGE_KINDS}
     for link in page.links:
-        if registrable_domain(link.url) != home_domain or _SKIP_EXT.search(link.url):
+        if not on_company_site(link.url, home_domain) or _SKIP_EXT.search(link.url):
             continue
         parsed = urlparse(link.url)
         path = parsed.path.lower().strip("/")

@@ -262,6 +262,14 @@ class SwedenRegister:
         return sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
 
     @staticmethod
+    def _within(q: RegisterQuery) -> tuple[str, list[str]]:
+        """The postal towns ``q`` is narrowed to, as a condition on ``sni.orgnr`` — nothing when it names none."""
+        if not q.areas:
+            return "", []
+        marks = ",".join("?" * len(q.areas))
+        return f" AND orgnr IN (SELECT orgnr FROM company WHERE city IN ({marks}))", list(q.areas)
+
+    @staticmethod
     def _where(q: RegisterQuery) -> tuple[str, list[str]]:
         # A range, not LIKE: SQLite's default case-insensitive LIKE cannot use the BINARY index on
         # sni.code, so every lookup scanned the table. Codes are digits only, and ":" sorts right after
@@ -278,9 +286,11 @@ class SwedenRegister:
         where, args = self._where(q)
         if not where:
             return 0
+        within, towns = self._within(q)
         try:
             with self._connect() as con:
-                return int(con.execute(f"SELECT COUNT(DISTINCT orgnr) FROM sni WHERE {where}", args).fetchone()[0])
+                return int(con.execute(f"SELECT COUNT(DISTINCT orgnr) FROM sni WHERE ({where}){within}",
+                                       [*args, *towns]).fetchone()[0])
         except sqlite3.Error as exc:
             raise ApiUnavailable(f"Swedish register index: {type(exc).__name__}") from exc
 
@@ -288,6 +298,7 @@ class SwedenRegister:
         where, args = self._where(q)
         if not where:
             return RegisterPage([], 0)
+        within, towns = self._within(q)
         try:
             with self._connect() as con:
                 # the "hiring now" set goes into a TEMP table (allowed on a read-only connection) so
@@ -295,12 +306,15 @@ class SwedenRegister:
                 # stable tiebreak — is one SQL ORDER BY with LIMIT/OFFSET, not a sort of every row
                 con.execute("CREATE TEMP TABLE prefer (orgnr TEXT PRIMARY KEY)")
                 con.executemany("INSERT OR IGNORE INTO prefer VALUES (?)", [(o,) for o in self.prefer])
-                total = int(con.execute(f"SELECT COUNT(DISTINCT orgnr) FROM sni WHERE {where}", args).fetchone()[0])
+                total = int(con.execute(f"SELECT COUNT(DISTINCT orgnr) FROM sni WHERE ({where}){within}",
+                                        [*args, *towns]).fetchone()[0])
+                # filtered in SQL, so a page is a page of the area: nothing outside it is ever looked up
+                area = f" AND c.city IN ({','.join('?' * len(towns))})" if towns else ""
                 rows = con.execute(
                     f"SELECT c.orgnr, c.name, c.city, (p.orgnr IS NOT NULL) FROM sni s JOIN company c USING (orgnr) "
-                    f"LEFT JOIN prefer p ON p.orgnr = c.orgnr WHERE {where} GROUP BY c.orgnr "
+                    f"LEFT JOIN prefer p ON p.orgnr = c.orgnr WHERE ({where}){area} GROUP BY c.orgnr "
                     "ORDER BY (p.orgnr IS NULL), MIN(s.rank), COALESCE(NULLIF(c.registered, ''), '9'), c.orgnr "
-                    "LIMIT ? OFFSET ?", [*args, q.limit, q.page * q.limit]).fetchall()
+                    "LIMIT ? OFFSET ?", [*args, *towns, q.limit, q.page * q.limit]).fetchall()
                 synced = (con.execute("SELECT value FROM meta WHERE key='synced_at'").fetchone() or [""])[0]
         except sqlite3.Error as exc:
             raise ApiUnavailable(f"Swedish register index: {type(exc).__name__}") from exc

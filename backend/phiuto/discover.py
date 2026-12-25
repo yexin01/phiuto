@@ -20,7 +20,10 @@ every criterion is still tested against the company's own words. What a register
 search never could: a total ("106 companies match"), a page 2 that is genuinely somewhere new,
 and a head-count and country that decide two criteria for free.
 
-With no free tier configured — offline fixtures, or an operator who switched them off — the
+Between tiers 1 and 2 sits a search provider the operator holds a key for (``searchapis``, docs/adr/0026): paid, so it
+is asked only for what tiers 0 and 1 left, and only where paid search is allowed.
+
+With no free tier and no key configured — offline fixtures, or an operator who switched them off — the
 ladder has one rung and behaves exactly as the engine did before it existed.
 """
 
@@ -32,14 +35,17 @@ import math
 import re
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from itertools import zip_longest
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin, urlparse
 
+from . import namesafe
 from .adaptive import Ledger, rank_list_pages
 from .apiclient import ApiUnavailable
 from .context import Ctx, failure_frames, lane
 from .geo import COUNTRY_TLD as _COUNTRY_TLD, REGIONS as _REGIONS, target_countries  # noqa: F401 — moved to phiuto.geo; the old names stay until 2026-10-13
-from .geo import whole_countries
+from .geo import LANGUAGE, swedish_areas, whole_countries
 from .gateway import DENY_HOSTS
 from .htmltext import fold_letters as _fold, is_grounded
 from .jev import decide
@@ -51,7 +57,7 @@ from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
 from .schemas import CandidatesOut, DiscoveryPlanOut, FollowupOut, SearchQueryOut
 from .seed import _NOT_A_COMPANY_SITE, _accept, _brief, seed_wave
 from .sources import PaidSearch, Sources, make_sources  # noqa: F401 — moved to phiuto.sources; the old names stay until 2026-10-13
-from .urls import normalise_url, registrable_domain
+from .urls import host_key, isolated_site, normalise_url, on_company_site, page_key, registrable_domain
 from .websearch import RunSearch, WebResult
 
 log = logging.getLogger("phiuto.discover")
@@ -69,6 +75,10 @@ _REGISTER_PAGE = 50           # constant: see Discovery._next_hit
 _PAGES_PER_WAVE = 3           # register pages one wave may read, per register
 _MIN_LIST_LINKS = 4           # fewer outbound company links than this is an article, not a list
 _ANCHOR_CHARS = 90            # link text shown to the model, per link
+_MAX_LIST_PAGES = 4           # pages of one paginated list that are read, the first among them
+_LINKS_PER_PAGE = 120         # links shown to the model for one page of a list; twice that for a paginated one
+_BACKLOG = 200                # results kept for a later wave, of each kind
+_MAX_REGISTER_COUNTRIES = 8   # countries whose registers and open sources one run reads: "Europe" is 32, not 32 lanes
 
 _PLAN_SYSTEM = """You prepare a company search for a B2B seller. You do not search; you decide what
 to ask free sources: which industry classes to enumerate in a company register, and which short
@@ -123,6 +133,114 @@ def _registration_number(orgnr: str) -> str:
 def _name_words(name: str) -> list[str]:
     """The distinctive words of a registered name: folded to ASCII, legal-form words dropped."""
     return [w for w in re.findall(r"[a-z0-9]+", _fold(name)) if w not in _NOT_IN_A_DOMAIN]
+
+
+# words that say what a firm does, not which firm it is: a name made of nothing but these and its town is any firm's
+_GENERIC_NAME_WORDS = frozenset(
+    "bygg byggen bygger byggservice service services teknik tech mek mekan mekaniska verkstad industri industrier "
+    "industry industrial elteknik vvs maleri transport akeri konsult consulting consult group gruppen nordic nord norr "
+    "scandinavia svets plat entreprenad fastigheter fastighets forvaltning handel produkter products system systems "
+    "solutions data bil motor trafik tak mark golv glas snickeri smide montage ror anlaggning invest partner center "
+    "centrum design media food cafe restaurang restaurant elektro rakennus palvelu huolto kone bau technik metallbau "
+    "metall stal trading lokala sodra norra vastra ostra".split())
+
+
+def _named_in(name: str, town: str, text: str) -> bool:
+    """Does a page name this company and its town, in whole words? The registered name's words must stand next to each
+    other (a legal form apart), at least one of them saying which firm it is: "al" inside "lokala" and "bygg" inside
+    "byggtjänster" put a stranger's site on a register row."""
+    words, place = _name_words(name), re.findall(r"[a-z0-9]+", _fold(town))
+    telling = [w for w in words if len(w) >= 3 and w not in _GENERIC_NAME_WORDS and w not in place]
+    if not telling or len("".join(place)) < 3 or (len(words) == 1 and len(words[0]) < 7):
+        return False
+    seen = re.findall(r"[a-z0-9]+", _fold(text))
+    plain = f" {' '.join(w for w in seen if w not in _NOT_IN_A_DOMAIN)} "
+    named = f" {' '.join(words)} " in plain or f" {''.join(words)} " in plain
+    return named and f" {' '.join(place)} " in f" {' '.join(seen)} "
+
+
+def _front_page(url: str) -> str:
+    """Where a company found at ``url`` is read from: its site's root — but the address as given for a customer of a
+    hosting platform, where the root is often the platform's page and not theirs (``name.wixsite.com/their-site``)."""
+    domain = isolated_site(url)
+    if domain != registrable_domain(url) and registrable_domain(url) not in ("co.at", "or.at"):
+        return url
+    return f"https://{domain}/"
+
+
+# a page a company writes about itself: who it is, what it sells, how to reach it — never a news item or a list
+_OWN_PAGE_PATH = re.compile(
+    r"/(?:about|about-us|om|om-oss|om-foretaget|company|foretaget|products?|produkter|services?|tjanster|contact|"
+    r"kontakt|kontakta-oss|verksamhet|erbjudande|solutions|losningar|yritys|tuotteet|palvelut|uber-uns|ueber-uns|"
+    r"unternehmen|produkte|leistungen|qui-sommes-nous|produits)(?:$|[/.])")
+
+
+def _owner_name(title: str, domain: str) -> str:
+    """The part of a page's title that names whoever owns the domain — "Acme Verkstad AB" of "Om oss - Acme Verkstad AB"
+    on acmeverkstad.se — or "": a page that writes ABOUT a company sits on somebody else's domain."""
+    label = re.sub(r"[^a-z0-9]", "", _fold(domain.split(".")[0]))
+    for part in re.split(r"\s+[|\-–—:·]\s+", title):
+        words = _name_words(part)
+        if words and ("".join(words) == label
+                      or any(len(w) >= 4 and w not in _GENERIC_NAME_WORDS and w in label for w in words)):
+            return part.strip()
+    return ""
+
+
+# ── paginated lists ──────────────────────────────────────────────────────────
+
+_NEXT_WORDS = frozenset({"next", "next page", "nästa", "nästa sida", "neste", "neste side", "næste", "næste side",
+                         "seuraava", "seuraava sivu", "weiter", "nächste", "nächste seite", "suivant", "page suivante",
+                         "siguiente"})
+_NEXT_MARKS = frozenset({"›", "»", "→", ">"})
+_PAGE_NUMBER = re.compile(r"(?:[?&](?:page|paged|pg|sida|side|sivu|seite)=|/(?:page|sida|side|sivu|seite)/)(\d{1,3})"
+                          r"(?=$|[&/#])", re.IGNORECASE)
+_HTML_CHARS = 600_000         # of a page's markup read for its rel=next
+
+
+class _RelNext(HTMLParser):
+    """The address a page marks as the next one (``rel="next"``), from a ``<link>`` or an ``<a>``."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.href = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("a", "link") and not self.href:
+            a = dict(attrs)
+            if "next" in (a.get("rel") or "").lower().split():
+                self.href = (a.get("href") or "").strip()
+
+
+def _no_company(result: WebResult) -> bool:
+    """A result on an aggregator or a social host: read by the registered name too, so the deny list means what it did."""
+    return bool({result.domain, registrable_domain(result.url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS))
+
+
+def _next_page(fetched: Any, seen: set[str]) -> str:
+    """The next page of a list on the same host — what the page marks as next, a "next" link, or the link carrying the
+    next number of this same listing — or ""."""
+    here = fetched.final_url
+    parser = _RelNext()
+    try:
+        parser.feed((getattr(fetched, "html", "") or "")[:_HTML_CHARS])
+    except Exception as exc:       # a page's markup is a stranger's: a parser that trips on it finds no next page
+        log.info("a list page's markup could not be read for its next page: %s", type(exc).__name__)
+    found = [urljoin(here, parser.href)] if parser.href else []
+    for link in fetched.page.links:
+        text = " ".join(link.text.split()).casefold()
+        if text in _NEXT_MARKS or text.strip(" ›»→>") in _NEXT_WORDS:
+            found.append(link.url)
+    number = _PAGE_NUMBER.search(here)
+    after = (int(number.group(1)) if number else 1) + 1
+    listing = page_key(_PAGE_NUMBER.sub("", here)).rstrip("?&/")
+    for link in fetched.page.links:
+        match = _PAGE_NUMBER.search(link.url)
+        if match and int(match.group(1)) == after and page_key(_PAGE_NUMBER.sub("", link.url)).rstrip("?&/") == listing:
+            found.append(link.url)
+    host = host_key(here)
+    return next((url for url in found if url.startswith(("http://", "https://")) and host_key(url) == host
+                 and page_key(url) not in seen), "")
 
 
 def domain_guesses(name: str, country: str) -> list[str]:
@@ -227,7 +345,18 @@ class _Tally:
     unresolved: int = 0
     search: int = 0
     directory: int = 0
+    keyed: int = 0
     paid: int = 0
+
+
+@dataclass
+class _RegisterWave:
+    """What one wave's register tier shares across the countries it works side by side."""
+
+    resolved: int = 0                                                      # website look-ups spent, of _RESOLVE_PER_WAVE
+    pages_left: dict[tuple[str, str], list[int]] = field(default_factory=dict)
+    read: dict[tuple[str, str], list[bool]] = field(default_factory=dict)  # the register answered a page in this wave
+    listed: dict[tuple[str, str], int] = field(default_factory=dict)       # rows the record gained in this wave
 
 
 class Discovery:
@@ -236,8 +365,14 @@ class Discovery:
         self.ctx, self.goal, self.model, self.known, self.rejected = ctx, goal, model, known, rejected
         self.sources: Sources = ctx.sources or Sources()
         self.countries = target_countries(goal.geographies)
+        read = self.countries
+        if len(read) > _MAX_REGISTER_COUNTRIES:        # those with a national register first, then the order given
+            read = sorted(read, key=lambda c: not any(c in r.countries for r in self.sources.registers))
+            read = read[:_MAX_REGISTER_COUNTRIES]
+        self.capped_countries = [c for c in self.countries if c not in read]
+        self.areas = tuple(swedish_areas(goal.geographies))    # the postal towns Sweden's register is narrowed to
         self.registers: list[tuple[str, Register]] = [
-            (country, reg) for country in self.countries for reg in registers_for(country, self.sources.registers)]
+            (country, reg) for country in read for reg in registers_for(country, self.sources.registers)]
         self.plan: DiscoveryPlanOut | None = None
         self.codes: list[str] = []                 # NACE classes the register itself confirmed
         self.register_total: int | None = None     # companies matching, across national registers
@@ -258,6 +393,15 @@ class Discovery:
         self._listed_rows: set[tuple[str, str]] = set()
         self._capped_told: set[str] = set()
         self._capped_new = 0
+        # what queries already returned and no wave has used yet: front pages (the result, its query) and pages to read
+        # (the result, its query, the kind of query). Drained before a new question is asked
+        self._spare: list[tuple[WebResult, str]] = []
+        self._pages: list[tuple[WebResult, str, str]] = []
+        self._pages_read = 0                             # list pages this wave has read
+        self._asked: list[SearchQueryOut] = []           # the queries this wave put to the free search
+        self._in_hand: list[Company] = []                # accepted by this wave and not yet handed to the engine
+        self._turn = 0                                   # which country a wave's register share starts with
+        self._one_at_a_time: dict[str, asyncio.Lock] = {}          # per source, across the countries of a wave
 
     @property
     def web(self) -> RunSearch | None:
@@ -316,8 +460,13 @@ class Discovery:
     async def prepare(self) -> None:
         """Ask once what the free sources should be asked — then let the register correct the
         answer. A failure here costs the free tiers, never the run."""
-        if not self.has_free_tiers or self.ctx.llm.meter.exhausted:
+        if not (self.has_free_tiers or self.sources.keyed) or self.ctx.llm.meter.exhausted:
             return
+        if self.capped_countries and self.registers:
+            read = list(dict.fromkeys(c for c, _r in self.registers))
+            self.ctx.emit("info", f"The goal names {len(self.countries)} countries: registers and open sources are read "
+                                  f"for {len(read)} of them ({_and(read)}); the others are reached by search only.",
+                          countries=len(self.countries), read=len(read))
         self._register_freshness()
         sectors = ", ".join(self.model.icp.sectors[:6]) or self.model.category.value
         plan = await soft(self.ctx, "Could not prepare the free sources ({kind}) — continuing with web search alone.",
@@ -406,7 +555,7 @@ class Discovery:
         for code in proposed[:10]:
             for country, reg in national:
                 try:
-                    n = await reg.count(self._query(country, (code,), reg))
+                    n = await reg.count(self._query(country, (code,), reg, areas=False))
                 except ApiUnavailable as exc:
                     self.ctx.emit("warn", f"{reg.name} could not be reached ({exc}) — skipped for this run.")
                     self.registers = [(c, r) for c, r in self.registers if r is not reg]
@@ -436,11 +585,13 @@ class Discovery:
         except ApiUnavailable:
             return None
 
-    def _query(self, country: str, codes: tuple[str, ...], reg: Register, page: int = 0, limit: int = 50) -> RegisterQuery:
+    def _query(self, country: str, codes: tuple[str, ...], reg: Register, page: int = 0, limit: int = 50, *,
+               areas: bool = True) -> RegisterQuery:
+        """``areas`` False: the whole country — a class is kept or dropped by what the country's register holds."""
         terms = tuple(self.plan.industry_terms[:4]) if self.plan else ()
         return RegisterQuery(country=country, industry_codes=codes, industry_terms=terms,
                              size_min=self.model.icp.size_min, size_max=self.model.icp.size_max,
-                             page=page, limit=limit)
+                             page=page, limit=limit, areas=self.areas if areas and country == "SE" else ())
 
     # -- what the seller is told ---------------------------------------------------------------
 
@@ -466,21 +617,29 @@ class Discovery:
                          + ("; companies that opted out of advertising are excluded, websites are confirmed by the "
                             "organisation number printed on them, and size is tested on each company's own site "
                             "(the Swedish file holds no head-count)"
-                            if any(isinstance(r, SwedenRegister) for _c, r in self.registers) else ""))
-        if any(not reg.countries and reg.code != "osm_places" for _c, reg in self.registers):
-            # named country by country, not gated on the national list being globally empty: a region
-            # can be half covered, and the seller has to know which half the fallback is carrying
-            lines.append("Wikidata — companies with an official website on record; free, but biased toward "
-                         "well-known companies"
-                         + (f" — the only source for {_and(uncovered)}, where no open register can be reached "
-                            "without a credential" if uncovered else ""))
-        if any(reg.code == "osm_places" for _c, reg in self.registers):
-            lines.append("OpenStreetMap — businesses on the map that state a website, in the sectors of your plan; free and "
-                         "volunteer-kept, so incomplete, and each one is a lead to verify on its own site (© OpenStreetMap "
-                         "contributors, ODbL)")
+                            if any(isinstance(r, SwedenRegister) for _c, r in self.registers) else "")
+                         + ("; in Sweden only those with a postal town in your area" if self.areas else ""))
+        # each source that is not a national register says what it is. Named country by country, not gated on the national
+        # list being globally empty: a region can be half covered, and the seller has to know which half is carried
+        where = _and([c for c in uncovered if c not in self.capped_countries])
+        for reg in dict.fromkeys(r for _c, r in self.registers if not r.countries):
+            describe = getattr(reg, "describe", None)
+            if describe is not None:
+                lines.append(describe(where))
+            elif reg.code == "osm_places":
+                lines.append("OpenStreetMap — businesses on the map that state a website, in the sectors of your plan; free "
+                             "and volunteer-kept, so incomplete, and each one is a lead to verify on its own site "
+                             "(© OpenStreetMap contributors, ODbL)")
+            else:
+                lines.append(f"{reg.name} — an open source of companies ({reg.licence}); incomplete, and each one is "
+                             "checked on its own site" + (f" — among the sources for {where}" if where else ""))
         if self.sources.web:
             lines.append("free web search (self-hosted SearXNG) — member, exhibitor and award lists, read through "
                          "the gateway; fetch leads only, never facts")
+        if self.sources.keyed is not None and self.sources.paid_allowed:
+            names = _and([n.capitalize() for n in self.sources.keyed.names])
+            lines.append(f"keyed web search ({names}) — a paid service on your own key, used only for what the free "
+                         "sources above could not supply; fetch leads only, never facts")
         if self.sources.paid_allowed:
             lines.append("web search (OpenAI), localised to your market, social hosts filtered out — "
                          + ("used only for what the free sources above could not supply; " if lines else "")
@@ -496,16 +655,21 @@ class Discovery:
         if (self.model.icp.size_min or self.model.icp.size_max) and any(r.filters_size for _c, r in self.registers):
             band = f" with {self.model.icp.size_min or 1}–{self.model.icp.size_max or 'any number of'} employees"
         where = _and(covered)
+        area = " with a postal town in your area" if self.areas and "SE" in covered else ""
         note = (f"The open register ({names}) lists {self.register_total} active companies in your industry "
-                f"classes ({', '.join(_dotted(c) for c in self.codes)}){band} in {where} — that is the whole "
-                f"universe in {where}, not a sample. ")
+                f"classes ({', '.join(_dotted(c) for c in self.codes)}){band} in {where}{area} — "
+                + (f"that is the whole universe in {where}, not a sample. " if not area else
+                   "Sweden's register is narrowed to the postal towns Phiuto knows in that area, so a company with "
+                   "another postal town there is not in that number. "))
         # The total is a sum over the registers that exist. Where one does not, the country is not in
         # it at all, and "not a sample" would be a claim about companies nobody enumerated — so the
         # gap is named here rather than left to be inferred from a list of source names.
         if uncovered:
+            others = [r.name for r in dict.fromkeys(r for c, r in self.registers if c in uncovered and not r.countries)]
             note += (f"{_and(uncovered)} {'has' if len(uncovered) == 1 else 'have'} no company register that can be "
-                     "read without a credential, so companies there are not in that total: they come from Wikidata "
-                     "and from search, which are biased toward the well known and cannot be complete. ")
+                     f"read without a credential, so companies there are not in that total: they come from "
+                     f"{' and from '.join([*others, 'search'])}, which are biased toward the well known and cannot be "
+                     "complete. ")
         return note
 
     # -- one wave ------------------------------------------------------------------------------
@@ -515,8 +679,28 @@ class Discovery:
         """Fill ``need`` candidates, cheapest tier first. ``angles`` are the paid tier's search
         angles; they are spent only on the deficit the free tiers leave. ``always_paid`` is for
         the one angle that is not discovery at all — resolving the seller's own named targets."""
+        self._in_hand, self._asked, self._pages_read = [], [], 0
+        try:
+            return await self._wave(wave, angles, need, always_paid=always_paid, avoid=avoid)
+        except asyncio.CancelledError:
+            self._cut_off()
+            raise
+
+    def _cut_off(self) -> None:
+        """The run's clock ran out while the wave was at work. What it had accepted is recorded as not attempted: their
+        addresses are taken, so no later step would ever name them."""
+        self.rejected.extend(
+            Rejected(company_name=c.name, domain=c.domain, reason_code="not_attempted", stage="clock",
+                     reason="Not attempted — found, but the run's time ran out before it could be read.")
+            for c in self._in_hand
+            # a public scout lists no name that reads as a person's unless a register holds it as a company
+            if not (self.ctx.s.visitor and not c.register_name and namesafe.looks_personal(c.name, c.domain)))
+        self._in_hand = []
+
+    async def _wave(self, wave: int, angles: list[str], need: int, *, always_paid: bool,
+                    avoid: tuple[str, ...] | list[str]) -> list[Company]:
         paid_ok = bool(angles) and self.sources.paid_allowed and not self.ctx.llm.meter.exhausted
-        if not self.has_free_tiers:
+        if not self.has_free_tiers and self.sources.keyed is None:
             # one rung: exactly the engine as it was before the ladder existed
             if not paid_ok and angles:
                 self.ctx.emit("warn", "No candidate source is available: paid search is switched off "
@@ -529,6 +713,8 @@ class Discovery:
         found += await self._tier("register", self._tier_register(max(need, 0), tally))
         if len(found) < need:
             found += await self._tier("free search", self._tier_search(need - len(found), tally))
+        if len(found) < need:
+            found += await self._tier("keyed search", self._tier_keyed(need - len(found), tally))
         deficit = need - len(found)
         if paid_ok and (deficit > 0 or everything):
             # only as many angles as the shortfall needs — each is a metered, strong-model search
@@ -546,7 +732,8 @@ class Discovery:
             "info",
             f"Wave {wave} sources — register: {tally.register + tally.resolved}"
             + (f" ({tally.unresolved} more have no website on file and could not be resolved)" if tally.unresolved else "")
-            + f" · free search: {tally.search} · list pages: {tally.directory} · paid search: {tally.paid}",
+            + f" · free search: {tally.search} · list pages: {tally.directory} · paid search: {tally.paid}"
+            + (f" · keyed search: {tally.keyed}" if self.sources.keyed is not None else ""),
             wave=wave, free=free, paid=tally.paid)
         say_capped(self.ctx, self._capped_new, wave=wave)
         self._capped_new = 0
@@ -569,7 +756,11 @@ class Discovery:
             pages_left[0] -= 1
             page_no = self._register_page.get(key, 0)
             try:
-                page = await reg.enumerate(self._query(country, tuple(self.codes), reg, page=page_no, limit=_REGISTER_PAGE))
+                # one request at a time to a source, however many countries are waiting on it: an open map or a knowledge
+                # base allows one address only so many at once
+                async with self._one_at_a_time.setdefault(reg.code, asyncio.Lock()):
+                    page = await reg.enumerate(
+                        self._query(country, tuple(self.codes), reg, page=page_no, limit=_REGISTER_PAGE))
             except ApiUnavailable as exc:
                 self.ctx.emit("warn", f"{reg.name} could not be reached ({exc}) — moving to the next source.")
                 self._exhausted.add(key)
@@ -598,59 +789,99 @@ class Discovery:
                                           meta={"orgnr_present": bool(number)}) is not None)
 
     async def _tier_register(self, need: int, tally: _Tally) -> list[Company]:
-        out: list[Company] = []
-        resolved = 0
+        """Each country the goal names gets its share of the wave, and the countries are worked side by side: taken one
+        after another, the first filled every wave until it ran dry and the others were never read. Within a country the
+        sources keep their order (the national register first). What one country cannot supply the others make up."""
+        lanes: dict[str, list[Register]] = {}
         for country, reg in self.registers:
             if reg.countries and not self.codes:
                 continue                    # a national register is never asked without a confirmed class
-            official = getattr(reg, "official", True)       # False: a lead list that is not a register (``places_osm``)
-            pages_left = [_PAGES_PER_WAVE]  # a register of website-less rows must not be paged through in one wave
-            read = [False]                  # it answered a page in this wave
-            postponed: list[RegisterHit] = []
-            pending: list[RegisterHit] = []
-            listed = [0]                    # this register's rows the record gained in this wave: its study event
+            lanes.setdefault(country, []).append(reg)
+        if need <= 0 or not lanes:
+            return []
+        order = list(lanes)
+        first = self._turn % len(order)     # a wave smaller than the number of countries starts further on each time
+        self._turn += 1
+        order = order[first:] + order[:first]
+        taken: dict[str, list[Company]] = {country: [] for country in order}
+        state = _RegisterWave()
+        share, extra = divmod(need, len(order))
+        await asyncio.gather(*(self._from_country(country, lanes[country], share + (i < extra), taken[country], tally,
+                                                  state) for i, country in enumerate(order)))
+        for country in order if len(order) > 1 else []:
+            short = need - sum(map(len, taken.values()))
+            if short <= 0:
+                break
+            await self._from_country(country, lanes[country], len(taken[country]) + short, taken[country], tally, state)
+        for country, reg in self.registers:
+            key = (country, reg.code)
+            listed = state.listed.get(key, 0)
+            if listed or state.read.get(key, [False])[0]:     # studied in this wave: an unreachable one was not
+                say_study(self.ctx, "registers", reg.code, listed, "",
+                          f"Registers: {listed} compan{'y' if listed == 1 else 'ies'} listed by {reg.name}.")
+        # country by country, turn and turn about: the queue does not start with one country's whole share
+        return [c for row in zip_longest(*(taken[country] for country in order)) for c in row if c is not None]
 
-            async def resolve_pending() -> None:
-                """Website-less rows are resolved a batch at a time, concurrently: in Sweden that is
-                every row, and one at a time would spend the wave waiting on DNS."""
-                batch, pending[:] = list(pending), []
-                sites = await asyncio.gather(*(self._resolve_website(h) for h in batch))
-                for row, (site, how) in zip(batch, sites):
-                    listed[0] += self._listed(reg, row, site)
-                    if not site:
-                        tally.unresolved += 1
-                    elif len(out) >= need:
-                        postponed.append(row)       # resolved, but this wave is full: the fetch is cached
-                    elif await self._from_register(row, site, resolved=how, into=out, official=official):
-                        tally.resolved += 1
+    async def _from_country(self, country: str, regs: list[Register], quota: int, out: list[Company], tally: _Tally,
+                            state: _RegisterWave) -> None:
+        for reg in regs:
+            if len(out) >= quota:
+                return
+            await self._from_source(country, reg, quota, out, tally, state)
 
-            while len(out) < need:
-                hit = await self._next_hit(country, reg, pages_left, read)
-                if hit is None:
-                    break
-                if hit.website:
-                    listed[0] += self._listed(reg, hit, hit.website)
-                    if await self._from_register(hit, hit.website, resolved="", into=out, official=official):
-                        tally.register += 1
-                elif resolved >= _RESOLVE_PER_WAVE:
-                    postponed.append(hit)           # this wave's look-up allowance is spent — not the row's fault
-                else:
-                    resolved += 1
-                    pending.append(hit)
-                    if len(pending) >= min(_RESOLVE_BATCH, max(1, need - len(out))):
-                        await resolve_pending()
-            if pending:
-                if len(out) < need:
+    async def _from_source(self, country: str, reg: Register, quota: int, out: list[Company], tally: _Tally,
+                           state: _RegisterWave) -> None:
+        key = (country, reg.code)
+        official = getattr(reg, "official", True)       # False: a lead list that is not a register (``places_osm``)
+        # a register of website-less rows must not be paged through in one wave
+        pages_left = state.pages_left.setdefault(key, [_PAGES_PER_WAVE])
+        read = state.read.setdefault(key, [False])
+        state.listed.setdefault(key, 0)
+        postponed: list[RegisterHit] = []
+        pending: list[RegisterHit] = []
+
+        async def resolve_pending() -> None:
+            """Website-less rows are resolved a batch at a time, concurrently: in Sweden that is
+            every row, and one at a time would spend the wave waiting on DNS."""
+            batch, pending[:] = list(pending), []
+            sites = await asyncio.gather(*(self._resolve_website(h) for h in batch))
+            for row, (site, how) in zip(batch, sites):
+                state.listed[key] += self._listed(reg, row, site)
+                if not site:
+                    tally.unresolved += 1
+                elif len(out) >= quota:
+                    postponed.append(row)       # resolved, but this share is full: the fetch is cached
+                elif await self._from_register(row, site, resolved=how, into=out, official=official):
+                    tally.resolved += 1
+
+        while len(out) < quota:
+            hit = await self._next_hit(country, reg, pages_left, read)
+            if hit is None:
+                break
+            if hit.website:
+                state.listed[key] += self._listed(reg, hit, hit.website)
+                if await self._from_register(hit, hit.website, resolved="", into=out, official=official):
+                    tally.register += 1
+            elif state.resolved >= _RESOLVE_PER_WAVE:
+                postponed.append(hit)           # this wave's look-up allowance is spent — not the row's fault
+            else:
+                state.resolved += 1
+                pending.append(hit)
+                if len(pending) >= min(_RESOLVE_BATCH, max(1, quota - len(out))):
                     await resolve_pending()
-                postponed[:0] = pending             # pulled but never attempted: the wave filled first
-            # rows this wave could not get to go back to the FRONT of the buffer: the next wave, with
-            # a fresh allowance, meets them first instead of never
-            self._buffer[(country, reg.code)] = postponed + self._buffer.get((country, reg.code), [])
-            if listed[0] or read[0]:        # the register was studied in this wave: an unreachable one was not
-                n = listed[0]
-                say_study(self.ctx, "registers", reg.code, n, "",
-                          f"Registers: {n} compan{'y' if n == 1 else 'ies'} listed by {reg.name}.")
-        return out
+        if pending:
+            if len(out) < quota:
+                await resolve_pending()
+            postponed[:0] = pending             # pulled but never attempted: the share filled first
+        # rows this wave could not get to go back to the FRONT of the buffer: the next wave, with
+        # a fresh allowance, meets them first instead of never
+        self._buffer[key] = postponed + self._buffer.get(key, [])
+
+    def _take(self, rows: list[tuple[str, str, str, str]], origin: str, via: str = "") -> list[Company]:
+        """``seed._accept``, keeping hold of what it accepted until the wave hands it over (:meth:`_cut_off`)."""
+        got = _accept(self.goal, rows, origin, self.known, self.rejected, via=via)
+        self._in_hand += got
+        return got
 
     async def _canonical(self, website: str) -> tuple[str, str]:
         """``(url, host)`` a lead is keyed on: the host the gateway **lands on**, not the one the
@@ -664,12 +895,12 @@ class Discovery:
         cannot be read at all is left exactly as filed: it is still a candidate, and saying why a
         dead site is not a lead is the spine's job, not this one's."""
         url = normalise_url(website)
-        filed = registrable_domain(url)
+        filed = isolated_site(url)
         if not filed:
             return url, ""
         page = await self.ctx.gw.fetch(url)
-        landed = registrable_domain(page.final_url) if page.ok else ""
-        return (f"https://{landed}/", landed) if landed and landed != filed else (url, filed)
+        landed = isolated_site(page.final_url) if page.ok else ""
+        return (_front_page(page.final_url), landed) if landed and landed != filed else (url, filed)
 
     async def _from_register(self, hit: RegisterHit, website: str, *, resolved: str, into: list[Company],
                              official: bool = True) -> bool:
@@ -707,12 +938,12 @@ class Discovery:
                 note += f" ({hit.licence})"         # the attribution a share-alike licence asks for travels with the row
             # the name every later prompt calls the company by: one addressed to a model is not one, and the company is named
             # by its domain instead (task U1) — as a name a web search returned would be
-            name = self.ctx.untrusted.value(hit.name, 200) or registrable_domain(website) or hit.name
-        accepted = _accept(self.goal, [(name, website, note, hit.source_url)], "register" if official else "directory",
-                           self.known, self.rejected)
+            name = self.ctx.untrusted.value(hit.name, 200) or domain or hit.name
+        accepted = self._take([(name, website, note, hit.source_url)], "register" if official else "directory")
         if not accepted:
             return False
         company = accepted[0]
+        company.source_name, company.source_url, company.licence = hit.register, hit.source_url, hit.licence
         if official:
             company.origin_note = note              # _accept appends "(found via …)"; the register is named already
         company.city, company.sector = hit.city, hit.sector     # a lead list's note keeps it: the object's host is its provenance
@@ -734,12 +965,12 @@ class Discovery:
         1. The **registration number**, on the front page or on the pages that state a legal
            identity: privacy policy (the data controller), contact, about, terms. Separators are
            ignored — ``556012-3456``, ``556 012 3456`` and ``5560123456`` are one number.
-        2. Failing that, **every distinctive word of the registered name and the registered town**
-           on the front page. Weaker, and labelled as weaker wherever it is shown; a town's own
-           site fails it, because it never carries the rest of the company's name."""
+        2. Failing that, **the registered name, as a phrase of whole words, and the registered town**
+           on the front page (:func:`_named_in`). Weaker, and labelled as weaker wherever it is shown; a town's own
+           site fails it, because it never carries the company's name."""
         digits = re.sub(r"\D", "", hit.orgnr)
         home = await self.ctx.gw.fetch(root)
-        if not home.ok or registrable_domain(home.final_url) != registrable_domain(root):
+        if not home.ok or isolated_site(home.final_url) != isolated_site(root):
             return ""                       # unreadable, or the domain forwards somewhere else (parked, sold)
 
         def has_number(text: str) -> bool:
@@ -747,17 +978,13 @@ class Discovery:
 
         if has_number(home.page.text):
             return "number"
-        host = registrable_domain(home.final_url)
+        host = isolated_site(home.final_url)
         legal = [l.url for l in home.page.links
-                 if registrable_domain(l.url) == host and _LEGAL_IDENTITY_PAGE.search(f"{l.url} {l.text}")]
+                 if on_company_site(l.url, host) and _LEGAL_IDENTITY_PAGE.search(f"{l.url} {l.text}")]
         for page in await asyncio.gather(*(self.ctx.gw.fetch(u) for u in list(dict.fromkeys(legal))[:3])):
             if page.ok and has_number(page.page.text):
                 return "number"
-        words, town, text = _name_words(hit.name), _fold(hit.city), _fold(home.page.text)
-        distinctive = len(words) >= 2 or (len(words) == 1 and len(words[0]) >= 7)
-        if distinctive and len(town) >= 3 and town in text and all(w in text for w in words):
-            return "name+town"
-        return ""
+        return "name+town" if _named_in(hit.name, hit.city, home.page.text) else ""
 
     async def _resolve_website(self, hit: RegisterHit) -> tuple[str, str]:
         """``entity.resolve_company`` for a register row with no website on file → ``(site, how)``.
@@ -780,16 +1007,17 @@ class Discovery:
         # every task in it could pass before any of them spent a query is not a budget
         self._resolve_searches += 1
         query = f"{hit.name} {hit.city}".strip()
-        results = await web.search(query, max_results=6, seam="register.resolve")
+        # asked in the company's own market's language: without one a search answers from wherever it likes
+        results = await web.search(query, max_results=6, seam="register.resolve", language=LANGUAGE.get(hit.country, ""))
         self._refused_in_flight(web, [query], [results])
         tried = 0
         for r in results:
-            if r.domain in _NOT_A_COMPANY_SITE or r.domain in DENY_HOSTS or r.domain in self.known:
+            if _no_company(r) or r.domain in self.known:
                 continue
             tried += 1
             if tried > _RESOLVE_CANDIDATES:
                 break
-            root = normalise_url(f"https://{r.domain}/")
+            root = normalise_url(_front_page(r.url))
             how = await self._confirmed(root, hit)
             if how:
                 return root, how
@@ -936,12 +1164,21 @@ class Discovery:
         return slate, skipped
 
     async def _tier_search(self, need: int, tally: _Tally) -> list[Company]:
+        """Tier 1. What earlier queries already returned comes first — the front pages a full wave left, then the pages
+        not yet read — and a new question is asked only for what those do not supply."""
+        out: list[Company] = []
+        if need <= 0:
+            return out
+        self._from_spare(need, out, tally)
+        await self._read_pages(need, out, tally)
+        if len(out) >= need:
+            return out
         web = self.web
-        if not web or not self.plan or need <= 0:
-            if self.plan and need > 0 and self.sources.web_capped:
+        if not web or not self.plan:
+            if self.plan and self.sources.web_capped:
                 unasked = self.plan.queries[self._query_cursor: self._query_cursor + _QUERIES_PER_WAVE]
                 self._unasked("discover.search", [q.query for q in unasked])
-            return []
+            return out
         slate, skipped = self._slate()
         if skipped:
             self.ctx.emit("info", f"{skipped} list quer{'y' if skipped == 1 else 'ies'} left out: the ones asked so far "
@@ -951,89 +1188,180 @@ class Discovery:
             self.ctx.emit("info", f"Reading the next page of {len(deeper)} quer{'y' if len(deeper) == 1 else 'ies'} that "
                                   "produced companies that fit", queries=len(deeper))
         if not slate:
-            return []
+            return out
+        self._asked = [q for q, page in slate if page == 1]
         batches = await asyncio.gather(*(web.search(q.query, language=self.plan.language, max_results=10,
                                                     seam="discover.search", page=page) for q, page in slate))
         self._refused_in_flight(web, [q.query for q, _page in slate], batches)
-        out: list[Company] = []
-        list_pages: list[tuple[WebResult, str]] = []          # a result, and the query it came of
+        pages: list[tuple[WebResult, str, str]] = []
         for (q, page), results in zip(slate, batches):
             self.ledger.asked(q.query, q.kind, page)
-            if getattr(self.ctx, "jev", None) and getattr(self.ctx.s, "use_jev", False) and q.kind == "companies":
-                # only the front pages a company query returned are candidates; every other result (a directory, an
-                # association's list) is not judged here — it is what _mine_list_page reads the members from
-                roots = [r for r in results if r.is_site_root]
-                roots, triaged_rejected = await triage_search_candidates(self.ctx, roots)
-                self.rejected.extend(triaged_rejected)
-                kept_urls = {r.url for r in roots}
-                results = [r for r in results if not r.is_site_root or r.url in kept_urls]
-            took = 0
-            for r in results:
-                if r.domain in _NOT_A_COMPANY_SITE or r.domain in DENY_HOSTS:
-                    continue
-                if r.is_site_root and q.kind == "companies":
-                    if r.domain in self.known or len(out) >= need:
-                        continue
-                    # the name every later prompt calls the company by (COMPANY: …): a title addressed to a model is
-                    # not one, and the company is named by its domain instead (task U1)
-                    name = self.ctx.untrusted.value(re.split(r"\s+[|\-–—:·]\s+", r.title)[0], 200) or r.domain
-                    why = f"Free web search ({', '.join(r.engines) or 'SearXNG'}) for: {q.query}"
-                    got = _accept(self.goal, [(name, r.url, why, "")], "search", self.known, self.rejected,
-                                  via=f"q:{Ledger.key(q.query)}")
-                    out += got
-                    took += len(got)
-                    tally.search += len(got)
-                elif r.url not in self._mined and not (r.is_site_root and q.kind == "companies"):
-                    # a deep page — or the front page a *list* query surfaced, which is an association's
-                    # own site, never a candidate. Either may link out to members; the outbound-link
-                    # floor in _mine_list_page decides, for the price of one fetch.
-                    list_pages.append((r, q.query))
+            took = await self._sift(q, results, need, out, pages)
+            tally.search += took
             self.ledger.accepted(q.query, took)
-        # the pages this wave may mine are the likeliest lists first (Jev ranks them; the engine's order stands without it)
-        ranked = await rank_list_pages(getattr(self.ctx, "jev", None) if getattr(self.ctx.s, "use_jev", False) else None,
-                                       [r for r, _q in list_pages], meter=self.ctx.llm.meter)
-        origin = {r.url: query for r, query in list_pages}
-        for r in ranked[:_LIST_PAGES_PER_WAVE]:
-            if len(out) >= need or self.ctx.llm.meter.exhausted:
+        await self._keep_pages(pages)
+        await self._read_pages(need, out, tally)
+        return out
+
+    async def _tier_keyed(self, need: int, tally: _Tally) -> list[Company]:
+        """A search provider the operator holds a key for (docs/adr/0026): PAID, so only for what the free tiers left and
+        only while paid search is allowed, under its own query cap and the run's euro ceiling. It is put the queries this
+        wave's free search asked (another index answers them differently), or the plan's next ones where none was asked."""
+        keyed = self.sources.keyed
+        out: list[Company] = []
+        if keyed is None or not self.sources.paid_allowed or not self.plan or need <= 0 or not keyed.available:
+            return out
+        queries = self._asked or [q for q, page in self._slate()[0] if page == 1]
+        pages: list[tuple[WebResult, str, str]] = []
+        for q in queries:
+            if len(out) >= need:
                 break
+            provider, results = await keyed.search(q.query, meter=self.ctx.llm.meter, language=self.plan.language)
+            if results is None:
+                break
+            self.ctx.record_keyed_search(provider, q.query, results, "discover.keyed")
+            took = await self._sift(q, results, need, out, pages)
+            tally.keyed += took
+        await self._keep_pages(pages)
+        await self._read_pages(need, out, tally)
+        return out
+
+    async def _sift(self, q: SearchQueryOut, results: list[WebResult], need: int, out: list[Company],
+                    pages: list[tuple[WebResult, str, str]]) -> int:
+        """One query's results: a company query's front pages become candidates while the wave has room and wait when it
+        has none; every other page is one to read. Returns how many companies were accepted."""
+        if getattr(self.ctx, "jev", None) and getattr(self.ctx.s, "use_jev", False) and q.kind == "companies":
+            # only the front pages a company query returned are candidates; every other result (a directory, an
+            # association's list) is not judged here — it is what _mine_list_page reads the members from
+            roots = [r for r in results if r.is_site_root]
+            roots, triaged_rejected = await triage_search_candidates(self.ctx, roots)
+            self.rejected.extend(triaged_rejected)
+            kept_urls = {r.url for r in roots}
+            results = [r for r in results if not r.is_site_root or r.url in kept_urls]
+        took = 0
+        for r in results:
+            if _no_company(r):
+                continue
+            if r.is_site_root and q.kind == "companies":
+                if len(out) >= need:
+                    if r.domain not in self.known and len(self._spare) < _BACKLOG:
+                        self._spare.append((r, q.query))        # found and paid for: the next wave's
+                    continue
+                got = self._accept_result(r, q.query)
+                out += got
+                took += len(got)
+            elif r.url not in self._mined:
+                # a deep page — or the front page a *list* query surfaced, which is an association's
+                # own site, never a candidate. Either may link out to members; the outbound-link
+                # floor in _mine_list_page decides, for the price of one fetch.
+                pages.append((r, q.query, q.kind))
+        return took
+
+    def _accept_result(self, r: WebResult, query: str, name: str = "") -> list[Company]:
+        """One search result as a candidate. ``name`` when its own page has already named the company."""
+        # the name every later prompt calls the company by (COMPANY: …): a title addressed to a model is
+        # not one, and the company is named by its domain instead (task U1)
+        name = self.ctx.untrusted.value(name or re.split(r"\s+[|\-–—:·]\s+", r.title)[0], 200) or r.domain
+        engines = ", ".join(r.engines) or "SearXNG"
+        keyed = self.sources.keyed is not None and set(r.engines) <= set(self.sources.keyed.names) and bool(r.engines)
+        why = f"{'Web search' if keyed else 'Free web search'} ({engines}) for: {query}"
+        got = self._take([(name, _front_page(r.url), why, "")], "search", via=f"q:{Ledger.key(query)}")
+        for company in got:
+            company.source_name = f"web search ({engines if keyed else self.ctx.search_name()})"
+            company.source_url = r.url
+        return got
+
+    def _from_spare(self, need: int, out: list[Company], tally: _Tally) -> None:
+        while self._spare and len(out) < need:
+            r, query = self._spare.pop(0)
+            got = self._accept_result(r, query)
+            out += got
+            tally.search += len(got)
+            self.ledger.accepted(query, len(got))
+
+    async def _keep_pages(self, pages: list[tuple[WebResult, str, str]]) -> None:
+        """The likeliest lists first (Jev ranks them; the engine's order stands without it), behind what already waits."""
+        ranked = await rank_list_pages(getattr(self.ctx, "jev", None) if getattr(self.ctx.s, "use_jev", False) else None,
+                                       [r for r, _q, _k in pages], meter=self.ctx.llm.meter)
+        about = {r.url: (query, kind) for r, query, kind in pages}
+        waiting = {r.url for r, _q, _k in self._pages} | self._mined
+        for r in ranked:
+            if r.url not in waiting and len(self._pages) < _BACKLOG:
+                waiting.add(r.url)
+                self._pages.append((r, *about[r.url]))
+
+    async def _read_pages(self, need: int, out: list[Company], tally: _Tally) -> None:
+        while (self._pages and len(out) < need and self._pages_read < _LIST_PAGES_PER_WAVE
+               and not self.ctx.llm.meter.exhausted):
+            r, query, kind = self._pages.pop(0)
+            if r.url in self._mined:
+                continue
             self._mined.add(r.url)
+            self._pages_read += 1
             try:
-                got = await self._mine_list_page(r.url, via_query=origin.get(r.url, ""))
+                got = await self._mine_list_page(r.url, via_query=query)
             except BudgetExceeded:
                 break
             if r.url not in self._unreadable:           # a page that could not be fetched shows nothing about the kind
-                self.ledger.mined(origin.get(r.url, ""), len(got))
+                self.ledger.mined(query, len(got))
             out += got
             tally.directory += len(got)
-        return out
+            if not got and kind == "companies":         # no list there: it may be a company's own page
+                own = await self._own_page(r, query)
+                out += own
+                tally.search += len(own)
+                self.ledger.accepted(query, len(own))
+
+    async def _own_page(self, r: WebResult, query: str) -> list[Company]:
+        """A company's own page a search returned from deeper than its front door ("/om-oss", "/en/products"). Decided by
+        code alone: the address is a page a company writes about itself, the title names whoever owns the domain, and the
+        page states a registered company under that name (``namesafe.legal_marker``)."""
+        if r.is_site_root or r.domain in self.known or not _OWN_PAGE_PATH.search(_fold(urlparse(r.url).path)):
+            return []
+        with lane("web_search"):
+            page = await self.ctx.gw.fetch(r.url)
+        if not page.ok or isolated_site(page.final_url) != r.domain:
+            return []
+        name = _owner_name(r.title, r.domain) or _owner_name(page.page.title, r.domain)
+        if not name or not namesafe.legal_marker(page.page.text, name, r.domain):
+            return []
+        return self._accept_result(r, query, name)
 
     async def _mine_list_page(self, url: str, via_query: str = "") -> list[Company]:
-        """``directory.enumerate``. The page's own outbound links are the candidate set; the model
-        only *chooses among them*, so it cannot introduce a company or a URL the page lacks. A list page is
-        read as part of the search that surfaced it (a playbook's was one a search found too), so its fetch is
+        """``directory.enumerate``. The list's own outbound links are the candidate set; the model
+        only *chooses among them*, so it cannot introduce a company or a URL the pages lack. A list is often paged, and
+        up to :data:`_MAX_LIST_PAGES` of it are read, on the same host, through the gateway (robots included). A list page
+        is read as part of the search that surfaced it (a playbook's was one a search found too), so its fetch is
         the web search's lane, not the website's — that lane is the companies' own sites (Ruling 8)."""
         with lane("web_search"):
             page = await self.ctx.gw.fetch(url)
         if not page.ok:
             self._unreadable.add(url)
             return []
-        host = registrable_domain(page.final_url)
-        links: dict[str, tuple[str, str]] = {}
-        for link in page.page.links:
-            domain = registrable_domain(link.url)
-            if (not domain or domain == host or domain in links or domain in self.known
-                    or domain in _NOT_A_COMPANY_SITE or domain in DENY_HOSTS):
-                continue
-            # one line, clipped: a hostile page must not size our prompt. The words become the company's name below and
-            # the address its website, so a link either of which is addressed to a model is left out, not shown
-            # withheld (task U1)
-            text = self.ctx.untrusted.value(link.text or "", _ANCHOR_CHARS)
-            if len(text) < 2 or self.ctx.untrusted.addressed(unquote(link.url)):
-                continue
-            links[domain] = (text, link.url)
+        host = isolated_site(page.final_url)
+        links: dict[str, tuple[str, str, str]] = {}         # company → (link text, address, the page it is on)
+        texts: list[str] = []
+        seen = {page_key(url), page_key(page.final_url)}
+        current = page
+        while True:
+            texts.append(current.page.text)
+            self._company_links(current, host, links)
+            # pages after the first are read only for a page that already looks like a list
+            if len(texts) >= _MAX_LIST_PAGES or len(links) < _MIN_LIST_LINKS:
+                break
+            following = _next_page(current, seen)
+            if not following:
+                break
+            seen.add(page_key(following))
+            with lane("web_search"):
+                current = await self.ctx.gw.fetch(following)
+            if not current.ok or host_key(current.final_url) != host_key(page.final_url):
+                break
+            seen.add(page_key(current.final_url))
         if len(links) < _MIN_LIST_LINKS:
             return []
-        listing = "\n".join(f"- {text} → {href}" for text, href in list(links.values())[:120])
+        shown = list(links.values())[:_LINKS_PER_PAGE * min(len(texts), 2)]
+        listing = "\n".join(f"- {text} → {href}" for text, href, _on in shown)
         title = self.ctx.untrusted.line(page.page.title, 200)
         picked = await soft(self.ctx, "A list page could not be read and was skipped: {kind}", lambda: self.ctx.llm.structured(
             "directory.extract", _LIST_SYSTEM,
@@ -1042,20 +1370,39 @@ class Discovery:
         if picked is None:
             return []
         batch: list[tuple[str, str, str, str]] = []
+        found_on: dict[str, str] = {}
         for c in picked.candidates:
-            domain = registrable_domain(c.website)
+            domain = isolated_site(c.website)
             if domain not in links:
-                continue                                   # not a link on the page — refused
-            anchor = links[domain][0]
-            name = c.name.strip() if is_grounded(c.name, page.page.text, min_len=2) else anchor
-            batch.append((name, f"https://{domain}/", c.why_candidate.strip() or "Listed on a page the search found",
-                          page.final_url))
+                continue                                   # not a link on the list — refused
+            anchor, href, on = links[domain]
+            name = c.name.strip() if any(is_grounded(c.name, text, min_len=2) for text in texts) else anchor
+            batch.append((name, _front_page(href), c.why_candidate.strip() or "Listed on a page the search found", on))
+            found_on[domain] = on
         if via_query:
             self._list_query[host] = via_query
-        got = _accept(self.goal, batch, "directory", self.known, self.rejected, via=f"l:{host}")
+        got = self._take(batch, "directory", via=f"l:{host}")
+        for company in got:
+            on = found_on[company.domain]
+            company.source_name, company.source_url = host_key(on), on
         if got:
             self.ctx.emit("info", f"A list page yielded {len(got)} candidate companies", domain=host, candidates=len(got))
         return got
+
+    def _company_links(self, fetched: Any, host: str, links: dict[str, tuple[str, str, str]]) -> None:
+        """The outbound links of one page of a list that could be companies, added to ``links``."""
+        for link in fetched.page.links:
+            domain = isolated_site(link.url)
+            if (not domain or domain == host or domain in links or domain in self.known
+                    or {domain, registrable_domain(link.url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS)):
+                continue
+            # one line, clipped: a hostile page must not size our prompt. The words become the company's name below and
+            # the address its website, so a link either of which is addressed to a model is left out, not shown
+            # withheld (task U1)
+            text = self.ctx.untrusted.value(link.text or "", _ANCHOR_CHARS)
+            if len(text) < 2 or self.ctx.untrusted.addressed(unquote(link.url)):
+                continue
+            links[domain] = (text, link.url, fetched.final_url)
 
 
 async def triage_search_candidates(
@@ -1106,7 +1453,7 @@ async def triage_search_candidates(
                 return False
             ctx.emit_jev("discover.snippet_triage", r.domain, latency_ms, "pass", confidence=round(prob, 3))
         except Exception as exc:
-            log.warning("Jev search triage failed for %s, retaining candidate: %s", r.url, exc)
+            log.warning("Jev search triage failed, retaining candidate: %s", type(exc).__name__)
         return True
 
     # the first result of a domain asks; the others wait for that answer instead of asking again or slipping through

@@ -80,6 +80,8 @@ def test_the_defaults_are_the_ones_the_spec_states_and_nonsense_falls_back_to_th
     ({"PHIUTO_PEOPLE_PROVIDER": "treg"}, "PHIUTO_PEOPLE_PROVIDER must NOT be set in hosted mode"),
     ({"GOOGLE_MAPS_API_KEY": "fake-" + "k" * 30}, "PHIUTO_GOOGLE_MAPS_CHECK must NOT be set in hosted mode"),
     ({"PHIUTO_GOOGLE_MAPS_CHECK": "1"}, "PHIUTO_GOOGLE_MAPS_CHECK must NOT be set in hosted mode"),
+    ({"LINKUP_API_KEY": "fake-" + "x" * 30}, "LINKUP_API_KEY must NOT be set in hosted mode"),        # docs/adr/0026
+    ({"MOJEEK_API_KEY": "fake-" + "x" * 30}, "MOJEEK_API_KEY must NOT be set in hosted mode"),
 ])
 def test_hosted_mode_refuses_to_boot_misconfigured(change, complaint):
     with pytest.raises(HostingConfigError) as refused:

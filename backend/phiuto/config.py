@@ -269,6 +269,12 @@ class Settings:
     overture_places_max: int = 400
     searxng_url: str = ""           # the operator's self-hosted SearXNG; "" = no free search tier
     pixelrag_url: str = ""          # PixelRAG's search API (docs/adr/0014); "" = off; needs searxng_url; local mode only
+    # docs/adr/0026: search providers with a key. OFF without one, local mode only, PAID (never under PHIUTO_PAID_SEARCH=never)
+    linkup_api_key: str = field(default="", repr=False)
+    mojeek_api_key: str = field(default="", repr=False)
+    # what one request is booked at against the run's ceiling, in EUR: set above each list price, erring high
+    linkup_eur_per_call: float = 0.01
+    mojeek_eur_per_call: float = 0.01
     search_query_cap: int = 60      # free-search queries one run may spend
     paid_search: str = "fallback"   # fallback | always | never — OpenAI web_search on the client's key
     contact: str = ""               # operator contact for the open-data APIs' User-Agent (Wikimedia asks for one)
@@ -386,6 +392,10 @@ def get_settings() -> Settings:
     s.overture_places_max = env_int(env, "PHIUTO_OVERTURE_PLACES_MAX", 400, low=10, high=2000)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
     s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
+    s.linkup_api_key = env.get("LINKUP_API_KEY", "").strip()
+    s.mojeek_api_key = env.get("MOJEEK_API_KEY", "").strip()
+    s.linkup_eur_per_call = env_float(env, "PHIUTO_LINKUP_EUR_PER_CALL", 0.01, low=0.0, high=1.0)
+    s.mojeek_eur_per_call = env_float(env, "PHIUTO_MOJEEK_EUR_PER_CALL", 0.01, low=0.0, high=1.0)
     s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60, low=0, high=1000)   # bounded: a typo must not lift the cap off a run
     s.paid_search = env.get("PHIUTO_PAID_SEARCH", "fallback").strip().lower() or "fallback"
     s.contact = env.get("PHIUTO_CONTACT", "").strip()

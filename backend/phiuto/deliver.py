@@ -54,7 +54,7 @@ from .htmltext import valid_orgnr
 from .jev import note as jev_note
 from .llm import cost_scope, count_refusal, soft
 from .models import (
-    Approach, CompetitorView, Confidence, CriterionResult, Evidence, FunnelStep, GapReport, GoalSpec, Lead, ProductModel,
+    Approach, Company, CompetitorView, Confidence, CriterionResult, Evidence, FunnelStep, GapReport, GoalSpec, Lead, ProductModel,
     Rejected, Routing, RunResult, SIGNALS,
 )
 from .schemas import ApproachOut
@@ -316,6 +316,7 @@ def scrub_lead(lead: Lead, allow: frozenset[str], known: set[str]) -> None:
     if lead.company_route and lead.company_route.kind == "contact_page":
         lead.company_route.value = namesafe.safe_url(lead.company_route.value, known, allow)
     co.register_url = namesafe.safe_url(co.register_url, known, allow)
+    co.source_name, co.source_url = text(co.source_name), namesafe.safe_url(co.source_url, known, allow)
     # the why lines are composed from the fields above: a name learnt after they were written is looked for here
     lead.why = [w for w in lead.why if not namesafe.names_known(w, known, allow)]
     lead.why_not = [w for w in lead.why_not if not namesafe.names_known(w, known, allow)]
@@ -1015,6 +1016,10 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
               "orgnr", "domain",
               # then what the company's own pages load (competitor spec C2), the vendors "; "-joined
               "stack"]
+    # where the company came from and on what licence (OpenStreetMap's attribution travels with the row): only when a
+    # lead has it, and never in a public scout's file, whose shape is the public wire's to decide
+    sourced = not public and _has_sources(result)
+    header += list(_SOURCE_HEADERS) if sourced else []
     kept = [i for i, name in enumerate(header) if not (public and name in _PERSON_COLUMNS)]
 
     class _Safe:
@@ -1038,8 +1043,19 @@ def to_csv(result: RunResult, *, public: bool = False) -> str:
             l.signals[0].summary if l.signals else "", " | ".join(l.why), " | ".join(l.why_not),
             l.approach.opener if l.approach else "", " ".join(sources),
             _http_url(l.person.profile_url) if l.person else "", _orgnr_cell(l.company.orgnr), l.company.domain,
-            "; ".join(item.vendor for item in l.stack)])
+            "; ".join(item.vendor for item in l.stack), *(_source_cells(l.company) if sourced else [])])
     return buf.getvalue()
+
+
+_SOURCE_HEADERS = ("source", "source_link", "licence")
+
+
+def _has_sources(result: RunResult) -> bool:
+    return any(l.company.source_name or l.company.licence for l in result.leads)
+
+
+def _source_cells(company: Company) -> list[str]:
+    return [company.source_name, _http_url(company.source_url), company.licence]
 
 
 def _orgnr_cell(orgnr: str) -> str:
@@ -1082,7 +1098,8 @@ def _crm_fields(l: Lead) -> dict[str, str]:
             "company": l.company.name, "domain": l.company.domain, "website": _http_url(l.company.website),
             "orgnr": _orgnr_cell(l.company.orgnr), "person": person.name if person else "", "first": first, "last": last,
             "title": person.title if person else "", "email": route.value if route else "", "status": l.status,
-            "why": " | ".join(l.why), "sources": " ".join(_http_url(u) for u in sources if _http_url(u))}
+            "why": " | ".join(l.why), "sources": " ".join(_http_url(u) for u in sources if _http_url(u)),
+            **dict(zip(_SOURCE_FIELDS, _source_cells(l.company)))}
 
 
 _PRESET_FIELDS: dict[str, tuple[str, ...]] = {
@@ -1101,19 +1118,29 @@ CRM_TRIAGE_HEADERS: dict[str, tuple[str, ...]] = {
     "nordic": ("Phiuto rutt", "Phiuto säkerhet", "Phiuto timing", "Phiuto vinkel"),
 }
 _TRIAGE_FIELDS = ("route", "confidence", "timing", "angle")
+# where a company came from, after every other column and only when a lead has it (see ``to_csv``)
+CRM_SOURCE_HEADERS: dict[str, tuple[str, ...]] = {
+    "hubspot": ("Phiuto source", "Phiuto source link", "Phiuto licence"),
+    "pipedrive": ("Phiuto source", "Phiuto source link", "Phiuto licence"),
+    "nordic": ("Phiuto ursprung", "Phiuto ursprungslänk", "Phiuto licens"),
+}
+_SOURCE_FIELDS = ("source", "source_link", "licence")
 
 
 def to_crm_csv(result: RunResult, preset: str, *, triage: bool = False) -> str:
     """The leads as one CRM's import file (see ``CRM_PRESETS``). Same byte-order mark and the same
     formula guard as ``to_csv``: every cell came from a public page or a model. ``triage``: the four columns a rep sorts
-    by (:data:`CRM_TRIAGE_HEADERS`) are appended after the preset's own."""
+    by (:data:`CRM_TRIAGE_HEADERS`) are appended after the preset's own. Where a lead says where its company came from,
+    those columns (:data:`CRM_SOURCE_HEADERS`) come last."""
     if preset not in CRM_PRESETS:
         raise ValueError(f"unknown CRM preset {preset!r} — one of: {', '.join(CRM_PRESETS)}")
     buf = io.StringIO()
     buf.write(CSV_BOM)
     w = csv.writer(buf)
-    w.writerow([*CRM_PRESETS[preset], *(CRM_TRIAGE_HEADERS[preset] if triage else ())])
-    fields = (*_PRESET_FIELDS[preset], *(_TRIAGE_FIELDS if triage else ()))
+    sourced = _has_sources(result)
+    w.writerow([*CRM_PRESETS[preset], *(CRM_TRIAGE_HEADERS[preset] if triage else ()),
+                *(CRM_SOURCE_HEADERS[preset] if sourced else ())])
+    fields = (*_PRESET_FIELDS[preset], *(_TRIAGE_FIELDS if triage else ()), *(_SOURCE_FIELDS if sourced else ()))
     for l in result.leads:
         cells = _crm_fields(l)
         w.writerow([csv_safe(cells[k]) for k in fields])

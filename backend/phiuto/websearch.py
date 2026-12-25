@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 from .apiclient import ApiBudgetSpent, ApiClient, ApiUnavailable, expected_shape
 from .gateway import DENY_HOSTS
 from .llm import _strip_tracking
-from .urls import registrable_domain
+from .urls import isolated_site, registrable_domain
 
 log = logging.getLogger("phiuto.websearch")
 
@@ -53,7 +53,8 @@ class WebResult:
 
     @property
     def domain(self) -> str:
-        return registrable_domain(self.url)
+        """Whose address this is, as discovery keys a company (:func:`urls.isolated_site`)."""
+        return isolated_site(self.url)
 
     @property
     def is_site_root(self) -> bool:

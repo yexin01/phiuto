@@ -192,12 +192,14 @@ def test_the_baltics_search_from_their_first_country_as_the_other_regions_do():
 
 
 def test_every_canonical_place_points_at_a_country_but_the_eu_and_europe():
-    """EU and Europe name no one country: the search stays unlocalised and no national register opens (27 or more
-    register lanes at once is not a scout), while the prompts still read "EU" or "Europe"."""
+    """EU and Europe name no one country, so a single-country search stays unlocalised; their registers open, and how
+    many are read in one run is capped by discovery (27 or more register lanes at once is not a scout)."""
     for place in set(geo.MARKETS.values()) - {"EU", "Europe"}:
         assert geo.country_code([place]) and geo.target_countries([place]), place
-    for place in ("EU", "Europe"):
-        assert (geo.country_code([place]), geo.target_countries([place])) == ("", [])
+    for place in ("EU", "Europe", "Europa"):
+        assert geo.country_code([place]) == ""
+        assert geo.target_countries([place]) == geo.REGIONS[place.casefold()]
+        assert geo.target_countries([place])[0] == "SE" and geo.whole_countries([place]) != []
 
 
 def test_a_register_row_proves_its_country_and_never_a_lan():

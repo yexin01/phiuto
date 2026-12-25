@@ -26,6 +26,7 @@ from .places_overture import OverturePlaces
 from .registers import REGISTER_HOSTS, Register, build_registers
 from .registers_se import SwedenRegister
 from .scb_api import SCB_HOST, ScbRegister
+from .searchapis import KeyedSearch, Linkup, Mojeek
 from .store import Store
 from .treg import TREG_HOST, Treg
 from .websearch import RunSearch, Searxng
@@ -46,7 +47,8 @@ class Sources:
     filings: RunFilings | None = None   # Sweden's digitally filed annual reports: head-count and turnover by organisation number
     scb: ScbRegister | None = None      # SCB's business register (an operator's key): the employee-size class of a Swedish company
     people: RunPeople | None = None     # a licensed people-data provider (docs/adr/0013): None until an operator wires one
-    _clients: list[ApiClient | Searxng] = field(default_factory=list)
+    keyed: KeyedSearch | None = None    # search providers with an operator's key (docs/adr/0026): paid, discovery only
+    _clients: list[ApiClient | Searxng | Linkup | Mojeek] = field(default_factory=list)
 
     @property
     def paid_allowed(self) -> bool:
@@ -106,6 +108,19 @@ def _make_people(s: Settings) -> RunPeople | None:
                      cap=s.people_lookup_cap)
 
 
+def _make_keyed(s: Settings) -> KeyedSearch | None:
+    """The keyed search providers (docs/adr/0026), or None: each needs its key, both are paid, so "never" switches them
+    off, and a public scout never has them (``hosting`` refuses the keys there at boot; this is the second lock)."""
+    if s.paid_search == "never" or s.visitor:
+        return None
+    providers: list = []
+    if s.linkup_api_key:
+        providers.append((Linkup(s.linkup_api_key, user_agent=s.user_agent), s.linkup_eur_per_call))
+    if s.mojeek_api_key:
+        providers.append((Mojeek(s.mojeek_api_key, user_agent=s.user_agent), s.mojeek_eur_per_call))
+    return KeyedSearch(providers, cap=s.search_query_cap) if providers else None
+
+
 def make_sources(s: Settings, store: Store) -> Sources:
     paid: PaidSearch = s.paid_search if s.paid_search in ("fallback", "always", "never") else "fallback"  # type: ignore[assignment]
     if s.offline:
@@ -150,6 +165,10 @@ def make_sources(s: Settings, store: Store) -> Sources:
     people = _make_people(s)
     if people is not None:
         sources.people = people
+    keyed = _make_keyed(s)
+    if keyed is not None:
+        sources.keyed = keyed
+        sources._clients.extend(backend for backend, _eur in keyed.providers)  # type: ignore[misc]
     if s.searxng_url:
         try:
             backend = Searxng(s.searxng_url, user_agent=s.user_agent)

@@ -431,7 +431,8 @@ def _licence(datasets: str, licences: str) -> str:
 
 class OverturePlaces:
     """The register adapter over the local index. Like the OpenStreetMap one it is a lead list and not a register.
-    ``areas`` (towns, or ISO 3166-2 region codes) narrows every query; empty means the whole country."""
+    ``areas`` (towns, or ISO 3166-2 region codes) narrows every query that names none of its own
+    (``RegisterQuery.areas``); empty means the whole country."""
 
     code, name = "overture_places", "Overture Maps"
     licence = LICENCE
@@ -448,7 +449,9 @@ class OverturePlaces:
     def present(self) -> bool:
         return self.db_path.is_file()
 
-    def describe(self) -> str:
+    def describe(self, uncovered: str = "") -> str:
+        """This source's line in the plan. ``uncovered`` (the countries no national register reaches) is what discovery
+        hands every source that describes itself; this one reads the same wherever it is asked."""
         return ("Overture Maps — places that state a website, in the sectors of your plan, from an open index imported on this "
                 "server; free, incomplete, and each one is a lead to verify on its own site (CDLA-Permissive-2.0, some "
                 "records under other licences)")
@@ -470,9 +473,10 @@ class OverturePlaces:
         if not wants or not _COUNTRY.fullmatch(q.country or ""):
             return "", [], []
         where = f"p.country = ? AND ({' OR '.join(wants)})"
-        towns = [_fold_words(a) for a in self.areas if _fold_words(a)]
+        areas = q.areas or self.areas               # the run's own (the towns discovery narrows a country to) first
+        towns = [_fold_words(a) for a in areas if _fold_words(a)]
         if towns:
-            codes = [a.strip().upper().rpartition("-")[2] for a in self.areas]
+            codes = [a.strip().upper().rpartition("-")[2] for a in areas]
             where += f" AND (p.locality_fold IN ({_marks(towns)}) OR p.region_code IN ({_marks(codes)}))"
             args += towns + codes
         return where, args, sectors

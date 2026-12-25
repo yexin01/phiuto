@@ -62,7 +62,7 @@ from .schemas import PeopleOut, PersonMentionsOut
 from .seed import search_options
 from .shown import ShownUrls
 from .signals import function_stems
-from .urls import registrable_domain, same_site
+from .urls import isolated_site, on_company_site, registrable_domain, same_site
 from .websearch import PROFILE_HOST
 
 log = logging.getLogger("phiuto.people")
@@ -227,7 +227,7 @@ def _published(pages: list[FetchResult]) -> Iterator[tuple[str, FetchResult]]:
 def _generic_route(company: Company, pages: list[FetchResult], contact_urls: list[str]) -> ContactRoute | None:
     for email, p in _published(pages):
         local, _, host = email.partition("@")
-        if registrable_domain(host) == company.domain and local in _GENERIC_LOCALPARTS:
+        if on_company_site(host, company.domain) and local in _GENERIC_LOCALPARTS:
             ev = Evidence(url=p.final_url, quote=email, grounded=True, fetched_at=p.fetched_at,
                           source_kind="company_site")
             return ContactRoute(kind="email", value=email, scope="generic", evidence=ev)
@@ -395,7 +395,7 @@ def _address_kinds(page: FetchResult) -> set[str]:
     """The kinds of page its own address says it is."""
     address = urlparse(page.final_url or page.url)
     plain = address._replace(path=_PAGE_EXTENSION.sub("", address.path), query="", fragment="").geturl()
-    return set(classify_urls([plain], registrable_domain(plain)))
+    return set(classify_urls([plain], isolated_site(plain)))
 
 
 def _chosen_kind(page: FetchResult) -> str:
@@ -450,7 +450,7 @@ def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
         return False
     if _names_other_org(card.title, company) or any(_is_other_org_line(line, company) for line in card.lines):
         return False
-    return kind in _STAFF_PAGES or any(registrable_domain(e.rpartition("@")[2]) == company.domain for e in card.emails)
+    return kind in _STAFF_PAGES or any(on_company_site(e.rpartition("@")[2], company.domain) for e in card.emails)
 
 
 def _grid_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str,
@@ -458,7 +458,11 @@ def _grid_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, 
     """The card parser's job for one page: deterministic first (``identity/13`` §5). A grid saved on an earlier run is
     tried first, adaptively, so a redesigned site is re-found rather than re-learned."""
     pattern, url = title_pattern(goal), page.final_url
-    identifier = f"{company.domain}:{urlparse(url).path or '/'}:people"
+    # the registered name first: erasure deletes a company's fingerprints by it (``Store._forget_adaptive``), and must
+    # reach a hosting platform's customer too, whose own name follows
+    owner = registrable_domain(company.domain)
+    tenant = "" if owner == company.domain else company.domain
+    identifier = f"{owner}:{tenant}{urlparse(url).path or '/'}:people"
     storage, html = ctx.s.data_dir / "adaptive.sqlite3", page.html[:_PEOPLE_HTML_MAX]
     keep = partial(_wanted, company=company, kind=kind)
 
@@ -784,7 +788,7 @@ def _work_email(raw: str, company_domain: str) -> str:
     if not email or len(email) > 254 or find_emails(email) != [email]:
         return ""
     local, _at, host = email.rpartition("@")
-    if registrable_domain(host) != company_domain or _role_mailbox(local):
+    if not on_company_site(host, company_domain) or _role_mailbox(local):
         return ""
     return email
 
@@ -948,7 +952,7 @@ def _half_name(name: str, local: str) -> bool:
 def _card_route(name: str, emails: Iterable[str], page: FetchResult, company_domain: str) -> ContactRoute | None:
     """The address inside a person's own card or markup — theirs only when it is on the company's domain, is no role
     mailbox and names them. A card also carries the switchboard, an assistant or the finance inbox."""
-    own = [e for e in emails if registrable_domain(e.rpartition("@")[2]) == company_domain
+    own = [e for e in emails if on_company_site(e.rpartition("@")[2], company_domain)
            and not _role_mailbox(e.rpartition("@")[0])]
     full = [e for e in own if _whole_name(name, e.rpartition("@")[0])]
     half = [e for e in own if _half_name(name, e.rpartition("@")[0])]
@@ -976,7 +980,7 @@ def _observed_email_for(name: str, page: FetchResult, company_domain: str) -> Co
     hits: list[str] = []
     for email in sorted(set(page.page.emails) | set(find_emails(page.page.text))):
         local, _, host = email.partition("@")
-        if registrable_domain(host) != company_domain or _role_mailbox(local):
+        if not on_company_site(host, company_domain) or _role_mailbox(local):
             continue
         # token BOUNDARIES, not substrings: "per" is inside "personal", but it is not a part of it
         if _whole_name(name, local):
@@ -1049,7 +1053,7 @@ def _unread_site_links(ctx: Ctx, assessed: Assessed) -> list[Link]:
     out: dict[str, Link] = {}
     for link in assessed.home.page.links:
         key = link.url.split("#")[0].rstrip("/")
-        if (key and key not in read and key not in out and registrable_domain(link.url) == company.domain
+        if (key and key not in read and key not in out and on_company_site(link.url, company.domain)
                 and not ctx.untrusted.addressed(unquote(link.url))):
             out[key] = link
     return list(out.values())[:_PEOPLE_LINKS_ASKED]
@@ -1165,7 +1169,7 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
                                                              "open one with fetch_page before relying on it.",
                               parameters=_SEARCH_PARAMS, handler=search_web))
     home_links = "\n".join(_link_lines(ctx, (l for l in assessed.home.page.links
-                                             if registrable_domain(l.url) == company.domain)))[:3500]
+                                             if on_company_site(l.url, company.domain))))[:3500]
     found = await soft(ctx, "Exploration failed for one company and was skipped: {kind}", lambda: ctx.llm.agent(
         "people.explore", _EXPLORE_SYSTEM,
         f"COMPANY: {company.name} — {company.website}\nROLE: {role.function} "
@@ -1193,7 +1197,7 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
         if page is None:
             count_refusal(ctx.llm, "people.name_title")
             continue
-        own_site = registrable_domain(page.final_url) == company.domain
+        own_site = on_company_site(page.final_url, company.domain)
         if not own_site and not names_company(company.name, company.domain, page.page.text):
             count_refusal(ctx.llm, "people.not_this_company")
             continue                                   # a press page must actually be about this company

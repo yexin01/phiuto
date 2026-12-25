@@ -242,6 +242,12 @@ def _optional(settings: Settings) -> list[Check]:
                                                       "and it bills you per lookup. identity/01 must be amended first (ADR-0013)"))
     if settings.google_maps_check or settings.google_maps_api_key:
         out.append(_google_maps(settings))
+    for provider, key in (("Linkup", settings.linkup_api_key), ("Mojeek", settings.mojeek_api_key)):
+        if key and settings.paid_search != "never":
+            out.append(Check(WARN, f"{provider} search", f"ON: a discovery run's search queries are sent to {provider}, which bills "
+                                                         "each request. Confirm its terms on storing results first (ADR-0026)"))
+        elif key:
+            out.append(Check(OK, f"{provider} search", "a key is set but PHIUTO_PAID_SEARCH=never: it is not used"))
     if not settings.searxng_url:
         out.append(Check(OK, "Free search tier", "no SearXNG configured: web search is OpenAI's metered tool, only for what the registers did not cover"))
     return out

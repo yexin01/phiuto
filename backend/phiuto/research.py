@@ -46,7 +46,7 @@ from .llm import SearchHit, SearchOptions, count_refusal, soft
 from .models import Company, Evidence, GoalSpec, Person, ProductModel
 from .provenance import in_lane, record_capped, say_capped, say_study
 from .schemas import ResearchOut
-from .urls import registrable_domain
+from .urls import on_company_site, registrable_domain
 from .websearch import PROFILE_HOST, RunSearch, WebResult
 
 if TYPE_CHECKING:
@@ -395,7 +395,7 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
     shown = {p.final_url.rstrip("/") for p in pages} | {p.url.rstrip("/") for p in pages}
     out.signals = [s for s in out.signals if s.url.rstrip("/") in shown]
     out.person_mentions = [m for m in out.person_mentions
-                           if m.url.rstrip("/") in shown and registrable_domain(m.url) != company.domain]
+                           if m.url.rstrip("/") in shown and not on_company_site(m.url, company.domain)]
     # these pages were fetched for the COMPANY, before any name was in hand; now that the model has
     # read one as naming an erased person, that page leaves the cache and the mention is dropped
     kept: list = []
@@ -420,11 +420,11 @@ def _said(ctx: Ctx, company: Company, batches: list[list[WebResult]], answered: 
         news, person = news + person, []
     if news:
         n = sum(news)
-        say_study(ctx, "news", "searxng", n, company.domain,
+        say_study(ctx, "news", ctx.search_name(), n, company.domain,
                   f"News: {n} search result{'' if n == 1 else 's'} about {company.name}.")
     if person:
         n = person[0]
-        say_study(ctx, person_lane, "searxng", n, company.domain,
+        say_study(ctx, person_lane, ctx.search_name(), n, company.domain,
                   f"LinkedIn: {n} search result{'' if n == 1 else 's'} read beside {company.name} — "
                   "the profiles themselves are never opened.")
 
@@ -469,7 +469,7 @@ async def linkedin_company_page(ctx: Ctx, company: Company) -> tuple[CompanyPage
             if ok:
                 asked = 1
                 if results or not ctx.s.visitor:
-                    return _company_page(ctx, company, results, "searxng"), asked
+                    return _company_page(ctx, company, results, ctx.search_name()), asked
             if not ctx.s.visitor:
                 return None, 0
         elif not ctx.s.visitor:
@@ -480,7 +480,7 @@ async def linkedin_company_page(ctx: Ctx, company: Company) -> tuple[CompanyPage
             country=country_code([company.country]) if company.country else "")
         if bought is None:
             if asked:
-                _said_linkedin(ctx, company, "searxng", 0, None)
+                _said_linkedin(ctx, company, ctx.search_name(), 0, None)
             return None, asked
         return _company_page(ctx, company, bought, PROVIDER_SEARCH), asked + 1
 

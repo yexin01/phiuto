@@ -194,8 +194,9 @@ def _same_market(recorded: str, countries: Collection[str]) -> bool:
 def source_history(store: Store | None, settings: Settings, countries: Collection[str], *, multiplier: int,
                    now: datetime | None = None) -> SourceHistory:
     """The yields of earlier runs in (or partly in) ``countries`` — with none, of runs that had none either — each
-    observation weighed :data:`RUN_WEIGHT` and halved every :data:`HALF_LIFE_DAYS`. A company the seller has since marked a bad fit counts as a miss of the source
-    that found it ("already a customer" does not: that source was right about the fit)."""
+    observation weighed :data:`RUN_WEIGHT` and halved every :data:`HALF_LIFE_DAYS`. A company the seller has since
+    marked a bad fit counts as a miss of the source that found it ("already a customer" does not: that source was right
+    about the fit)."""
     if store is None or not remembers(settings):
         return SourceHistory()
     now = now or _now()
@@ -327,10 +328,9 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
     ``lines`` is the meter's cost lines and ``failed`` the calls that failed, which are not units of work. ``fit`` and
     ``missed`` are the domains the run judged (``discover.judged``). A run prices later estimates only if it ran its
     course: one that assessed no company shows nothing of what one costs, one a ceiling cut short never spent what its
-    plan counted on, one that did a part of it only (``partial``:
-    a continuation, a standing scout's run) neither, and one whose lead count was changed at the plan pause is left out
-    as ``Store.estimate_calibration`` leaves it out. ``erased_since``: the run's
-    :func:`erasure_mark`; after an erasure no list host or page address is written."""
+    plan counted on, one that did a part of it only (``partial``: a continuation, a standing scout's run) neither, and
+    one whose lead count was changed at the plan pause is left out as ``Store.estimate_calibration`` leaves it out.
+    ``erased_since``: the run's :func:`erasure_mark`; after an erasure no list host or page address is written."""
     if store is None or not remembers(settings):
         return
     try:

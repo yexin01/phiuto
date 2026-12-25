@@ -222,3 +222,14 @@ def test_a_search_area_the_table_cannot_read_takes_nothing_from_a_known_market(s
 
     assert unread.list_pages == ("https://forbundet.example/medlemmar",) and set(unread.assessed) == {"search"}
     assert german.list_pages == ("https://verband.example/mitglieder",) and set(german.assessed) == {"lookalike"}
+
+
+def test_a_run_whose_companies_a_rule_turned_away_is_not_reported_as_one_that_judged_none() -> None:
+    from phiuto.deliver import gap_report
+    from phiuto.models import GoalSpec, Rejected
+
+    goal = GoalSpec(statement="Two leads in Sweden", brief="", n_leads=2, geographies=["Sweden"])
+    rows = [Rejected(company_name="A", domain="a.example", reason_code="not_attempted", reason="asks", stage="ai_preference"),
+            Rejected(company_name="B", domain="b.example", reason_code="failed_hard_criterion", reason="rule", stage="rule")]
+    said = gap_report(goal, [], rows, "diminishing_returns", 2, 1).narrative
+    assert "without assessing any company" not in said

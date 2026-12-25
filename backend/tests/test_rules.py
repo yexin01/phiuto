@@ -381,7 +381,8 @@ def test_lookalike_rules_add_searches_and_no_more_than_two_of_them(run_engine, s
     run, _result = run_engine(n_leads=6, include_seen=True)
 
     added = list(dict.fromkeys(a for a in asked if "similar to these good matches the seller" in a))
-    assert [a.split("sector ")[1].split(",")[0] for a in added] == [MACHINERY, "Glass works"]
+    # which two, not in which order: with history, the first wave's angle order may explore (yields.SourceBandit)
+    assert sorted(a.split("sector ")[1].split(",")[0] for a in added) == sorted([MACHINERY, "Glass works"])
     assert all(seed.angle_origin(a) == "lookalike" for a in added)
     left_out = [a for a in run["goal"]["assumptions"] if "Left out of this run" in a]
     assert len(left_out) == 1 and "Foundries" in left_out[0]

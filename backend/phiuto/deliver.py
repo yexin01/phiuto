@@ -929,7 +929,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     unsearched = sum(1 for l in leads if PEOPLE_SEARCH_FAILED in l.gaps)
     unfetched = any(r.stage == "fetch_failed" for r in rejected)        # ours as well (engine.Engine._mostly_ours)
     refused = sum(1 for r in rejected if r.stage == "ai_preference")    # the site asks not to be read by AI systems
-    unjudged = bool(refused) and not leads and not any(r.stage in ("website", "criteria") for r in rejected)
+    # "rule" is a judgement too (rules.RULE_STAGE): the company was looked at and turned away
+    unjudged = bool(refused) and not leads and not any(r.stage in ("website", "criteria", "rule") for r in rejected)
     if people:
         # a run may deliver a few more named leads than were asked for (the approach drafts cover n + 3):
         # "6 of 5" is arithmetic nobody can read

@@ -43,7 +43,7 @@ async def read_brief(request: Request, body: PublicStartBody) -> JSONResponse:
         return refused
     website_or_400(body.website, public=True)
     market = market_or_400(body.market)
-    readback = public_brief_readback(body, market, most_leads=request.app.state.settings.default_n_leads)
+    readback = public_brief_readback(body, market, most_leads=deps.app_settings(request).default_n_leads)
     return JSONResponse(readback, headers={"Cache-Control": "no-store"})
 
 

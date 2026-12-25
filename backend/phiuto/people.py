@@ -497,9 +497,8 @@ def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
     return kind in _STAFF_PAGES or any(on_company_site(e.rpartition("@")[2], company.domain) for e in card.emails)
 
 
-# Common Nordic given names ``namesafe`` does not hold: in running text several read as another word ("Åsa" folds to
-# Norway's company form "ASA"). A card's heading is not running text. Matched with their own letters, never folded.
-_CARD_GIVEN = frozenset("åsa dan maj pär örjan".split())
+# A given name ``namesafe`` does not hold, because in running text it is a month. A card's heading is not running text.
+_CARD_GIVEN = frozenset({"maj"})
 
 
 def _persons_mailbox(name: str, email: str, company: Company) -> bool:

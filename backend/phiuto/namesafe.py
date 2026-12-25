@@ -190,6 +190,22 @@ def fold(word: str) -> str:
     return _fold_short(word) if len(word) <= _FOLD_CACHED_MAX else _fold(word)
 
 
+_APART = re.compile("(['’\\-‐])")
+
+
+# Given names that, folded, are another word: "Åsa" is Norway's company form "ASA", "Pär" the word "par".
+_KEPT_APART = frozenset({"åsa", "pär"})
+
+
+def _token(word: str) -> str:
+    """:func:`fold` for a word weighed as part of a name, but a name of ``_KEPT_APART`` keeps its own letters: folded,
+    Åsa Lindqvist would read as a registered company rather than a person."""
+    written = unicodedata.normalize("NFC", word).casefold()
+    if not any(name in written for name in _KEPT_APART):
+        return fold(word)
+    return "".join(piece if piece in _KEPT_APART else fold(piece) for piece in _APART.split(written))
+
+
 def _words(*groups: str) -> frozenset[str]:
     """A word list as ``fold`` spells it: the lists are compared with folded words."""
     return frozenset(fold(w) for group in groups for w in group.split())
@@ -355,7 +371,7 @@ def _load_given(path: Path) -> frozenset[str]:
     return frozenset(names - _STOP - _VOCABULARY - _LEGAL_FORMS - _CALENDAR - _COUNTRIES - _ROLES - _ACRONYMS)
 
 
-_GIVEN = _load_given(GIVEN_NAMES_PATH)
+_GIVEN = _load_given(GIVEN_NAMES_PATH) | _KEPT_APART
 
 
 def _parts(folded: str) -> list[str]:
@@ -634,10 +650,10 @@ def allow_set(*names: str) -> frozenset[str]:
             # A name written as one word with a case change in it ("MarkLogic", "HubSpot") is read apart by ``_spread``
             # ("Mark Logic"): its pieces are vouched too, or vouching for the firm would withhold the firm.
             for piece in _CAMEL.sub(" ", m.group(0)).split():
-                folded = fold(piece)
+                folded = _token(piece)
                 out.add(folded)
                 out.update(_parts(folded))
-            out.add(fold(m.group(0)))
+            out.add(_token(m.group(0)))
     return frozenset(out)
 
 
@@ -663,7 +679,7 @@ def vouchable(*texts: str) -> frozenset[str]:
 
 def name_tokens(name: str) -> set[str]:
     """The words of a person's name as a run's ``known`` names keeps them: folded, by part, without role words."""
-    return {p for m in _WORD.finditer(clean(name)) for p in _parts(fold(m.group(0)))
+    return {p for m in _WORD.finditer(clean(name)) for p in _parts(_token(m.group(0)))
             if len(p) >= 2 and p not in _NEVER_A_NAME and p not in _STOP}
 
 
@@ -674,8 +690,8 @@ def names_known(text: str, known: set[str] | frozenset[str], allow: frozenset[st
 
 
 def _known_in(read: str, known: set[str] | frozenset[str], allow: frozenset[str]) -> bool:
-    return any(len(w) >= 2 and w[0].isupper() and not _vouched(fold(w), allow)
-               and any(p in known for p in _parts(fold(w)))
+    return any(len(w) >= 2 and w[0].isupper() and not _vouched(_token(w), allow)
+               and any(p in known for p in _parts(_token(w)))
                for w in _WORD.findall(read))
 
 
@@ -698,7 +714,7 @@ def _names_in(read: str, allow: frozenset[str], known: set[str] | frozenset[str]
     flat = _LINE_BREAKS.sub(" ", read)
     for line in (read, flat) if flat != read else (read,):
         toks = list(_WORD.finditer(line))
-        folded = [fold(m.group(0)) for m in toks]
+        folded = [_token(m.group(0)) for m in toks]
         pieces = [piece for run in _runs(line, toks, folded) for piece in _segments(run, folded)]
         if _given_beside_a_surname(pieces, folded, allow) or (not spread and _beside_a_role(line, toks, folded, pieces, allow)):
             return True
@@ -996,7 +1012,7 @@ def unfit_for_a_brief(text: str, *, role: bool = False) -> bool:
     (:func:`_named_in_a_role`), and a title is never read as a brand's."""
     text = clean(text)
     toks = list(_WORD.finditer(text))
-    folded = [fold(m.group(0)) for m in toks]
+    folded = [_token(m.group(0)) for m in toks]
     return ((role and _named_in_a_role(text, toks, folded)) or _titled_name(text, toks, folded, offer=not role)
             or _lower_case_name(text, toks, folded) or _asked_for(text, toks, folded)
             or _named_after_a_role(text, toks, folded) or _street_address(text))
@@ -1012,7 +1028,7 @@ def looks_personal(name: str, domain: str = "") -> bool:
     (``karin-lindqvist.se``). A brand name ("Pipedrive", "Hallsta Verkstad") never does."""
     text = clean(name or "")
     toks = list(_WORD.finditer(text))
-    folded = [fold(m.group(0)) for m in toks]
+    folded = [_token(m.group(0)) for m in toks]
 
     def side_by_side(a: int, b: int) -> bool:
         return all(_SPACE.fullmatch(text[toks[k].end():toks[k + 1].start()]) for k in range(a, b))

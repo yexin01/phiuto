@@ -138,6 +138,18 @@ def test_a_company_named_with_its_legal_form_is_a_company_and_not_a_name():
     assert has_name("Hallsta Verkstad AB Anna Svensson")
 
 
+def test_a_name_that_folds_into_another_word_is_still_a_name():
+    # folded, "Åsa" is Norway's company form "ASA" and "Pär" the word "par": read with their own letters
+    for text in ("Åsa Lindqvist", "Kontakta ÅSA BERG för mer information.", "Ann-Åsa Holm är VD", "Pär Lund",
+                 "Dan Persson", "Grundare Örjan Ek"):
+        assert has_name(text), text
+    assert looks_personal("Åsa Lindqvist Konsult") and looks_personal("Pär Lundgren")
+    for text in ("Equinor ASA Stavanger", "Norsk Gjenvinning ASA", "Par Avion", "Ett Par Skor"):
+        assert not has_name(text), text
+    assert not has_name("Åsa Lindqvist Konsult", namesafe.allow_set("Åsa Lindqvist Konsult"))
+    assert namesafe.names_known("Vi frågade Åsa", namesafe.name_tokens("Åsa Berg"))
+
+
 def test_the_given_name_list_is_ours_and_holds_no_ordinary_word():
     raw = json.loads(namesafe.GIVEN_NAMES_PATH.read_text(encoding="utf-8"))
     assert raw["version"] and "not derived from any third-party dataset" in raw["about"]

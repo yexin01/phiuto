@@ -317,13 +317,14 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
                countries: Collection[str], companies: Iterable[Company], leads: Sequence[Lead],
                fit: Collection[str], missed: Collection[str], lines: Mapping[str, Any],
                failed: Mapping[str, int], assessed: int, fits: int, ledger: Ledger,
-               erased_since: tuple[int, int], proven: Sequence[str] = ()) -> None:
+               erased_since: tuple[int, int], proven: Sequence[str] = (), partial: bool = False) -> None:
     """What a finished run cost by seam and yielded by source, written once.
 
     ``lines`` is the meter's cost lines and ``failed`` the calls that failed, which are not units of work. ``fit`` and
     ``missed`` are the domains the run judged (``discover.judged``). A run prices later estimates only if it ran its
-    course: one a ceiling cut short never spent what its plan counted on, and one whose lead count was changed at the
-    plan pause is left out as ``Store.estimate_calibration`` leaves it out. ``erased_since``: the run's
+    course: one a ceiling cut short never spent what its plan counted on, one that did a part of it only (``partial``:
+    a continuation, a standing scout's run) neither, and one whose lead count was changed at the plan pause is left out
+    as ``Store.estimate_calibration`` leaves it out. ``erased_since``: the run's
     :func:`erasure_mark`; after an erasure no list host or page address is written."""
     if store is None or not remembers(settings):
         return
@@ -338,7 +339,8 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
                  for group, starts in _COUNTED_CALLS.items()}
         drivers = {"assess": assessed, "people": fits, "signals": fits, "study_themes": 1, **calls}
         spent = sum(float(line.est_eur) for seam, line in lines.items() if groups[seam])
-        comparable = (termination in ("goal_satisfied", "diminishing_returns") and bool(planned) and spent > 0
+        comparable = (not partial and termination in ("goal_satisfied", "diminishing_returns") and bool(planned)
+                      and spent > 0
                       and (not reviewed or bool(preview and preview.same_count_at_review)))
         # the leads the goal counts: with a named person, or every fitting company in a run that names nobody
         counted = {l.company.domain: l.id for l in leads

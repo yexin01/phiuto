@@ -105,6 +105,15 @@ def test_units_are_priced_from_comparable_runs_of_the_same_mode_over_the_planned
     assert history.unit_costs(store, _visitor(settings)) == history.UnitCosts()
 
 
+def test_only_the_newest_twenty_comparable_runs_are_read(settings, store):
+    for i in range(50):
+        _record(store, f"r{i}", planned={"assess": 10}, seams={"company.assess": 0.05 if i < 30 else 0.02},
+                ts=_stamp(100 - i))
+    costs = history.unit_costs(store, settings)
+    assert costs.runs == 20
+    assert costs.units["assess"] == pytest.approx((20 * 0.002 + 3 * _EST["assess"]) / 23)
+
+
 def test_a_priced_preview_and_plan_use_the_learned_units_and_say_so():
     goal = GoalSpec(statement="x", n_leads=4, geographies=["Sweden"])
     plain = preview_from_probe(goal, 8, 6, 6, 5, 4, 1)
@@ -143,6 +152,23 @@ def test_an_estimate_priced_from_history_does_not_feed_the_correction_of_the_con
     for i in range(3):
         finished(f"c{i}")
     assert store.estimate_calibration() == (0.5, 2.0)
+
+
+def test_a_run_that_did_a_part_of_its_plan_corrects_nothing(store):
+    def finished(run_id: str, **extras: Any) -> None:
+        store.create_run(run_id, "https://nordlys.example", {})
+        store.set_run_extras(run_id, extras)
+        store.update_run(run_id, status="done", plan_json={"preview": {"est_cost_eur": 2.0, "est_minutes": 5.0}},
+                         result_json={"elapsed_seconds": 60, "costs": [{"seam": "company.assess", "est_eur": 0.1}],
+                                      "gap_report": {"termination": "diminishing_returns"}})
+
+    for i in range(3):
+        finished(f"cont{i}", continues="r0")
+        finished(f"watch{i}", watch_id="w0")
+    assert store.estimate_calibration() == (1.0, 1.0)      # six small spends against whole estimates say nothing
+    for i in range(3):
+        finished(f"whole{i}", document_ids=[])
+    assert store.estimate_calibration() == (0.25, 0.25)     # an ordinary run with something in its extras still does
 
 
 # ── through the engine ───────────────────────────────────────────────────────
@@ -217,6 +243,18 @@ def test_a_public_scout_reads_and_writes_nothing(settings, store):
 
     assert _everything(store) == before
     assert "from your last" not in run["plan"]["preview"]["narrative"]
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_a_partial_run_is_recorded_and_prices_nothing(settings, store, partial):
+    preview = preview_from_probe(GoalSpec(statement="x", n_leads=4, geographies=["Sweden"]), 8, 6, 6, 5, 4, 1)
+    history.record_run(store, settings, "r1", plan=Plan(preview=preview), termination="goal_satisfied", reviewed=False,
+                       countries=["SE"], companies=[], leads=[], fit=set(), missed=set(),
+                       lines={"company.assess": CostLine(seam="company.assess", model="m", calls=2, est_eur=0.1)},
+                       failed={}, assessed=2, fits=1, ledger=Ledger(), erased_since=history.erasure_mark(store),
+                       partial=partial)
+    (record,) = _rows(store, "run_records")
+    assert record["comparable"] == (0 if partial else 1)
 
 
 @pytest.mark.full_spine
@@ -351,14 +389,15 @@ def test_the_next_run_asks_the_angle_that_paid_first_and_starts_from_the_learned
 
 @pytest.mark.full_spine
 def test_list_pages_that_paid_are_mined_before_anything_else_is_searched(settings, store, monkeypatch):
-    page = "https://forbundet.example/medlemmar"
+    page, unread = "https://forbundet.example/medlemmar", "https://borta.example/medlemmar"
     _obs(store, "a", "list_host", "forbundet.example", fit=3, delivered=3, page=page, country="SE")
+    _obs(store, "a", "list_host", "borta.example", fit=1, miss=3, delivered=1, page=unread, country="SE")
     order: list[Any] = []
     real_wave = Discovery.wave
 
     async def mine_many(self, urls, *, why="", tier=""):
         order.append(("mined", urls, why))
-        self._looked.update(urls)               # opened, and nothing on it
+        self._looked.add(page)                  # opened, and nothing on it; the other did not load
         return []
 
     async def wave(self, number, *args, **kwargs):
@@ -369,13 +408,13 @@ def test_list_pages_that_paid_are_mined_before_anything_else_is_searched(setting
     monkeypatch.setattr(Discovery, "wave", wave)
     asyncio.run(_finish(settings, store))
 
-    assert order[:3] == [("wave", 0), ("mined", [page], "On a list page that yielded leads in an earlier run"),
+    assert order[:3] == [("wave", 0), ("mined", [page, unread], "On a list page that yielded leads in an earlier run"),
                          ("wave", 1)]
     assert sum(1 for step in order if step[0] == "mined") == 1
     # it gave nothing this time, so that look counts and it is not mined for ever
     dry = [r for r in _rows(store, "yield_obs") if r["key"] == "forbundet.example" and r["run_id"] != "a"]
     assert [(r["asked"], r["candidates"]) for r in dry] == [(1, 0)]
-    assert history.source_history(store, settings, ["SE"], multiplier=4).list_pages == ()
+    assert history.source_history(store, settings, ["SE"], multiplier=4).list_pages == (unread,)
 
 
 # ── what is written ──────────────────────────────────────────────────────────

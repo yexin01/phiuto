@@ -863,7 +863,7 @@ class Store:
         times: a calibration corrects a constant, it does not replace the estimate.
 
         Only a run that ran its course says anything: one that stopped on its budget or its clock, or was cancelled, cost
-        what its ceiling said; and a run that paused for the seller's review spent most of its minutes waiting for them,
+        what its ceiling said, and a continuation or a standing scout's run did a part of what was estimated; and a run that paused for the seller's review spent most of its minutes waiting for them,
         so it says nothing about time. It says what it cost when the lead count was not changed at the plan pause
         (``same_count_at_review``). An estimate priced from the run history (``history.py``, ``history_runs``) is left
         out of the cost ratio: the ratio corrects the plan's own constants, which that estimate did not use.
@@ -889,6 +889,9 @@ class Store:
                 "FROM runs WHERE id IN (SELECT id FROM runs WHERE status='done' ORDER BY created_at DESC LIMIT ?) "
                 "AND json_valid(plan_json) AND json_valid(result_json) AND json_type(result_json,'$.costs')='array' "
                 "AND json_extract(result_json,'$.gap_report.termination') IN ('goal_satisfied','diminishing_returns') "
+                # a continuation and a standing scout's run did a part of what their estimate counted on
+                "AND COALESCE(CASE WHEN json_valid(extras_json) THEN COALESCE(json_extract(extras_json,'$.continues'),"
+                "             json_extract(extras_json,'$.watch_id')) END, '') = '' "
                 "ORDER BY created_at DESC LIMIT ?", (_CALIBRATION_WINDOW, limit))
         except sqlite3.Error:
             return 1.0, 1.0

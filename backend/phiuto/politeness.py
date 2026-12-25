@@ -23,7 +23,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import unquote, urlparse
 
 from .scraping import strip_hidden
-from .urls import registrable_domain
+from .urls import normalise_url, registrable_domain
 
 log = logging.getLogger("phiuto.politeness")
 
@@ -227,6 +227,53 @@ def meta_refuses_ai(html: str, agent: str) -> bool:
         if said == "tdm-reservation" and value == "1":
             return True
     return False
+
+
+# ── what a refusal keeps back (every place a page's words would reach a model) ──
+
+
+def may_be_read_by_a_model(settings: Any, fetched: Any) -> bool:
+    """May this fetched page's words be put into a prompt? No when its site refuses AI use of it and the operator
+    honours that (``PHIUTO_HONOUR_AI_PREFERENCES``). Code may read any page: this is only about a model."""
+    return not (getattr(settings, "honour_ai_preferences", True) and getattr(fetched, "ai_use", "") == "refused")
+
+
+def model_may_read(ctx: Any, fetched: Any, *, seam: str) -> bool:
+    """:func:`may_be_read_by_a_model` for a step of a run. A page kept back is written to the run's source ledger
+    (``meta.stage`` = ``ai_preference``, ``meta.seam`` the step it was kept from), so it is never skipped silently."""
+    if may_be_read_by_a_model(ctx.s, fetched):
+        return True
+    _kept_back(ctx, str(getattr(fetched, "final_url", "") or getattr(fetched, "url", "")), seam)
+    return False
+
+
+def model_may_use_words_of(ctx: Any, url: str, *, seam: str) -> bool:
+    """The same question for words code has already taken from a page — a name, a title, a published address — when
+    only the page's address is held. The run's own copy of the page answers, else the stored one; an address that
+    is no page this run or an earlier one read (a register, a search result) is nobody's refusal."""
+    if not (url and getattr(ctx.s, "honour_ai_preferences", True)):
+        return True
+    held = getattr(ctx.gw, "held", None)
+    page = held(url) if held is not None else None
+    if page is not None:
+        return model_may_read(ctx, page, seam=seam)
+    stored = getattr(ctx.store, "get_payload", None)
+    try:
+        row = stored(normalise_url(url)) if stored is not None else None
+    except ValueError:                  # an address no URL parser takes is no page that was read
+        row = None
+    if not row or row.get("ai_use", "") != "refused":
+        return True
+    _kept_back(ctx, url, seam)
+    return False
+
+
+def _kept_back(ctx: Any, url: str, seam: str) -> None:
+    record = getattr(ctx, "record_source", None)        # a stand-in context may keep no ledger
+    if record is not None:
+        # ``repeat``: a row of its own about a page already counted, not one more page not fetched
+        record("fetch", url=url, outcome="gateway_refused",
+               meta={"stage": "ai_preference", "seam": seam, "repeat": True})
 
 
 # ── what is remembered about a host between runs ─────────────────────────────

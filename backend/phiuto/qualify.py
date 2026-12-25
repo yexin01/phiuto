@@ -31,6 +31,7 @@ from .proposition import supported_sentence
 
 from .llm import cost_scope, count_refusal
 from .models import Company, Criterion, CriterionResult, Evidence, GoalSpec, ProductModel, Rejected
+from .politeness import model_may_read
 from .schemas import CompanyAssessmentOut
 from .seed import Exclusions
 from .store import assessment_key
@@ -152,12 +153,6 @@ def _fetch_gave_out(home: FetchResult) -> bool:
     if home.outcome == "http_error":
         return home.status == 429 or home.status >= 500
     return home.outcome == "error" and "(DNS)" not in home.detail
-
-
-def _refuses_ai(ctx: Ctx, fetched: FetchResult) -> bool:
-    """Has the site said this page is not to be fed to an AI system, and is that honoured (ADR-0027)? Asked of a
-    candidate's pages only: the seller asked for their own site to be read."""
-    return getattr(ctx.s, "honour_ai_preferences", True) and getattr(fetched, "ai_use", "") == "refused"
 
 
 async def _add_from_sitemap(ctx: Ctx, domain: str, home_url: str, smap: dict[str, list[str]]) -> None:
@@ -453,7 +448,8 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
     # never the company, which the first pass has already decided as far as it can be.
     try:
         fetched = await ctx.gw.fetch(url)
-        if not fetched.ok or _refuses_ai(ctx, fetched) or len(fetched.page.text) < MIN_READABLE_CHARS:
+        if not (fetched.ok and model_may_read(ctx, fetched, seam="company.assess")) \
+                or len(fetched.page.text) < MIN_READABLE_CHARS:
             return results
         out = await _ask_model(ctx, undecided, [fetched], hints, domain)
         by_id = {v.criterion_id: v for v in out.verdicts}
@@ -542,7 +538,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                   else f"No usable website: {home.outcome}" + (f" ({home.detail})" if home.detail else ""))
         return Rejected(company_name=company.name, domain=company.domain, reason_code="unresolvable_entity",
                         stage="website", reason=reason)
-    if _refuses_ai(ctx, home):       # before any model, the screen included, is given a word of it
+    if not model_may_read(ctx, home, seam="company.assess"):   # before any model, the screen included
         return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
                         stage="ai_preference",
                         reason="Their site asks not to be read by AI systems, so it was not given to a model.")
@@ -564,7 +560,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
 
     about = smap.get("about", [])[:1]
     extra = [p for p in await asyncio.gather(*(ctx.gw.fetch(u) for u in about)) if p.ok]
-    pages = [home] + [p for p in extra if not _refuses_ai(ctx, p)]     # what a model may be given
+    pages = [home] + [p for p in extra if model_may_read(ctx, p, seam="company.assess")]    # what a model may be given
     if not company.orgnr:
         for p in extra:             # read by code, not by a model
             company.orgnr = company.orgnr or find_orgnr(p.page.text)

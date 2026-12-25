@@ -45,6 +45,7 @@ from .htmltext import distinctive_words, fold_letters as _fold, names_company, s
 from .jev import decide, note as jev_note
 from .llm import SearchHit, SearchOptions, count_refusal, soft
 from .models import Company, Evidence, GoalSpec, Person, ProductModel
+from .politeness import model_may_read, model_may_use_words_of
 from .provenance import in_lane, record_capped, say_capped, say_study
 from .schemas import ResearchOut
 from .urls import on_company_site, registrable_domain
@@ -360,8 +361,9 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
     urls = list(dict.fromkeys(r.url for r in ordered if r.domain not in DENY_HOSTS))
     published = {r.url: r.published for r in ordered if r.published}
     fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in urls[:_MAX_PAGES]))
-    # a page must be about THIS company
-    pages = [p for p in fetched if p.ok and names_company(company.name, company.domain, p.page.text)]
+    # a page must be about THIS company — and one whose site refuses AI use is read by neither model below
+    pages = [p for p in fetched if p.ok and names_company(company.name, company.domain, p.page.text)
+             and model_may_read(ctx, p, seam="signals.extract")]
     hits = [SearchHit(url=u, cited=False) for u in urls]
     hits += [SearchHit(url=r.url, title=f"{r.title} — {r.snippet}"[:300], cited=False)
              for r in (batches[2] if owner else []) if r.domain == PROFILE_HOST]
@@ -409,7 +411,9 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
         f"PUBLISHED: {_published(p, published)}\n"
         f"{ctx.untrusted.text(select_passages(p.page.main_text, wanted, _PAGE_CHARS))}"
         for p in pages)
-    person_line = (f"PERSON TO CORROBORATE: {owner.name}, {owner.title}" if owner
+    named = owner is not None and model_may_use_words_of(       # a name read off a refused page stays out as well
+        ctx, owner.evidence[0].url if owner.evidence else "", seam="signals.extract")
+    person_line = (f"PERSON TO CORROBORATE: {owner.name}, {owner.title}" if named
                    else "PERSON TO CORROBORATE: none — return no person_mentions")
     out = await soft(ctx, "Free signal research could not be read for one company: {kind}", lambda: ctx.llm.structured(
         "signals.extract", _SYSTEM,

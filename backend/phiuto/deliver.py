@@ -57,6 +57,7 @@ from .models import (
     Approach, Company, CompetitorView, Confidence, CriterionResult, Evidence, FunnelStep, GapReport, GoalSpec, Lead, ProductModel,
     Rejected, Routing, RunResult, SIGNALS,
 )
+from .politeness import model_may_use_words_of
 from .schemas import ApproachOut
 from .strategy import (GtmStrategy, best_segment, is_not_for_criterion, is_segment_criterion, load_strategy,
                        messaging_facts)
@@ -716,6 +717,12 @@ async def audit_approach_voice(
         return VoiceAuditResult(score=1.5, confidence=0.5, passed=True)
 
 
+def _may_quote(ctx: Ctx, evidence: Evidence | None) -> bool:
+    """May words taken from this evidence's page go into the draft's prompt? A provider's or a register's record is no
+    page and answers yes."""
+    return model_may_use_words_of(ctx, evidence.url if evidence else "", seam="approach.draft")
+
+
 async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalSpec, people: bool,
                           visitor: bool) -> Approach | None:
     strategy = _run_playbook(ctx)
@@ -728,16 +735,23 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         # the playbook's proofs are the seller's own words too — often a customer's testimonial, signed: held to the
         # test the seller's value-prop quotes meet in _facts, before the model can repeat one (review I-2)
         messaging = [item for item in messaging if not namesafe.has_name(item, *screen)]
-    facts = _facts(lead, model, messaging, visitor=screen, untrusted=ctx.untrusted)
+    # a name, a title or an address read off a page that refuses AI use stays out of the draft's prompt (ADR-0027)
+    named = lead.person is None or _may_quote(ctx, lead.person.evidence[0] if lead.person.evidence else None)
+    facts = _facts(lead if named else lead.model_copy(update={"person": None}), model, messaging, visitor=screen,
+                   untrusted=ctx.untrusted)
     # a gap carries a criterion's reason, which the model wrote: one line each too, or "\nF9. …" starts a fact (M-9);
     # and like a fact, one addressed to a model is left out (task U1)
     gaps = "\n".join(f"- {gap}" for gap in (ctx.untrusted.value(_one_line(g), _FACT_MAX) for g in lead.why_not)
                      if gap) or "- none recorded"
     # a published route is a page's words too: one addressed to a model is no route (task U1)
+    published = (lead.company_route if not people else lead.person.contact_route if lead.person else None)
+    withheld = published is not None and not _may_quote(ctx, published.evidence)
     company_route = ctx.untrusted.value(lead.company_route.value, 200) if not people and lead.company_route else ""
     work_email = (ctx.untrusted.value(lead.person.contact_route.value, 200)
                   if people and lead.person and lead.person.contact_route else "")
-    if not people:
+    if withheld:
+        route = "A contact route is published; it is not given here, so name no address or number."
+    elif not people:
         route = (f"Published company contact route: {company_route}" if company_route
                  else "No company contact route is published.")
     elif work_email:

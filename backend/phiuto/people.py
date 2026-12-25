@@ -56,6 +56,7 @@ from .htmltext import (
 )
 from .llm import ToolSpec, count_refusal, soft
 from .models import BuyingRole, Company, ContactRoute, Evidence, GoalSpec, Person, short_id
+from .politeness import model_may_read, model_may_use_words_of
 from .provenance import record_capped, say_capped
 from .qualify import Assessed
 from .schemas import PeopleOut, PersonMentionsOut
@@ -582,6 +583,8 @@ async def _model_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchR
     # a short persona title is a WORD on the page, not letters inside one ("VD" in "avdelning")
     if not _GENERIC_TITLE_WORDS.search(text) and not any(_title_in(v, read.hay) for v in vocab):
         return []   # no title-shaped word anywhere: skip the model call entirely
+    if not model_may_read(ctx, page, seam="page.find_people"):
+        return []   # the site asks not to be read by AI systems: the parsers above are all that reads it
     functions = ", ".join(f'"{r.function}"' for r in goal.persona)
     out = await ctx.llm.structured(
         "page.find_people", _SYSTEM,
@@ -664,7 +667,8 @@ async def _select(ctx: Ctx, goal: GoalSpec, people: list[Person]) -> tuple[Perso
     scored: list[tuple[int, Person]] = []
     for person in people:
         match = _role_for(person.title, person.function, goal.persona)
-        if not match and ctx.jev and ctx.s.use_jev:
+        if not match and ctx.jev and ctx.s.use_jev and model_may_use_words_of(
+                ctx, person.evidence[0].url if person.evidence else "", seam="people.role_choice"):
             match = await _classify_person_jev(ctx, person.title, goal.persona)
         if match:
             idx, role = match
@@ -1137,6 +1141,8 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
         if not page.ok:
             detail = ctx.untrusted.line(page.detail, 120)     # a content type, for one, is the remote site's own words
             return f"ERROR: could not open this page ({page.outcome}{': ' + detail if detail else ''})."
+        if not model_may_read(ctx, page, seam="people.explore"):
+            return "ERROR: this site asks not to be read by AI systems, so this page is not given to you."
         opened[page.final_url] = page
         shown.add(l.url for l in page.page.links)
         on_site = (l for l in page.page.links if same_site(l.url, page.final_url))

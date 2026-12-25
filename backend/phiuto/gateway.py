@@ -656,6 +656,14 @@ class Gateway:
             return False
         return datetime.now(timezone.utc) - ts < timedelta(hours=self.s.cache_ttl_hours)
 
+    def held(self, url: str) -> FetchResult | None:
+        """This run's answer for ``url`` (the address asked for, or the one that answered), or None. Nothing is
+        fetched, counted or recorded: for a reader that only wants what is already in hand."""
+        try:
+            return self._run_cache.get(normalise_url(url))
+        except (ValueError, UnicodeError):
+            return None
+
     async def fetch(self, raw_url: str, *, use_cache: bool = True) -> FetchResult:
         """One page, through the policy. Whatever the answer — a page, a cache hit, a refusal, a timeout — this is the
         one place it is told to ``on_fetch``; and a readable page comes back already parsed, off the event loop."""

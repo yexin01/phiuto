@@ -51,6 +51,7 @@ from .htmltext import fold_letters as _fold, is_grounded
 from .jev import decide
 from .llm import BudgetExceeded, LLMFatal, soft
 from .models import Company, CriterionResult, Evidence, GoalSpec, Lead, ProductModel, Rejected
+from .politeness import model_may_read
 from .provenance import record_capped, record_job_ads, say_capped, say_study
 from .registers import Register, RegisterHit, RegisterQuery, nace_class, registers_for
 from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
@@ -1338,6 +1339,9 @@ class Discovery:
         if not page.ok:
             self._unreadable.add(url)
             return []
+        if not model_may_read(self.ctx, page, seam="directory.extract"):
+            self._unreadable.add(url)       # not given to a model, so it says nothing about the search that found it
+            return []
         host = isolated_site(page.final_url)
         links: dict[str, tuple[str, str, str]] = {}         # company → (link text, address, the page it is on)
         texts: list[str] = []
@@ -1355,7 +1359,8 @@ class Discovery:
             seen.add(page_key(following))
             with lane("web_search"):
                 current = await self.ctx.gw.fetch(following)
-            if not current.ok or host_key(current.final_url) != host_key(page.final_url):
+            if not current.ok or host_key(current.final_url) != host_key(page.final_url) \
+                    or not model_may_read(self.ctx, current, seam="directory.extract"):
                 break
             seen.add(page_key(current.final_url))
         if len(links) < _MIN_LIST_LINKS:

@@ -36,12 +36,13 @@ from .llm import BudgetExceeded, SearchHit, count_refusal, soft
 from .jev import note as jev_note
 from .proposition import supported_sentence
 from .models import SIGNALS, BuyingRole, Company, CompetitorView, Evidence, GoalSpec, Person, ProductModel, Signal
+from .politeness import model_may_read, model_may_use_words_of
 from .provenance import record_job_ads, say_study
 from .qualify import Assessed
 from .research import free_research, profile_from_hits
 from .schemas import QuoteCheckOut, ResearchOut
 from .seed import search_options
-from .urls import hostname, is_or_under, isolated_site, normalise_url, on_company_site, registrable_domain
+from .urls import hostname, is_or_under, isolated_site, on_company_site, registrable_domain
 
 log = logging.getLogger("phiuto.signals")
 
@@ -462,16 +463,15 @@ _HELD_PAGES = {"team": 2, "contact": 1, "careers": 1}
 def held_pages(ctx: Ctx, assessed: Assessed, kinds: Iterable[str]) -> list[FetchResult]:
     """The company's own pages of these kinds that the run has ALREADY fetched and the assessment did not hand on.
     No request is made: a page nobody opened is not opened here."""
-    held = getattr(ctx.gw, "_run_cache", None) or {}
+    held = getattr(ctx.gw, "held", None)        # a stand-in gateway may only fetch
+    if held is None:
+        return []
     own = {assessed.company.domain, isolated_site(assessed.home.final_url)} - {""}
     seen = {page.final_url for page in assessed.pages}
     out: list[FetchResult] = []
     for kind in kinds:
         for url in assessed.smap.get(kind, [])[:_HELD_PAGES[kind]]:
-            try:
-                page = held.get(normalise_url(url))
-            except ValueError:
-                continue
+            page = held(url)
             if page is not None and page.ok and page.final_url not in seen \
                     and isolated_site(page.final_url) in own:
                 seen.add(page.final_url)
@@ -537,6 +537,9 @@ async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str,
     # a quote verifies a claim only when it is long enough to be evidence (Q1 item 1): one word on the page is not
     if grounds_claim(quote, page.page.text):
         return VERIFIED, quote, "", page
+
+    if not model_may_read(ctx, page, seam="signal.quote_check"):
+        return UNCHECKED, quote, "", page       # the site asks not to be read by AI systems: only code has read it
 
     # Jev can SAVE the model check, never replace it with a no: one sentence of the page that it clearly says supports the
     # claim, on its own, is quoted and verified here (proposition.supported_sentence). Anything less — a low probability,
@@ -633,7 +636,10 @@ async def _extras(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Asses
 async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Assessed, owner: Person | None,
                     result: SignalResult) -> SignalResult:
     company = assessed.company
-    person_line = (f"PERSON TO CORROBORATE: {owner.name}, {owner.title}" if owner
+    # a name read off a page that refuses AI use is kept from this prompt too; code still looks for them below
+    named = owner is not None and model_may_use_words_of(
+        ctx, owner.evidence[0].url if owner.evidence else "", seam="signals.research")
+    person_line = (f"PERSON TO CORROBORATE: {owner.name}, {owner.title}" if named
                    else "PERSON TO CORROBORATE: none — return no person_mentions")
     # the ladder (docs/adr/0010): free search + the cheap model first; the provider's metered
     # search only when the free tier is unavailable — never to double-check an absence.

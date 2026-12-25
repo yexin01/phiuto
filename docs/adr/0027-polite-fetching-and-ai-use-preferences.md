@@ -4,6 +4,11 @@
 **Decided:** 2026-12-25
 **Review trigger:** an RFC from the IETF AIPREF working group, or a change to any signal listed under *Decision* 6; a site owner who says Phiuto read what they asked it not to; a model seam added that reads a candidate's pages.
 
+> **Update 2026-12-25: the preference is now asked wherever a fetched page's words would reach a model.** This replaces the first item under *Not built*.
+> One question, `politeness.may_be_read_by_a_model`, answers it everywhere. It covers the company assessment and its second look, the people search and its exploration agent, signal extraction and the quote check, the playbook's study pages and discovery's list pages. A name, a title or a published address that code took from such a page is also left out of the prompts that would carry it: the role judgement, the signal research and the approach draft. A page or its words kept back is a row in the run's source ledger (`gateway_refused`, `meta.stage` `ai_preference`, `meta.seam` the step), not counted as one more page. The seller's own site is still read, and `PHIUTO_HONOUR_AI_PREFERENCES=0` keeps nothing back.
+> Out of scope, because they are not pages this system fetched: search-result snippets, the model provider's own web search, and register and API records.
+> Code reads every page as before: technology detection, postings a careers page declares for machines, e-mail and contact routes, the card and mark-up people parsers, a company's name from its own page, the newsroom, timeline, site-facts and job-board readers, and organisation numbers. A number read that way is a checked public register number, and the assessment's hints still state it.
+
 ## Context
 
 The gateway (`backend/phiuto/gateway.py`) is the only way a page enters a run. It enforced the safety rules well and the manners poorly:

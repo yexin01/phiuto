@@ -378,7 +378,7 @@ def _held(settings, pages: dict[str, FetchResult], smap: dict[str, list[str]]):
     company = Company(id="c", name="Acme Pumpverk AB", domain="acme.example", website=HOME)
     assessed = Assessed(company=company, criteria=[], home=home, pages=[home], smap=smap)
     ctx = _ctx(settings, pages=pages)
-    ctx.gw._run_cache = dict(pages)                                          # what the run has fetched so far
+    ctx.gw.held = dict(pages).get                                            # what the run has fetched so far
     return ctx, assessed
 
 
@@ -403,7 +403,7 @@ def test_a_neighbour_on_the_same_hosting_platform_is_not_the_companys_own_page(s
                         smap={"team": [theirs.url, mine.url], "careers": [jobs.url]})
     held = {fetched.url: fetched for fetched in (mine, theirs, jobs)}
     ctx = _ctx(settings, pages=held)
-    ctx.gw._run_cache = dict(held)
+    ctx.gw.held = dict(held).get
     assert [p.url for p in signals.held_pages(ctx, assessed, ("team", "careers"))] == [mine.url]
     ctx.record_source = lambda *a, **k: None                                 # type: ignore[method-assign]
     ctx.emit = lambda *a, **k: None                                          # type: ignore[method-assign]

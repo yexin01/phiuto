@@ -64,6 +64,7 @@ from .models import (
     BuyingRole, Evidence, FieldStatus, GoalSpec, Lead, ModelField, ProductModel, RunOptions, SignalType, SourceKind,
     now_iso,
 )
+from .politeness import model_may_read
 from .research import free_cap_spent
 from .shown import ShownUrls
 from .untrusted import reads_as_instruction  # noqa: F401 — re-exported until 2026-10-13; new code imports phiuto.untrusted
@@ -1595,6 +1596,10 @@ def make_fetch_tool(ctx: Ctx, ledger: Ledger, *, cap: int = FETCH_CAP, stage: _S
         if not page.ok:
             detail = untrusted.shown(page.detail, 120)       # a content type, for one, is the remote site's own words
             return f"ERROR: could not open this page ({page.outcome}{': ' + detail if detail else ''})."
+        # the seller's own site is read whatever it says; any other page that refuses AI use is not even kept as a source
+        own = any(is_or_under(host_key(page.final_url or url), host) for host in ledger.seller_hosts)
+        if not own and not model_may_read(ctx, page, seam="strategy.study"):
+            return "ERROR: this site asks not to be read by AI systems, so this page is not given to you."
         source = await asyncio.to_thread(ledger.add, page)      # parsing and normalising a large page is not loop work
         return _page_for_model(ledger, source, page, shown)
 

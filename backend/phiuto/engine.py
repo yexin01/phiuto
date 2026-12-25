@@ -34,7 +34,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import continuation, extras, history, memory, namesafe, rules, scoutbrief, techdetect, watch
+from . import continuation, extras, history, keycheck, memory, namesafe, rules, scoutbrief, techdetect, watch
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
@@ -511,6 +511,11 @@ class Engine:
         except LLMUnavailable as exc:
             if ctx:
                 ctx.flush_sources()
+            if keycheck.operators_fault(str(exc)):
+                # a hosted client is told only that the fault is ours (api/runs.py): the operator reads which it is.
+                # The one such fault with no code of its own is a ladder with no model left
+                log.error("run %s stopped on a model-service fault: %s", handle.run_id,
+                          keycheck.explain_openai_error(exc)[0] or "model_blocked")
             self.store.update_run(handle.run_id, status="failed", error=str(exc))
             self.store.add_event(handle.run_id, "error", str(exc), {})
         except Exception as exc:  # the run must end in a state the UI can show, never hang
@@ -520,9 +525,14 @@ class Engine:
             # page's text, and neither the event ledger nor the container log is erasable
             kind = type(exc).__name__
             log.error("run %s failed with %s\n%s", handle.run_id, kind, failure_frames(exc))
-            self.store.update_run(handle.run_id, status="failed", error=f"internal error ({kind})")
-            self.store.add_event(handle.run_id, "error",
-                                 f"The run stopped on an internal error ({kind}). What was found so far is kept.", {})
+            error = f"internal error ({kind})"
+            said = f"The run stopped on an internal error ({kind}). What was found so far is kept."
+            # the provider not answering, or limiting the key, is no fault of this program and passes by itself
+            if _passes(exc) and keycheck.explain_openai_error(exc)[0]:
+                error = keycheck.PROVIDER_BUSY
+                said = f"{keycheck.PROVIDER_BUSY} What was found so far is kept."
+            self.store.update_run(handle.run_id, status="failed", error=error)
+            self.store.add_event(handle.run_id, "error", said, {})
         finally:
             # what a run cut short had used, for a continuation of it (continuation.py)
             continuation.ended(self.store, self.s, handle.run_id, ctx.elapsed if ctx else 0.0,

@@ -439,6 +439,50 @@ def test_a_pdf_the_model_can_read_nothing_from_is_recorded_refused_and_not_paid_
     assert Unreadable.closed == 1
 
 
+# What a provider fault reads as, from the SDK and from the model seam. The key is the operator's: a client can mend
+# none of it, and is not told to.
+_PROVIDER_FAULTS = [
+    ("RateLimitError: Error code: 429 - insufficient_quota", "internal", "no_credit"),
+    ("OpenAI rejected the API key (401).", "internal", "invalid_key"),
+    ("no usable strong model for seam product.model: NotFoundError 404", "internal", "model_blocked"),
+]
+
+
+@pytest.mark.parametrize(("stored", "code", "theirs"), _PROVIDER_FAULTS, ids=["quota", "key", "no-model"])
+def test_a_hosted_client_is_never_told_to_fix_the_operators_provider_account(serve, monkeypatch, caplog, stored: str,
+                                                                             code: str, theirs: str):
+    from phiuto import engine as engine_module
+    from phiuto.keycheck import OPERATORS_FAULT
+    from phiuto.llm import LLMFatal
+
+    async def derive(*_args):
+        raise LLMFatal(stored)
+    monkeypatch.setattr(engine_module, "derive_product_model", derive)
+    karin = join(serve(hosted_config()), KARIN)
+    run_id = karin.run_to("failed")
+
+    run = karin.get(f"/api/runs/{run_id}").json()
+    assert (run["error"], run["error_help"]) == (OPERATORS_FAULT, {"code": code, "message": OPERATORS_FAULT})
+    feed = karin.get(f"/api/runs/{run_id}/events").text
+    assert OPERATORS_FAULT in feed and stored not in feed and "OpenAI" not in feed
+    assert f"model-service fault: {theirs}" in caplog.text, "the operator still reads which fault it is"
+
+
+def test_a_hosted_client_reading_a_pdf_is_not_told_the_operators_key_is_at_fault(serve, caplog):
+    from phiuto.keycheck import OPERATORS_FAULT
+    from phiuto.llm import LLMFatal
+
+    class Refused(Unreadable):
+        async def structured(self, *args, **kwargs):
+            raise LLMFatal("OpenAI rejected the API key (401).")
+
+    karin = join(serve(hosted_config(), llm_factory=Refused), KARIN)
+    doc = upload(karin, "nordlys-one-pager.pdf", PDF).json()
+    answer = karin.post(f"/api/documents/{doc['id']}/transcribe")
+    assert (answer.status_code, answer.json()["code"], answer.json()["detail"]) == (502, "internal", OPERATORS_FAULT)
+    assert "model-service fault: invalid_key" in caplog.text
+
+
 def test_reading_documents_is_bounded_like_runs_so_one_tenant_cannot_fill_the_container(serve):
     """A transcription holds a whole PDF, its base64 copy and the answer in memory. It was the one
     shared model route with no bound at all: a tenant with forty PDFs could start forty at once."""

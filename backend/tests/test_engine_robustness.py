@@ -279,6 +279,30 @@ def test_a_refused_key_in_a_study_still_fails_the_run(settings, store, monkeypat
     assert row["status"] == "failed" and "the key was refused" in row["error"]
 
 
+def _provider_error(status: int) -> Exception:
+    import httpx
+    import openai
+    request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+    if not status:
+        return openai.APIConnectionError(request=request)
+    kind = openai.RateLimitError if status == 429 else openai.InternalServerError
+    return kind("no", response=httpx.Response(status, request=request), body=None)
+
+
+@pytest.mark.parametrize("status", [429, 503, 0])
+def test_a_provider_that_is_busy_is_said_to_be_and_not_called_a_fault_of_ours(settings, store, monkeypatch, status):
+    """A step with no handler of its own ended the run as "internal error (RateLimitError)"."""
+    async def derive(*_args: Any) -> Any:
+        raise _provider_error(status)
+    monkeypatch.setattr(engine_module, "derive_product_model", derive)
+
+    row = asyncio.run(_finished(Engine(settings, store), store, n_leads=3))
+    code, message = explain_error_text(row["error"]) or ("", "")
+    assert (row["status"], code, row["error"]) == ("failed", "provider_busy", message)
+    said = [e["message"] for e in row["events"] if e["kind"] == "error"]
+    assert len(said) == 1 and said[0].startswith(message) and "internal error" not in said[0]
+
+
 def test_what_a_cut_search_had_already_found_is_listed_as_not_attempted(settings, store, monkeypatch):
     real = engine_module.Discovery.wave
 

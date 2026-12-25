@@ -386,6 +386,9 @@ async def transcribe_document(request: Request, doc_id: str,
             code, message = keycheck.explain_openai_error(exc)
             if not code and not isinstance(exc, LLMUnavailable):
                 log.warning("transcription failed with %s", type(exc).__name__)
+            elif code and state.hosting.internet_facing:        # the operator's key: theirs to read and to fix
+                log.warning("transcription stopped on a model-service fault: %s", code)
+                code, message = keycheck.for_operators_key(code)
             raise Problem(502, message or "The PDF could not be read just now. Nothing was stored. Try again in a "
                                           "minute.", code=code or "transcription_failed") from None
         # what may be KEPT for this kind, exactly as a run stores it — never the transcript by another route

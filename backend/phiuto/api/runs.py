@@ -217,6 +217,9 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     wanted = [i for i in (run.get("extras") or {}).get("document_ids", []) if isinstance(i, str) and ENGINE_ID.fullmatch(i)]
     run["documents"] = [doc for doc in (store.get_document(i) for i in wanted) if doc]
     help_ = keycheck.explain_error_text(run.get("error"))
+    # a server on the operator's key: its client reads neither a remedy for the key's owner nor the provider's words
+    if request.app.state.hosting.internet_facing and (ours := keycheck.operators_fault(run.get("error"))):
+        help_, run["error"] = ours, ours[1]
     run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
     run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run,
                                                                     _saved_exclusions(request, principal))
@@ -265,7 +268,12 @@ async def run_events(request: Request, run_id: str, after: int = Query(default=0
         raise Problem(429, _STREAMS_BUSY, code="streams_busy", headers={"Retry-After": str(_STREAMS_RETRY_S)})
 
     async def tick(seq: int) -> tuple[bool, list[dict[str, Any]]]:
-        return await asyncio.to_thread(_tick, store, run_id, seq)
+        live, events = await asyncio.to_thread(_tick, store, run_id, seq)
+        if state.hosting.internet_facing:       # as ``get_run`` does: the ledger kept the provider's words
+            for event in events:
+                if event["kind"] == "error" and (ours := keycheck.operators_fault(event["message"])):
+                    event["message"] = ours[1]
+        return live, events
 
     async def final_status() -> str:
         return ((await asyncio.to_thread(store.get_run, run_id)) or {}).get("status", "")

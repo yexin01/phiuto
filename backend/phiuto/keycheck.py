@@ -245,6 +245,14 @@ def explain_openai_error(exc: BaseException | str, *, models: Sequence[str] = ()
     return kind, scrub(_message(kind, status, code, text, exc, models))
 
 
+# A fault of the model provider's that passes by itself: what a run that stopped on one says (engine._guarded), and what
+# a client of a server running on the operator's key reads for one
+PROVIDER_BUSY = "The AI provider did not answer or is limiting requests; try again in a few minutes."
+# What that client reads for every other fault of the key or its account. The sentences above tell the key's OWNER what
+# to change in their OpenAI dashboard, and a hosted client has neither the key nor the dashboard (hosting.py)
+OPERATORS_FAULT = ("Phiuto could not use its AI service because of a fault on our side, not in anything you entered; "
+                   "please tell us.")
+
 # What the public watchdog writes on a scout's ledger when it stops a scout that ran past its time (ledger Ruling 19;
 # tenancy.Runs._watchdog). Here, beside the classifier that has to recognise it (architecture plan §5 rule 11).
 OVERTIME = "This scout ran past its time limit and was stopped. What it found is kept."
@@ -261,6 +269,7 @@ _OUR_ERRORS: tuple[tuple[re.Pattern[str], str, str], ...] = (
      "that the site answers an ordinary browser without a login. A site that refuses automated readers is "
      "reported as blocked, not worked around."),
     (re.compile(r"\s*this scout ran past its time limit"), "time_limit", OVERTIME),
+    (re.compile(r"\s*the ai provider did not answer"), "provider_busy", PROVIDER_BUSY),
 )
 
 
@@ -281,6 +290,20 @@ def explain_error_text(text: str | None) -> tuple[str, str] | None:
         if pattern.match(lowered):
             return ours, sentence
     return None
+
+
+def for_operators_key(code: str) -> tuple[str, str]:
+    """``(code, sentence)`` of a provider fault of ``code`` for a client who brought no key: busy, or ours to fix."""
+    if code in {"rate_limited", "unreachable"}:
+        return "provider_busy", PROVIDER_BUSY
+    return "internal", OPERATORS_FAULT
+
+
+def operators_fault(text: str | None) -> tuple[str, str] | None:
+    """:func:`for_operators_key` of the text a failed run keeps, or ``None`` when that text is not the provider's."""
+    if not isinstance(text, str) or not _PROVIDER_TEXT.match(text.lower()):
+        return None
+    return for_operators_key(explain_openai_error(text)[0])
 
 
 # ── checking a key ───────────────────────────────────────────────────────────

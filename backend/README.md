@@ -473,7 +473,9 @@ there), and `PHIUTO_CLIENT_IP_HEADER`. Each is described, with its default, in
 `deploy/hosted.env.example`.
 
 Cost figures are **estimates** from token counts at OpenAI's list prices (`PRICES_USD` in
-`phiuto/config.py`, re-checked 2026-09-21 — it will drift). Your OpenAI dashboard is the record.
+`phiuto/config.py`, re-checked 2026-09-21 — it will drift). Your OpenAI dashboard is the record. In hosted and
+public mode a fault of the key or its account is the operator's: a client reads one sentence saying the fault is on
+our side, and the server log names it (`model-service fault: <code>`).
 
 ## Google Maps check
 

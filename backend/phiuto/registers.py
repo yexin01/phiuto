@@ -41,6 +41,7 @@ from typing import Any, Protocol
 
 from .apiclient import ApiBudgetSpent, ApiClient, ApiUnavailable, expected_shape
 from .geo import LANGUAGE
+from .namesafe import company_key
 from .store import Store
 
 log = logging.getLogger("phiuto.registers")
@@ -95,6 +96,24 @@ class RegisterPage:
     more: bool = False           # no row of THIS page survived the filters, yet the source had rows: not the end of the list
 
 
+@dataclass(frozen=True)
+class CompanyRecord:
+    """One limited company a register holds under a name that was looked up (``lookup``, used to learn the target from
+    the seller's own customers, ``registers_customers``). Company facts only."""
+
+    name: str
+    orgnr: str
+    country: str
+    code: str = ""                # its MAIN industry class (NACE, 4 digits); "" when the register states none
+    label: str = ""               # what the register calls that class, in ``label_language``
+    label_language: str = ""
+    employees: int | None = None
+    city: str = ""
+
+
+_LOOKUP_ROWS = 100       # rows one name search reads; a name with more than this many answers cannot be settled from them
+
+
 def nace_class(code: str) -> str:
     """``'62.10'``, ``'6210'``, ``'62.100'`` → ``'6210'``; anything that is not a 4-digit NACE
     class (after dropping a national fifth digit) → ``''``."""
@@ -131,6 +150,8 @@ class _Cached:
     def __init__(self, api: ApiClient, store: Store | None) -> None:
         self.api = api
         self.store = store
+        # name lookups of this run, by company key: kept in memory only, so a seller's customer list is written nowhere
+        self._lookups: dict[str, tuple[list[CompanyRecord], bool]] = {}
 
     # The public surface. An adapter implements ``_count`` / ``_enumerate``; everything that reads a
     # response body runs inside ``expected_shape``, so a register that changes its JSON is
@@ -202,6 +223,32 @@ class Brreg(_Cached):
         if q.size_max:
             params["tilAntallAnsatte"] = 4 if q.size_max <= 3 else q.size_max
         return params
+
+    async def lookup(self, name: str) -> tuple[list[CompanyRecord], bool]:
+        """``(the limited companies registered under this name, whether that is every one of them)``. A name is the
+        same when its words are, a legal form apart (``namesafe.company_key``)."""
+        key = company_key(name)
+        if key not in self._lookups:
+            with expected_shape(self.name):
+                data = await self.api.get_json(_BRREG, {"navn": name, "organisasjonsform": self._FORMS,
+                                                        "size": _LOOKUP_ROWS, "page": 0})
+                rows = (data.get("_embedded") or {}).get("enheter") or []
+                found: list[CompanyRecord] = []
+                for e in rows:
+                    if (e.get("organisasjonsform") or {}).get("kode") == "ENK" or e.get("konkurs"):
+                        continue
+                    registered, orgnr = str(e.get("navn") or "").strip(), str(e.get("organisasjonsnummer") or "")
+                    if not orgnr or company_key(registered) != key:
+                        continue
+                    trade = e.get("naeringskode1") or {}
+                    found.append(CompanyRecord(
+                        name=registered, orgnr=orgnr, country="NO", code=nace_class(str(trade.get("kode") or "")),
+                        label=str(trade.get("beskrivelse") or ""), label_language="nb",
+                        employees=e.get("antallAnsatte") if e.get("harRegistrertAntallAnsatte", True) else None,
+                        city=str((e.get("forretningsadresse") or {}).get("poststed") or "").title()))
+                complete = int((data.get("page") or {}).get("totalElements") or 0) <= len(rows)
+            self._lookups[key] = (found, complete)
+        return self._lookups[key]
 
     async def _count(self, q: RegisterQuery) -> int | None:
         if not any(nace_class(c) for c in q.industry_codes):
@@ -277,6 +324,35 @@ class Prh(_Cached):
 
     async def _page(self, code: str, page: int) -> dict[str, Any]:
         return await self.api.get_json(_PRH, {"mainBusinessLine": code, "companyForm": "OY", "page": page + 1})
+
+    async def lookup(self, name: str) -> tuple[list[CompanyRecord], bool]:
+        """As :meth:`Brreg.lookup`, for Finnish limited companies still on the trade register."""
+        key = company_key(name)
+        if key not in self._lookups:
+            with expected_shape(self.name):
+                data = await self.api.get_json(_PRH, {"name": name, "companyForm": "OY"})
+                rows = data.get("companies") or []
+                found: list[CompanyRecord] = []
+                for c in rows:
+                    if c.get("endDate") or str(c.get("tradeRegisterStatus")) != "1":
+                        continue
+                    if "16" not in {str(f.get("type")) for f in c.get("companyForms") or [] if not f.get("endDate")}:
+                        continue
+                    registered = next((n.get("name", "") for n in c.get("names") or []
+                                       if str(n.get("type")) == "1" and not n.get("endDate")), "").strip()
+                    orgnr = str((c.get("businessId") or {}).get("value") or "")
+                    if not orgnr or company_key(registered) != key:
+                        continue
+                    trade = c.get("mainBusinessLine") or {}
+                    offices = [p for a in (c.get("addresses") or [])[:1] for p in a.get("postOffices") or []]
+                    found.append(CompanyRecord(
+                        name=registered, orgnr=orgnr, country="FI", code=nace_class(str(trade.get("type") or "")),
+                        label=next((d.get("description", "") for d in trade.get("descriptions") or []
+                                    if str(d.get("languageCode")) == "1"), ""), label_language="fi",
+                        city=next((p.get("city", "") for p in offices if str(p.get("languageCode")) == "1"), "").title()))
+                complete = int(data.get("totalResults") or 0) <= len(rows)
+            self._lookups[key] = (found, complete)
+        return self._lookups[key]
 
     async def _count(self, q: RegisterQuery) -> int | None:
         total = 0
@@ -456,5 +532,5 @@ def build_registers(api: ApiClient, store: Store | None) -> list[Register]:
     return [Brreg(api, store), Prh(api, store), Wikidata(api, store)]
 
 
-__all__ = ["ApiUnavailable", "Brreg", "Prh", "REGISTER_HOSTS", "Register", "RegisterHit", "RegisterPage",
+__all__ = ["ApiUnavailable", "Brreg", "CompanyRecord", "Prh", "REGISTER_HOSTS", "Register", "RegisterHit", "RegisterPage",
            "RegisterQuery", "Wikidata", "build_registers", "nace_class", "registers_for"]

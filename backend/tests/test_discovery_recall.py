@@ -1,0 +1,304 @@
+"""More of the right companies before a paid search is asked: the target learned from the seller's own customers, the
+free search's own queries per country and language, tiled map queries, and the yield of every source.
+
+No key and no network: registers, search and pages are stand-ins, and the model's answers are canned.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from typing import Any
+
+import httpx
+import pytest
+
+from phiuto import registers_se
+from phiuto.apiclient import ApiClient, ApiUnavailable
+from phiuto.context import Ctx
+from phiuto.discover import Discovery, Sources
+from phiuto.models import BuyingRole, GoalSpec, Icp, ModelField, ProductModel
+from phiuto.registers import Brreg, CompanyRecord, Prh, RegisterHit, RegisterPage, RegisterQuery
+from phiuto.registers_customers import MAX_NAMES, lookup_names, match_customers
+from phiuto.registers_se import SwedenRegister
+from tests.test_discover import LadderLLM
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+
+def _record(name: str, orgnr: str, *, country: str = "SE", code: str = "2562", employees: int | None = None,
+            city: str = "", label: str = "", language: str = "") -> CompanyRecord:
+    return CompanyRecord(name=name, orgnr=orgnr, country=country, code=code, employees=employees, city=city,
+                         label=label, label_language=language)
+
+
+def _row(name: str, orgnr: str, domain: str, *, country: str = "SE") -> RegisterHit:
+    return RegisterHit(name=name, orgnr=orgnr, website=f"https://{domain}/", country=country, city="Lund",
+                       register="Fixture register", licence="CC0", source_url=f"https://register.example/{orgnr}")
+
+
+class _Register:
+    """A national register: class counts, pages of rows, and name lookups."""
+
+    licence = "CC0"
+    filters_size = True
+
+    def __init__(self, code: str = "fx", country: str = "SE", *, known: dict[str, list[CompanyRecord]] | None = None,
+                 counts: dict[str, int] | None = None, rows: list[RegisterHit] | None = None, complete: bool = True,
+                 down: bool = False) -> None:
+        self.code, self.name, self.countries = code, f"Register {code}", frozenset({country})
+        self.known, self.counts, self.rows = known or {}, counts if counts is not None else {"2562": 9, "2550": 4}, rows or []
+        self.complete, self.down = complete, down
+        self.looked_up: list[str] = []
+        self.queries: list[RegisterQuery] = []
+
+    async def lookup(self, name: str) -> tuple[list[CompanyRecord], bool]:
+        self.looked_up.append(name)
+        if self.down:
+            raise ApiUnavailable("the register is down")
+        return self.known.get(name, []), self.complete
+
+    async def count(self, q: RegisterQuery) -> int | None:
+        return max((self.counts.get(c, 0) for c in q.industry_codes), default=0)
+
+    async def enumerate(self, q: RegisterQuery) -> RegisterPage:
+        self.queries.append(q)
+        start = q.page * q.limit
+        return RegisterPage(self.rows[start: start + q.limit], len(self.rows))
+
+
+def _plan(**over: Any) -> dict[str, Any]:
+    return {"industry_classes": [{"code": "62.01", "label": "Programming"}], "industry_terms": ["metalworking industry"],
+            "language": "sv", "queries": [{"query": "verkstadsföretag mellansverige", "kind": "companies"}], **over}
+
+
+def _model(customers: list[str] | None = None, **icp: Any) -> ProductModel:
+    return ProductModel(seller_name="Nordlys", seller_domain="nordlys.example", offer=ModelField(value="software"),
+                        category=ModelField(value="software"), icp=Icp(sectors=["Manufacturing"], **icp),
+                        named_customers=customers or [])
+
+
+def _goal(geographies: list[str] | None = None, exclusions: list[str] | None = None) -> GoalSpec:
+    return GoalSpec(statement="Manufacturers", n_leads=4, geographies=geographies or ["Sweden"],
+                    exclusions=exclusions or [], persona=[BuyingRole(function="operations", titles=["platschef"])])
+
+
+def _discovery(settings, store, sources: Sources, *, model: ProductModel | None = None, goal: GoalSpec | None = None,
+               plan: dict[str, Any] | None = None, gw: Any = None, run_id: str = "r") -> Discovery:
+    store.create_run(run_id, "nordlys.example", {})
+    llm = LadderLLM(settings, 4.0, {"plan.discovery": plan or _plan()})
+    ctx = Ctx(run_id=run_id, s=settings, store=store, gw=gw, llm=llm, sources=sources)  # type: ignore[arg-type]
+    return Discovery(ctx, goal or _goal(), model or _model(), {"nordlys.example"}, [])
+
+
+def _events(store, run_id: str = "r") -> list[str]:
+    return [e["message"] for e in store.events_after(run_id, 0)]
+
+
+# ── which customers can be looked up ─────────────────────────────────────────
+
+
+def test_only_company_names_are_looked_up_and_only_a_handful():
+    names = lookup_names(["hallsta-verkstad.example", "Karin Lindqvist", "SKF", "Skf AB", "Hallsta Verkstad AB",
+                          "HALLSTA VERKSTAD", "Östgöta Gjuteri", "", "x" * 200] + [f"Verkstad Nummer{i} AB" for i in range(9)])
+    assert names[:3] == ["Skf AB", "Hallsta Verkstad AB", "Östgöta Gjuteri"]     # no address, person or bare short word
+    assert len(names) == MAX_NAMES                                               # one name once, and bounded
+
+
+# ── matching ─────────────────────────────────────────────────────────────────
+
+
+def test_a_customer_is_matched_only_when_it_can_be_one_company_alone():
+    se = _Register("se", "SE", known={"Hallsta Verkstad": [_record("Hallsta Verkstad AB", "556000-0001")],
+                                      "Nordic Steel": [_record("Nordic Steel AB", "556000-0002")],
+                                      "Nordic Steel AS": [_record("Nordic Steel AB", "556000-0002")]})
+    no = _Register("no", "NO", known={"Nordic Steel": [_record("Nordic Steel AS", "911000001", country="NO")],
+                                      "Nordic Steel AS": [_record("Nordic Steel AS", "911000001", country="NO")]})
+    target = asyncio.run(match_customers(["Hallsta Verkstad", "Nordic Steel", "Ingen Finns Här"], [se, no]))
+    assert [r.orgnr for r in target.matched] == ["556000-0001"] and target.asked == 3   # two Nordic Steels: skipped
+    # a legal form in the seller's own words settles it
+    settled = asyncio.run(match_customers(["Nordic Steel AS"], [se, no]))
+    assert [r.orgnr for r in settled.matched] == ["911000001"]
+
+
+def test_a_register_with_more_answers_than_it_showed_settles_nothing():
+    se = _Register(known={"Hallsta Verkstad": [_record("Hallsta Verkstad AB", "556000-0001")]}, complete=False)
+    assert asyncio.run(match_customers(["Hallsta Verkstad"], [se])).matched == ()
+
+
+def test_a_register_that_is_down_is_asked_once_and_the_others_still_answer():
+    down, se = _Register("down", "NO", down=True), _Register(known={
+        "Hallsta Verkstad": [_record("Hallsta Verkstad AB", "556000-0001")]})
+    target = asyncio.run(match_customers(["Hallsta Verkstad", "Östgöta Gjuteri"], [down, se]))
+    assert len(target.matched) == 1 and down.looked_up == ["Hallsta Verkstad"]
+    assert se.looked_up == ["Hallsta Verkstad", "Östgöta Gjuteri"]
+
+
+def test_holding_classes_say_nothing_and_a_band_needs_two_head_counts():
+    se = _Register(known={"Alfa Koncern": [_record("Alfa Koncern AB", "1", code="6420", employees=40)],
+                          "Beta Verkstad": [_record("Beta Verkstad AB", "2", code="2562")]})
+    target = asyncio.run(match_customers(["Alfa Koncern", "Beta Verkstad"], [se]))
+    assert target.codes == ["2562"] and target.classed == 1 and not target.replaces
+    assert target.size_band() == (None, None)
+
+
+# ── the registers' own lookups ───────────────────────────────────────────────
+
+
+def _api(handler) -> ApiClient:
+    return ApiClient({"data.brreg.no", "avoindata.prh.fi"}, user_agent="test", min_interval_s=0,
+                     transport=httpx.MockTransport(handler))
+
+
+def _brreg_row(name: str, orgnr: str, *, form: str = "AS", code: str = "25.620", **extra: Any) -> dict[str, Any]:
+    return {"navn": name, "organisasjonsnummer": orgnr, "organisasjonsform": {"kode": form}, "antallAnsatte": 40,
+            "harRegistrertAntallAnsatte": True, "naeringskode1": {"kode": code, "beskrivelse": "Mekanisk bearbeiding"},
+            "forretningsadresse": {"poststed": "OSLO"}, **extra}
+
+
+def test_brreg_answers_a_name_with_the_companies_that_carry_it_and_asks_once():
+    asked: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(dict(request.url.params))
+        rows = [_brreg_row("NORDIC STEEL AS", "911000001"), _brreg_row("NORDIC STEEL SERVICE AS", "911000002"),
+                _brreg_row("NORDIC STEEL", "911000003", form="ENK"), _brreg_row("NORDIC STEEL ASA", "911000004", konkurs=True)]
+        return httpx.Response(200, json={"_embedded": {"enheter": rows}, "page": {"totalElements": 4}})
+
+    async def run() -> None:
+        brreg = Brreg(_api(handler), None)
+        found, complete = await brreg.lookup("Nordic Steel")
+        assert complete and [(r.orgnr, r.code, r.employees, r.city, r.label_language) for r in found] == [
+            ("911000001", "2562", 40, "Oslo", "nb")]
+        assert await brreg.lookup("Nordic Steel") == (found, complete)
+
+    asyncio.run(run())
+    assert len(asked) == 1 and asked[0]["navn"] == "Nordic Steel" and asked[0]["organisasjonsform"] == "AS,ASA,NUF"
+
+
+def test_prh_keeps_a_live_limited_company_of_that_name_and_says_when_it_saw_only_part():
+    def handler(request: httpx.Request) -> httpx.Response:
+        company = {"businessId": {"value": "1234567-8"}, "tradeRegisterStatus": "1", "companyForms": [{"type": "16"}],
+                   "names": [{"type": "1", "name": "Pohjan Paja Oy"}], "mainBusinessLine": {"type": "25620"},
+                   "addresses": [{"postOffices": [{"languageCode": "1", "city": "TAMPERE"}]}]}
+        gone = {**company, "businessId": {"value": "7654321-0"}, "endDate": "2020-01-01"}
+        return httpx.Response(200, json={"totalResults": 250, "companies": [company, gone]})
+
+    async def run() -> tuple[list[CompanyRecord], bool]:
+        return await Prh(_api(handler), None).lookup("Pohjan Paja")
+
+    found, complete = asyncio.run(run())
+    assert [(r.orgnr, r.code, r.city) for r in found] == [("1234567-8", "2562", "Tampere")] and not complete
+
+
+def test_the_swedish_index_is_looked_up_by_name_on_the_server(tmp_path):
+    con = sqlite3.connect(tmp_path / registers_se.DB_NAME)
+    con.executescript(registers_se._SCHEMA)
+    con.executemany("INSERT INTO company VALUES (?,?,?,?)", [
+        ("556000-0001", "Häggström Verkstad AB", "Lund", ""), ("556000-0002", "Häggström Verkstad Bygg AB", "Lund", ""),
+        ("556000-0003", "Aktiebolaget Hallsta Gjuteri", "Malmö", "")])
+    con.executemany("INSERT INTO sni VALUES (?,?,?)", [("25620", "556000-0001", 1), ("43120", "556000-0001", 2),
+                                                        ("24510", "556000-0003", 1)])
+    con.commit()
+    con.close()
+    register = SwedenRegister(tmp_path)
+
+    found, complete = asyncio.run(register.lookup("Häggström Verkstad AB (publ)"))
+    assert complete and [(r.orgnr, r.code, r.city, r.country) for r in found] == [("556000-0001", "2562", "Lund", "SE")]
+    found, _complete = asyncio.run(register.lookup("Hallsta Gjuteri AB"))
+    assert [r.code for r in found] == ["2451"]
+
+
+# ── what discovery does with them ────────────────────────────────────────────
+
+
+def _two_customers(**over: Any) -> _Register:
+    return _Register(known={"Hallsta Verkstad": [_record("Hallsta Verkstad AB", "556000-0001", code="2562")],
+                            "Östgöta Gjuteri": [_record("Östgöta Gjuteri AB", "556000-0002", code="2550")]}, **over)
+
+
+def test_the_classes_of_the_sellers_customers_replace_the_guessed_ones_and_are_said(settings, store):
+    register = _two_customers(counts={"2562": 9, "2550": 4, "6201": 100})
+    disc = _discovery(settings, store, Sources(registers=[register]),
+                      model=_model(["Hallsta Verkstad", "Östgöta Gjuteri"]))
+    asyncio.run(disc.prepare())
+
+    assert disc.codes == ["2562", "2550"]                        # not the guessed 62.01, which the register also has
+    assert "industry classes taken from 2 of your named customers" in disc.describe_sources()[0]
+    assert "(25.62, 25.50, taken from 2 of your named customers)" in disc.universe_note()
+    assert any("Industry classes taken from 2 of your named customers (25.62, 25.50)" in m for m in _events(store))
+    assert not any("Hallsta" in m for m in _events(store))      # counted, never named
+    assert [s for s, _user in disc.ctx.llm.received] == []      # the plan was canned; no other model call was made
+
+
+def test_one_matched_customer_only_adds_to_the_guessed_classes(settings, store):
+    register = _two_customers(counts={"2562": 9, "6201": 100})
+    disc = _discovery(settings, store, Sources(registers=[register]), model=_model(["Hallsta Verkstad"]))
+    asyncio.run(disc.prepare())
+    assert disc.codes == ["2562", "6201"]
+    assert "industry classes including those of 1 of your named customers" in disc.describe_sources()[0]
+
+
+def test_classes_no_company_has_where_the_goal_looks_fall_back_to_the_guessed_ones(settings, store):
+    register = _two_customers(counts={"6201": 100})
+    disc = _discovery(settings, store, Sources(registers=[register]),
+                      model=_model(["Hallsta Verkstad", "Östgöta Gjuteri"]))
+    asyncio.run(disc.prepare())
+    assert disc.codes == ["6201"] and disc.codes_from_customers == 0
+    assert "named customers" not in disc.describe_sources()[0]
+
+
+def test_without_a_matched_customer_the_plan_stands(settings, store):
+    quiet = _two_customers(counts={"6201": 5})
+    disc = _discovery(settings, store, Sources(registers=[quiet]), run_id="none")
+    asyncio.run(disc.prepare())
+    assert quiet.looked_up == [] and disc.codes == ["6201"]                 # no customer named: nothing is asked
+
+    unknown = _Register("fx2", counts={"6201": 5})
+    disc = _discovery(settings, store, Sources(registers=[unknown]), model=_model(["Ingen Sådan AB"]))
+    asyncio.run(disc.prepare())
+    assert unknown.looked_up == ["Ingen Sådan AB"] and disc.codes == ["6201"]
+    assert any("None of your named customers could be matched" in m for m in _events(store))
+
+
+def test_the_customers_span_narrows_the_register_queue_only_when_the_seller_named_no_size(settings, store):
+    known = {"Hallsta Verkstad": [_record("Hallsta Verkstad AB", "1", employees=40)],
+             "Östgöta Gjuteri": [_record("Östgöta Gjuteri AB", "2", code="2550", employees=300)]}
+    customers = ["Hallsta Verkstad", "Östgöta Gjuteri"]
+    disc = _discovery(settings, store, Sources(registers=[_Register(known=known)]), model=_model(customers))
+    asyncio.run(disc.prepare())
+    query = disc._query("SE", ("2562",), disc.registers[0][1])
+    assert (query.size_min, query.size_max) == (20, 600) and "with 20–600 employees" in disc.universe_note()
+
+    disc = _discovery(settings, store, Sources(registers=[_Register("fx3", known=known)]),
+                      model=_model(customers, size_min=5, size_max=50), run_id="stated")
+    asyncio.run(disc.prepare())
+    query = disc._query("SE", ("2562",), disc.registers[0][1])
+    assert (query.size_min, query.size_max) == (5, 50)
+
+
+class _Pages:
+    """A gateway that answers every address, so a register row's website can be followed."""
+
+    async def fetch(self, url: str, **_kw: Any) -> Any:
+        from phiuto.gateway import FetchResult
+        return FetchResult(url=url, final_url=url, html="<html><body><p>Fixture</p></body></html>",
+                           fetched_at="2026-01-01T00:00:00+00:00")
+
+
+def test_a_customers_own_register_row_is_never_a_candidate(settings, store):
+    rows = [_row("Hallsta Mekaniska Verkstäder AB", "556000-0001", "hallsta.example"),   # the customer, spelt in full
+            _row("Vimmerby Mekan AB", "556000-0009", "vimmerby-mekan.example")]
+    register = _two_customers(rows=rows)
+    disc = _discovery(settings, store, Sources(registers=[register], paid_search="never"), gw=_Pages(),
+                      model=_model(["Hallsta Verkstad", "Östgöta Gjuteri"]),
+                      goal=_goal(exclusions=["Hallsta Verkstad", "Östgöta Gjuteri"]))
+
+    async def run():
+        await disc.prepare()
+        return await disc.wave(1, [], 5)
+
+    found = asyncio.run(run())
+    assert [c.name for c in found] == ["Vimmerby Mekan AB"]
+    assert [(r.company_name, r.reason_code) for r in disc.rejected] == [
+        ("Hallsta Mekaniska Verkstäder AB", "excluded_by_seller")]

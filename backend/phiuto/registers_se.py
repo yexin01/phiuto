@@ -35,6 +35,7 @@ import os
 import asyncio
 import io
 import logging
+import re
 import sqlite3
 import sys
 import time
@@ -46,7 +47,8 @@ from pathlib import Path
 import httpx
 
 from .apiclient import ApiUnavailable
-from .registers import RegisterHit, RegisterPage, RegisterQuery, nace_class
+from .namesafe import LEGAL_FORMS, company_key, fold
+from .registers import CompanyRecord, RegisterHit, RegisterPage, RegisterQuery, nace_class
 
 log = logging.getLogger("phiuto.registers_se")
 
@@ -62,6 +64,7 @@ DB_NAME = "register_se.sqlite3"
 # five an index is refused — the companies registered since, and those struck off, are too many to enumerate as fact.
 STALE_AFTER_DAYS = 14
 MAX_AGE_DAYS = 35
+_LOOKUP_ROWS = 200       # rows one name search reads; a name with this many answers cannot be settled from them
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS company (orgnr TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL DEFAULT '',
@@ -323,6 +326,31 @@ class SwedenRegister:
                                    + f"SNI 2025 class match (file of {synced})",
                             source_url=DATASET_PAGE) for orgnr, name, city, hiring in rows]
         return RegisterPage(hits, total)
+
+    def _lookup_sync(self, name: str) -> tuple[list[CompanyRecord], bool]:
+        key = company_key(name)
+        # the words as written (a folded one would not match "Häggström"), a legal form apart: the file writes it on
+        # either side of the name, or not at all
+        words = [w for w in re.findall(r"[^\W_]+", name) if len(w) >= 3 and fold(w) not in LEGAL_FORMS | {"publ"}][:4]
+        if not key or not words:
+            return [], True
+        try:
+            with self._connect() as con:
+                rows = con.execute(f"SELECT orgnr, name, city FROM company WHERE {' AND '.join(['name LIKE ?'] * len(words))} "
+                                   "LIMIT ?", [*(f"%{w}%" for w in words), _LOOKUP_ROWS]).fetchall()
+                found = [(orgnr, registered, city) for orgnr, registered, city in rows if company_key(registered) == key]
+                marks = ",".join("?" * len(found))
+                codes = dict(con.execute(f"SELECT orgnr, code FROM sni WHERE rank = 1 AND orgnr IN ({marks})",
+                                         [orgnr for orgnr, _n, _c in found]).fetchall()) if found else {}
+        except sqlite3.Error as exc:
+            raise ApiUnavailable(f"Swedish register index: {type(exc).__name__}") from exc
+        return ([CompanyRecord(name=registered, orgnr=orgnr, country="SE", code=nace_class(codes.get(orgnr, "")),
+                               city=city) for orgnr, registered, city in found], len(rows) < _LOOKUP_ROWS)
+
+    async def lookup(self, name: str) -> tuple[list[CompanyRecord], bool]:
+        """``(the limited companies in the index under this name, whether that is every one of them)``. Local: no
+        request leaves the server."""
+        return await asyncio.to_thread(self._lookup_sync, name)
 
     async def count(self, q: RegisterQuery) -> int | None:
         return await asyncio.to_thread(self._count_sync, q)

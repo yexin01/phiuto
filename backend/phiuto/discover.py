@@ -54,6 +54,7 @@ from .models import Company, CriterionResult, Evidence, GoalSpec, Lead, ProductM
 from .politeness import model_may_read
 from .provenance import record_capped, record_job_ads, say_capped, say_study
 from .registers import Register, RegisterHit, RegisterQuery, nace_class, registers_for
+from .registers_customers import CustomerTarget, match_customers
 from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
 from .schemas import CandidatesOut, DiscoveryPlanOut, FollowupOut, SearchQueryOut
 from .seed import _NOT_A_COMPANY_SITE, _accept, _brief, seed_wave
@@ -377,6 +378,8 @@ class Discovery:
         self.plan: DiscoveryPlanOut | None = None
         self.codes: list[str] = []                 # NACE classes the register itself confirmed
         self.register_total: int | None = None     # companies matching, across national registers
+        self.customers = CustomerTarget()          # what the seller's named customers say about the target
+        self.codes_from_customers = 0              # …and how many of them the classes in use come from
         self._register_page: dict[tuple[str, str], int] = {}
         self._buffer: dict[tuple[str, str], list[RegisterHit]] = {}
         self._exhausted: set[tuple[str, str]] = set()
@@ -477,16 +480,26 @@ class Discovery:
                               f"COMPANY TYPES: {', '.join(self.model.icp.company_types[:6]) or 'not stated'}\n"
                               f"TARGET COUNTRIES (ISO): {', '.join(self.countries) or 'not stated'}",
                               DiscoveryPlanOut, tier="fast"), None, on_budget="default")
-        if plan is None:
+        if plan is None and not self.model.named_customers:
             return
         self.plan = plan
         try:
+            await self._learn_from_customers()
             await self._validate_codes()
             await self._prefer_hiring()
         except Exception as exc:     # defence in depth: a defect in one adapter costs tier 0, not the run
             log.error("register validation failed with %s\n%s", type(exc).__name__, failure_frames(exc))
             self.ctx.emit("warn", f"The open registers could not be prepared ({type(exc).__name__}) — skipped for this run.")
             self.registers, self.codes, self.register_total = [], [], None
+
+    async def _learn_from_customers(self) -> None:
+        """The classes, sizes and towns of the seller's named customers, from the open registers
+        (:mod:`phiuto.registers_customers`): no model call, a handful of name lookups. Nothing matched, nothing changes."""
+        self.customers = await match_customers(self.model.named_customers, self.sources.registers)
+        if self.customers.asked and not self.customers.matched:
+            self.ctx.emit("info", "None of your named customers could be matched to exactly one company in the open "
+                                  "registers — the search plan's own industry classes are used.",
+                          looked_up=self.customers.asked)
 
     def _register_freshness(self) -> None:
         """Sweden's register is a local copy of a weekly file (docs/adr/0012), and nothing stopped a copy weeks old from
@@ -543,11 +556,33 @@ class Discovery:
                           run, [], on_error=logged)
 
     async def _validate_codes(self) -> None:
+        """Which classes the registers are read for: those of the seller's customers in place of the plan's guesses when
+        enough of them were matched, beside them when only one was; each confirmed by the registers themselves."""
+        guessed = list(dict.fromkeys(c for c in (nace_class(x.code) for x in (self.plan.industry_classes if self.plan
+                                                                              else [])) if c))
+        customers = self.customers
+        proposed = customers.codes if customers.replaces else list(dict.fromkeys([*customers.codes, *guessed]))
+        await self._confirm_codes(proposed)
+        if customers.replaces and not self.codes and guessed:
+            await self._confirm_codes(guessed)          # nothing of theirs is active where the goal looks
+        elif set(customers.codes) & set(self.codes):
+            self.codes_from_customers = customers.classed
+            self.ctx.emit("info", f"Industry classes {self._from_customers()} "
+                                  f"({', '.join(_dotted(c) for c in self.codes)}).",
+                          customers=customers.classed)
+
+    def _from_customers(self) -> str:
+        """How the classes in use came from the seller's customers, in words — "" when they did not."""
+        n = self.codes_from_customers
+        if not n:
+            return ""
+        return (f"taken from {n} of your named customers" if self.customers.replaces
+                else f"including those of {n} of your named customers")
+
+    async def _confirm_codes(self, proposed: list[str]) -> None:
         """A class is kept only if a national register counts at least one active company in it — or cannot count it
         at all (``None`` is "the source cannot say", not "none"). This is what catches a code from the wrong NACE
         revision, or one that never existed."""
-        assert self.plan is not None
-        proposed = list(dict.fromkeys(c for c in (nace_class(i.code) for i in self.plan.industry_classes) if c))
         national = [(country, reg) for country, reg in self.registers if reg.countries]
         if not proposed or not national:
             self.codes = proposed
@@ -590,9 +625,18 @@ class Discovery:
                areas: bool = True) -> RegisterQuery:
         """``areas`` False: the whole country — a class is kept or dropped by what the country's register holds."""
         terms = tuple(self.plan.industry_terms[:4]) if self.plan else ()
+        size_min, size_max = self._size_band()
         return RegisterQuery(country=country, industry_codes=codes, industry_terms=terms,
-                             size_min=self.model.icp.size_min, size_max=self.model.icp.size_max,
+                             size_min=size_min, size_max=size_max,
                              page=page, limit=limit, areas=self.areas if areas and country == "SE" else ())
+
+    def _size_band(self) -> tuple[int | None, int | None]:
+        """The head-count a register is asked for: the seller's own band, else the one their customers span (which
+        orders the register's queue only — no company is judged by it)."""
+        icp = self.model.icp
+        if icp.size_min or icp.size_max or not self.customers.replaces:
+            return icp.size_min, icp.size_max
+        return self.customers.size_band()
 
     # -- what the seller is told ---------------------------------------------------------------
 
@@ -619,7 +663,8 @@ class Discovery:
                             "organisation number printed on them, and size is tested on each company's own site "
                             "(the Swedish file holds no head-count)"
                             if any(isinstance(r, SwedenRegister) for _c, r in self.registers) else "")
-                         + ("; in Sweden only those with a postal town in your area" if self.areas else ""))
+                         + ("; in Sweden only those with a postal town in your area" if self.areas else "")
+                         + (f"; industry classes {self._from_customers()}" if self.codes_from_customers else ""))
         # each source that is not a national register says what it is. Named country by country, not gated on the national
         # list being globally empty: a region can be half covered, and the seller has to know which half is carried
         where = _and([c for c in uncovered if c not in self.capped_countries])
@@ -653,12 +698,14 @@ class Discovery:
         covered, uncovered = self.coverage()
         names = " and ".join(dict.fromkeys(reg.name for _c, reg in self.registers if reg.countries))
         band = ""
-        if (self.model.icp.size_min or self.model.icp.size_max) and any(r.filters_size for _c, r in self.registers):
-            band = f" with {self.model.icp.size_min or 1}–{self.model.icp.size_max or 'any number of'} employees"
+        size_min, size_max = self._size_band()
+        if (size_min or size_max) and any(r.filters_size for _c, r in self.registers):
+            band = f" with {size_min or 1}–{size_max or 'any number of'} employees"
         where = _and(covered)
         area = " with a postal town in your area" if self.areas and "SE" in covered else ""
         note = (f"The open register ({names}) lists {self.register_total} active companies in your industry "
-                f"classes ({', '.join(_dotted(c) for c in self.codes)}){band} in {where}{area} — "
+                f"classes ({', '.join(_dotted(c) for c in self.codes)}"
+                + (f", {self._from_customers()}" if self.codes_from_customers else "") + f"){band} in {where}{area} — "
                 + (f"that is the whole universe in {where}, not a sample. " if not area else
                    "Sweden's register is narrowed to the postal towns Phiuto knows in that area, so a company with "
                    "another postal town there is not in that number. "))
@@ -859,6 +906,8 @@ class Discovery:
             hit = await self._next_hit(country, reg, pages_left, read)
             if hit is None:
                 break
+            if self._is_named_customer(hit):
+                continue
             if hit.website:
                 state.listed[key] += self._listed(reg, hit, hit.website)
                 if await self._from_register(hit, hit.website, resolved="", into=out, official=official):
@@ -877,6 +926,18 @@ class Discovery:
         # rows this wave could not get to go back to the FRONT of the buffer: the next wave, with
         # a fresh allowance, meets them first instead of never
         self._buffer[key] = postponed + self._buffer.get(key, [])
+
+    def _is_named_customer(self, hit: RegisterHit) -> bool:
+        """A register row that IS one of the matched customers, by organisation number: reading their classes puts
+        them in the queue, under a registered name the exclusion list may not spell the same way."""
+        number = _registration_number(hit.orgnr)
+        if not number or (hit.country, number) not in self.customers.numbers:
+            return False
+        self.rejected.append(Rejected(
+            company_name=hit.name, domain=isolated_site(normalise_url(hit.website)) if hit.website else "",
+            reason_code="excluded_by_seller", stage="register",
+            reason=f"{hit.name} is one of your named customers (the same organisation number)."))
+        return True
 
     def _take(self, rows: list[tuple[str, str, str, str]], origin: str, via: str = "") -> list[Company]:
         """``seed._accept``, keeping hold of what it accepted until the wave hands it over (:meth:`_cut_off`)."""

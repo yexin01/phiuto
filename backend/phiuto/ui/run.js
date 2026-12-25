@@ -34,7 +34,8 @@ function openRun(runId) {
   closeStream();
   // reviewStale belongs to the pause: cleared here as well as in route(), so the invariant lives in
   // the function that resets the run view rather than depending on which caller reached it
-  Object.assign(state, { runId, run: null, log: [], tab: "leads", pause: null, erase: null, reviewStale: null });
+  Object.assign(state, { runId, run: null, log: [], tab: "leads", pause: null, erase: null, reviewStale: null,
+    cell: null, gridRejected: false });
   mount($main, h("p", { class: "empty" }, "Loading the run…"));
   refresh().then(() => {
     if (state.runId !== runId) return;
@@ -135,7 +136,7 @@ function renderRun() {
   result.leads = result.leads || []; result.rejected = result.rejected || [];
   const at = stageIndex(run);
   const live = !TERMINAL.includes(run.status);
-  const tabs = [["leads", `Leads (${result.leads.length})`], ["model", "What I understood"], ["playbook", "Playbook"], ["plan", "Plan"],
+  const tabs = [["leads", `Leads (${result.leads.length})`], ["grid", "By criterion"], ["model", "What I understood"], ["playbook", "Playbook"], ["plan", "Plan"],
     ["rejected", `Rejected (${result.rejected.length})`], ["report", "Report"], ["known", "Known companies"]];
   const named = result.leads.filter((l) => l.person).length;
   const known = result.rejected.filter((r) => r.stage === "memory").length;     // remembered from earlier runs, skipped
@@ -361,6 +362,8 @@ const PANELS = {
       }))));
   },
 
+  grid(run) { return matrixPanel(run.grid); },
+
   model(run) {
     const m = run.model; if (!m) return h("p", { class: "empty" }, run.status === "interrupted" ? "The run was interrupted before the site was read." : "Reading the site…");
     return h("div", {},
@@ -434,13 +437,49 @@ const PANELS = {
   },
 };
 
+/* Company by criterion (matrix.grid): the stored verdicts side by side. A cell opens its reason and quotes under the
+ * table; which one is open lives in state.cell, so a live run's refreshes keep it. */
+const VERDICT = { pass: ["pass", "ok"], fail: ["fail", "accent"], undecidable: ["could not be tested", "warn"] };
+function matrixPanel(table) {
+  if (!table) return h("p", { class: "empty" }, "No company's criteria have been judged yet.");
+  const turned = table.rows.filter((r) => r.rejected).length;
+  const rows = table.rows.filter((r) => state.gridRejected || !r.rejected);
+  const keyOf = (r) => (r.lead_id || r.domain || r.company).replace(/[^A-Za-z0-9_-]/g, "_");
+  const picked = state.cell;
+  const row = picked && rows.find((r) => keyOf(r) === picked.row);
+  const at = picked ? table.criteria.findIndex((c) => c.id === picked.criterion) : -1;
+  const cell = row && at >= 0 ? row.cells[at] : null;
+  const pick = (r, c) => { state.cell = { row: keyOf(r), criterion: c.id }; renderRun(); };
+  return h("div", {},
+    h("p", { class: "src" }, "Each cell is the verdict the run stored. Choose one for its reason and quotes."),
+    turned ? h("p", {}, h("label", { class: "f inline" }, h("input", { type: "checkbox", id: "grid-rejected", checked: state.gridRejected,
+      on: { change: (e) => { state.gridRejected = e.currentTarget.checked; renderRun(); } } }),
+    "Also show " + plural(turned, "company", "companies") + " turned away after their criteria were judged")) : null,
+    rows.length ? h("div", { class: "tablewrap", role: "region", "aria-label": "Companies by criterion, scrolls sideways", tabindex: "0" },
+      h("table", { class: "matrix" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Company"), table.criteria.map((c) => h("th", {}, chip(c.kind, c.kind === "hard" ? "ink" : ""), " ", c.text)))),
+        h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, h("b", {}, r.company), r.rejected ? h("span", { class: "sub" }, "rejected: " + (REASON[r.reason_code] || r.reason_code)) : null),
+          r.cells.map((value, i) => {
+            const c = table.criteria[i];
+            if (!value) return h("td", {}, "—");
+            const [label, kind] = VERDICT[value.verdict] || [String(value.verdict), ""];
+            const on = !!cell && keyOf(r) === picked.row && c.id === picked.criterion;
+            return h("td", {}, h("button", { type: "button", class: "cell", id: "cell-" + keyOf(r) + "-" + c.id.replace(/[^A-Za-z0-9_-]/g, "_"),
+              "aria-expanded": String(on), "aria-label": r.company + ", " + c.text + ": " + label, on: { click: () => pick(r, c) } }, chip(label, kind)));
+          }))))))
+      : h("p", { class: "empty" }, "No delivered company yet; the box above shows the ones turned away."),
+    cell ? h("div", { class: "card" }, h("h3", {}, row.company), h("p", {}, table.criteria[at].text),
+      h("p", {}, chip((VERDICT[cell.verdict] || [cell.verdict])[0], (VERDICT[cell.verdict] || ["", ""])[1]), " ", cell.reason),
+      evidence(cell.evidence), cell.evidence.length ? null : h("p", { class: "src" }, "No quote is held for this verdict.")) : null);
+}
+
 /* Which criterion turns companies away: counts of the stored verdicts (matrix.criteria_funnel), never a score. */
 function criteriaCard(g) {
   const steps = g.criteria_funnel || [];
   if (!steps.length) return null;
   return h("div", { class: "card tablewrap" }, h("h3", {}, "Which criterion turns companies away"),
     h("p", { class: "src" }, "Counted over the companies whose criteria were judged. One company can fail more than one."),
-    h("table", {}, h("thead", {}, h("tr", {}, ["Criterion", "Passed", "Failed", "Could not be tested"].map((t) => h("th", {}, t)))),
+    h("table", { class: "counts" }, h("thead", {}, h("tr", {}, ["Criterion", "Passed", "Failed", "Could not be tested"].map((t) => h("th", {}, t)))),
       h("tbody", {}, steps.map((c) => h("tr", {}, h("td", {}, chip(c.kind, c.kind === "hard" ? "ink" : ""), " ", c.label),
         h("td", {}, c.passed), h("td", {}, c.failed), h("td", {}, c.untestable))))));
 }

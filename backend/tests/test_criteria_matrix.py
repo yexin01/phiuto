@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from phiuto import matrix
 from phiuto.deliver import gap_report, rerank_stored, scrub_rejected
 from phiuto.evalkit import criteria as criteria_report
@@ -10,6 +12,8 @@ from phiuto.models import (
     Company, Criterion, CriterionResult, Evidence, GoalSpec, Lead, ModelField, ProductModel, Rejected,
     RunResult,
 )
+from phiuto.publicview import public_view
+from tests.conftest import CSRF, SITE, await_status
 
 SECTOR, OWN, NOT_FOR = ("Operates in one of these sectors: Manufacturing", "Runs its own production sites",
                         "Is NOT this kind of company: consultancies")
@@ -146,3 +150,49 @@ def test_the_criteria_report_reads_the_rejecting_criterion_off_its_id():
                                     scorecard.Labels())
     assert {row["criterion"]: row["decided_rejections"] for row in report["criteria"]} == {"C-q1": 1, "C-sector": 1}
     assert report["rejections_not_attributed"] == 1
+
+
+# ── company by criterion ─────────────────────────────────────────────────────
+
+
+def test_the_grid_lays_out_the_stored_verdicts_of_every_judged_company():
+    leads, rejected = a_run()
+    stored = RunResult(leads=leads, rejected=rejected).model_dump()
+    table = matrix.grid(stored, goal().model_dump())
+    assert [c["id"] for c in table["criteria"]] == ["C-sector", "C-q1", "C-d1", "C-size"]
+    assert [(row["company"], row["rejected"]) for row in table["rows"]] == [
+        ("a", False), ("b", False), ("c", True), ("d", True), ("e", True)]     # f and g were never judged
+    d = table["rows"][3]
+    assert d["reason_code"] == "failed_hard_criterion" and d["domain"] == "d.example"
+    assert [cell["verdict"] for cell in d["cells"]] == ["undecidable", "fail", "fail", "fail"]
+    assert d["cells"][1]["evidence"][0]["quote"] == "we make things" and d["cells"][1]["reason"] == "because"
+
+
+def test_a_company_with_no_verdict_for_a_criterion_has_an_empty_cell():
+    stored = RunResult(leads=[lead("a", sector="pass")]).model_dump()
+    assert matrix.grid(stored, goal().model_dump())["rows"][0]["cells"][1] is None
+
+
+def test_there_is_no_grid_before_anything_was_judged():
+    assert matrix.grid(None, goal().model_dump()) is None
+    assert matrix.grid(RunResult().model_dump(), goal().model_dump()) is None
+    assert matrix.grid(RunResult(leads=[lead("a", sector="pass")]).model_dump(), None) is None
+
+
+def test_the_sellers_run_view_carries_the_grid_and_the_public_view_none_of_the_new_fields(serve):
+    client = serve()
+    run_id = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 3}}, headers=CSRF).json()["run_id"]
+    await_status(client, run_id, "done")
+    shown = client.get(f"/api/runs/{run_id}").json()
+    result = shown["result"]
+    assert [c["id"] for c in shown["grid"]["criteria"]] == [c["id"] for c in shown["goal"]["criteria"]]
+    judged = [x for x in result["leads"] if x["criteria"]] + [r for r in result["rejected"] if r.get("criteria")]
+    assert len(shown["grid"]["rows"]) == len(judged) > len(result["leads"])
+    assert result["gap_report"]["criteria_funnel"]
+
+    public = public_view(shown, token="t")
+    assert public["result"]["rejected"] and public["result"]["gap_report"]
+    for gone in public["result"]["rejected"]:
+        assert not {"criteria", "criterion_id"} & set(gone)
+    for new in ("criteria_funnel", "market_estimate", "looked_again", '"grid"', '"questions"'):
+        assert new not in json.dumps(public), new

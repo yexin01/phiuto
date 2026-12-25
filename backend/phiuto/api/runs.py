@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import auth, documents, keycheck, marks, tenancy
+from .. import auth, documents, keycheck, marks, matrix, tenancy
 from ..auth import Principal
 from ..continuation import NotContinuable
 from ..models import ProductModel, RunOptions
@@ -21,6 +21,7 @@ from ..outcomes import REASONS, reason_allowed
 from ..policy import recruiting_refusal
 from ..store import OUTCOME_MARKS, Store
 from ..tenancy import RunRefused
+from ..understand import review_questions
 from ..urls import isolated_site
 from . import streams, views
 from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstorable, website_or_400
@@ -203,6 +204,12 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     help_ = keycheck.explain_error_text(run.get("error"))
     run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
     run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run)
+    if (run["status"], run.get("stage")) == ("awaiting_user", "model") and run.get("model"):
+        run["questions"] = review_questions(ProductModel.model_validate(run["model"]),
+                                            RunOptions.model_validate(run.get("options") or {}))
+    table = matrix.grid(run.get("result"), run.get("goal"))
+    if table:                           # the seller's own view only: a public scout is read through publicview
+        run["grid"] = table
     return run
 
 

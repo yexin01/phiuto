@@ -1260,6 +1260,29 @@ td .seq {
   font-size: 12.5px;
 }
 
+/* Counts by criterion, and the company-by-criterion grid: criterion text wraps in the head, a cell is one button. */
+.card.tablewrap table.counts :is(td, th):nth-child(n + 2) {
+  text-align: right;
+}
+table.matrix th {
+  white-space: normal;
+  min-width: 8rem;
+  max-width: 16rem;
+}
+table.matrix td:first-child {
+  min-width: 9rem;
+}
+table.matrix button.cell {
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+table.matrix button.cell[aria-expanded="true"] .chip {
+  outline: 2px solid var(--color-pencil);
+}
+
 tr.lead {
   cursor: pointer;
   transition: background-color 150ms ease;

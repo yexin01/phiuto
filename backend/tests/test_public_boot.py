@@ -322,9 +322,8 @@ def test_offline_fixtures_are_exempt_from_the_browser_the_egress_the_contact_and
 
 
 def test_the_public_gates_leave_a_hosted_server_as_it_was(probe):
-    """Only the sandbox rule is both modes' (REVISION 6); HOSTED_ENV answers it."""
-    hosting = load_hosting({**HOSTED_ENV, "FLY_APP_NAME": "phiuto-app", "FORWARDED_ALLOW_IPS": "*",
-                            "PHIUTO_BUDGET_EUR": "nan"})
+    """Only the sandbox rule and the reading of numbers are both modes'; HOSTED_ENV answers the first."""
+    hosting = load_hosting({**HOSTED_ENV, "FLY_APP_NAME": "phiuto-app", "FORWARDED_ALLOW_IPS": "*"})
     assert hosting.hosted and hosting.contact_url == "" and hosting.chromium_sandbox
     assert probe.calls == 0, "the tripwire is a public-mode gate"
 
@@ -332,16 +331,16 @@ def test_the_public_gates_leave_a_hosted_server_as_it_was(probe):
 @pytest.mark.parametrize("given, kept", [("", 200), ("50", 50), ("3", 10), ("999999", 10_000), ("nan", 200),
                                          ("lots", 200), ("149", 149), ("150", 150)])
 def test_the_connection_limit_of_an_internet_facing_server_is_bounded(probe, given, kept):
-    """Clamped in both modes. Nonsense is the default on a hosted server, as every hosted number is; a public one
-    refuses it (B1d, audit boot-06: its money and abuse knobs never fall back quietly) — and refuses a limit that
-    leaves no room beside the event streams (B1d review M-3): Guards' cap counts every request inside the app, up to
-    ``publicplane.LIVE_STREAMS_MAX`` of them open streams, so at 100 the watchers held every place and each start
-    answered 503."""
-    assert load_hosting({**HOSTED_ENV, "PHIUTO_LIMIT_CONCURRENCY": given}).limit_concurrency == kept
+    """Clamped in both modes, and nonsense refused in both (B1d, audit boot-06: the money and abuse knobs never fall
+    back quietly). A public server also refuses a limit that leaves no room beside the event streams (B1d review M-3):
+    Guards' cap counts every request inside the app, up to ``publicplane.LIVE_STREAMS_MAX`` of them open streams, so
+    at 100 the watchers held every place and each start answered 503."""
     if given in {"nan", "lots"}:
-        assert "PHIUTO_LIMIT_CONCURRENCY must be a whole number above 0" in \
-            refused({**ENV, "PHIUTO_LIMIT_CONCURRENCY": given})
+        for env in (HOSTED_ENV, ENV):
+            assert "PHIUTO_LIMIT_CONCURRENCY must be a whole number above 0" in \
+                refused({**env, "PHIUTO_LIMIT_CONCURRENCY": given})
         return
+    assert load_hosting({**HOSTED_ENV, "PHIUTO_LIMIT_CONCURRENCY": given}).limit_concurrency == kept
     if kept < 150:
         message = refused({**ENV, "PHIUTO_LIMIT_CONCURRENCY": given})
         assert "PHIUTO_LIMIT_CONCURRENCY must be at least 150 in public mode" in message and \

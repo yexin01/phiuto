@@ -54,11 +54,11 @@ def test_a_well_configured_hosted_service_boots():
     assert hosting.secret == SECRET and SECRET not in repr(hosting), "a logged Hosting must not carry the secret"
 
 
-def test_the_defaults_are_the_ones_the_spec_states_and_nonsense_falls_back_to_them():
-    hosting = load_hosting({**GOOD, "PHIUTO_MAX_RUNS": "many", "PHIUTO_SESSION_DAYS": "0", "PHIUTO_MAX_BUDGET_EUR": "-3"})
+def test_the_defaults_are_the_ones_the_spec_states_and_an_empty_variable_means_them():
+    hosting = load_hosting({**GOOD, "PHIUTO_MAX_RUNS": "", "PHIUTO_SESSION_DAYS": " ", "PHIUTO_MAX_BUDGET_EUR": ""})
     assert (hosting.signup, hosting.max_runs_global, hosting.max_runs_per_workspace) == ("invite", 3, 1)
     assert hosting.runs_per_day == 20
-    assert hosting.session_days == 1 and hosting.max_budget_eur == 0.5        # clamped to the floor, never zero or negative
+    assert hosting.session_days == 14 and hosting.max_budget_eur == 25.0
     assert (hosting.max_minutes, hosting.upload_max_bytes, hosting.workspace_upload_bytes) == (45.0, 25 << 20, 200 << 20)
     assert (hosting.max_documents, hosting.retention_days, hosting.payload_retention_days) == (40, 180, 2)
     assert hosting.chromium_sandbox is True and TERMS_VERSION      # GOOD's own answer: the sandbox has no default
@@ -170,23 +170,19 @@ def test_a_public_url_with_a_default_port_or_userinfo_boots_into_a_service_that_
 # boot half-working. They stay as ordinary tests.
 
 
-def test_a_non_finite_number_in_the_environment_is_the_default_not_a_raw_overflow_at_boot():
-    """``int(float("inf"))`` is an OverflowError, which ``_int`` does not catch; ``_float`` lets ``inf``
-    through as the budget clamp, which then clamps nothing."""
-    default, wrong = load_hosting(GOOD), []
-    for name, field, value in (("PHIUTO_SESSION_DAYS", "session_days", "inf"),
-                               ("PHIUTO_MAX_RUNS", "max_runs_global", "1e999"),
-                               ("PHIUTO_UPLOAD_MAX_MB", "upload_max_bytes", "-inf"),
-                               ("PHIUTO_MAX_BUDGET_EUR", "max_budget_eur", "inf"),
-                               ("PHIUTO_MAX_BUDGET_EUR", "max_budget_eur", "nan"),
-                               ("PHIUTO_MAX_RUN_MINUTES", "max_minutes", "inf")):
-        try:
-            got = getattr(load_hosting({**GOOD, name: value}), field)
-        except Exception as exc:  # noqa: BLE001 — the raw exception class is the finding
-            got = type(exc).__name__
-        if got != getattr(default, field):
-            wrong.append(f"{name}={value} -> {got}")
-    assert wrong == []
+@pytest.mark.parametrize("name", [
+    "PHIUTO_MAX_RUNS", "PHIUTO_MAX_RUN_MINUTES", "PHIUTO_MAX_BUDGET_EUR", "PHIUTO_BUDGET_EUR", "PHIUTO_MAX_MINUTES",
+    "PHIUTO_LIMIT_CONCURRENCY", "PHIUTO_RETENTION_DAYS", "PHIUTO_PAYLOAD_RETENTION_DAYS", "PHIUTO_SESSION_DAYS",
+    "PHIUTO_SESSION_MAX_DAYS", "PHIUTO_MAX_RUNS_PER_WORKSPACE", "PHIUTO_RUNS_PER_DAY", "PHIUTO_UPLOAD_MAX_MB",
+    "PHIUTO_WORKSPACE_UPLOAD_MB", "PHIUTO_MAX_DOCUMENTS"])
+def test_a_hosted_server_refuses_a_number_it_cannot_use_and_names_the_variable(name):
+    """It read "0,5", "ten" or a minus sign as the default, or the floor, while the operator read their own number."""
+    for value in ("0", "-3", "nan", "inf", "1e999", "0,5", "ten"):
+        with pytest.raises(HostingConfigError) as refused:
+            load_hosting({**GOOD, name: value})
+        message = str(refused.value)
+        assert message.count("\n  - ") == 1 and f"- {name} must be " in message, (value, message)
+    assert load_hosting({**GOOD, name: ""}) == load_hosting(GOOD), "empty is the default"
 
 
 def test_a_session_lifetime_is_capped_at_load_not_left_to_overflow_later():

@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping
 from urllib.parse import urlparse, urlsplit
 
-from .config import FLAG_YES, OFFLINE_YES, Settings, env_flag, env_float, load_env
+from .config import FLAG_YES, OFFLINE_YES, Settings, env_flag, load_env
 from .publicplane import LIVE_STREAMS_MAX
 from .redact import looks_like_key
 
@@ -177,17 +177,6 @@ class Hosting:
         return self.public_url.lower().startswith("https://")
 
 
-def _float(env: Mapping[str, str], key: str, default: float, *, low: float = 0.0,
-           high: float = float("inf")) -> float:
-    """A number from the environment, clamped, or the default — ``config.env_float``, the one parser, with this module's
-    floor of 0 (a negative limit is nonsense here)."""
-    return env_float(env, key, default, low=low, high=high)
-
-
-def _int(env: Mapping[str, str], key: str, default: int, *, low: int = 0, high: int = 2**31 - 1) -> int:
-    return int(_float(env, key, default, low=low, high=high))
-
-
 # The official OpenAI endpoint, and the destination every client this package builds is given
 # EXPLICITLY (``llm.OpenAILLM``, ``keycheck.check_key``). The SDK's own default is this same URL —
 # but only after it has fallen back to ``os.environ["OPENAI_BASE_URL"]`` (openai/_client.py), so a
@@ -274,10 +263,13 @@ def load_hosting(env: Mapping[str, str] | None = None) -> Hosting:
     # without the links must really be serving fixtures
     offline = env_flag(env, "PHIUTO_OFFLINE", yes=OFFLINE_YES)
     acknowledged = _sandbox_answer(env, offline, problems, mode)
-    numbers = _Numbers(env, problems, strict=mode == "public")
+    numbers = _Numbers(env, problems)
     max_budget_eur = numbers.real("PHIUTO_MAX_BUDGET_EUR", 25.0, "the most one run's budget may be, in euros", low=0.5)
+    # the engine's own two (config.get_settings, which would put its default where the value is no number)
+    budget_eur = numbers.real("PHIUTO_BUDGET_EUR", Settings.budget_eur, "the euros each scout may spend")
+    numbers.real("PHIUTO_MAX_MINUTES", Settings.max_minutes, "the minutes each scout may run")
     own = _hosted_fields(env, offline, problems, client_ip_header) if mode == "hosted" else \
-        _public_fields(env, offline, problems, numbers, max_budget_eur=max_budget_eur,
+        _public_fields(env, offline, problems, numbers, run_budget_eur=min(budget_eur, max_budget_eur),
                        client_ip_header=client_ip_header)
     # read before the verdict, so a refused number is reported with every other problem
     counts = {
@@ -287,6 +279,17 @@ def load_hosting(env: Mapping[str, str] | None = None) -> Hosting:
                                            low=10, high=10_000),
         "retention_days": numbers.days("PHIUTO_RETENTION_DAYS", 180, "the days a run's results are kept"),
         "payload_retention_days": numbers.days("PHIUTO_PAYLOAD_RETENTION_DAYS", 2, "the days a fetched page is kept"),
+        "session_max_days": numbers.whole("PHIUTO_SESSION_MAX_DAYS", 90, "the most days one sign-in may last",
+                                          high=3650),
+        # ten years is "forever"; more overflows a date
+        "session_days": numbers.whole("PHIUTO_SESSION_DAYS", 14, "the days an idle sign-in lasts", high=3650),
+        "max_runs_per_workspace": numbers.whole("PHIUTO_MAX_RUNS_PER_WORKSPACE", 1,
+                                                "the runs one workspace may have running at once"),
+        "runs_per_day": numbers.whole("PHIUTO_RUNS_PER_DAY", 20, "the runs one workspace may start in a day"),
+        "upload_max_bytes": numbers.whole("PHIUTO_UPLOAD_MAX_MB", 25, "the megabytes one upload may be") * 1024 * 1024,
+        "workspace_upload_bytes": numbers.whole("PHIUTO_WORKSPACE_UPLOAD_MB", 200,
+                                                "the megabytes of documents one workspace may hold") * 1024 * 1024,
+        "max_documents": numbers.whole("PHIUTO_MAX_DOCUMENTS", 40, "the documents one workspace may hold"),
     }
     if mode == "public":
         _room_beside_streams(counts["limit_concurrency"], problems)
@@ -304,14 +307,7 @@ def load_hosting(env: Mapping[str, str] | None = None) -> Hosting:
         mode=mode,  # type: ignore[arg-type]  # one of the three, checked above
         public_url=public_url, allowed_hosts=tuple(dict.fromkeys([_host_of(public_url), *extra])),
         secret=secret, previous_secrets=previous,
-        session_max_days=_int(env, "PHIUTO_SESSION_MAX_DAYS", 90, low=1, high=3650),
-        session_days=_int(env, "PHIUTO_SESSION_DAYS", 14, low=1, high=3650),   # ten years is "forever"; more overflows a date
-        max_runs_per_workspace=_int(env, "PHIUTO_MAX_RUNS_PER_WORKSPACE", 1, low=1),
-        runs_per_day=_int(env, "PHIUTO_RUNS_PER_DAY", 20, low=1),
         max_budget_eur=max_budget_eur,
-        upload_max_bytes=_int(env, "PHIUTO_UPLOAD_MAX_MB", 25, low=1) * 1024 * 1024,
-        workspace_upload_bytes=_int(env, "PHIUTO_WORKSPACE_UPLOAD_MB", 200, low=1) * 1024 * 1024,
-        max_documents=_int(env, "PHIUTO_MAX_DOCUMENTS", 40, low=1),
         chromium_sandbox=sandbox, sandbox_off_acknowledged=acknowledged, contact_url=contact, **counts, **own,
     )
 
@@ -466,7 +462,7 @@ def _hosted_fields(env: Mapping[str, str], offline: bool, problems: list[str], c
 
 
 def _public_fields(env: Mapping[str, str], offline: bool, problems: list[str], numbers: _Numbers, *,
-                   max_budget_eur: float, client_ip_header: str) -> dict[str, Any]:
+                   run_budget_eur: float, client_ip_header: str) -> dict[str, Any]:
     """Nobody signs up and nobody accepts processor terms, so ``PHIUTO_SIGNUP`` and ``PHIUTO_TERMS_URL``
     are not read. The privacy notice stays required (ledger Ruling 5): with no terms to accept it is the
     only disclosure an anonymous visitor gets, and the scout page must be able to link it.
@@ -476,7 +472,7 @@ def _public_fields(env: Mapping[str, str], offline: bool, problems: list[str], n
     platform and its proxy, the crawler's contact, and a run envelope one visitor's share of the day can pay for.
     Offline fixtures fetch nothing and name no crawler, so they are exempt from the egress firewall and the
     contact — never from the platform, the proxy or the numbers, which decide who a visitor is and what the day
-    may spend. Every number is read strictly (:class:`_Numbers`), so the day, the visitor and the retention are the
+    may spend. Every number is read through :class:`_Numbers`, so the day, the visitor and the retention are the
     numbers the operator wrote, or the server does not start."""
     links = _links(env, {"PHIUTO_PRIVACY_URL": "an anonymous visitor accepts no terms, so the privacy notice the "
                                                "scout page links is the only disclosure they get (an https:// "
@@ -513,7 +509,7 @@ def _public_fields(env: Mapping[str, str], offline: bool, problems: list[str], n
               "booking_verify_calls_per_min": numbers.whole("PHIUTO_BOOKING_VERIFY_CALLS_PER_MIN", 60, "the calls "
                                                             "to Calendly a minute that checking bookings may make, "
                                                             "all owners together")}
-    _visitor_can_pay(env, ceiling, share, max_budget_eur, numbers, problems)
+    _visitor_can_pay(ceiling, share, run_budget_eur, numbers, problems)
     _public_extras(env, problems)
     return fields
 
@@ -765,19 +761,17 @@ def _room_beside_streams(limit_concurrency: int, problems: list[str]) -> None:
 
 
 class _Numbers:
-    """How ``load_hosting`` reads an operator's number, for the mode it boots. ``strict`` (public mode): a value that
-    is not a number above 0 — or not whole, for a count — is refused, never the default in its place (audit boot-06);
-    otherwise (hosted) it is the default, as it always was. Either way a number is then clamped to its bounds, and a
-    retention to at most a year (:meth:`days`). ``refused`` names every key refused here, so a check that combines
-    numbers (:func:`_visitor_can_pay`) does not refuse again about one already refused."""
+    """How ``load_hosting`` reads an operator's number, in hosted and public mode alike: a value that is not a number
+    above 0 — or not whole, for a count — is refused, never the default in its place (audit boot-06). A number is then
+    clamped to its bounds, and a retention refused above a year (:meth:`days`). ``refused`` names every key refused
+    here, so a check that combines numbers (:func:`_visitor_can_pay`) does not refuse again about one already
+    refused."""
 
-    def __init__(self, env: Mapping[str, str], problems: list[str], *, strict: bool) -> None:
-        self.env, self.problems, self.strict = env, problems, strict
+    def __init__(self, env: Mapping[str, str], problems: list[str]) -> None:
+        self.env, self.problems = env, problems
         self.refused: set[str] = set()
 
     def real(self, key: str, default: float, what: str, *, low: float = 0.0, high: float = math.inf) -> float:
-        if not self.strict:
-            return _float(self.env, key, default, low=low, high=high)
         value = _positive(self.env, key, default, what, self.problems)
         if value is None:
             self.refused.add(key)
@@ -785,8 +779,6 @@ class _Numbers:
         return min(high, max(low, value))
 
     def whole(self, key: str, default: int, what: str, *, low: int = 1, high: int = 2**31 - 1) -> int:
-        if not self.strict:
-            return _int(self.env, key, default, low=low, high=high)
         value = _positive(self.env, key, default, what, self.problems, whole=True)
         if value is None:
             self.refused.add(key)
@@ -806,17 +798,13 @@ class _Numbers:
         return value
 
 
-def _visitor_can_pay(env: Mapping[str, str], ceiling: float, share: float, max_budget_eur: float, numbers: _Numbers,
-                     problems: list[str]) -> None:
-    """The run envelope, and whether one visitor's share of the day pays for one scout (review B1b concern 1). A
+def _visitor_can_pay(ceiling: float, share: float, budget: float, numbers: _Numbers, problems: list[str]) -> None:
+    """Whether one visitor's share of the day pays for one scout (review B1b concern 1). A
     scout reserves ``min(PHIUTO_BUDGET_EUR, PHIUTO_MAX_BUDGET_EUR)`` (``tenancy._run_budget``); a visitor may hold
     ``share × ceiling`` of the day (``share`` ≤ 1, so that is also the smaller of the two). Below one budget, EVERY
     visitor would be refused ``visitor_share`` — while the health route said the service was accepting."""
-    budget = _positive(env, "PHIUTO_BUDGET_EUR", Settings.budget_eur, "the euros each scout may spend", problems)
-    _positive(env, "PHIUTO_MAX_MINUTES", Settings.max_minutes, "the minutes each scout may run", problems)
-    if budget is None or ceiling <= 0 or numbers.refused & {"PHIUTO_MAX_VISITOR_SHARE", "PHIUTO_MAX_BUDGET_EUR"}:
+    if ceiling <= 0 or numbers.refused & {"PHIUTO_BUDGET_EUR", "PHIUTO_MAX_VISITOR_SHARE", "PHIUTO_MAX_BUDGET_EUR"}:
         return                     # already refused: no second sentence about the same number
-    budget = min(budget, max_budget_eur)
     if share * ceiling < budget:
         problems.append(f"A visitor's share of the day cannot pay for one scout: PHIUTO_MAX_VISITOR_SHARE {share:g} of "
                         f"PHIUTO_MAX_DAILY_SPEND_EUR {ceiling:g} is €{share * ceiling:.2f}, less than one scout's "
@@ -867,8 +855,8 @@ def _client_origin(raw: str, problems: list[str]) -> str:
 
 
 def _daily_ceiling(env: Mapping[str, str], problems: list[str]) -> float:
-    """``PHIUTO_MAX_DAILY_SPEND_EUR`` has no default, so it is not read through :func:`_float`, which
-    falls back to one: an anonymous service with no ceiling spends whatever the internet asks of the
+    """``PHIUTO_MAX_DAILY_SPEND_EUR`` has no default, so it is not read through :class:`_Numbers`, where
+    unset means one: an anonymous service with no ceiling spends whatever the internet asks of the
     operator's key. ``nan`` and ``inf`` are refused like any other nonsense — a ``nan`` ceiling is one
     no sum ever reaches."""
     try:

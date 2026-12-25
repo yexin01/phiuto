@@ -122,8 +122,9 @@ configured by `deploy/hosted.env.example`, with SearXNG on the private network a
 sync beside it. Hosted mode **refuses to start** when it is misconfigured — no `PHIUTO_SECRET`, no
 `https://` public URL, no `OPENAI_API_KEY` (the operator's own key pays for every run,
 [the decision](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), section 12), evasion
-switched on, or a variable that would re-route that key (`OPENAI_BASE_URL` and the other variables the OpenAI SDK reads
-by itself) in the environment.
+switched on, a variable that would re-route that key (`OPENAI_BASE_URL` and the other variables the OpenAI SDK reads
+by itself) in the environment, or a limit that is not a number above 0 (a whole one for a count): the refusal names the
+variable, and an empty or missing one means the default.
 
 There is no admin web page. The operator works from the command line, with the server running or not:
 

@@ -250,7 +250,8 @@ install -D -m 600 hosted.env.example /etc/phiuto/hosted.env
   required at boot** — a live hosted server refuses to start without them, and only the keyless
   fixture demo (`PHIUTO_OFFLINE=1`) may omit them. `PHIUTO_USER_AGENT` and `PHIUTO_CONTACT` are not
   enforced at boot; treat them as required before the first real run.
-  Everything else has a default; the file explains each — among them
+  Everything else has a default (a limit set to something that is not a number above 0 stops the
+  start, with its name); the file explains each — among them
   `PHIUTO_SESSION_DAYS` (14, sliding expiry) and `PHIUTO_SESSION_MAX_DAYS` (90, the absolute
   lifetime, at most 3650), `PHIUTO_SECRET_PREVIOUS` (only while rotating the secret, below), and
   `PHIUTO_CLIENT_IP_HEADER`, which must stay **unset** behind this Caddy: Caddy forwards request

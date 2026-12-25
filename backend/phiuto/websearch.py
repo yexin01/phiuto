@@ -18,13 +18,16 @@ Which upstream engines SearXNG queries is the operator's decision, made in its
 pages, and ``identity/01`` has a position on the second kind.
 
 Failure is an expected state, not an exception path: upstream engines rate-limit, an instance
-restarts. A failed query returns no results, three in a row open the circuit for the rest of
-the run, and the caller falls through to the next tier.
+restarts, and an instance whose engines are all suspended answers with nothing and says which did
+not respond — a failure too, not "nothing found". A failed query returns no results, three failures
+in a row open the circuit, and the caller falls through to the next tier; a minute later one query
+finds out whether the tier is back.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Protocol
 from urllib.parse import urlparse
@@ -38,6 +41,7 @@ log = logging.getLogger("phiuto.websearch")
 
 TimeRange = Literal["", "day", "week", "month", "year"]
 _CIRCUIT_OPENS_AFTER = 3
+_CIRCUIT_PROBE_AFTER_S = 60.0       # how long an open circuit waits before one query may test the tier again
 # LinkedIn: whose search results a caller may READ — a profile's title (research.profile_from_hits), a company's page
 # (research.linkedin_company_from_hits) — and never fetch. The one constant; research imports it (B5 REVISION 8).
 PROFILE_HOST = "linkedin.com"
@@ -72,9 +76,13 @@ class WebSearch(Protocol):
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
                      keep_hosts: frozenset[str] = frozenset(), page: int = 1,
-                     applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]: ...
+                     applied: dict[str, str] | None = None) -> list[WebResult]: ...
 
     async def aclose(self) -> None: ...
+
+
+class _EnginesDown(ApiUnavailable):
+    """SearXNG answered, with nothing, while engines of its own were not responding."""
 
 
 class Searxng:
@@ -96,10 +104,9 @@ class Searxng:
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "",
                      news: bool = False, max_results: int = 10, keep_profiles: bool = False,
                      keep_hosts: frozenset[str] = frozenset(), page: int = 1,
-                     applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]:
+                     applied: dict[str, str] | None = None) -> list[WebResult]:
         """``applied``, when given, is told the time range the answer was really asked with — "" once the range was
-        dropped below — so the record of the search (``RunSearch.on_search``) does not name a range its answer never had.
-        ``keep`` (how many results the caller keeps) is not read here: a SearXNG page costs the same whatever is kept."""
+        dropped below — so the record of the search (``RunSearch.on_search``) does not name a range its answer never had."""
         params = {"q": query, "format": "json", "safesearch": "0", "pageno": str(max(1, page)),
                   "categories": "news" if news else "general"}
         if language:
@@ -118,6 +125,7 @@ class Searxng:
             raise ApiUnavailable("SearXNG answered with something that is not a result object")
         with expected_shape("SearXNG"):
             results = self._parse(data, max_results, keep_profiles, keep_hosts)
+            down = len(data.get("unresponsive_engines") or [])
         if not results and time_range:
             # SearXNG skips every engine that does not support a time range, and the open-index engines of Profile A
             # (Wikipedia, Wikidata, Mwmbl) support none: the query is answered with nothing, not an error. Ask again
@@ -125,11 +133,17 @@ class Searxng:
             try:
                 unranged = await self.search(query, language=language, time_range="", news=news, max_results=max_results,
                                              keep_profiles=keep_profiles, keep_hosts=keep_hosts, page=page)
+            except _EnginesDown:
+                raise                     # the engines the range had left out did not answer either
             except ApiUnavailable:
-                return results            # the first call WAS answered (empty): a failed second try must not read as an outage
-            if applied is not None:
-                applied["time_range"] = ""
-            return unranged
+                if not down:
+                    return results        # the first call WAS answered (empty): a failed second try is not an outage
+            else:
+                if applied is not None:
+                    applied["time_range"] = ""
+                return unranged
+        if not results and down:
+            raise _EnginesDown(f"SearXNG found nothing and {down} of its engines did not answer")
         return results
 
     def _parse(self, data: dict[str, Any], max_results: int, keep_profiles: bool = False,
@@ -170,7 +184,7 @@ SearchSink = Callable[[str, list[WebResult], bool, dict[str, Any]], None]
 @dataclass
 class RunSearch:
     """One run's view of the shared search service: a hard query cap, a cache so the same
-    question is never asked twice, and a circuit breaker. Never raises — an unavailable search
+    question is never asked twice, and a circuit breaker that lets one query through again after a minute. Never raises — an unavailable search
     tier simply yields nothing and the caller moves down the ladder.
 
     ``on_search`` is the provenance seam (plan workstream D): told once per query the tier ANSWERED —
@@ -188,7 +202,11 @@ class RunSearch:
     failures: int = 0
     last_error: str = ""
     on_search: SearchSink | None = None
+    clock: Callable[[], float] = time.monotonic
     _consecutive: int = 0
+    _outages: int = 0                   # failures that counted: queries in flight together go down in one outage
+    _opened_at: float = 0.0             # when the circuit last opened
+    _probing: bool = False              # the one query asked of an open circuit is on its way
     _asking: int = 0                    # queries sent and not yet come back
     _cache: dict[tuple[str, str, str, bool, bool, frozenset[str], int], list[WebResult]] = field(default_factory=dict)
     _capped_told: set[str] = field(default_factory=set)
@@ -197,7 +215,11 @@ class RunSearch:
 
     @property
     def available(self) -> bool:
-        return self._consecutive < _CIRCUIT_OPENS_AFTER and not self.capped
+        if self.capped:
+            return False
+        if self._consecutive < _CIRCUIT_OPENS_AFTER:
+            return True
+        return not self._probing and self.clock() - self._opened_at >= _CIRCUIT_PROBE_AFTER_S
 
     @property
     def capped(self) -> bool:
@@ -257,16 +279,18 @@ class RunSearch:
             return [], self.capped
         self.used += 1
         self._asking += 1
+        probe = self._consecutive >= _CIRCUIT_OPENS_AFTER
+        self._probing = self._probing or probe
+        sent_after = self._outages
         applied = {"time_range": time_range}     # a backend asks again without a range nothing answered (Searxng.search)
         try:
             # a backend that sends a query to a further third party says so, and is told which queries name a person
             scope = {"person_scoped": person_scoped} if getattr(self.backend, "accepts_person_scope", False) else {}
             # ``page`` is sent only beyond the first, so a backend that predates it is asked exactly what it always was;
-            # ``applied`` likewise only with a range, the one thing a backend may drop. ``keep``: the backend is asked for
-            # at least ten (the cache serves the next caller), but only ``max_results`` are kept below — what a backend
-            # appends past them (WithPixelRag) is a third-party request for nothing
+            # ``applied`` likewise only with a range, the one thing a backend may drop. The backend is asked for at least
+            # ten (the cache serves the next caller); only ``max_results`` are kept below
             results = await self.backend.search(query, language=language, time_range=time_range,
-                                                news=news, max_results=max(max_results, 10), keep=max_results,
+                                                news=news, max_results=max(max_results, 10),
                                                 keep_profiles=keep_profiles, keep_hosts=keep_hosts, **scope,
                                                 **({"page": page} if page > 1 else {}),
                                                 **({"applied": applied} if time_range else {}))
@@ -280,11 +304,15 @@ class RunSearch:
             return [], True
         except Exception as exc:    # "never raises" is the contract: any backend fault is a failed query
             self.failures += 1
-            self._consecutive += 1
+            if sent_after == self._outages:     # not a query that was already on its way when the last one failed
+                self._outages += 1
+                self._consecutive += 1
+                if self._consecutive >= _CIRCUIT_OPENS_AFTER:
+                    self._opened_at = self.clock()
             # an ApiUnavailable message is ours (host, status); any other message could carry the
             # query — which, for a corroboration search, is a person's name — so only its type is kept
             self.last_error = str(exc) if isinstance(exc, ApiUnavailable) else type(exc).__name__
-            log.warning("free search failed (%s of %s before the circuit opens): %s",
+            log.warning("free search failed (%s in a row; the circuit opens at %s): %s",
                         self._consecutive, _CIRCUIT_OPENS_AFTER, self.last_error)
             return [], False
         else:
@@ -295,6 +323,8 @@ class RunSearch:
                 ("news", news), ("time_range", applied["time_range"]), ("engines", engines)) if v})
             return results[:max_results], True
         finally:
+            if probe:
+                self._probing = False
             self._asking -= 1
             self._mark_cap_spent()
 

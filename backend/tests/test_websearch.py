@@ -209,3 +209,87 @@ def test_a_spent_request_allowance_is_the_free_cap_reached_never_a_broken_tier_t
     assert (f"Company {queries} news", {"capped": True, "seam": "signals"}) in told and ("", {"capped": True}) in told
     sources = Sources(web=run, paid_search="fallback")
     assert sources.free_cap_spent and sources.company_search() == (None, False)
+
+
+# ── engines that did not answer, and a tier that comes back ──────────────────
+
+_SUSPENDED = {"results": [], "unresponsive_engines": [["mojeek", "CAPTCHA"], ["ddg", "CAPTCHA"]]}
+
+
+def test_an_empty_answer_from_an_instance_whose_engines_did_not_respond_is_a_failure():
+    sx, _seen = _searxng(lambda r: httpx.Response(200, json=_SUSPENDED))
+    run = RunSearch(sx, cap=60)
+    for q in ("a", "b", "c", "d"):
+        assert asyncio.run(run.search_ok(q)) == ([], False)
+    assert run.failures == 3 and not run.available and "did not answer" in run.last_error
+
+
+@pytest.mark.parametrize("unranged, ok", [
+    (httpx.Response(200, json=_SUSPENDED), False),      # the engines the range had left out are down as well
+    (httpx.Response(200, json={"results": []}), True),  # the question was put, and nothing is there
+    (httpx.Response(200, json={"results": [{"url": "https://hallsta-verkstad.example/"}]}), True),
+])
+def test_a_ranged_question_with_engines_down_is_judged_by_the_second_try(unranged, ok):
+    sx, _seen = _searxng(lambda r: httpx.Response(200, json=_SUSPENDED) if r.url.params.get("time_range") else unranged)
+    assert asyncio.run(RunSearch(sx).search_ok("q", time_range="year"))[1] is ok
+
+
+class _Outage:
+    name = "outage"
+
+    def __init__(self) -> None:
+        self.calls, self.down = 0, True
+
+    async def search(self, query: str, **_kw) -> list[WebResult]:
+        self.calls += 1
+        await asyncio.sleep(0)
+        if self.down:
+            raise ApiUnavailable("searxng.internal: ReadTimeout")
+        return []
+
+    async def aclose(self) -> None: ...
+
+
+def test_queries_that_fail_together_count_once_and_an_open_circuit_is_tried_again_after_a_minute():
+    backend, now = _Outage(), [1000.0]
+    run = RunSearch(backend, cap=60, clock=lambda: now[0])
+
+    async def ask(*queries: str) -> None:
+        await asyncio.gather(*(run.search(q) for q in queries))
+
+    asyncio.run(ask("a", "b", "c", "d", "e", "f"))          # one blip, six queries on their way
+    assert run.available and run.failures == 6
+    asyncio.run(ask("g"))
+    asyncio.run(ask("h"))
+    assert not run.available and backend.calls == 8
+    now[0] += 59
+    asyncio.run(ask("i"))
+    assert backend.calls == 8
+    now[0] += 1
+    asyncio.run(ask("j", "k", "l"))                          # one of them finds out; it is still down
+    assert backend.calls == 9 and not run.available
+    now[0] += 60
+    backend.down = False
+    asyncio.run(ask("m"))
+    assert run.available
+    asyncio.run(ask("n", "o"))
+    assert backend.calls == 12
+
+
+def test_a_probe_that_is_cancelled_does_not_leave_the_circuit_waiting_for_it():
+    backend, now = _Outage(), [1000.0]
+    run = RunSearch(backend, cap=60, clock=lambda: now[0])
+
+    async def go() -> None:
+        for q in ("a", "b", "c"):
+            await run.search(q)
+        now[0] += 60
+        probe = asyncio.create_task(run.search("d"))
+        await asyncio.sleep(0)
+        assert not run.available
+        probe.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await probe
+        assert run.available
+
+    asyncio.run(go())

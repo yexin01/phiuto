@@ -122,7 +122,7 @@ class Linkup:
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "", news: bool = False,
                      max_results: int = 10, keep_profiles: bool = False, keep_hosts: frozenset[str] = frozenset(),
-                     page: int = 1, applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]:
+                     page: int = 1, applied: dict[str, str] | None = None) -> list[WebResult]:
         if page > 1:
             return []                               # the API has no pages: a second one would be the first again
         body: dict[str, Any] = {"q": query, "depth": "standard", "outputType": "searchResults",
@@ -167,7 +167,7 @@ class Mojeek:
 
     async def search(self, query: str, *, language: str = "", time_range: TimeRange = "", news: bool = False,
                      max_results: int = 10, keep_profiles: bool = False, keep_hosts: frozenset[str] = frozenset(),
-                     page: int = 1, applied: dict[str, str] | None = None, keep: int | None = None) -> list[WebResult]:
+                     page: int = 1, applied: dict[str, str] | None = None) -> list[WebResult]:
         count = max(1, min(max_results, 20))
         params: dict[str, str] = {"q": query, "api_key": self._key, "fmt": "json", "t": str(count),
                                   "s": str((max(1, page) - 1) * count + 1), "date": "1"}

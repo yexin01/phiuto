@@ -547,6 +547,7 @@ async def test_calibrate_lead_route_with_jev():
     calibrated = await calibrate_lead_route(ctx, lead, default_route)
     assert calibrated.route == "hold_for_signal" and not calibrated.automation_allowed
     assert "Calibrated action (hold_for_signal)" in calibrated.reason
+    assert default_route.reason not in calibrated.reason          # the reason is the chosen route's, not the higher one's
     # nobody's name or title leaves the product with the summary
     assert sent and not any("Sven Larsson" in body or "Chief Executive" in body for body in sent)
     await jev_client.aclose()
@@ -1142,67 +1143,8 @@ async def test_score_regulatory_urgency():
 
 
 @pytest.mark.anyio
-async def test_composite_single_pass_evaluation():
-    from phiuto.qualify import composite_company_evaluation
-    from phiuto.config import Settings
-    from phiuto.context import Ctx
-
-    async def mock_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "model": "jev-latest",
-            "answers": {
-                "is_operating_entity": {"type": "noul", "noul": 0.96},
-                "industry_vertical": {"type": "choice", "choice": "manufacturing", "confidence": 0.94},
-                "commercial_maturity": {"type": "score", "score": 2.1, "confidence": 0.88},
-                "target_persona_match": {"type": "noul", "noul": 0.82},
-            },
-        })
-
-    transport = httpx.MockTransport(mock_handler)
-    jev_client = JevClient(api_key="test-key", transport=transport)
-
-    events = []
-    class MockStore:
-        def add_event(self, *a, **k):
-            events.append(a)
-
-    ctx = Ctx(
-        run_id="r1",
-        s=Settings(use_jev=True),
-        store=MockStore(),  # type: ignore[arg-type]
-        gw=None,            # type: ignore[arg-type]
-        llm=None,           # type: ignore[arg-type]
-        jev=jev_client,
-    )
-
-    page_text = (
-        "Nordic Precision Manufacturing AB produces advanced hydraulic components. "
-        "With 200 employees across Sweden and Finland, our VP Engineering and Procurement leaders "
-        "ensure strict compliance with ISO 9001 and CSRD."
-    )
-    res = await composite_company_evaluation(
-        ctx,
-        page_text,
-        ["VP Engineering", "Head of Procurement"],
-        domain="nordicprecision.example",
-    )
-
-    assert res["is_operating_entity"] is True
-    assert res["is_operating_prob"] == 0.96
-    assert res["industry_vertical"] == "manufacturing"
-    assert res["commercial_maturity"] == 2.1
-    assert res["target_persona_match"] is True
-    assert res["target_persona_prob"] == 0.82
-    assert len(events) == 1
-    assert events[0][1] == "system_one.decision"
-    assert "qualify.composite_pass" in events[0][2]
-    await jev_client.aclose()
-
-
-@pytest.mark.anyio
 async def test_system_one_empty_input_edge_cases():
     """Verify all System One functions handle empty, blank, or stubbed inputs defensively."""
-    from phiuto.qualify import composite_company_evaluation
     from phiuto.signals import score_regulatory_urgency
     from phiuto.deliver import audit_approach_voice
     from phiuto.config import Settings
@@ -1226,17 +1168,12 @@ async def test_system_one_empty_input_edge_cases():
         jev=jev_client,
     )
 
-    # 1. Composite company evaluation on empty text
-    comp = await composite_company_evaluation(ctx, "   \n\t  ", ["CTO"])
-    assert comp["is_operating_entity"] is False
-    assert comp["is_operating_prob"] == 0.0
-
-    # 2. Regulatory urgency on blank string
+    # 1. Regulatory urgency on blank string
     score, conf = await score_regulatory_urgency(ctx, "   ", "CSRD")
     assert score == 0.0
     assert conf == 1.0
 
-    # 3. Voice audit on blank pitch
+    # 2. Voice audit on blank pitch
     voice = await audit_approach_voice(ctx, "", "  ")
     assert voice.passed is True
 

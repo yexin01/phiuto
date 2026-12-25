@@ -203,8 +203,10 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    diminishing returns · budget ceiling · wall-clock ceiling · unattainable within constraints.
    Every one of those still delivers.
 7. **Deliver.** A ranked pipeline of dossiers, the **rejected set** with a reason and evidence per
-   company, a gap report, and exports. The opener draft may cite only numbered, verified facts —
-   including the playbook's own messaging for the lead's segment, labelled as such.
+   company, a gap report, and exports. A lead a person should check first ranks after the proven
+   ones. The opener draft may cite only numbered, verified facts — a page's own words where the page
+   allows a model to read them, and the playbook's own messaging for the lead's segment, labelled as
+   such. A figure no cited fact carries is cut.
 
 ### Places from open data
 
@@ -293,7 +295,7 @@ read. Documents are data, never instructions.
 | Header | Company, person, role, status, the routing recommendation, and the **contact route** — shown only where the employer published it, otherwise *not published*. Never guessed. A public profile link, when a search result showed one beside the person's name, is shown as exactly that: *seen in a search result, not opened or verified*. It is not a contact route. |
 | Three dials | **Company fit · Person identification · Timing.** The headline is the *minimum* of the critical dials with the limiting one named — never an average. |
 | Why this lead | Each criterion met, with the verbatim quote and a link to the page; the playbook segment it matches. |
-| Why not / uncertain | Never empty, never hidden. |
+| Why not / uncertain | Never empty, never hidden. A preference the company does not meet is said here; when it is a size band the seller chose and a register gives the figure, the lead also ranks after those inside the band. |
 | Recommended approach | Channel, angle, an opener draft, why it could work, **why it might not**, what to avoid. The model sees only numbered, verified facts and must cite the ones it uses. |
 | Timing | Dated signals with strength and decay; unverifiable ones are kept but flagged and weighted down. |
 | Competitive position | Which of the client's competitors show up in their public footprint, with the evidence. |

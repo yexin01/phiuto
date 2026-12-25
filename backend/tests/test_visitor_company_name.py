@@ -31,10 +31,10 @@ SITE = "https://lindqvistkonsult.example/"
 SEARCHED_AS = "Lindqvist Verkstadskonsult"
 
 
-def page(*lines: str) -> str:
+def page(*lines: str, title: str = "") -> str:
     body = "".join(f"<p>{line}</p>" for line in lines)
     filler = "<p>" + "Vi hjälper verkstäder att planera underhåll, mäta stillestånd och korta ledtider. " * 4 + "</p>"
-    return f"<html><body><main><h1>Välkommen</h1>{body}{filler}</main></body></html>"
+    return f"<html><head><title>{title}</title></head><body><main><h1>Välkommen</h1>{body}{filler}</main></body></html>"
 
 
 def served(html: str) -> FetchResult:
@@ -96,8 +96,20 @@ def test_a_registered_name_with_its_legal_form_on_the_page_is_the_companys_name(
 
 
 def test_a_brand_the_model_reads_off_the_page_is_the_companys_name(visitor):
-    html = page("Hallsta Verkstad", "Hallsta Verkstad servar pumpar sedan 1974.")
+    html = page("Hallsta Verkstad", "Hallsta Verkstad servar pumpar sedan 1974.", title="Hallsta Verkstad")
     assert assess(visitor, html, "Hallsta Verkstad").name == "Hallsta Verkstad"
+
+
+@pytest.mark.parametrize("read_as", ["Volvo Cars", "for", "Norge"])
+def test_a_client_or_a_stray_word_a_page_prints_is_not_the_companys_name(settings, read_as):
+    html = page("Vi levererar till Volvo Cars och exporterar till Norge.", "Underhåll för industrin.",
+                title="Lindqvist Verkstadskonsult")
+    assert assess(settings, html, read_as).name == SEARCHED_AS
+
+
+@pytest.mark.parametrize("read_as", ["Lindqvist Konsult", "Lindqvist Group"])
+def test_a_name_with_a_word_of_the_domain_is_taken(settings, read_as):
+    assert assess(settings, page(f"{read_as} hjälper verkstäder."), read_as).name == read_as
 
 
 def test_a_name_not_on_any_page_is_never_taken(visitor, settings):

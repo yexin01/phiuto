@@ -48,7 +48,7 @@ from pydantic import ValidationError
 
 from . import extras, namesafe, timeline
 from .config import Settings
-from .claimcheck import FILLER_RISK, has_filler, supported_text
+from .claimcheck import FILLER_RISK, check, has_filler, supported_text
 from .context import Ctx, UntrustedText
 from .htmltext import valid_orgnr
 from .jev import note as jev_note
@@ -66,6 +66,8 @@ from .strategy import (GtmStrategy, best_segment, is_not_for_criterion, is_segme
 
 log = logging.getLogger("phiuto.deliver")
 CONFIDENCE_VERSION = "confidence-v2"
+OUTSIDE_SIZE_BAND = "outside_size_band"   # a lead's gap: a register puts it outside the size the seller asked for
+_PROVEN_HEADLINE = 0.6          # below it a person should check the lead before any touch (recommend_route)
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -82,6 +84,10 @@ _BROKER_BASIS = "Person reported by a people-data provider only — no page of t
 _FALLBACK_BASIS = "No role in the target function is published; this is the fallback owner."
 _PERSON_BASIS = frozenset({_OWN_SITE_BASIS, _PRESS_BASIS, _BROKER_BASIS, _CORROBORATED_BASIS, _SINGLE_SOURCE_BASIS, _FALLBACK_BASIS})
 NOBODY_IDENTIFIABLE = "person identification (nobody publicly identifiable)"
+# an untestable company is never searched for a person (engine._process_company): saying nobody is identifiable would be
+# a finding nobody made
+NOT_LOOKED_FOR = "person identification (not looked for: the fit was not established)"
+_NOT_LOOKED_WHY_NOT = "No person was looked for: the company's fit was not established."
 PEOPLE_SEARCH_FAILED = "people_search_failed"     # a lead's gap: the search for its person failed, so nothing is known
 _NO_ROUTE_WHY_NOT = "No work contact route is published for this person — reach them via the switchboard or a colleague."
 _NO_PERSON_WHY_NOT = "No person in the target function is publicly identifiable — company-only lead."
@@ -122,8 +128,11 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     total = sum(weight(c) for c in hard) + 0.5 * sum(weight(c) for c in soft)
     denom = len(hard) + 0.5 * len(soft) or 1.0
     fit = total / denom
-    groups = {e.independence_group for c in criteria for e in c.evidence}
-    if groups <= {lead.company.domain}:
+    # judged by what was read about what the company DOES: where it is and how big proves nothing about that, and a
+    # company's own page is its own word on whatever address it answers
+    described = ([e for c in criteria if c.criterion_id not in {"C-geo", "C-size"} for e in c.evidence]
+                 or [e for c in criteria for e in c.evidence])
+    if all(e.source_kind == "company_site" or e.independence_group == lead.company.domain for e in described):
         fit *= 0.9
         basis.append("Company fit rests on the company's own site alone (self-described) — capped accordingly.")
     undecided = [c.text for c in scored if c.kind == "hard" and c.verdict == "undecidable"]
@@ -163,7 +172,8 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     elif not people:
         headline, limited = fit, "company fit"
     else:
-        headline, limited = round(fit * 0.6, 2), NOBODY_IDENTIFIABLE
+        headline = round(fit * 0.6, 2)
+        limited = NOT_LOOKED_FOR if lead.status == "undecidable" else NOBODY_IDENTIFIABLE
     return Confidence(company_fit=fit, person_identification=person, timing=timing,
                       headline=round(headline, 2), limited_by=limited, basis=basis)
 
@@ -181,6 +191,8 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
             why.append(f"{c.text} — {c.reason}{src}")
         elif c.verdict == "undecidable":
             why_not.append(f"Could not verify: {c.text}. {c.reason}".strip())
+        else:                           # a failed preference: a failed must-have rejected the company before this
+            why_not.append(f"Does not meet: {c.text}. {c.reason}".strip())
     for s in lead.signals[:3]:
         # never "-1 days ago": a date a day ahead is the page's clock (Q1 item 18; a result stored before that fix)
         when = f"{max(0, s.age_days)} days ago" if s.age_days is not None else "undated"
@@ -192,7 +204,7 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
         else:
             why.append(f"{lead.person.name} is named as {lead.person.title} on {lead.person.evidence[0].independence_group}.")
     elif people:
-        why_not.append(_NO_PERSON_WHY_NOT)
+        why_not.append(_NOT_LOOKED_WHY_NOT if lead.status == "undecidable" else _NO_PERSON_WHY_NOT)
     if lead.person and not lead.person.contact_route:
         why_not.append(_NO_ROUTE_WHY_NOT)
     if not lead.signals:
@@ -220,13 +232,22 @@ def raise_confidence(lead: Lead) -> list[str]:
     if lead.person and (c.person_identification < 0.8
                         or not any(e.grounded and e.source_kind in _DATING_KINDS for e in lead.person.evidence)):
         steps.append(_PRESS_STEP)
-    if not lead.person:
+    if not lead.person and lead.status != "undecidable":
         steps.append(SWITCHBOARD_STEP)
     if any(x.verdict == "undecidable" for x in lead.criteria if x.kind == "hard"):
         steps.append("Their annual report or a register extract would settle the criteria the website does not state.")
     if c.timing < 0.3:
         steps.append("Hold and re-check in 30 days: a job post or press mention would change the timing dial.")
     return steps
+
+
+def outside_size_band(goal: GoalSpec, lead: Lead) -> bool:
+    """Did the seller choose a size band that a register puts this company outside? Not a rejection — a register's
+    figure is often old, or a group's — but such a lead ranks after those inside the band."""
+    if not any(c.id == "C-size" and c.status == "stated" for c in goal.criteria):
+        return False
+    return any(c.criterion_id == "C-size" and c.verdict == "fail" and any(e.source_kind == "register" for e in c.evidence)
+               for c in lead.criteria)
 
 
 # ── a visitor's scout: no personal quotes (progress Ruling 47) ───────────────
@@ -383,10 +404,10 @@ def recommend_route(lead: Lead, s: Settings) -> Routing:
     if c.headline >= 0.7 and c.timing >= 0.55:
         return Routing(route="personal_priority", automation_allowed=automation_ok,
                        reason=f"Strong fit, a named {'senior ' if senior else ''}person and a fresh signal — do this one yourself this week.")
-    if c.headline >= 0.6 and c.timing >= 0.3:
+    if c.headline >= _PROVEN_HEADLINE and c.timing >= 0.3:
         return Routing(route="personal_standard", automation_allowed=automation_ok,
                        reason="Good fit and a reason to call; worth a personal note when there is room.")
-    if c.headline >= 0.6:
+    if c.headline >= _PROVEN_HEADLINE:
         return Routing(route="hold_for_signal" if c.timing < 0.2 else "sequence_candidate",
                        automation_allowed=automation_ok,
                        reason="Right company and person, but no live signal — watch it, or nurture rather than chase.")
@@ -395,6 +416,11 @@ def recommend_route(lead: Lead, s: Settings) -> Routing:
 
 
 _URGENCY = {"skip": 0, "hold_for_signal": 1, "sequence_candidate": 2, "personal_standard": 3, "personal_priority": 4}
+# what a route lowered below the scores' own says: the reason of the higher one would still ask for its urgency
+_MORE_CAREFUL = {"personal_standard": "worth a personal note when there is room",
+                 "sequence_candidate": "nurture it rather than chase it",
+                 "hold_for_signal": "watch it for a live signal before any touch",
+                 "skip": "not worth a touch now"}
 
 
 async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -> Routing:
@@ -426,7 +452,7 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             log.info("Jev calibrated route for %s from %s to %s (conf: %.2f)", lead.company.domain, default_routing.route, choice, conf)
             return Routing(
                 route=choice,  # type: ignore[arg-type]
-                reason=f"Calibrated action ({choice}) based on buying signal profile: {default_routing.reason}",
+                reason=f"Calibrated action ({choice}): a second reading of the signals says {_MORE_CAREFUL[choice]}.",
                 automation_allowed=default_routing.automation_allowed and choice == "sequence_candidate",
             )
     except Exception as exc:
@@ -481,7 +507,8 @@ def without_person(lead: dict[str, Any]) -> dict[str, Any]:
     steps = [s for s in lead.get("raise_confidence") or [] if s not in (_PRESS_STEP, SWITCHBOARD_STEP, _OLD_SWITCHBOARD_STEP)]
     why_not = [w for w in lead.get("why_not") or [] if w != _NO_ROUTE_WHY_NOT]
     if _NO_PERSON_WHY_NOT not in why_not:
-        at = next((i for i, w in enumerate(why_not) if not w.startswith("Could not verify:")), len(why_not))
+        at = next((i for i, w in enumerate(why_not) if not w.startswith(("Could not verify:", "Does not meet:"))),
+                  len(why_not))
         why_not.insert(at, _NO_PERSON_WHY_NOT)      # where explain() writes it: after the untested criteria
     return {"confidence": confidence, "raise_confidence": [SWITCHBOARD_STEP, *steps], "why_not": why_not,
             "routing": {"route": "hold_for_signal" if fit >= 0.7 else "skip", "automation_allowed": False,
@@ -575,16 +602,21 @@ def _run_playbook(ctx: Ctx) -> GtmStrategy | None:
 
 def _facts(lead: Lead, model: ProductModel, playbook: list[str] | None = None, *,
            visitor: tuple[frozenset[str], set[str]] | None = None,
-           untrusted: UntrustedText | None = None) -> list[tuple[str, str]]:
+           untrusted: UntrustedText | None = None,
+           may_quote: Callable[[Evidence], bool] | None = None) -> list[tuple[str, str]]:
     """``visitor`` — the allow-set and the run's known names, in a visitor's scout (progress Ruling 47): the lead's
     own fields were cleaned by :func:`scrub_lead` already, so a criterion whose quote was left out is no fact any
     more, and the seller's own words are held to the same test before the model sees them. ``untrusted`` — the run's
     instruction filter (task U1): a fact quotes a page, or a model that read one, and one addressed to a model is no
-    fact — left out before the rest are numbered, so its words can never come back as a fact worth raising."""
+    fact — left out before the rest are numbered, so its words can never come back as a fact worth raising.
+
+    What a page says is given in its own words, the quote that was checked against it, never a model's reading of it;
+    a signal's quote only where ``may_quote`` lets that page's words reach a model."""
     facts: list[str] = []
     co = lead.company
     if co.description:
-        facts.append(f"{co.name} describes itself: {co.description}")
+        said = next((e.quote for e in co.evidence if e.source_kind == "company_site" and e.quote), "")
+        facts.append(f"{co.name} describes itself: “{said}”" if said else f"{co.name} describes itself: {co.description}")
     if co.city or co.country:
         facts.append(f"{co.name} is based in {', '.join(x for x in (co.city, co.country) if x)}.")
     if co.employees:
@@ -595,7 +627,10 @@ def _facts(lead: Lead, model: ProductModel, playbook: list[str] | None = None, *
     for s in lead.signals:
         if s.verified:
             when = f" ({s.date})" if s.date else ""
-            facts.append(f"Signal{when}: {s.summary}")
+            ev = s.evidence[0] if s.evidence else None
+            quoted = ev is not None and ev.quote and (may_quote is None or may_quote(ev))
+            facts.append(f"Signal{when}, {s.type.replace('_', ' ')}: “{ev.quote}”" if quoted
+                         else f"Signal{when}: {s.summary}")
     for v in lead.competitor_view:
         # the angle is the seller's own sentence about them, grounded by Understand — or nothing
         if line := _competitor_fact(v):
@@ -745,7 +780,7 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
     # a name, a title or an address read off a page that refuses AI use stays out of the draft's prompt (ADR-0027)
     named = lead.person is None or _may_quote(ctx, lead.person.evidence[0] if lead.person.evidence else None)
     facts = _facts(lead if named else lead.model_copy(update={"person": None}), model, messaging, visitor=screen,
-                   untrusted=ctx.untrusted)
+                   untrusted=ctx.untrusted, may_quote=lambda ev: _may_quote(ctx, ev))
     # a gap carries a criterion's reason, which the model wrote: one line each too, or "\nF9. …" starts a fact (M-9);
     # and like a fact, one addressed to a model is left out (task U1)
     gaps = "\n".join(f"- {gap}" for gap in (ctx.untrusted.value(_one_line(g), _FACT_MAX) for g in lead.why_not)
@@ -804,6 +839,11 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         if lead.person:                  # greeting the recipient by name and title is no claim
             allowed += [lead.person.name, lead.person.title]
         nouns = goal.language == "de"       # German capitalises every noun: only acronyms say "a name" there
+        # a success factor is read as a reason to believe: one stating a figure no fact has is left out
+        every = [text for _fid, text in facts] + [model.offer.value or ""]
+        approach.success_factors = [shown(x) for x in out.success_factors if shown(x) and all(
+            v.supported for v in check(_FACT_ID.sub("", _CITATION.sub("", x)), every, allowed, mode=mode,
+                                       acronyms_only=nouns))][:5]
         angle, cut_angle = supported_text(approach.angle, vouching, allowed, mode=mode, acronyms_only=nouns)
         opener, cut_opener = supported_text(approach.opener, vouching, allowed, mode=mode, acronyms_only=nouns)
         if not angle.strip() or (approach.opener.strip() and not opener.strip()):
@@ -876,10 +916,14 @@ _ROUTE_ORDER = {"personal_priority": 0, "personal_standard": 1, "sequence_candid
 
 
 def rank(leads: list[Lead]) -> list[Lead]:
-    """Best first. Leads the scores cannot tell apart are ordered by the company — its name, then its domain, then the
-    lead's id — never by which company's task happened to finish first: two runs over the same pages rank alike
-    (Q1 REVISION 6). The scores themselves are untouched."""
-    leads.sort(key=lambda l: (_STATUS_ORDER[l.status], _ROUTE_ORDER[l.routing.route] if l.routing else 9,
+    """Best first: what could be tested before what could not; inside the size the seller asked for before outside it
+    (:data:`OUTSIDE_SIZE_BAND`); what is proven before what a person should check first, however urgent its route
+    sounds; then status, route and the scores. Leads the scores cannot tell apart are ordered by the company — its name,
+    then its domain, then the lead's id — never by which company's task happened to finish first: two runs over the same
+    pages rank alike (Q1 REVISION 6). The scores themselves are untouched."""
+    leads.sort(key=lambda l: (_STATUS_ORDER[l.status] >= _STATUS_ORDER["undecidable"], OUTSIDE_SIZE_BAND in l.gaps,
+                              l.confidence.headline < _PROVEN_HEADLINE, _STATUS_ORDER[l.status],
+                              _ROUTE_ORDER[l.routing.route] if l.routing else 9,
                               -l.confidence.headline, -l.confidence.timing,
                               l.company.name.casefold(), l.company.domain, l.id))
     for i, lead in enumerate(leads, 1):
@@ -974,6 +1018,13 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if retried:
         parts.append(f"{_plural(retried, 'company', 'companies')} that failed for a passing reason "
                      f"{'was' if retried == 1 else 'were'} read again; {recovered} recovered.")
+    # one lead per corporate group is applied to what the search found (engine._roll_up_groups), after it stopped
+    grouped = [r for r in rejected if r.stage == "group"]
+    merged = sum(1 for r in grouped if r.reason_code == "duplicate")
+    if merged:
+        parts.append(f"{_plural(merged, 'company was', 'companies were')} merged into another of the same group: one "
+                     "lead per group.")
+    short = termination == "goal_satisfied" and bool(grouped) and (named if people else co) < goal.n_leads
     why = {
         "goal_satisfied": "The goal was met.",
         "diminishing_returns": "Stopped on diminishing returns: a whole search wave added no new fitting company.",
@@ -984,6 +1035,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     }[termination]
     if visitor:
         why = _VISITOR_STOPS.get(termination, why)
+    if short:
+        why = ("The search had found as many as were asked for; one lead per group, and none where a group holds a "
+               "customer of yours, leaves fewer.")
     ours = termination == "error" and bool(broken or unread or unsearched or unfetched)
     if ours:
         why = ("Stopped short because most of what it tried to search or read failed on our side — that says nothing "
@@ -1001,7 +1055,8 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                          "owns the function.")
         if termination in {"budget_ceiling", "wall_clock_ceiling"} and not visitor:
             steps.append("Raise the budget or time ceiling and run again — the cache is warm, so the second run is cheaper.")
-        steps.append("Widen one criterion (sector or geography) to reach other companies." if unjudged else
+        steps.append("Run again for more: what this run delivered is skipped, and each group counts once." if short else
+                     "Widen one criterion (sector or geography) to reach other companies." if unjudged else
                      "Widen one criterion (sector or geography) — the rejected set shows which one is doing the most "
                      "rejecting.")
     if u:
@@ -1268,7 +1323,9 @@ def to_html(website: str, model: dict, goal: dict, result: RunResult, *, show_co
     rows = []
     for l in result.leads:
         if result.people:
-            person = f"{e(l.person.name)}<br><small>{e(l.person.title)}</small>" if l.person else "<em>not publicly identifiable</em>"
+            nobody = ("not looked for" if l.status == "undecidable" else
+                      "the search for a person failed" if PEOPLE_SEARCH_FAILED in l.gaps else "not publicly identifiable")
+            person = f"{e(l.person.name)}<br><small>{e(l.person.title)}</small>" if l.person else f"<em>{nobody}</em>"
             route = e(l.person.contact_route.value) if l.person and l.person.contact_route else "<em>not published</em>"
             opener = f"<p><b>Opener draft</b><br>{e(l.approach.opener)}</p>" if l.approach else ""
             profile = _http_url(l.person.profile_url) if l.person else ""

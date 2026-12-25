@@ -29,6 +29,7 @@ from itertools import chain
 from typing import Any, Awaitable, Iterable
 
 from . import ats, extras
+from .claimcheck import as_checked
 from .context import Ctx, lane
 from .gateway import DENY_HOSTS, FetchResult
 from .htmltext import Page, grounds_claim, is_grounded, names_company, normalise, select_passages
@@ -701,7 +702,12 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         age = _age_days(dated) if dated else None
         if age is not None and age > _MAX_AGE_DAYS:
             return None
-        summary = s.summary.strip()
+        # the model's words for the quote: a figure the quote does not carry leaves the quote alone — or, where the
+        # page never opened and there is no quote, no signal at all
+        summary = as_checked(s.summary.strip(), quote if verified else "")
+        if s.summary.strip() and not summary:
+            dropped("unsupported", "it states a figure and its source page could not be opened")
+            return None
         if age is not None and not _date_printed(date.fromisoformat(dated[:10]), page.page):
             summary = f"{summary} {_FROM_MARKUP}"
         kind = "job_post" if s.type == "hiring_relevant_role" else (

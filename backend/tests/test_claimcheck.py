@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from phiuto.claimcheck import (FILLER, check, fold, has_filler, names, number_key, numbers, sentences, supported_text)
+from phiuto.claimcheck import (FILLER, as_checked, check, fold, has_filler, names, number_key, numbers, sentences, supported_text)
 
 FACTS = ["Acme AB hired a Sustainability Manager in March 2026.", "They reported 12 500 tonnes of CO2 and 3,5 % growth.",
          "The seller's customers include Volvo and Scania."]
@@ -67,8 +67,38 @@ def test_off_and_empty_change_nothing():
 
 def test_filler_is_found_in_english_and_swedish_whatever_the_case_and_spacing():
     assert has_filler("I hope   this finds you well!") and has_filler("Det är en BANBRYTANDE lösning")
+    assert has_filler("I hope you\u2019re well.")                                  # a curly apostrophe is an apostrophe
     assert not has_filler("Acme hired a Sustainability Manager.") and not has_filler("", None or "")   # type: ignore[arg-type]
     assert all(isinstance(p, str) and p == p.casefold() for p in FILLER)
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2009", "\u202f"])
+def test_a_figure_grouped_with_a_typographic_space_is_the_same_figure(space):
+    said = f"They employ 12{space}500 people."
+    assert supported_text(said, ["12 500 people"]) == (said, 0)
+    assert supported_text("They employ 12 500 people.", [f"they employ 12{space}500"])[1] == 0
+
+
+def test_a_space_joins_thousands_only_and_two_facts_never_make_one_figure():
+    assert numbers("In 2026 300 joined, then 12 50 more.") == ["2026", "300", "12", "50"]
+    assert numbers("1 000 000,5 kr") == ["1000000.5"]
+    assert supported_text("We count 12500 of them.", ["They have 12", "500 sites"])[1] == 1
+
+
+def test_the_month_and_day_of_a_date_vouch_no_count():
+    fact = ["Signal (2026-12-05): a new production line."]
+    assert supported_text("We help 12 firms like yours.", fact)[1] == 1
+    assert supported_text("We help 5 firms like yours.", fact)[1] == 1
+    for said in ("Your line was news in 2026.", "Your line was news on 2026-12-05."):
+        assert supported_text(said, fact) == (said, 0)
+
+
+def test_a_reading_that_states_a_figure_its_quote_lacks_is_replaced_by_the_quote():
+    quote = "Vi investerar 40 miljoner i en ny linje."
+    assert as_checked("Investing 40 MSEK in a new line.", quote) == "Investing 40 MSEK in a new line."
+    assert as_checked("Raised 900 MSEK from investors.", quote) == quote
+    assert as_checked("Raised 900 MSEK from investors.", "") == ""          # no quote: nothing to say instead
+    assert as_checked("", quote) == "" and as_checked("A new line.", "") == "A new line."
 
 
 @pytest.mark.parametrize("seed", range(40))

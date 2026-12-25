@@ -19,8 +19,15 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from .htmltext import normalise
+
 # ── numbers ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-_NUMBER = re.compile(r"\d+(?:[.,  ]\d{1,3})*")
+# a space groups thousands and nothing else: "In 2026 300 joined" is two figures, "12 500" is one
+_NUMBER = re.compile(r"(?<!\d)\d{1,3}(?: \d{3}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d{1,3})*")
+# the spaces Swedish and French typography group thousands with (no-break, thin, narrow no-break, figure, …)
+_SPACES = re.compile("[\u00a0\u2000-\u200a\u202f\u205f]")
+# a written date is one figure: its month and day are no counts anybody may quote
+_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.,  ]\d{3})+")
 
 
@@ -39,8 +46,9 @@ def number_key(raw: str) -> str:
 
 
 def numbers(text: str) -> list[str]:
-    """Every figure in ``text``, as :func:`number_key` spells it."""
-    return [number_key(m.group(0)) for m in _NUMBER.finditer(text or "")]
+    """Every figure in ``text``, as :func:`number_key` spells it; a date is one figure, spelled as written."""
+    plain = _SPACES.sub(" ", text or "")
+    return _DATE.findall(plain) + [number_key(m.group(0)) for m in _NUMBER.finditer(_DATE.sub(" | ", plain))]
 
 
 # ── names ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -103,10 +111,13 @@ class Verdict:
 
 def _vouched(facts: Iterable[str], allowed: Iterable[str]) -> tuple[set[str], str, set[str]]:
     """What the cited facts and the allowed names vouch for: their figures, their text folded, their words."""
+    facts = list(facts)
     joined = " ".join(facts)
     allowed_text = " ".join(allowed)
     words = {fold(m.group(0)) for m in _WORD.finditer(f"{joined} {allowed_text}")}
-    return set(numbers(joined)), fold(joined), words | {fold(a) for a in allowed if a}
+    figures = {n for fact in facts for n in numbers(fact)}      # fact by fact: two facts never make one figure
+    figures |= {n[:4] for n in figures if _DATE.fullmatch(n)}   # "in 2026" rests on a fact dated 2026-12-05
+    return figures, fold(joined), words | {fold(a) for a in allowed if a}
 
 
 def check(text: str, facts: Sequence[str], allowed: Iterable[str] = (), *, mode: str = "numbers",
@@ -122,6 +133,12 @@ def check(text: str, facts: Sequence[str], allowed: Iterable[str] = (), *, mode:
                     if n not in vouched_words and n not in folded_facts]
         out.append(Verdict(sentence, not bad, tuple(dict.fromkeys(bad))))
     return out
+
+
+def as_checked(text: str, quote: str) -> str:
+    """``text`` — a model's reading of ``quote`` — when the quote carries every figure it states, else the quote itself
+    (``""`` where there is no quote): a figure nobody published is never passed on."""
+    return text if all(v.supported for v in check(text, [quote])) else quote
 
 
 def supported_text(text: str, facts: Sequence[str], allowed: Iterable[str] = (), *, mode: str = "numbers",
@@ -144,6 +161,6 @@ FILLER_RISK = "The draft contains filler wording."
 
 
 def has_filler(*texts: str) -> bool:
-    """Does any of ``texts`` contain a phrase of :data:`FILLER` (case-insensitive, whitespace-insensitive)?"""
-    haystack = " ".join(" ".join((t or "").casefold().split()) for t in texts)
+    """Does any of ``texts`` contain a phrase of :data:`FILLER` (case-, space- and apostrophe-style-insensitive)?"""
+    haystack = " ".join(normalise(t or "") for t in texts)
     return any(phrase in haystack for phrase in FILLER)

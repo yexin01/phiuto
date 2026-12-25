@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from phiuto.config import Settings
 from phiuto.context import Ctx
 from phiuto.gateway import FetchResult
 from phiuto.llm import Meter
 from phiuto.models import Criterion, GoalSpec
-from phiuto.qualify import _second_page, _second_look
+from phiuto.qualify import _by_criterion, _second_page, _second_look
 from phiuto.schemas import CompanyAssessmentOut, CriterionVerdictOut
 
 HOME = ('<html><body><h1>Acme Verkstad</h1><p>' + "Vi tillverkar delar åt industrin sedan 1950. " * 6 +
@@ -149,3 +151,16 @@ def test_a_failure_in_the_second_look_costs_the_look_never_the_company(tmp_path)
     ctx, pages, smap, _llm, _gw = _setup(tmp_path, Broke([]))
     out = _run(ctx, pages, smap)
     assert [r.verdict for r in out] == ["pass", "undecidable"]                  # the first pass stands, nothing raised
+
+
+def test_a_company_that_already_failed_a_must_have_gets_no_second_look(tmp_path):
+    ctx, pages, smap, llm, gateway = _setup(tmp_path)
+    results = [_result("C-geo", "fail"), _result("C-q1", "undecidable")]
+    assert _run(ctx, pages, smap, results) == results and llm.calls == [] and gateway.fetched == []
+
+
+@pytest.mark.parametrize("answers", [("fail", "pass"), ("pass", "fail"), ("pass", "undecidable", "pass")])
+def test_a_criterion_answered_two_ways_is_not_decided(tmp_path, answers):
+    ctx, pages, smap, _llm, _gateway = _setup(tmp_path, LLM([_verdict(verdict=v) for v in answers]))
+    assert [r.verdict for r in _run(ctx, pages, smap)] == ["pass", "undecidable"]
+    assert _by_criterion([_verdict(verdict=v) for v in answers])["C-q1"].verdict == "undecidable"

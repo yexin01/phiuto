@@ -323,26 +323,13 @@ def judged(fit: int, out: int) -> tuple[list[Lead], list[Rejected]]:
             [turned_away(f"r{i}", "q1", sector="pass", q1="fail", d1="pass") for i in range(out)])
 
 
-def test_the_interval_is_wilsons():
-    assert matrix.wilson(5, 10) == pytest.approx((0.236593, 0.763407), abs=1e-6)
-    assert matrix.wilson(0, 10) == pytest.approx((0.0, 0.277533), abs=1e-6)
-    assert matrix.wilson(10, 10) == pytest.approx((0.722467, 1.0), abs=1e-6)
-    assert matrix.wilson(0, 0) == (0.0, 1.0)
-
-
-def test_the_estimate_is_the_register_count_times_the_interval_rounded_outward():
+def test_the_estimate_shows_the_count_and_the_tally_and_extrapolates_nothing():
     found = matrix.market_estimate(1000, *judged(5, 5), countries=["SE"], uncovered=["DE"], narrowed=True)
-    assert (found.assessed, found.matched, found.low, found.high) == (10, 5, 230, 770)      # 236.6 and 763.4
-    assert found.summary.startswith("Estimate: about 230–770 companies in this market may match. The open registers "
-                                    "count 1000 companies in the plan's industry classes and countries (SE); 5 of the "
-                                    "10 companies assessed fit")
-    assert "not a count" in found.caveat and "not a random sample" in found.caveat
+    assert (found.assessed, found.matched) == (10, 5)
+    assert found.summary == ("The open registers count 1000 companies in the plan's industry classes and countries (SE); "
+                             "5 of 10 assessed fit the criteria.")
+    assert "not a random sample" in found.caveat and "may match" not in found.summary
     assert "Companies in DE are not in the register count." in found.caveat and "postal towns" in found.caveat
-
-
-def test_nobody_fitting_still_leaves_room_above_nothing():
-    found = matrix.market_estimate(40, *judged(0, 10))
-    assert (found.low, found.high) == (0, 12) and "up to about 12 companies" in found.summary
 
 
 @pytest.mark.parametrize("count", [None, 0])
@@ -350,17 +337,26 @@ def test_without_a_register_count_there_is_no_estimate(count):
     assert matrix.market_estimate(count, *judged(10, 10)) is None
 
 
-def test_fewer_than_ten_assessed_is_too_few_to_tell():
-    found = matrix.market_estimate(1000, *judged(5, 4))
-    assert (found.low, found.high, found.assessed) == (None, None, 9)
-    assert found.summary.startswith("Too few to tell how many of them match: 9 companies were assessed and 10")
-    assert "about" not in found.summary
-
-
-def test_a_company_that_mostly_could_not_be_tested_does_not_count_as_a_match():
+def test_only_a_company_that_fits_is_counted_as_fitting():
     leads = [lead(f"u{i}", status="undecidable", sector="undecidable", q1="undecidable", d1="pass") for i in range(5)]
-    leads += [lead(f"h{i}", sector="pass", q1="undecidable", d1="pass") for i in range(5)]
-    assert matrix.market_estimate(100, leads, []).matched == 5
+    leads += [lead(f"h{i}", sector="pass", q1="undecidable", d1="pass") for i in range(5)]     # "uncertain", not a fit
+    leads += [lead("f", sector="pass", q1="pass", d1="pass")]
+    found = matrix.market_estimate(100, leads, [])
+    assert (found.matched, found.assessed) == (1, 11) and "1 of 11 assessed fit the criteria" in found.summary
+    assert "none was assessed" in matrix.market_estimate(100, [], []).summary
+
+
+def test_a_place_alone_is_no_probable_fit():
+    """A company known only to be in the country: the register number in its footer says where it is, not what it is."""
+    def result(cid, verdict):
+        return CriterionResult(criterion_id=cid, text=cid, kind="hard", verdict=verdict)
+
+    assert matrix.fit_of([result("C-geo", "pass"), result("C-sector", "undecidable")]) == "undecidable"
+    assert matrix.fit_of([result("C-geo", "pass"), result("C-sector", "undecidable"),
+                          result("C-d1", "pass")]) == "undecidable"       # passing a "not for" line proves no kind
+    assert matrix.fit_of([result("C-geo", "undecidable"), result("C-sector", "pass")]) == "uncertain"
+    assert matrix.fit_of([result("C-geo", "pass"), result("C-sector", "pass")]) == "fit"
+    assert matrix.fit_of([result("C-geo", "pass")]) == "fit"              # a goal that asks only for a place
 
 
 def test_the_estimate_survives_an_erasure_recount():

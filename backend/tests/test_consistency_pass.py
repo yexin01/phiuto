@@ -29,7 +29,7 @@ from phiuto.evalkit.economics import summarise
 from phiuto.gateway import FetchResult, Gateway
 from phiuto.models import (
     BuyingRole, Company, ContactRoute, Criterion, CriterionResult, Evidence, GoalSpec, Icp, Lead, ModelField, Person,
-    ProductModel, Rejected,
+    ProductModel, Rejected, Signal,
 )
 from phiuto.offline import OfflineLLM
 from phiuto.politeness import may_be_read_by_a_model, model_may_use_words_of
@@ -634,3 +634,15 @@ def test_a_workspace_from_an_older_version_is_named_and_not_upgraded(tmp_path, c
         evalkit_main([part.format(out=tmp_path / "sheet.csv") for part in command] + ["--data-dir", str(tmp_path)])
     assert stopped.value.code == 2 and "older version" in capsys.readouterr().err
     assert (tmp_path / "phiuto.sqlite3").read_bytes() == before and not (tmp_path / "sheet.csv").exists()
+
+
+@HONOURED
+def test_the_approach_quotes_no_signal_from_a_page_that_refuses_ai_use(settings, store, honoured):
+    news = _page(HOME + "news", f"Vi bygger en ny {MARK} i Köping under året.", refused=True)
+    ctx = _ctx(_off(settings, honoured), store, news)
+    signal = Signal(type="expansion", summary="A new line in Köping", verified=True,
+                    evidence=[Evidence(url=news.url, quote=f"Vi bygger en ny {MARK} i Köping", grounded=True)])
+    lead = Lead(id="l1", status="company_only", company=COMPANY.model_copy(), signals=[signal])
+    asyncio.run(deliver.draft_approach(ctx, lead, MODEL, GOAL, people=False))
+    sent = ctx.llm.received[-1][1]
+    assert (MARK in sent) is not honoured and ("A new line in Köping" in sent) is honoured

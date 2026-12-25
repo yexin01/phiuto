@@ -41,8 +41,9 @@ from .concurrency import Background, together
 from .evaluator import Policy, WaveSnapshot, evaluate
 from .context import Ctx, failure_frames, person_scope_on, site_map
 from .deliver import (
-    PEOPLE_SEARCH_FAILED, apply_capacity, calibrate_lead_route, compute_confidence, cost_note, draft_approach, explain,
-    gap_report, lead_allow, raise_confidence, rank, recommend_route, scrub_lead, scrub_rejected,
+    OUTSIDE_SIZE_BAND, PEOPLE_SEARCH_FAILED, apply_capacity, calibrate_lead_route, compute_confidence, cost_note,
+    draft_approach, explain, gap_report, lead_allow, outside_size_band, raise_confidence, rank, recommend_route,
+    scrub_lead, scrub_rejected,
 )
 from .discover import Discovery, judged, make_sources
 from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport, front_page
@@ -1631,7 +1632,8 @@ class Engine:
         lead.gaps = [g for g in (
             nobody if lead.status == "company_only" else "",
             "contact_route_not_published" if lead.status == "unreachable" else "",
-            "criteria_untestable" if lead.status == "undecidable" else "") if g]
+            "criteria_untestable" if lead.status == "undecidable" else "",
+            OUTSIDE_SIZE_BAND if outside_size_band(goal, lead) else "") if g]
         routing = recommend_route(lead, self.s)
         if ctx.jev and self.s.use_jev:
             routing = await calibrate_lead_route(ctx, lead, routing)

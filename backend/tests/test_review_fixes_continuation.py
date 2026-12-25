@@ -21,7 +21,7 @@ from phiuto.research import CompanyPage
 from tests.conftest import SITE, hosted_config, join
 from tests.test_api_hosted import KARIN, PDF, upload
 from tests.test_continuation import LOCAL, Session, _domains, _reading, one_at_a_time  # noqa: F401 — a fixture
-from tests.test_criteria_matrix import judged, lead, turned_away
+from tests.test_criteria_matrix import lead, turned_away
 from tests.test_gleif import PARENT, SISTER_A, SISTER_B
 from tests.test_rules import _activate_all, _too_big
 
@@ -133,11 +133,6 @@ def test_a_verdict_is_shown_only_under_the_line_it_was_asked():
 
     assert [(step.criterion_id, step.passed) for step in funnel] == [("C-d1", 0), ("C-d2", 1)]
     assert [cell and cell["verdict"] for cell in table["rows"][0]["cells"]] == [None, "pass"]
-
-
-def test_the_estimate_never_exceeds_what_the_registers_count():
-    found = matrix.market_estimate(101, *judged(12, 0))
-    assert found.low <= found.high == 101
 
 
 # ── what a continuation reads again, and what it does not ────────────────────

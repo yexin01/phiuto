@@ -1,10 +1,16 @@
 """Confidence, routing and signal decay are deterministic rules — so they get exact tests."""
 
+import pytest
+
 from phiuto.config import Settings
 from phiuto.context import UntrustedText
-from phiuto.deliver import _PRESS_STEP, apply_capacity, compute_confidence, explain, recommend_route
+from phiuto.deliver import (
+    _PRESS_STEP, OUTSIDE_SIZE_BAND, apply_capacity, compute_confidence, explain, gap_report, outside_size_band,
+    raise_confidence, rank, recommend_route, to_html,
+)
 from phiuto.models import (
-    Company, Confidence, CriterionResult, Evidence, Lead, Person, Routing, Signal,
+    Company, Confidence, Criterion, CriterionResult, Evidence, GoalSpec, Lead, Person, Rejected, Routing, RunResult,
+    Signal,
 )
 from phiuto.signals import score_signal
 
@@ -385,3 +391,116 @@ def test_filler_wording_forbids_automation():
 
 def test_a_draft_whose_opener_is_entirely_unsupported_is_refused():
     assert _checked_draft(_answer(opener="They saved 9 000 tonnes in 2025. Revenue grew 31 %.")) is None
+
+
+# ── what a page says reaches the draft as the page said it ──────────────────────────────────────────────────────────
+
+
+def test_the_draft_is_given_the_pages_words_not_a_reading_of_them():
+    import asyncio
+    from types import SimpleNamespace
+
+    from phiuto.deliver import draft_approach
+    from phiuto.models import GoalSpec
+    said = Evidence(url=CO.website, quote="Acme builds pumps for municipal water works.", grounded=True,
+                    source_kind="company_site")
+    news = Evidence(url="https://press.example/acme", quote="Acme invests 40 million in a new line.", grounded=True,
+                    source_kind="press")
+    lead = Lead(id="l", status="qualifying",
+                company=CO.model_copy(update={"description": "Acme is Sweden's largest pump maker.",
+                                              "evidence": [said]}),
+                signals=[Signal(type="expansion", summary="Acme bought its main rival.", verified=True, evidence=[news])])
+    ctx = _Drafting(_answer())
+    ctx.s, ctx.gw = SimpleNamespace(draft_claim_check="off", use_jev=False), None   # no page refused AI use
+    asyncio.run(draft_approach(ctx, lead, _model_with_claims(), GoalSpec(statement="x")))
+    facts = ctx.prompts[0][1]
+    assert "describes itself: “Acme builds pumps for municipal water works.”" in facts
+    assert "Signal, expansion: “Acme invests 40 million in a new line.”" in facts
+    assert "largest pump maker" not in facts and "main rival" not in facts
+
+
+def test_a_success_factor_stating_a_figure_no_fact_has_is_left_out():
+    draft = _checked_draft(_answer(success_factors=["They raised 900 MSEK this spring", "Their 2 rivals use us (F1)",
+                                                    "They are local (F2)", "As F2 shows, they are near"]))
+    assert draft is not None and draft.success_factors == [
+        "They are local", "As “Acme AB is based in Västerås, Sweden.” shows, they are near"]
+
+
+# ── the company dial's cap ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _about(cid: str, url: str, kind: str) -> CriterionResult:
+    return CriterionResult(criterion_id=cid, text=cid, kind="hard", verdict="pass",
+                           evidence=[Evidence(url=url, quote="q", grounded=True, source_kind=kind)])
+
+
+@pytest.mark.parametrize(("criteria", "fit"), [
+    ([_about("C-q1", "https://acme.com/", "company_site")], 0.9),                 # the site answers on another address
+    ([_about("C-q1", "https://acme.example/", "company_site"),
+      _about("C-geo", "https://register.example/1", "register")], 0.9),           # a register says where, not what
+    ([_about("C-geo", "https://register.example/1", "register")], 0.95),          # nothing else is claimed
+    ([_about("C-q1", "https://press.example/a", "press")], 0.95),                 # somebody else's word
+])
+def test_a_company_known_only_by_its_own_words_is_capped_wherever_they_were_read(criteria, fit):
+    lead = Lead(id="l", status="company_only", company=CO, criteria=criteria)
+    assert compute_confidence(lead, False, False, people=False).company_fit == fit
+
+
+# ── order ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _ranked(lid: str, status: str, headline: float, **over) -> Lead:
+    lead = Lead(id=lid, status=status, company=CO, confidence=Confidence(company_fit=headline, headline=headline,
+                                                                         person_identification=headline, timing=0.1),
+                **over)
+    lead.routing = recommend_route(lead, Settings())
+    return lead
+
+
+def test_a_lead_a_person_should_check_first_never_outranks_a_proven_one():
+    weak = _ranked("weak", "qualifying", 0.47, person=_person())
+    strong = _ranked("strong", "unreachable", 0.9, person=_person())
+    assert (weak.routing.route, strong.routing.route) == ("personal_standard", "hold_for_signal")
+    assert [l.id for l in rank([weak, strong])] == ["strong", "weak"]
+
+
+def test_a_company_outside_the_size_the_seller_chose_says_so_and_ranks_after_those_inside():
+    size = Criterion(id="C-size", kind="soft", status="stated", text="Has roughly 1–9 employees")
+    too_big = CriterionResult(criterion_id="C-size", text=size.text, kind="soft", verdict="fail",
+                              reason="2000 employees on file",
+                              evidence=[Evidence(url="https://register.example/1", source_kind="register")])
+    big = _ranked("big", "qualifying", 0.9, person=_person(), criteria=[_crit("pass"), too_big])
+    goal = GoalSpec(statement="x", criteria=[size])
+    assert outside_size_band(goal, big)
+    guessed = goal.model_copy(update={"criteria": [size.model_copy(update={"status": "inferred"})]})
+    assert not outside_size_band(guessed, big)                                    # a band nobody chose
+    site = too_big.model_copy(update={"evidence": [Evidence(url=CO.website, source_kind="company_site")]})
+    assert not outside_size_band(goal, big.model_copy(update={"criteria": [site]}))       # no register says so
+    explain(big, [])
+    assert "Does not meet: Has roughly 1–9 employees. 2000 employees on file" in big.why_not
+    assert "2000" not in " ".join(big.why)
+    big.gaps = [OUTSIDE_SIZE_BAND]
+    small = _ranked("small", "company_only", 0.4)
+    assert [l.id for l in rank([big, small])] == ["small", "big"]
+
+
+def test_nobody_is_said_to_be_unidentifiable_when_nobody_was_looked_for():
+    lead = Lead(id="l", status="undecidable", company=CO, criteria=[_crit("undecidable")])
+    lead.confidence = compute_confidence(lead, False, False)
+    explain(lead, [])
+    said = " ".join([lead.confidence.limited_by, *lead.why_not, *raise_confidence(lead)])
+    assert "publicly identifiable" not in said and "switchboard" not in said and "not looked for" in said
+    assert "No person was looked for: the company's fit was not established." in lead.why_not
+    page = to_html("https://seller.example", {}, {}, RunResult(leads=[lead]))
+    assert "<em>not looked for</em>" in page and "publicly identifiable" not in page
+
+
+def test_after_one_lead_per_group_the_report_does_not_say_the_goal_was_met():
+    merged = [Rejected(company_name="R", reason_code="duplicate", reason="same group", stage="group")]
+    goal = GoalSpec(statement="x", n_leads=3)
+    leads = [Lead(id=str(i), status="qualifying", company=CO, person=_person()) for i in range(3)]
+    short = gap_report(goal, leads[:1], merged, "goal_satisfied", 10, 8)
+    assert "1 company was merged into another of the same group" in short.narrative
+    assert "The goal was met." not in short.narrative and "leaves fewer" in short.narrative
+    assert not any("Widen" in step for step in short.next_steps)
+    assert "The goal was met." in gap_report(goal, leads, merged, "goal_satisfied", 10, 8).narrative

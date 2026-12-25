@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from phiuto.htmltext import decode_page, extract, find_orgnr, is_grounded
+from phiuto.htmltext import decode_page, extract, find_orgnr, grounds_claim, is_grounded
 
 HTML = """<html lang="sv-SE"><head><title> Acme  AB </title><style>.x{color:red}</style>
 <script>var secret = "INVISIBLE";</script></head><body>
@@ -42,6 +42,12 @@ def test_grounding_is_verbatim_modulo_whitespace_case_and_quotes():
     assert is_grounded('"vi är 180 anställda"', text)
     assert not is_grounded("Vi är 190 anställda", text)
     assert not is_grounded("", text) and not is_grounded("ab", text)
+
+
+@pytest.mark.parametrize("dash", ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2212"])
+def test_every_way_a_page_writes_a_hyphen_grounds_the_typed_one(dash):
+    assert grounds_claim("We are a family-run machine shop", f"We are a family{dash}run machine shop in Lund.")
+    assert grounds_claim("Temperatures from -20 to 40 degrees", f"Temperatures from {dash}20 to 40 degrees.")
 
 
 def test_a_two_letter_title_grounds_only_when_asked():

@@ -478,6 +478,11 @@ function unverifiedOf(lead: Lead): Unverified[] {
   return out;
 }
 
+/** The criteria the company was found not to meet: on a lead these are preferences (segment tests aside). */
+function unmet(lead: Lead): CriterionResult[] {
+  return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "fail" && !isSegmentTest(c));
+}
+
 /** The criteria the scout could not settle either way from public pages (segment tests aside). */
 export function undecided(lead: Lead): CriterionResult[] {
   return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "undecidable" && !isSegmentTest(c));
@@ -526,6 +531,7 @@ export function LeadDossier({
   const call = reasonToCall(lead);
   const passed = items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "pass" && !isSegmentTest(c));
   const unverified = unverifiedOf(lead);
+  const failed = unmet(lead);
   const signals = items<Signal>(lead.signals);
   const competitors = items<CompetitorView>(lead.competitor_view);
   const approach = lead.approach;
@@ -554,7 +560,7 @@ export function LeadDossier({
         onSelectTab={setActiveTab}
         passedCount={passed.length}
         signalsCount={signals.length + competitors.length}
-        unverifiedCount={unverified.length}
+        unverifiedCount={unverified.length + failed.length}
         tabBaseId={tabBaseId}
       />
 
@@ -721,6 +727,16 @@ export function LeadDossier({
         hidden={activeTab !== "caveats"}
       >
         <Galley {...proofing(still)}>
+          {failed.length ? (
+            <section style={SECTION}>
+              <h4 style={LABEL}>What it does not meet</h4>
+              <ul style={LIST}>
+                {failed.map((criterion, i) => (
+                  <UnmetLine key={`${i}-${criterion.criterion_id}`} criterion={criterion} />
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section style={SECTION}>
             <h4 style={LABEL}>What we could not verify</h4>
             {unverified.length ? (
@@ -784,6 +800,27 @@ function WhyLine({ criterion, note }: { criterion: CriterionResult; note: ProofN
           <FramedText>{reason}</FramedText>
         </QuoteFrame>
       ) : null}
+    </li>
+  );
+}
+
+function UnmetLine({ criterion }: { criterion: CriterionResult }) {
+  const source = checkedSource(criterion.evidence) ?? anySource(criterion.evidence);
+  const reason = text(criterion.reason);
+  return (
+    <li style={ROW}>
+      <span style={MARK_CELL}>
+        <Tick size={16} kind="cut" label="Does not meet" delay={160} />
+      </span>
+      <div style={{ minWidth: 0 }}>
+        <p style={CLAIM_TEXT}>{text(criterion.text) || "A criterion"}</p>
+        {reason ? (
+          <QuoteFrame label="The scout's reading">
+            <FramedText>{reason}</FramedText>
+          </QuoteFrame>
+        ) : null}
+        {source ? <SourceLink evidence={source} /> : null}
+      </div>
     </li>
   );
 }

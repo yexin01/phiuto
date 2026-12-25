@@ -546,14 +546,12 @@ class CriterionStep(FunnelStep):
 
 
 class MarketEstimate(BaseModel):
-    """How many companies of the market the open register counted may match: an inference, never a count."""
+    """What the open registers counted in the market, beside how many of the companies assessed fit."""
 
     register_count: int
     countries: list[str] = []
     assessed: int = 0
     matched: int = 0
-    low: int | None = None          # None with ``high``: too few assessed to tell
-    high: int | None = None
     summary: str = ""
     caveat: str = ""
 

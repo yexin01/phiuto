@@ -141,6 +141,16 @@ def test_a_criterion_verdict_grounded_by_one_word_is_undecidable(settings):
     assert sentence.criteria[0].verdict == "pass" and sentence.criteria[0].evidence[0].grounded
 
 
+def test_a_description_stating_a_figure_its_quote_lacks_is_replaced_by_the_quote(settings):
+    company = Company(id="c", name="Fiktivia Pumpar AB", domain="fiktivia.example", website="https://fiktivia.example/")
+    quote = "Fiktivia Pumpar tillverkar pumpar i Köping"
+    out = _out(quote).model_copy(update={"description_quote": quote,
+                                         "description": "Fiktivia raised 40 million SEK and employs 480 people."})
+    assert _assess(settings, company.model_copy(), out).company.description == quote
+    kept = out.model_copy(update={"description": "A pump maker in Köping."})
+    assert _assess(settings, company.model_copy(), kept).company.description == "A pump maker in Köping."
+
+
 class _SignalLLM:
     """The two seams find_signals uses: the paid research (``research``) and the quote check (``check``)."""
 
@@ -1059,3 +1069,18 @@ def test_a_two_letter_form_leading_a_swedish_name_is_the_owners_initials_and_nam
     assert htmltext._name_words("AS Acme") == ["as", "acme"]  # Estonian/Norwegian lead kept: owner initials in Sweden
     assert not htmltext.names_company("SA Möbler AB", "", "Vi säljer möbler till kontor.")
     assert not htmltext.names_company("AG Nova AB", "", "Nova Bygg vinner en order.")
+
+
+# ── 9 · a signal's summary states no figure its quote does not ───────────────
+
+
+def test_a_signal_summary_stating_a_figure_its_quote_lacks_is_the_quote_or_nothing(settings):
+    url = "https://branschnytt.example/acme-plant"
+    quote = "Acme Pumpverk investerar 40 miljoner i en ny fabrik i Köping."
+    signal = SignalOut(type="expansion", summary="Raised 900 MSEK and will double headcount to 700", date="", url=url,
+                       quote=quote, competitor="")
+    read, _ = _signals(settings, {url: page(url, quote)}, signal)
+    assert [(s.summary, s.verified) for s in read.signals] == [(quote, True)]
+    unread, ctx = _signals(settings, {}, signal)                    # no page, no quote: nothing to say instead
+    assert unread.signals == []
+    assert any("it states a figure" in message for _kind, message, _data in ctx.store.events)

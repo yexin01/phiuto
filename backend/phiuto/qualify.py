@@ -22,12 +22,13 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import dom, namesafe
+from .claimcheck import as_checked
 from .context import _SKIP_EXT, Ctx, classify_urls, site_map
 from .discover import filing_verdicts, register_verdicts, size_class_verdicts
 from .filings_se import BULK_HOST as FILINGS_HOST
 from .gateway import FetchResult, front_page
-from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, grounds_claim, is_grounded, valid_orgnr
-from .jev import REJECT, JevChoiceResult, JevNoulResult, JevScoreResult, note as jev_note
+from .htmltext import MIN_READABLE_CHARS, clip, find_orgnr, fold_letters, grounds_claim, is_grounded, normalise, valid_orgnr
+from .jev import REJECT, note as jev_note
 from .proposition import supported_sentence
 
 
@@ -35,8 +36,8 @@ from .llm import cost_scope, count_refusal
 from .matrix import fit_of
 from .models import Company, Criterion, CriterionResult, Evidence, GoalSpec, ProductModel, Rejected
 from .politeness import model_may_read
-from .schemas import CompanyAssessmentOut
-from .seed import Exclusions
+from .schemas import CompanyAssessmentOut, CriterionVerdictOut
+from .seed import Exclusions, _norm_name
 from .store import assessment_key
 from .urls import isolated_site, normalise_url, on_company_site, registrable_domain
 
@@ -168,6 +169,26 @@ async def _add_from_sitemap(ctx: Ctx, domain: str, home_url: str, smap: dict[str
         ctx.emit("info", "A people page was found through the site's own sitemap", domain=domain)
 
 
+def _name_words(text: str) -> list[str]:
+    """The words of a company name that tell it apart: three letters or more, legal forms left out."""
+    return [w for w in re.findall(r"\w+", fold_letters(text)) if len(w) >= 3 and _norm_name(w)]
+
+
+def _names_them(name: str, company: Company, home: FetchResult, pages: list[FetchResult]) -> bool:
+    """Is ``name`` — a reading of the pages — what this company is called? It has to stand on a page as words of its
+    own, and be tied to the company: a word of it is in the domain or the name it was found under, or the front page's
+    title says it. A client, a country or a stray word a page prints is not its name."""
+    said = re.compile(rf"(?<!\w){re.escape(normalise(name))}(?!\w)")
+    if not re.search(r"\w", name) or not any(said.search(normalise(p.page.text)) for p in pages):
+        return False
+    if said.search(normalise(home.page.title)):
+        return True
+    host = company.domain.rsplit(".", 1)[0]
+    held = set(_name_words(company.name)) | set(_name_words(host))
+    joined = re.sub(r"\W", "", fold_letters(host))                      # "hallsta" is in hallstaverkstad.se
+    return any(w in held or (len(w) >= 4 and w in joined) for w in _name_words(name))
+
+
 def _may_rename(ctx: Ctx, name: str) -> bool:
     """May the company's name become ``name`` — the model's reading of its pages, already found verbatim on one?
     Always, but in a visitor's scout (B2 review privacy-05): a public scout prints a company's name as it is, and a
@@ -235,101 +256,6 @@ async def recover_criterion_evidence(
                              fetched_at=source.fetched_at, source_kind="company_site")]
 
 
-async def composite_company_evaluation(
-    ctx: Ctx,
-    home_page_text: str,
-    persona_functions: list[str],
-    *,
-    domain: str = "",
-) -> dict[str, Any]:
-    """Execute entity acceptance, industry vertical, enterprise maturity, and buying center in 1 single pass (~95ms)."""
-    if not (getattr(ctx, "jev", None) and getattr(getattr(ctx, "s", None), "use_jev", False)):
-        return {
-            "is_operating_entity": True,
-            "is_operating_prob": 1.0,
-            "industry_vertical": "other",
-            "commercial_maturity": 1.0,
-            "target_persona_match": True,
-            "target_persona_prob": 1.0,
-        }
-
-    if not home_page_text or len(home_page_text.strip()) < 50:
-        return {
-            "is_operating_entity": False,
-            "is_operating_prob": 0.0,
-            "industry_vertical": "other",
-            "commercial_maturity": 0.0,
-            "target_persona_match": False,
-            "target_persona_prob": 0.0,
-        }
-
-    clipped = clip(home_page_text, 4000)
-
-    questions = {
-        "is_operating_entity": {
-            "type": "noul",
-            "instructions": "Is this company an active commercial operating business?",
-        },
-        "industry_vertical": {
-            "type": "choice",
-            "options": ["b2b_saas", "manufacturing", "professional_services", "retail", "other"],
-            "instructions": "Classify the primary commercial industry vertical of this business.",
-        },
-        "commercial_maturity": {
-            "type": "score",
-            "levels": ["Early seed or non-revenue entity", "Growing commercial SME", "Large established enterprise with extensive operations"],
-            "instructions": "Score the enterprise maturity and operational scale of this company.",
-        },
-        "target_persona_match": {
-            "type": "noul",
-            "instructions": f"Does this business plausibly employ people in these target functional roles: {', '.join(persona_functions)}?",
-        },
-    }
-
-    t0 = time.monotonic()
-    try:
-        resp = await ctx.jev.evaluate(clipped, questions, meter=ctx.llm.meter if getattr(ctx, "llm", None) else None)
-        elapsed_ms = (time.monotonic() - t0) * 1000
-
-        op_ans = resp.answers.get("is_operating_entity")
-        ind_ans = resp.answers.get("industry_vertical")
-        mat_ans = resp.answers.get("commercial_maturity")
-        per_ans = resp.answers.get("target_persona_match")
-
-        is_operating_prob = op_ans.noul if isinstance(op_ans, JevNoulResult) else 0.5
-        industry = ind_ans.choice if isinstance(ind_ans, JevChoiceResult) else "other"
-        maturity = mat_ans.score if isinstance(mat_ans, JevScoreResult) else 1.0
-        persona_prob = per_ans.noul if isinstance(per_ans, JevNoulResult) else 0.5
-
-        if hasattr(ctx, "emit_jev"):
-            ctx.emit_jev(
-                "qualify.composite_pass",
-                domain or "company",
-                elapsed_ms,
-                f"{industry}|mat={maturity:.1f}",
-                confidence=round(is_operating_prob, 3),
-            )
-
-        return {
-            "is_operating_entity": is_operating_prob >= 0.50,
-            "is_operating_prob": is_operating_prob,
-            "industry_vertical": industry,
-            "commercial_maturity": maturity,
-            "target_persona_match": persona_prob >= 0.50,
-            "target_persona_prob": persona_prob,
-        }
-    except Exception as exc:
-        log.warning("Composite company evaluation failed: %s", exc)
-        return {
-            "is_operating_entity": True,
-            "is_operating_prob": 0.5,
-            "industry_vertical": "other",
-            "commercial_maturity": 1.0,
-            "target_persona_match": True,
-            "target_persona_prob": 0.5,
-        }
-
-
 def _evidence_for(pages: list[FetchResult], quote: str, url: str) -> list[Evidence]:
     """The page, among ``pages``, that really prints ``quote`` — the one the model named first — as evidence; none when no
     page does. Grounding is per PAGE, never against the pages joined (a quote that begins on one page and ends on
@@ -376,6 +302,20 @@ async def _ask_model(ctx: Ctx, criteria: list[Criterion], pages: list[FetchResul
         await asyncio.to_thread(store.put_assessment, key, domain or registrable_domain(pages[0].final_url),
                                 out.model_dump_json())
     return out
+
+
+def _by_criterion(verdicts: list[CriterionVerdictOut]) -> dict[str, CriterionVerdictOut]:
+    """One verdict per criterion. A criterion answered twice and differently has no answer: it is undecidable,
+    whichever answer came last."""
+    by_id: dict[str, CriterionVerdictOut] = {}
+    for v in verdicts:
+        held = by_id.setdefault(v.criterion_id, v)
+        if held.verdict != v.verdict:
+            by_id[v.criterion_id] = held.model_copy(update={
+                "verdict": "undecidable", "quote": "", "source_url": "",
+                "reason": "The pages were read as both meeting and not meeting it."
+                if {held.verdict, v.verdict} == {"pass", "fail"} else "The pages were read two different ways."})
+    return by_id
 
 
 async def _gate_verdicts(ctx: Ctx, criteria: list[Criterion], by_id: dict[str, Any], pages: list[FetchResult],
@@ -554,8 +494,11 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
     Up to two that are listed but unread are chosen by the criterion's words (:func:`_pages_for`) and read through the
     gateway like any other — never a search — and ONLY the undecided criteria are asked about them, grounded on the
     pages as before. A verdict is replaced only by one that is decided and grounded; a criterion already decided is
-    never reopened. At most ``allowed`` extra pages and one extra call per company, and none when the run is out of
-    money or nearly out of time. ``docs/PIPELINE-STEP-3-4`` D7."""
+    never reopened. At most ``allowed`` extra pages and one extra call per company, none for a company that has
+    already failed a must-have (nothing more can change that), and none when the run is out of money or nearly out of
+    time. ``docs/PIPELINE-STEP-3-4`` D7."""
+    if any(r.kind == "hard" and r.verdict == "fail" for r in results):
+        return results
     undecided = [c for c in goal.criteria if c.kind == "hard" and c.id not in on_file and not (c.id == "C-geo" and geo)
                  and any(r.criterion_id == c.id and r.verdict == "undecidable" for r in results)]
     allowed = _SECOND_PAGES if allowed is None else min(allowed, _SECOND_PAGES)
@@ -583,7 +526,7 @@ async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult],
             return results
         tally.companies += 1
         out = await _ask_model(ctx, undecided, extra, hints, domain)
-        by_id = {v.criterion_id: v for v in out.verdicts}
+        by_id = _by_criterion(out.verdicts)
         decided = {r.criterion_id: r for r in await _gate_verdicts(ctx, undecided, by_id, [*pages, *extra], {}, None)
                    if r.verdict != "undecidable"}
     except Exception as exc:
@@ -754,11 +697,13 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
 
     # a register's legal name is the authoritative one: the model's reading of the pages never replaces it (Q1 item
     # 19), as the sector, town and head-count lines below already hold for register fields
-    if not from_register and out.name.strip() and on_a_page(out.name) and _may_rename(ctx, out.name.strip()):
-        company.name = out.name.strip()
+    said_name = out.name.strip()
+    if not from_register and said_name and _names_them(said_name, company, home, pages) and _may_rename(ctx, said_name):
+        company.name = said_name
     described = _evidence_for(pages, out.description_quote, home.final_url)
     if described:                        # no evidence, no description: the approach draft is handed
-        company.description = out.description.strip()   # the description as a CHECKED fact about them
+        # the model's words for the quote: a figure the quote does not carry leaves the quote alone
+        company.description = as_checked(out.description.strip(), " ".join(out.description_quote.split()))
         company.evidence += described
     # discover.py already filled city and sector from an OFFICIAL register record for a company that
     # came from one. Model text must never replace an authoritative field — least of all with the
@@ -767,9 +712,10 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     if not (from_register and company.sector):
         company.sector = out.sector.strip()
     # country and city are delivered to the seller as facts ("Acme AB is based in …"), so the model's
-    # words for them are grounded like any other claim. The TLD fallback stays: it is an inference
-    # this code makes and can explain, not a sentence a model wrote.
-    company.country = out.country.strip() if on_a_page(out.country) else _TLD_COUNTRY.get(tld, "")
+    # words for them are grounded like any other claim. A country on a page is often one they sell TO
+    # ("we export to Norway"), so a register's own, then what the country domain says, come before it.
+    if not (from_register and company.country):
+        company.country = _TLD_COUNTRY.get(tld) or (out.country.strip() if on_a_page(out.country) else "")
     if not (from_register and company.city):
         company.city = out.city.strip() if on_a_page(out.city) else ""
     # A head-count the SITE states. Kept only when its own quote carries the figure (a quote that is
@@ -788,7 +734,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                         stage="website", reason=reason)
 
     # 3 · criterion.evaluate — deterministic gating of the model's proposals
-    by_id = {v.criterion_id: v for v in out.verdicts}
+    by_id = _by_criterion(out.verdicts)
     geo = None if from_register else _deterministic_geo(company, goal, home)
     on_file = register_verdicts(company, goal, model)     # country and head-count, decided for free
     on_file = await _with_annual_report(ctx, goal, model, company, on_file)

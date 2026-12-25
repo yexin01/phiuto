@@ -418,7 +418,7 @@ const PANELS = {
         return h("tr", { class: "lead", tabindex: "0", id: /^[A-Za-z0-9_-]{1,64}$/.test(l.id || "") ? "lead-" + l.id : null, "aria-label": "Open the dossier for " + l.company.name,
           on: { click: (e) => openDossier(l, e.currentTarget), keydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDossier(l, e.currentTarget); } } } },
           h("td", {}, l.rank), h("td", {}, h("b", {}, l.company.name), h("span", { class: "sub" }, [l.company.city, l.company.country].filter(Boolean).join(", ") || l.company.domain)),
-          h("td", {}, l.person ? [l.person.name, h("span", { class: "sub" }, l.person.title)] : h("span", { class: "sub" }, "nobody publicly identifiable")),
+          h("td", {}, l.person ? [l.person.name, h("span", { class: "sub" }, l.person.title)] : h("span", { class: "sub" }, nobody(l))),
           h("td", {}, chip(sLabel, sKind)), h("td", {}, rLabel ? chip(rLabel, rKind) : ""),
           h("td", {}, h("b", {}, pct(l.confidence.headline)), h("span", { class: "sub" }, "limited by " + l.confidence.limited_by), h("div", { class: "bar" + (l.confidence.headline < 0.6 ? " low" : "") }, h("i", { style: { width: pct(l.confidence.headline) } }))),
           h("td", {}, top ? [chip(top.strength_label, top.strength_label === "strong" ? (top.verified ? "signal" : "ink") : ""), h("span", { class: "sub" }, top.summary)] : h("span", { class: "sub" }, "no signal found")));
@@ -559,10 +559,18 @@ function criteriaCard(g) {
         h("td", {}, c.passed), h("td", {}, c.failed), h("td", {}, c.untestable))))));
 }
 
-/* How much of the register's market may match (matrix.market_estimate): an inference, and said to be one. */
+/* Why a lead has no person: not looked for, or looked for and not found (deliver.compute_confidence says the same). */
+function nobody(l) {
+  const gaps = l.gaps || [];
+  return l.status === "undecidable" ? "not looked for, the fit was not established"
+    : gaps.includes("names_not_collected") ? "names are not collected"
+    : gaps.includes("people_search_failed") ? "the search for one failed" : "nobody publicly identifiable";
+}
+
+/* What the open registers counted, beside how many of the companies assessed fit (matrix.market_estimate). */
 function marketCard(m) {
   if (!m) return null;
-  return h("div", { class: "card" }, h("h3", {}, "How much of the market may match"), chip("inferred"),
+  return h("div", { class: "card" }, h("h3", {}, "The market the registers count"),
     h("p", {}, m.summary), m.caveat ? h("p", { class: "src" }, m.caveat) : null);
 }
 
@@ -923,7 +931,7 @@ function openDossier(l, opener) {
       l.company.orgnr ? h("span", {}, "org.nr ", h("code", {}, l.company.orgnr)) : null, l.company.employees ? h("span", {}, l.company.employees + " employees") : null),
       h("p", {}, l.company.description),
       whereFrom(l.company),
-      h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "Nobody in the target function is publicly identifiable.")),
+      h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "No person: " + nobody(l) + ".")),
       profileLink(l.person),
       h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", route.evidence && route.evidence.source_kind === "broker" ? chip("reported by a data provider, not published", "warn") : chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),
       h("p", {}, chip(sLabel, sKind), " ", rLabel ? chip(rLabel, rKind) : "", " ", l.routing && !l.routing.automation_allowed ? chip("below the automation floor, human only", "warn") : ""),

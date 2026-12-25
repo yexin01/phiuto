@@ -2,6 +2,9 @@
 
 **Status:** Accepted (2026-10-04) — corrects the Jev integration that landed 2026-10-03 without a record. **Not calibrated:** the thresholds below are the vendor's own example values, not measured on Phiuto's data.
 **Decided:** 2026-10-04
+
+> **Update 2026-12-25:** `qualify.composite_company_evaluation` (under "Not decided here") is deleted: nothing called it.
+
 **Review trigger:** the first live run with `TYPESAFE_API_KEY` set. Every Jev decision is emitted (`Ctx.emit_jev`: seam, target, verdict, probability), so the first run is also the first data to calibrate on; move `jev.YES`/`jev.NO` from it, and only then.
 
 ## Context

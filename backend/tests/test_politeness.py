@@ -522,7 +522,11 @@ def test_a_name_that_does_not_exist_is_remembered_and_a_passing_dns_failure_is_n
         first, second = _Names(error), _Names(error)
         for names in (first, second):
             [result] = _fetch(_live(settings, store, transport, names), "https://gone.example/")
-            assert result.outcome == "error" and "does not exist (DNS)" in result.detail
+            assert result.outcome == "error"
+            # a resolver that could not answer says nothing about the name: the failure is ours, and passing
+            assert ("does not exist (DNS)" in result.detail) is (error.errno == socket.EAI_NONAME)
+            assert result.transient is (error.errno == socket.EAI_AGAIN)
+            assert _fetch_gave_out(result) is (error.errno == socket.EAI_AGAIN)
         assert (first.asked, second.asked) == (1, asked_again)
 
 

@@ -38,6 +38,7 @@ import ipaddress
 import logging
 import re
 import sys
+import socket
 import time
 import unicodedata
 import urllib.robotparser
@@ -233,6 +234,11 @@ class DoesNotResolve(Exception):
     never reads as if Phiuto chose not to look."""
 
 
+class LookupGaveOut(DoesNotResolve):
+    """The resolver could not answer this time (``EAI_AGAIN``): nothing is known about the name, so nothing is said
+    about the company."""
+
+
 def check_url_shape(url: str) -> None:
     """The half of the fetch policy that needs no network: scheme, host, port, credentials, the
     deny-list, IP literals and internal names. Sign-up runs it on the website a client types, so a
@@ -398,6 +404,8 @@ class Gateway:
         except TimeoutError:                        # a name whose DNS does not answer in time: slow, not absent
             raise
         except OSError as exc:
+            if isinstance(exc, socket.gaierror) and exc.errno == getattr(socket, "EAI_AGAIN", None):
+                raise LookupGaveOut(host) from exc
             if self._memory is not None and politeness.no_such_name(exc):
                 self._memory.save_dns_dead(host)
             raise DoesNotResolve(host) from exc
@@ -1041,6 +1049,9 @@ class Gateway:
                 self.refused += 1
             return FetchResult(url=url, final_url=url, outcome="gateway_refused", detail=str(exc), fetched_at=fetched_at,
                                tier="", transient=busy)
+        except LookupGaveOut as exc:
+            return FetchResult(url=url, final_url=url, outcome="error", detail=f"the name {exc} could not be looked up",
+                               fetched_at=fetched_at, tier="", transient=True)
         except DoesNotResolve as exc:
             return FetchResult(url=url, final_url=url, outcome="error",
                                detail=f"the domain {exc} does not exist (DNS)", fetched_at=fetched_at, tier="")

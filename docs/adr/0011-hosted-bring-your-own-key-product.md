@@ -15,6 +15,10 @@
 > from a request and the browser UI neither asks for one nor keeps one. The sign-up acceptance text says so
 > (`TERMS_VERSION` `2026-12-25-draft`).
 
+> **Update 2026-12-25:** of decision 5's rate limits, the sign-in scopes still refuse new keys when full. Sign-up and
+> password reset now forget their oldest bucket instead, as the public scopes do: each takes a 256-bit token, so a
+> fresh allowance buys no guess, and refusing let whoever rotates addresses close both to everyone.
+
 **Review trigger:** any of — (1) a feature that needs the client's key while the client is away
 (scheduled or monitored runs): that is the moment decision 3 stops fitting and a server-side vault,
 and therefore the `cryptography` dependency, has to be decided; (2) a second application instance,

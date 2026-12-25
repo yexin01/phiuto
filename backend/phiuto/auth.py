@@ -343,6 +343,10 @@ PUBLIC_RATE_LIMITS: dict[str, tuple[int, float]] = {
     "booking_owner.ip": (30, 3600.0), "booking_verify.ip": (6, 3600.0), "booking_verify.run": (6, 3600.0),
     "booking_verify.calls": (60, 60.0),
 }
+# The scopes that forget their oldest bucket when full, instead of refusing new keys (RateLimiter). Sign-up and
+# password reset are among them: each takes a 256-bit invitation or reset token, so a fresh allowance buys no guess,
+# while refusing would close both to every new address. The sign-in scopes are not.
+_EVICT_WHEN_FULL = frozenset(PUBLIC_RATE_LIMITS) | {"signup.ip", "reset.ip"}
 # the scopes whose limit is the operator's to set, and the Hosting field that holds it
 _CONFIGURED_LIMITS = {"run_start.ip": "runs_per_ip_hour", "run_start_daily.ip": "runs_per_ip_day",
                       "public_read.run": "public_reads_per_minute",
@@ -424,11 +428,12 @@ class RateLimiter:
     push that bucket out, ten more. One table per scope for the same reason — every request creates a
     ``default.ip`` bucket, and that churn must never be able to touch ``login.email``.
 
-    The public scopes (:data:`PUBLIC_RATE_LIMITS`) are the exception, and **evict their oldest bucket**
-    instead (ledger Ruling 17 REVISED): refusing there, anyone who rotates addresses could lock every new
-    visitor out of the public scout, and what an evicted address gets back is bounded anyway by what
-    stands behind those scopes — the day's € ceiling, the run slots and a 128-bit share token. The
-    sign-in scopes keep refusing: there a fresh allowance is a fresh set of password guesses."""
+    The public scopes (:data:`PUBLIC_RATE_LIMITS`), sign-up and password reset are the exception, and
+    **evict their oldest bucket** instead (:data:`_EVICT_WHEN_FULL`; ledger Ruling 17 REVISED): refusing
+    there, anyone who rotates addresses could lock every new visitor out, and what an evicted address gets
+    back is bounded anyway by what stands behind those scopes — the day's € ceiling, the run slots and a
+    share, invitation or reset token nobody can guess. The sign-in scopes keep refusing: there a fresh
+    allowance is a fresh set of password guesses."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic, *, max_buckets: int = 50_000,
                  sweep_every: int = 1_000) -> None:
@@ -480,9 +485,9 @@ class RateLimiter:
                 if now >= self._full_until.get(scope, now):
                     self._sweep(scope, now)
                 if len(table) >= self._max_buckets:         # every bucket is still counting
-                    if scope not in PUBLIC_RATE_LIMITS:     # fail closed
+                    if scope not in _EVICT_WHEN_FULL:       # fail closed
                         return False, max(1.0, self._full_until[scope] - now), None
-                    del table[next(iter(table))]            # a public scope: the oldest goes (dicts keep order)
+                    del table[next(iter(table))]            # the oldest goes (dicts keep order)
             tokens = float(limit) if bucket is None else min(float(limit), bucket[0] + (now - bucket[1]) * rate)
             allowed = tokens >= 1.0
             if allowed:
@@ -531,7 +536,7 @@ class RateLimiter:
         self._full_until[scope] = min((refilled_at for _tokens, _updated, refilled_at in table.values()), default=now)
         if len(table) >= self._max_buckets and now - self._warned_at.get(scope, -math.inf) >= 60.0:
             self._warned_at[scope] = now        # the scope only: a key is an address or an e-mail
-            then = "forgetting the oldest for each new key" if scope in PUBLIC_RATE_LIMITS else "refusing new keys"
+            then = "forgetting the oldest for each new key" if scope in _EVICT_WHEN_FULL else "refusing new keys"
             log.warning("rate limiter: scope %s is full (%d buckets, none refilled yet); %s", scope, len(table), then)
 
 

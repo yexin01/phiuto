@@ -728,7 +728,8 @@ def test_a_scout_that_ends_in_time_disarms_its_watchdog(settings):
 def test_a_full_public_scope_forgets_its_oldest_visitor_while_the_sign_in_scopes_still_refuse_new_keys(caplog):
     """HANDOFF §3.3 item 5: failing closed, a public scope lets anyone who rotates addresses lock every NEW visitor
     out of the scout. There the oldest bucket goes instead; what it hands back is bounded by the day's ceiling and
-    the run slots. At sign-in a fresh allowance is fresh password guesses, so those scopes keep refusing."""
+    the run slots. Sign-up and password reset do the same, since each takes a token nobody can guess. At sign-in a
+    fresh allowance is fresh password guesses, so those scopes keep refusing."""
     clock = FakeClock()
     limiter = auth.RateLimiter(clock, max_buckets=3, sweep_every=10_000)
     assert set(auth.PUBLIC_RATE_LIMITS) == {"run_start.ip", "run_start_daily.ip", "public_erase.ip", "public_miss.ip",
@@ -745,13 +746,14 @@ def test_a_full_public_scope_forgets_its_oldest_visitor_while_the_sign_in_scopes
         assert limiter.allow(scope, keys[3], limit=limit, per_seconds=per)[0], f"{scope}: a new visitor gets in"
         assert len(limiter._scopes[scope]) == 3, scope
         assert limiter.allow(scope, keys[0], limit=limit, per_seconds=per)[0], f"{scope}: the oldest was forgotten"
-    for scope in ("login.ip", "login.email", "signup.ip", "reset.ip"):
+    for scope, admits in (("signup.ip", True), ("reset.ip", True), ("login.ip", False), ("login.email", False),
+                          ("login_any_ip.email", False)):
         keys = [f"198.51.100.{n}" for n in range(1, 5)] if scope.endswith(".ip") else \
             [f"u{n}@x.example" for n in range(4)]
         for key in keys[:3]:
             while limiter.allow(scope, key, limit=5, per_seconds=3600.0)[0]:
                 pass
-        assert limiter.allow(scope, keys[3], limit=5, per_seconds=3600.0)[0] is False, f"{scope} fails closed"
+        assert limiter.allow(scope, keys[3], limit=5, per_seconds=3600.0)[0] is admits, scope
     notes = [r.getMessage() for r in caplog.records if "is full" in r.getMessage()]
     assert any("run_start.ip" in n and "oldest" in n for n in notes) and any("login.ip" in n and "refusing" in n
                                                                              for n in notes)

@@ -1205,6 +1205,11 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.booking_verdicts("r1", {"AbCdEfGh_-123456": True}) == 1 and store.revoke_booking("r1") == 1
     assert store.mark_interrupted("r1") and store.reconcile_interrupted() == 0
     assert store.sweep(payload_days=0, result_days=0, now=datetime.now(timezone.utc) + timedelta(days=1))["runs"] == 1
+    # the door a feature module's own table goes through (phiuto/tables.py)
+    assert store.write("INSERT OR IGNORE INTO meta(key,value) VALUES('guard-probe','1')") == 1
+    assert store.row("SELECT value FROM meta WHERE key='guard-probe'")["value"] == "1" and store.rows("SELECT key FROM meta")
+    with store.tx() as db:
+        db.execute("DELETE FROM meta WHERE key='guard-probe'")
     store.backup(tmp_path / "backups" / "guarded.sqlite3")
     store.close()
     assert called == public, f"not exercised under the guard: {sorted(public - called)}"

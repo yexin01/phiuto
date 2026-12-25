@@ -67,6 +67,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import unquote_plus
 
+from . import tables
 from .booking import MAX_REPORTED_INVITEES
 from .lanes import LANE_POLICY
 from .models import now_iso
@@ -157,6 +158,9 @@ _MIGRATIONS = {"runs": _RUN_MIGRATIONS,
                # which documents a model or playbook was read from: deleting one deletes what was derived from it
                "seller_models": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"},
                "strategies": {"document_ids": "TEXT NOT NULL DEFAULT '[]'"}}
+# the tables this module writes out itself: a feature table (``tables.py``) may not take one of their names — its
+# CREATE TABLE IF NOT EXISTS would create nothing, and the feature would write into the store's own rows
+_OWN_TABLES = frozenset(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", _SCHEMA))
 # The columns that hold what a page, or a visitor, said — the model, the goal, the plan, the playbook, the options — are
 # written through ``update_run`` by several callers, so a sole trader's personnummer (their site prints it as the
 # business's number) is masked HERE, at the one door, and not at whichever call site remembered to (the result's own
@@ -593,8 +597,18 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._closed = False
+        # an unsound registry entry stops the workspace from opening: a table whose retention or erasure is undecided
+        # must not half-work (docs/adr/0021)
+        unsound = tables.check() + [f"{t.name} is one of the store's own tables" for t in tables.registered()
+                                    if t.name in _OWN_TABLES]
+        if unsound:
+            self._db.close()
+            raise RuntimeError("The feature-table registry is unsound: " + "; ".join(unsound))
         with self._lock:
             self._db.executescript(_SCHEMA)
+            feature_schema = tables.schema()
+            if feature_schema:
+                self._db.executescript(feature_schema)
         self._migrate()
         self._is_globally_erased, self._on_erase = is_globally_erased, on_erase
         if pepper:
@@ -633,6 +647,22 @@ class Store:
         ``_run``: what comes back is a row count, never a cursor somebody could step later."""
         return self._run(sql, args)
 
+    # -- the door a feature module reads and writes its own table through (``tables.py``): the helpers above, under
+    # names that may be called from outside this module. The statement is finished inside the lock, as everywhere.
+    def rows(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        return self._all(sql, args)
+
+    def row(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
+        return self._one(sql, args)
+
+    def write(self, sql: str, args: tuple[Any, ...] = ()) -> int:
+        """A write to a feature table; returns the number of rows it changed."""
+        return self._run(sql, args)
+
+    def tx(self) -> Any:
+        """``with store.tx() as db:`` — one atomic read-modify-write on a feature table (``_tx``)."""
+        return self._tx()
+
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
         """One atomic read-modify-write. ``BEGIN IMMEDIATE`` takes the file's write lock up front, so
@@ -663,8 +693,9 @@ class Store:
             pass
 
     def _migrate(self) -> None:
+        wanted = {**_MIGRATIONS, **{t.name: dict(t.added_columns) for t in tables.registered() if t.added_columns}}
         with self._lock:
-            for table, columns in _MIGRATIONS.items():
+            for table, columns in wanted.items():
                 have = {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})").fetchall()}
                 for column, decl in columns.items():
                     if column in have:
@@ -1359,6 +1390,20 @@ class Store:
             time.sleep(_HANDOVER_S)
         return blanked
 
+    def _erase_from_features(self, target: str, domains: frozenset[str]) -> int:
+        """The registered tables that can carry somebody's words (``tables.FeatureTable.erase``): each takes the name
+        out of its own rows, one transaction a table. A table without a hook has said why nobody is in it."""
+        def scrub(value: Any) -> Any:
+            return _without_names(value, [target])
+        changed = 0
+        for table in tables.registered():
+            if table.erase is None:
+                continue
+            with self._tx() as db:
+                changed += int(table.erase(db, scrub, domains))
+            time.sleep(_HANDOVER_S)
+        return changed
+
     def erase_person_report(self, name: str, company_domain: str) -> dict[str, int]:
         """Tombstone every stored value about one person, block re-collection, and say what was
         done — in counts, which is all an audit row may carry.
@@ -1389,6 +1434,7 @@ class Store:
         needles = _needles(target)
         versions = self._erase_from_versions(target, needles) if target else 0
         sources = self._erase_from_sources(target) if target else 0
+        featured = self._erase_from_features(target, domains) if target else 0
         run_ids = [str(r["id"]) for r in self._all(
             "SELECT id FROM runs WHERE " + " OR ".join(f"{column} IS NOT NULL" for column in _ERASABLE) + " ORDER BY rowid")]
         touched = people = 0
@@ -1406,7 +1452,8 @@ class Store:
                            {"people_removed": removed, "payloads_purged": purged})
         report = {"runs_rewritten": touched, "people_removed": people, "payloads_purged": purged}
         self.add_event(WORKSPACE_LEDGER, "erasure_applied", _ERASED_NOTE,
-                       {**report, "versions_rewritten": versions, **({"sources_blanked": sources} if sources else {})})
+                       {**report, "versions_rewritten": versions, **({"sources_blanked": sources} if sources else {}),
+                        **({"feature_rows": featured} if featured else {})})
         self._checkpoint()
         if self._on_erase:
             # last, so a control-plane failure surfaces to the caller with the local erasure done
@@ -1654,6 +1701,8 @@ class Store:
                 f"SELECT id FROM runs WHERE created_at<? AND status IN ({marks})",
                 (cutoff, *sorted(TERMINAL))).fetchall()]
             runs = events = sources = bookings = 0
+            # the registered feature tables (``tables.py``), each by the rule its entry declares
+            featured = {table.name: 0 for table in tables.registered()}
             for run_id in old:
                 runs += self._db.execute(f"UPDATE runs SET {_SWEPT} WHERE id=? AND {_UNSWEPT}", (run_id,)).rowcount
                 events += self._db.execute("DELETE FROM events WHERE run_id=?", (run_id,)).rowcount
@@ -1661,6 +1710,15 @@ class Store:
                 # a swept run's booking pages go with it: a page reads the run it was minted for (K1)
                 bookings += self._db.execute("DELETE FROM bookings WHERE run_id=?", (run_id,)).rowcount
                 self._db.execute("DELETE FROM booking_links WHERE run_id=?", (run_id,))
+                for table in tables.registered():
+                    if table.retention == "run":
+                        featured[table.name] += self._db.execute(
+                            f"DELETE FROM {table.name} WHERE {table.run_column}=?", (run_id,)).rowcount
+            for table in tables.registered():
+                days = {"result": result_days, "payload": payload_days, "days": table.keep_days}.get(table.retention)
+                if days is not None:
+                    featured[table.name] += self._db.execute(
+                        f"DELETE FROM {table.name} WHERE {table.ts_column}<?", (_cutoff(now, days),)).rowcount
             # a provenance row's title and snippet are words from a page or a search result — the page cache's class —
             # so they go at ``payload_days``; its address, query, lane and outcome stay with the run
             blanked = self._db.execute("UPDATE sources SET title='', snippet='' WHERE ts<? AND (title<>'' OR snippet<>'')",
@@ -1670,11 +1728,12 @@ class Store:
             versions = self._db.execute("DELETE FROM seller_models WHERE created_at<?", (cutoff,)).rowcount
             versions += self._db.execute("DELETE FROM strategies WHERE created_at<? AND id<>?",
                                          (cutoff, approved["id"] if approved else "")).rowcount
-        if payloads or runs or events or versions or sources or blanked or bookings:
+        featured = {name: gone for name, gone in featured.items() if gone}
+        if payloads or runs or events or versions or sources or blanked or bookings or featured:
             self._checkpoint()
         return {"payloads": payloads, "runs": runs, "events": events, **({"versions": versions} if versions else {}),
                 **({"sources": sources} if sources else {}), **({"sources_blanked": blanked} if blanked else {}),
-                **({"bookings": bookings} if bookings else {})}
+                **({"bookings": bookings} if bookings else {}), **featured}
 
     # -- what the workspace owner may download (docs/adr/0011): everything that is theirs
     def export_all(self) -> dict[str, Any]:
@@ -1694,6 +1753,9 @@ class Store:
                                 "document_ids": _loads(row["document_ids"] or "[]"), "json": _loads(row["json"])}
                                for row in rows]
         outcomes = [dict(r) for r in self._all("SELECT run_id,lead_id,mark,ts FROM outcomes ORDER BY ts")]
+        # the registered feature tables whose entry says the owner's download carries them (``tables.py``)
+        featured = {table.name: [dict(r) for r in self._all(f"SELECT * FROM {table.name}")]
+                    for table in tables.registered() if table.exported}
         return {"exported_at": now_iso(), "runs": runs, "documents": [d for d in documents if d],
                 "seller_models": versions["seller_models"], "strategies": versions["strategies"],
-                "outcomes": outcomes}
+                "outcomes": outcomes, **featured}

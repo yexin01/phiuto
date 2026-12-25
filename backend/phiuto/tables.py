@@ -1,0 +1,123 @@
+"""Tables a feature module owns — declared once, so the schema, the sweep, the export and the erasure cannot disagree.
+
+The store's first tables are written out in ``store._SCHEMA``, and each has hand-written lines of its own in the
+retention sweep, in the owner's export and in the erasure. Nothing made a NEW table join them: ``outcomes`` is in the
+export and in no sweep, and no test noticed. A table added from here on is declared in this registry — what a row
+holds, how long it is kept, whether the owner's download carries it, and what an erasure does to it — and ``Store``
+reads the registry: it creates the table when a workspace opens, takes its rows in the retention sweep by the rule
+declared here, puts them in ``export_all`` and calls its erasure hook. ``tests/test_feature_tables.py`` refuses an
+entry that leaves any of the four undecided (docs/adr/0021).
+
+Two rules hold for every entry:
+
+* **A row is about a company, a run or the workspace's own work — never about a person.** Keys are a run id, a
+  registrable domain, the organisation number of a limited company, or a word from a closed vocabulary; values are
+  counts, dates, flags and identifiers. A sole trader's organisation number is the owner's personal identity number,
+  so a writer passes it through ``redact.without_personnummer`` first. An entry whose rows can nevertheless carry
+  words somebody typed or a page printed (a stored plan, a seller's note) must give an ``erase`` hook; every other
+  entry says in ``erase_note`` why an erasure has nobody to find there.
+* **One workspace.** A row never leaves the file it was written to. Nothing declared here is pooled across workspaces.
+
+The SQL that reads and writes a table lives in the module named as its ``owner``, through ``Store.rows``,
+``Store.row``, ``Store.write`` and ``Store.tx`` — the store's lock-holding helpers under names a feature module may
+call. A statement is executed AND fetched inside them; no cursor leaves the lock (see ``store.py``, "Threads").
+
+This module imports nothing from the package: the store imports it, and every feature module may import the store.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping
+
+# How long a row is kept. ``run``: it belongs to one run (``run_column``) and goes when that run is swept.
+# ``result``: it carries a timestamp (``ts_column``) and goes once that is older than the workspace's result
+# retention. ``payload``: the same against the page cache's retention — the class for anything a page said.
+# ``days``: against the entry's own ``keep_days``, for a record that must outlive the run it came from.
+# ``standing``: the seller's own standing work (a rule they approved, a scout they scheduled) or a bare counter;
+# kept until they delete it or the workspace goes.
+RETENTIONS = frozenset({"run", "result", "payload", "days", "standing"})
+
+# A JSON value in, the same value out with the erased person's name taken out of every string under it.
+Scrub = Callable[[Any], Any]
+# (the connection, inside the store's transaction; the scrubber; the erased person's company domains) -> rows changed
+EraseHook = Callable[[sqlite3.Connection, Scrub, frozenset[str]], int]
+
+_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+
+
+@dataclass(frozen=True)
+class FeatureTable:
+    name: str                   # the table, as the DDL creates it
+    ddl: str                    # CREATE TABLE IF NOT EXISTS … ; and its indexes, each IF NOT EXISTS
+    owner: str                  # the module that reads and writes it, e.g. "memory"
+    holds: str                  # one sentence: what a row is
+    retention: str              # one of RETENTIONS
+    exported: bool              # whether the workspace owner's download carries the rows (``Store.export_all``)
+    ts_column: str = "ts"       # the ISO timestamp the ``result`` / ``payload`` / ``days`` rules compare
+    run_column: str = "run_id"  # the run a ``run`` row belongs to
+    keep_days: int = 0          # ``days`` only
+    erase: EraseHook | None = None      # what an erasure does to the rows…
+    erase_note: str = ""                # …or why there is nobody in them to find; exactly one of the two is given
+    # columns a database written before they existed lacks: added in place on open, like ``store._MIGRATIONS``
+    added_columns: Mapping[str, str] = field(default_factory=dict)
+
+    def problems(self) -> list[str]:
+        """What is undecided or inconsistent about this entry; empty when it may be registered."""
+        said: list[str] = []
+        if not _NAME.match(self.name):
+            said.append(f"{self.name!r} is not a plain lower-case table name")
+        if f"CREATE TABLE IF NOT EXISTS {self.name} " not in " ".join(self.ddl.split()) + " ":
+            said.append(f"{self.name}: the DDL does not create it with CREATE TABLE IF NOT EXISTS")
+        if not self.owner.strip() or not self.holds.strip():
+            said.append(f"{self.name}: the owner module and what a row holds must both be said")
+        if self.retention not in RETENTIONS:
+            said.append(f"{self.name}: retention {self.retention!r} is not one of {sorted(RETENTIONS)}")
+        if not _NAME.match(self.ts_column) or not _NAME.match(self.run_column):
+            said.append(f"{self.name}: ts_column and run_column are plain column names")
+        if (self.retention == "days") != (self.keep_days > 0):
+            said.append(f"{self.name}: keep_days goes with the 'days' retention and with no other")
+        if (self.erase is None) == (not self.erase_note.strip()):
+            said.append(f"{self.name}: give an erase hook or an erase_note, and not both")
+        return said
+
+
+# One block per feature, under a comment that names the feature and its module; a blank line between blocks.
+FEATURE_TABLES: tuple[FeatureTable, ...] = (
+    # -- what the seller marked on a lead, and the companies a workspace already knows (marks.py, memory.py) --
+
+    # -- a lead's Google Maps place ID, and the count of requests made (places_google.py) --
+
+    # -- what the fetcher remembers about a host between runs (politeness.py) --
+
+    # -- what discovery resolved or mined before (discover.py) --
+
+    # -- standing scouts and their runs (watch.py) --
+
+    # -- what runs cost and what each source yielded (history.py) --
+
+    # -- rules the seller approved (rules.py) --
+
+)
+
+
+def registered() -> tuple[FeatureTable, ...]:
+    """The registry as it stands now (read at call time, so a test can register a table of its own)."""
+    return FEATURE_TABLES
+
+
+def check(tables: tuple[FeatureTable, ...] | None = None) -> list[str]:
+    """Every problem in the registry, a name declared twice included; empty when it is sound."""
+    tables = registered() if tables is None else tables
+    said = [problem for table in tables for problem in table.problems()]
+    names = [table.name for table in tables]
+    said += [f"{name} is declared twice" for name in sorted({n for n in names if names.count(n) > 1})]
+    return said
+
+
+def schema(tables: tuple[FeatureTable, ...] | None = None) -> str:
+    """The DDL of every registered table as one script; "" when none is registered."""
+    tables = registered() if tables is None else tables
+    return "".join(table.ddl.strip().rstrip(";") + ";\n" for table in tables)

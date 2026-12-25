@@ -533,3 +533,17 @@ def test_a_removed_line_written_into_the_playbook_beside_an_unchanged_model_is_l
     edited = approved_playbook(store, fourth, says_not_for("Resellers"))
     settle_model(fourth.ctx, fourth.model, {"model": fourth.model.model_dump(), "strategy": edited})
     assert "Resellers" in hard(read(settings, store, "r5").model)
+
+
+def test_a_deleted_list_that_leaves_the_run_row_unreadable_does_not_end_the_run(client):
+    karin = join(client, "karin@nordlys.example")
+    listing = upload(karin, "customers.csv", b"Company\nFiktivia Kunder AB\nInferred\n", "customers").json()
+    run_id = karin.run_to("awaiting_user", document_ids=[listing["id"]], options=REVIEWED)
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+    assert karin.delete(f"/api/documents/{listing['id']}").status_code == 200     # "inferred" is a model's own word too
+    assert not holds(store.get_run(run_id)["model"], '"inferred"')
+
+    assert karin.post(f"/api/runs/{run_id}/approve", json={"stage": "model"}).json() == {"ok": True}
+    parked(store, run_id, "plan")
+    assert store.latest_seller_model(status="approved") is None
+    stop(client, karin, run_id)

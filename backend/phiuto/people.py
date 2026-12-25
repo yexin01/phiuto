@@ -776,8 +776,11 @@ async def find_people(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> PeopleRes
     company, smap = assessed.company, assessed.smap
     urls = list(dict.fromkeys(smap.get("team", [])[:2] + smap.get("about", [])[:1] + smap.get("contact", [])[:1]))
     have = {p.final_url.rstrip("/") for p in assessed.pages}
-    fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in urls if u.rstrip("/") not in have))
-    pages = assessed.pages + [p for p in fetched if p.ok]
+    # whoever wrote the address into the site map, another site's page is never read for this company's people
+    own = {company.domain, isolated_site(assessed.home.final_url)} - {""}       # as ``signals.held_pages``
+    theirs = lambda url: any(on_company_site(url, domain) for domain in own)     # noqa: E731
+    fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in urls if u.rstrip("/") not in have and theirs(u)))
+    pages = assessed.pages + [p for p in fetched if p.ok and theirs(p.final_url)]
     result = PeopleResult(pages_checked=len(pages))
     result.generic_route = _generic_route(company, pages, smap.get("contact", []))
 

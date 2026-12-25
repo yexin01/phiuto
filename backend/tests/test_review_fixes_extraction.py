@@ -4,10 +4,14 @@ people only."""
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
-from phiuto import dom, people
-from tests.test_people_extraction import ACME, DOMAIN, Model, card, context, grid, page, read, said
+from phiuto import dom, people, understand
+from phiuto.gateway import FetchResult
+from phiuto.qualify import Assessed
+from tests.test_people_extraction import ACME, DOMAIN, GOAL, Model, card, context, grid, page, read, said
 
 STAFF = "<h1>Vårt team</h1>" + grid(card("Anna Testperson", "Platschef", f"anna.testperson@{DOMAIN}"),
                                     card("Bo Testperson", "Ekonomichef"))
@@ -131,3 +135,69 @@ def test_away_from_the_companys_people_pages_one_word_is_still_another_firm(sett
     ctx, _ = context(settings, model)
     assert read(ctx, home) == []
     assert model.refused == ["people.other_organisation"]
+
+
+# ── another tenant of a hosting platform is another company ──────────────────
+
+TENANT = "https://acme.vercel.app/"
+NEIGHBOUR = "https://annan.vercel.app"
+
+
+def _served(url: str, body: str, final_url: str = "") -> FetchResult:
+    return FetchResult(url=url, final_url=final_url or url, outcome="ok", html=body)
+
+
+def _loc(*urls: str) -> str:
+    return "<urlset>" + "".join(f"<url><loc>{u}</loc></url>" for u in urls) + "</urlset>"
+
+
+class _Web:
+    """A gateway over a few pages, with a robots.txt that names sitemaps and a record of what was asked for."""
+
+    def __init__(self, pages: dict[str, FetchResult], sitemaps: tuple[str, ...] = ()) -> None:
+        self.pages, self.sitemaps, self.asked = pages, sitemaps, []
+
+    async def fetch(self, url: str) -> FetchResult:
+        self.asked.append(url)
+        return self.pages.get(url) or FetchResult(url=url, final_url=url, outcome="http_error", status=404)
+
+    def robots_sitemaps(self, _url: str) -> list[str]:
+        return list(self.sitemaps)
+
+
+def test_a_sitemap_cannot_hand_the_company_another_tenants_pages(settings):
+    mine = _loc(f"{TENANT}team", f"{NEIGHBOUR}/team", f"{NEIGHBOUR}/sitemap-pages.xml", "https://vercel.app/about",
+                f"{TENANT}sitemap-pages.xml")
+    web = _Web({f"{TENANT}sitemap.xml": _served(f"{TENANT}sitemap.xml", mine),
+                f"{TENANT}sitemap-pages.xml": _served(f"{TENANT}sitemap-pages.xml", _loc(f"{TENANT}kontakt")),
+                f"{NEIGHBOUR}/sitemap.xml": _served(f"{NEIGHBOUR}/sitemap.xml", _loc(f"{NEIGHBOUR}/om-oss"))},
+               sitemaps=(f"{NEIGHBOUR}/sitemap.xml", "https://vercel.app/sitemap.xml"))
+    ctx, _ = context(settings, Model())
+    ctx.gw = web                                                                    # type: ignore[assignment]
+    found = asyncio.run(understand._sitemap_kinds(ctx, _served(TENANT, "")))
+    assert found == {"team": [f"{TENANT}team"], "contact": [f"{TENANT}kontakt"]}
+    assert web.asked == [f"{TENANT}sitemap.xml", f"{TENANT}sitemap-pages.xml"]
+
+
+def test_a_companys_subdomains_are_still_read_from_its_sitemap(settings):
+    url = "https://acme.example/sitemap.xml"
+    web = _Web({url: _served(url, _loc("https://jobb.acme.example/team"))})
+    ctx, _ = context(settings, Model())
+    ctx.gw = web                                                                    # type: ignore[assignment]
+    found = asyncio.run(understand._sitemap_kinds(ctx, _served("https://acme.example/", "")))
+    assert found == {"team": ["https://jobb.acme.example/team"]}
+
+
+def test_the_people_stage_never_reads_another_sites_team_page(settings):
+    staff = f"<main><h1>Team</h1>{grid(card('Sara Annantestperson', 'Platschef'), card('Olof Testsson', 'VD'))}</main>"
+    theirs, moved = f"{NEIGHBOUR}/team", f"{TENANT}om-oss"
+    web = _Web({theirs: _served(theirs, staff), moved: _served(moved, staff, f"{NEIGHBOUR}/om-oss")})
+    ctx, _ = context(settings, Model())
+    ctx.gw = web                                                                    # type: ignore[assignment]
+    company = ACME.model_copy(update={"domain": "acme.vercel.app", "website": TENANT})
+    home = _served(TENANT, "<main><p>Pumpar.</p></main>")
+    assessed = Assessed(company=company, criteria=[], home=home, pages=[home],
+                        smap={"team": [theirs], "about": [moved]})
+    result = asyncio.run(people.find_people(ctx, GOAL, assessed))
+    assert result.owner is None and result.buying_group == [] and result.pages_checked == 1
+    assert web.asked == [moved]                       # asked for on their own site, and dropped where it led elsewhere

@@ -58,10 +58,13 @@ RUN_STUDIES: tuple[tuple[Lane, RunStudy], ...] = (
 )
 
 
-async def run_studies(ctx: Ctx, model: ProductModel, goal: GoalSpec) -> dict[str, Study]:
+async def run_studies(ctx: Ctx, model: ProductModel, goal: GoalSpec,
+                      into: dict[str, Study] | None = None) -> dict[str, Study]:
     """Every registered study, in order, under the runner's rules (module docstring): what each found, by its lane —
-    the studies a result carries (``RunResult.studies``). A run whose budget is spent starts none."""
-    studies: dict[str, Study] = {}
+    the studies a result carries (``RunResult.studies``). A run whose budget is spent starts none. ``into``: the
+    caller's dict, filled as each study ends and returned, so that a caller which cancels this at the run's wall clock
+    keeps the studies that had finished."""
+    studies: dict[str, Study] = {} if into is None else into
     for name, study in RUN_STUDIES:
         if ctx.llm.meter.exhausted:
             break

@@ -235,7 +235,7 @@ def test_a_visitor_is_told_the_scouts_time_ran_out():
 
 
 def test_studies_that_never_end_are_cut_at_the_clock(settings, store, monkeypatch):
-    async def studies(ctx: Any, model: Any, goal: Any) -> dict:
+    async def studies(ctx: Any, model: Any, goal: Any, into: Any = None) -> dict:
         await asyncio.sleep(3600)
         return {}
     monkeypatch.setattr(engine_module, "run_studies", studies)
@@ -252,7 +252,7 @@ def test_the_search_does_not_wait_for_the_studies(settings, store, monkeypatch):
     real = engine_module.assess_company
     order: list[str] = []
 
-    async def studies(ctx: Any, model: Any, goal: Any) -> dict:
+    async def studies(ctx: Any, model: Any, goal: Any, into: Any = None) -> dict:
         for _ in range(200):
             if order:
                 break
@@ -271,7 +271,7 @@ def test_the_search_does_not_wait_for_the_studies(settings, store, monkeypatch):
 
 
 def test_a_refused_key_in_a_study_still_fails_the_run(settings, store, monkeypatch):
-    async def studies(ctx: Any, model: Any, goal: Any) -> dict:
+    async def studies(ctx: Any, model: Any, goal: Any, into: Any = None) -> dict:
         raise LLMFatal("the key was refused")
     monkeypatch.setattr(engine_module, "run_studies", studies)
 

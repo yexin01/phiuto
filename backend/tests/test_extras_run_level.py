@@ -176,7 +176,7 @@ def _parked_study(monkeypatch, *, stop_raises: BaseException | None = None) -> d
     monkeypatch.setattr(extras, "close_run", close)
     parked = asyncio.Event()
 
-    async def studies(ctx, model, goal):
+    async def studies(ctx, model, goal, into=None):
         parked.set()
         await asyncio.sleep(3600)
 

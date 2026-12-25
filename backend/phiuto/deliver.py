@@ -918,6 +918,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     named = q + u
     unread = sum(1 for r in rejected if r.stage == "internal_error")     # companies our own fault kept from being read
     unsearched = sum(1 for l in leads if PEOPLE_SEARCH_FAILED in l.gaps)
+    unfetched = any(r.stage == "fetch_failed" for r in rejected)        # ours as well (engine.Engine._mostly_ours)
+    refused = sum(1 for r in rejected if r.stage == "ai_preference")    # the site asks not to be read by AI systems
+    unjudged = bool(refused) and not leads and not any(r.stage in ("website", "criteria") for r in rejected)
     if people:
         # a run may deliver a few more named leads than were asked for (the approach drafts cover n + 3):
         # "6 of 5" is arithmetic nobody can read
@@ -961,10 +964,14 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     }[termination]
     if visitor:
         why = _VISITOR_STOPS.get(termination, why)
-    ours = termination == "error" and bool(broken or unread or unsearched)
+    ours = termination == "error" and bool(broken or unread or unsearched or unfetched)
     if ours:
         why = ("Stopped short because most of what it tried to search or read failed on our side — that says nothing "
                "about how large the market is.")
+    elif unjudged and termination in {"diminishing_returns", "unattainable_within_constraints"}:
+        # nothing was assessed, so nothing about the criteria or the market follows from the short result
+        why = (f"Stopped without assessing any company: {_plural(refused, 'site asks', 'sites ask')} not to be read by "
+               "AI systems. That says nothing about how large the market is.")
     steps: list[str] = []
     if ours:
         steps.append("Run again: what failed was on our side, so it is no finding about your market.")
@@ -974,7 +981,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                          "owns the function.")
         if termination in {"budget_ceiling", "wall_clock_ceiling"} and not visitor:
             steps.append("Raise the budget or time ceiling and run again — the cache is warm, so the second run is cheaper.")
-        steps.append("Widen one criterion (sector or geography) — the rejected set shows which one is doing the most rejecting.")
+        steps.append("Widen one criterion (sector or geography) to reach other companies." if unjudged else
+                     "Widen one criterion (sector or geography) — the rejected set shows which one is doing the most "
+                     "rejecting.")
     if u:
         steps.append(f"For the {_plural(u, 'unreachable lead, the employer', 'unreachable leads, the employers')} "
                      "published no route; that is a fact about them, not a gap in the search.")

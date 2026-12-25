@@ -516,8 +516,9 @@ class Engine:
 
     @staticmethod
     async def _study(ctx: Ctx, model: ProductModel, goal: GoalSpec, into: dict[str, Study]) -> None:
-        """The studies of the market, beside the search: what they found lands in ``into``, which the snapshots read."""
-        found, _cut = await _in_time(ctx, run_studies(ctx, model, goal), {})
+        """The studies of the market, beside the search: what they found lands in ``into``, which the snapshots read —
+        each as it ends, so the run's clock takes no finished study with the one it cuts."""
+        found, _cut = await _in_time(ctx, run_studies(ctx, model, goal, into), {})
         into.update(found)
 
     @staticmethod
@@ -950,17 +951,28 @@ class Engine:
             listed += found
         return listed + kept, names, cut
 
+    # What became of each company the run turned away, by the stage its row records — the one classification behind
+    # "most of what it tried failed on our side":
+    #   judged   its site was looked at and ruled on: "website" (no usable company site, or excluded by the seller) and
+    #            "criteria" (a failed hard criterion). Every lead was judged too
+    #   ours     not read, through a failure of ours: "fetch_failed" (the fetch gave out) and "internal_error"
+    #   theirs   "ai_preference": the site asks not to be read by AI systems — tried, no judgement, no fault of ours
+    #   neither  never read or never finished, so not among what was tried: "queue", "clock", "budget", "fatal"; set
+    #            aside by its name or address ("seed", "register", "plan"); one company once ("dedupe", "group")
+    _OUR_FAULT_STAGES = ("fetch_failed", "internal_error")
+    _TRIED_NO_FAULT_STAGES = ("website", "criteria", "ai_preference")
+
     def _mostly_ours(self, ctx: Ctx, state: "_FindState") -> bool:
-        """Whether most of the run's own work failed: its searches and register reads, or the reading of the companies
-        it found."""
+        """Whether most of the run's own work failed: its searches and register reads, or what it tried to read of the
+        companies it found (the classification above; a lead whose people search failed is a failure too)."""
         web = getattr(getattr(ctx, "sources", None), "web", None)
         made = sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0)
         failed = sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "failures", 0)
-        unread = (sum(r.stage == "internal_error" for r in state.rejected)
-                  + sum(PEOPLE_SEARCH_FAILED in lead.gaps for lead in state.leads))
-        read = (sum(r.reason_code == "failed_hard_criterion" for r in state.rejected)
-                + sum(PEOPLE_SEARCH_FAILED not in lead.gaps for lead in state.leads))
-        return failed * 2 > made or unread > read
+        ours = (sum(r.stage in self._OUR_FAULT_STAGES for r in state.rejected)
+                + sum(PEOPLE_SEARCH_FAILED in lead.gaps for lead in state.leads))
+        others = (sum(r.stage in self._TRIED_NO_FAULT_STAGES for r in state.rejected)
+                  + sum(PEOPLE_SEARCH_FAILED not in lead.gaps for lead in state.leads))
+        return failed * 2 > made or ours > others
 
     async def _draft(self, ctx: Ctx, leads: list[Lead], model: ProductModel,
                      goal: GoalSpec) -> tuple[BudgetExceeded | None, bool]:
@@ -1086,7 +1098,9 @@ class Engine:
                     return
                 except Exception as exc:  # one company's failure stalls one company, not the run
                     if cap.expired():       # cut off by its cap: whatever the cut raised inside, time is what ended it
-                        run_clock = left <= _COMPANY_SECONDS
+                        # the run's, where that was all it had at its start — or became all it had while it waited at
+                        # the gate, its cap pushed out to the run's own deadline (:meth:`_Held.stretch`)
+                        run_clock = left <= _COMPANY_SECONDS or ctx.out_of_time
                         state.time_hit = state.time_hit or run_clock
                         state.rejected.append(Rejected(
                             company_name=company.name, domain=company.domain, reason_code="not_attempted",

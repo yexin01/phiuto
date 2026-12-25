@@ -340,6 +340,13 @@ _URL_NOISE = _words("html htm php asp aspx jsp pdf www com org net se no dk fi d
 GIVEN_NAMES_PATH = Path(__file__).parent / "data" / "given_names.json"
 
 
+def is_place(word: str) -> bool:
+    """Is ``word`` a region, a city or a country this module knows? "Platschef på Gotland" names where the job is, not
+    another organisation (``people``)."""
+    folded = fold(word)
+    return folded in _PLACES or folded in _COUNTRIES
+
+
 def _load_given(path: Path) -> frozenset[str]:
     """The given names, folded — less every word this module already reads as something else, so a list entry can
     never turn a month, a country, a role or a business word into a name."""

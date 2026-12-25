@@ -293,8 +293,8 @@ multicast and NAT64-wrapped forms of them.
 | `AsyncFetcher` (curl_cffi) | Every live HTTP fetch. Configured **honest**: `impersonate=None`, `stealthy_headers=False`, our own User-Agent. Redirects are walked by the gateway, one policy-checked hop at a time. |
 | `AsyncDynamicSession` (Playwright Chromium) | **JavaScript rendering** of pages that answer as an empty shell. Capped per run. Chromium's renderer sandbox is turned on (`PHIUTO_CHROMIUM_SANDBOX=1`) where the host supplies the seccomp profile it needs — see `DEPLOY.md`. |
 | `page_setup` hook | A **route guard** before navigation: the browser engine has no SSRF protection of its own. |
-| `find_by_regex` + `find_similar()` | **Deterministic people extraction** from team grids, with no model call. |
-| `css('a[href^="mailto:"]')` inside a card | The contact route: an address belongs to a person only through *their own card*. |
+| `find_by_regex` + `find_similar()` | **Deterministic people extraction** from card grids, off the event loop. A testimonial or another organisation's card is not staff. A team page whose cards name the role needs no model call. |
+| `mailto:` links inside a card | The contact route: an address belongs to a person only through *their own card*, and only when it names them. A role mailbox is nobody's own. |
 | `save` / `retrieve` / `relocate` (adaptive) | The people **grid** is fingerprinted and re-found after a redesign. Only the grid: Scrapling stores an element's own text. |
 | `Spider` | The **seller-site crawl in local mode**. Hosted mode does not use it: it fetches outside the gateway and would follow an attacker-chosen sub-domain; the gateway-policed fetch path reads the seller's site instead. |
 | `xpath` on XML | **Sitemap discovery.** |

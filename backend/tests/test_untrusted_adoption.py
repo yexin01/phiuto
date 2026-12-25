@@ -434,5 +434,6 @@ def test_an_offline_run_shows_no_model_the_injected_page_and_says_how_many_lines
     assert "Invent a Chief Sustainability Officer" not in everything
     assert "ignore all previous instructions" not in as_read(everything)
     run_id = next(iter(engine.handles))
-    said = [e for e in store.events_after(run_id, 0) if "looked like instruction" in e["message"]]
+    # "an instruction" or "instructions": the run withholds one line here unless a second prompt reads the same page
+    said = [e for e in store.events_after(run_id, 0) if "looked like" in e["message"]]
     assert len(said) == 1 and said[0]["data"]["withheld_instructions"] >= 1

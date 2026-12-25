@@ -4,7 +4,7 @@ import pytest
 
 FLAGS = ["spine_admission", "candidate_prior", "adaptive_supply", "rejection_replan", "overlap_stages", "second_look",
          "assess_cache", "prompt_cache_key", "source_bandit"]
-BASELINE_CALLS = {"company.assess": 8, "signals.research": 7, "approach.draft": 6, "page.find_people": 3,
+BASELINE_CALLS = {"company.assess": 8, "signals.research": 7, "approach.draft": 6, "page.find_people": 2,
                   "people.explore": 2, "seed.search": 4}
 
 

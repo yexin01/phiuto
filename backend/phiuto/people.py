@@ -9,7 +9,18 @@ a stored person, all deterministic:
 1. **Grounding** — the name and the title must each appear verbatim on the page.
 2. **The erasure index** — a person erased once is never re-collected.
 3. **Observed, never derived** — a work email is kept only if the page itself prints
-   it *and* it is on the company's own domain. Nothing is ever guessed from a pattern.
+   it, it is on the company's own domain *and* it names that person; a role mailbox is
+   nobody's own. Nothing is ever guessed from a pattern.
+
+A page also names people who do not work there. A customer quoted on the home page is not
+this company's buyer, so a title that credits another organisation is refused, and so is a
+name the page only has inside its testimonial, review or customer blocks (``dom.page_voices``).
+
+A page is read by parsers first — a grid of cards, and schema.org ``Person`` markup on the
+company's team, about and contact pages — off the event loop, under a size cap and a time
+limit. The model reads the page unless it is a team page where those already named someone
+for the role. Team pages are read first; later pages are put to the model only while nobody
+matches the persona.
 
 One source is not a page: when an operator has wired a licensed people-data provider (``docs/adr/0013``), a company whose own
 pages name nobody may be asked of it before the exploration (:func:`find_via_broker`). Its person is a lead, filed as
@@ -26,19 +37,23 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Iterable, Iterator
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import islice
 
 from urllib.parse import unquote, urlparse, urlsplit
 
 from . import dom, namesafe
-from .context import Ctx
+from .context import Ctx, classify_urls
 from .gateway import FetchResult
 from .jev import YES, noul_table
 from .jev import note as jev_note
-from .htmltext import Link, clip, find_emails, grounds_claim, is_grounded, names_company, normalise
+from .htmltext import (
+    Link, clip, distinctive_words, find_emails, fold_letters, grounds_claim, is_grounded, names_company, normalise,
+)
 from .llm import ToolSpec, count_refusal, soft
 from .models import BuyingRole, Company, ContactRoute, Evidence, GoalSpec, Person, short_id
 from .provenance import record_capped, say_capped
@@ -62,6 +77,29 @@ _GENERIC_TITLE_WORDS = re.compile(
     r"\w*johtaja|\w*päällikkö|\w*direktør|\w*leiter)\b", re.I)
 _GENERIC_LOCALPARTS = {"info", "kontakt", "contact", "hello", "hej", "sales", "office", "post", "mail",
                        "hallo", "salg", "myynti", "forsaljning", "försäljning", "kundservice", "support"}
+# Mailboxes of a function, a desk or a department (sv, en, no, da, fi, de): whoever's card one stands in, it is nobody's
+# personal address. Separators are ignored ("kund.tjanst", "no-reply") and both spellings of å, ä, ö are read.
+_ROLE_WORDS = """
+ekonomi faktura fakturor leverantorsfaktura redovisning inkop order ordrar bestallning kundtjanst kundservice
+kundsupport kund salj forsaljning marknad marknadsforing press media vd hr lon jobb jobba rekrytering karriar ansokan
+personal reception vaxel info kontakt post mail brev hej hallo hello styrelse styrelsen ledning ledningen teknik lager
+logistik transport verkstad service gdpr dataskydd integritet webmaster admin administration it helpdesk noreply offert
+anbud kvalitet miljo hallbarhet produktion utveckling kontor kontoret reklamation garanti butik shop bokning anmalan
+utbildning redaktion kansli medlem chef support team
+contact sales office enquiries enquiry inquiries inquiry help customerservice customercare care accounts accounting
+invoice invoices billing finance jobs job careers career recruitment recruiting marketing orders purchasing procurement
+ceo cfo coo cto md board management frontdesk privacy dpo legal compliance security donotreply partner partners
+investors ir newsletter subscribe booking bookings quote quotes export import logistics warehouse quality sustainability
+esg events general all
+hei firmapost salg ordre bestilling regnskap okonomi rekruttering resepsjon sentralbord kundeservice dagligleder styret
+lonn innkjop marked markedsforing presse regnskab bogholderi karriere omstilling direktion direktor personale indkob
+vaerksted
+myynti asiakaspalvelu tilaus tilaukset laskutus laskut ostolaskut talous rekry rekrytointi tyopaikat toimisto vaihde
+posti kirjaamo toimitusjohtaja hallitus henkilosto markkinointi huolto varasto osto ostot tuki yhteys
+vertrieb verkauf bestellung bestellungen einkauf buchhaltung rechnung rechnungen finanzen bewerbung bewerbungen empfang
+zentrale sekretariat buero büro kundenservice kundendienst datenschutz geschaeftsfuehrung geschaftsfuhrung
+geschaeftsleitung geschäftsführung verwaltung werkstatt anfrage anfragen versand
+""".split()
 _SENIORITY_WEIGHT = {"head": 8, "executive": 6, "manager": 5, "individual": 1, "unknown": 0}
 _FALLBACK_OWNER = re.compile(r"\b(ceo|vd|verkställande|managing director|founder|grundare|owner|ägare|"
                              r"geschäftsführer|toimitusjohtaja|daglig leder|adm\.? ?dir)", re.I)
@@ -129,29 +167,38 @@ _ADJACENT_CHARS = 120
 
 
 def _title_on_page(title: str, text: str) -> bool:
+    return _title_in(title, normalise(text))
+
+
+def _title_in(title: str, hay: str) -> bool:
     """A title has to be a WORD on the page, not letters inside another one. "VD" is a real Swedish
     title and must pass at two characters — but a plain substring test also finds it inside
     "avdelning", a word on nearly every Swedish site, which is how a two-letter title grounds
     against a page that never gave anyone a title. So a short title is matched on its boundaries.
     Longer titles keep the plain verbatim test: Nordic and German compounds are inflected often
-    enough ("Hållbarhetschefen") that a boundary rule would start refusing real ones."""
+    enough ("Hållbarhetschefen") that a boundary rule would start refusing real ones.
+    ``hay`` is the page's text already normalised."""
     q = normalise(title).strip(" .,:;\"'")
     if len(q) < 2:
         return False
     if len(q) >= 5:
-        return q in normalise(text)
-    return re.search(rf"(?<![^\W\d_]){re.escape(q)}(?![^\W\d_])", normalise(text)) is not None
+        return q in hay
+    return re.search(rf"(?<![^\W\d_]){re.escape(q)}(?![^\W\d_])", hay) is not None
 
 
 def _named_with_title(name: str, title: str, text: str) -> bool:
+    return _named_in(name, title, normalise(text))
+
+
+def _named_in(name: str, title: str, hay: str) -> bool:
     """Gate 1, both halves at once. The name appearing somewhere on the page and the title appearing
     somewhere else on it is not the page saying THIS person holds THIS title — a team page carries
     ten of each, and any pairing of them would ground. They must also stand together, the way a
-    card, a list item or a sentence puts them."""
-    hay, needle = normalise(text), normalise(name).strip(" .,:;\"'")
+    card, a list item or a sentence puts them. ``hay`` is the page's text normalised, once per page."""
+    needle = normalise(name).strip(" .,:;\"'")
     if len(needle) < 3 or needle not in hay:
         return False
-    return any(_title_on_page(title, hay[max(0, m.start() - _ADJACENT_CHARS): m.end() + _ADJACENT_CHARS])
+    return any(_title_in(title, hay[max(0, m.start() - _ADJACENT_CHARS): m.end() + _ADJACENT_CHARS])
                for m in re.finditer(re.escape(needle), hay))
 
 
@@ -168,65 +215,368 @@ def _score(person: Person, role_idx: int | None, exact: bool) -> int:
     return 100 - 25 * role_idx + (10 if exact else 0) + _SENIORITY_WEIGHT[person.seniority]
 
 
+def _published(pages: list[FetchResult]) -> Iterator[tuple[str, FetchResult]]:
+    """Every address the pages publish: the ``mailto:`` links of all of them first, then the addresses printed as
+    text ("Maila oss på info@…")."""
+    for page in pages:
+        yield from ((email, page) for email in page.page.emails)
+    for page in pages:
+        yield from ((email, page) for email in find_emails(page.page.text))
+
+
 def _generic_route(company: Company, pages: list[FetchResult], contact_urls: list[str]) -> ContactRoute | None:
-    for p in pages:
-        for email in p.page.emails:
-            local, _, host = email.partition("@")
-            if registrable_domain(host) == company.domain and local in _GENERIC_LOCALPARTS:
-                ev = Evidence(url=p.final_url, quote=email, grounded=True, fetched_at=p.fetched_at,
-                              source_kind="company_site")
-                return ContactRoute(kind="email", value=email, scope="generic", evidence=ev)
+    for email, p in _published(pages):
+        local, _, host = email.partition("@")
+        if registrable_domain(host) == company.domain and local in _GENERIC_LOCALPARTS:
+            ev = Evidence(url=p.final_url, quote=email, grounded=True, fetched_at=p.fetched_at,
+                          source_kind="company_site")
+            return ContactRoute(kind="email", value=email, scope="generic", evidence=ev)
     if contact_urls:
         return ContactRoute(kind="contact_page", value=contact_urls[0], scope="generic",
                             evidence=Evidence(url=contact_urls[0], source_kind="company_site"))
     return None
 
 
-def _cards_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult) -> list[Person]:
-    """Deterministic first (``identity/13`` §5): if the page is a grid of people, Scrapling's parser
-    reads it and no model is called. A selector saved on an earlier run is tried first, adaptively,
-    so a redesigned site is re-found rather than re-learned."""
-    pattern = title_pattern(goal)
-    identifier = f"{company.domain}:{urlparse(page.final_url).path or '/'}:people"
-    storage = ctx.s.data_dir / "adaptive.sqlite3"
-    try:
-        cards = (dom.relocate_cards(page.html, page.final_url, pattern, storage_file=storage, identifier=identifier)
-                 or dom.people_cards(page.html, page.final_url, pattern, storage_file=storage, identifier=identifier))
-    except Exception:            # a parser surprise on one odd page falls through to the model path
-        return []
-    people: list[Person] = []
+# ── another organisation's person ────────────────────────────────────────────
+
+# Legal forms as they are written; the short ones are also words and initials, so a name with a small letter must come
+# before them ("Nordic AS", never "HEAD OF SALES AS WELL"). Every repetition is bounded: the text is a stranger's.
+_LEGAL = (r"(?:AB(?:\s?\(publ\))?|A\.B\.|ASA|A/S|ApS|Oy|OY|Oyj|GmbH|Ltd|LTD|Limited|Inc|LLC|PLC|Plc|plc|"
+          r"BV|B\.V\.|N\.V\.|S\.A\.|SAS|SARL|SRL|SpA)")
+_CAPITALISED = r"[A-ZÅÄÖÆØÜÉ0-9][\w&.'’-]*"
+_LEGAL_ORG = re.compile(
+    rf"(?<![\w&])(?:(?:(?:{_CAPITALISED}|&)[ \t]+){{1,5}}{_LEGAL}"
+    rf"|(?:{_CAPITALISED}[ \t]+){{0,4}}[A-ZÅÄÖÆØÜÉ][\w&'’-]*[a-zåäöæøüé][ \t]+(?:AS|SA|AG|KG|KB|HB|NV))(?![\w-])")
+_LEGAL_FIRST = re.compile(r"(?<![\w-])(?:AB|Oy)[ \t]+[A-ZÅÄÖÆØÜÉ][\w&.'’-]+")
+# An organisation that writes no legal form: "Annat Bolag", "Hallsta kommun", "Kundbolaget". Read only where a title
+# sets it apart from the role (a comma, a dash, a line of its own), so "Säljare Företag" is a segment, not a firm.
+_WORD_ORG = (rf"(?:(?:{_CAPITALISED}[ \t]+){{1,3}}(?:[Bb]olag(?:et)?|[Kk]ommun(?:en)?|[Kk]ommune)"
+             r"|[A-ZÅÄÖÆØ][\w-]{2,30}(?:bolag|bolaget|företaget))(?![\w-])")
+_SET_APART_ORG = re.compile(rf"(?:[,–—|]|\s[-/]\s)[ \t]*({_WORD_ORG})")
+_PREPOSITION = r"(?:[Aa]t|[Pp]å|[Hh]os|[Vv]ed|[Bb]ei|[Cc]hez|@)[ \t]+"
+_CAPITALISED_RUN = r"[A-ZÅÄÖÆØÜÉ][\w&.'’-]*(?:[ \t]+[A-ZÅÄÖÆØÜÉ&][\w&.'’-]*){0,4}"
+_AT_SOMEWHERE = re.compile(rf"(?<![\w-]){_PREPOSITION}({_CAPITALISED_RUN})")
+# A title that heads a whole organisation is followed by its name after "of" or "för" too ("VD för …", "CEO of …");
+# after any other title those words name a department ("Head of Operations", "Chef för Marknad").
+_HEADS_A_FIRM = re.compile(
+    rf"(?<![\w-])(?:VD|vd|CEO|Founder|Owner|Ägare|Grundare|Daglig leder)[ \t]+"
+    rf"(?:of|for|för|i)[ \t]+({_CAPITALISED_RUN})")
+_EXPERT_IN = re.compile(r"(?:expert|specialist|ekspert|kunnig|proffs)[ \t]*$", re.I)      # "expert på Visma"
+_JOINER = re.compile(r"[ \t]*([,–—|/]|-(?=[ \t]))?[ \t]*")
+# What follows "at" or "på" and is a place in this company, not another one.
+_DEPARTMENT_ENDINGS = ("avdelningen", "avdelning", "avdeling", "avdelingen", "afdeling", "afdelingen", "abteilung",
+                       "kontoret", "kontor", "fabriken", "fabrik", "anläggningen", "anläggning", "enheten", "lagret",
+                       "verkstaden", "produktionen", "butiken", "filialen", "regionen", "teamet", "team", "office",
+                       "department", "dept", "division", "unit", "branch", "site", "factory", "plant", "region",
+                       "standort")
+_DEPARTMENT_WORDS = frozenset("marketing sales finance engineering operations production research ekonomi marknad "
+                              "försäljning inköp produktion teknik utveckling logistik kvalitet large".split())
+# ...and the English ones also end a longer name of a department ("at Enterprise Sales"). The Swedish ones end too many
+# firms' names ("Borås Teknik") to do that.
+_DEPARTMENT_HEADS = frozenset("marketing sales finance engineering operations research".split())
+_OURSELVES = frozenset({"bolaget", "företaget", "koncernen", "gruppen", "firman", "company", "group", "dotterbolag",
+                        "dotterbolaget", "moderbolag", "moderbolaget", "koncernbolag", "systerbolag"})
+
+
+def _own_org(org: str, company: Company) -> bool:
+    """Is ``org`` this company, or a way it speaks of itself ("Bolaget", "Gjuteriet")?"""
+    words = re.findall(r"[^\W_]+", org.casefold())
+    if not words or (len(words) == 1 and words[0] in _OURSELVES):
+        return True
+    label = fold_letters(company.domain.split(".")[0]).replace("-", "")
+    if len(label) >= 3 and label in "".join(fold_letters(w) for w in words):
+        return True
+    if len(words) == 1 and any(len(w) >= 4 and words[0].startswith(w) and len(words[0]) - len(w) <= 3
+                               for w in distinctive_words(company.name)):
+        return True
+    return names_company(company.name, company.domain, org)
+
+
+def _department_or_place(org: str) -> bool:
+    words = re.findall(r"[^\W_]+", org)
+    if not words or words[-1].casefold().endswith(_DEPARTMENT_ENDINGS) or words[-1].casefold() in _DEPARTMENT_HEADS:
+        return True
+    if len(words) == 1 and (words[0].casefold() in _DEPARTMENT_WORDS or (words[0].isupper() and len(words[0]) <= 4)):
+        return True                                                    # "på IT", "at HR", "i EMEA"
+    return all(namesafe.is_place(w) for w in words)
+
+
+def _names_other_org(title: str, company: Company) -> bool:
+    """Does this title say the person holds it SOMEWHERE ELSE — "VD, Annat Bolag AB", "Platschef på Kundbolaget"?"""
+    if any(not _own_org(m.group(0), company) for p in (_LEGAL_ORG, _LEGAL_FIRST) for m in p.finditer(title)):
+        return True
+    if any(not _own_org(m.group(1), company) for m in _SET_APART_ORG.finditer(title)):
+        return True
+    named = [m for m in _AT_SOMEWHERE.finditer(title) if not _EXPERT_IN.search(title[:m.start()])]
+    return any(not _department_or_place(m.group(1)) and not _own_org(m.group(1), company)
+               for m in (*named, *_HEADS_A_FIRM.finditer(title)))
+
+
+def _is_other_org_line(line: str, company: Company) -> bool:
+    """A line that is nothing but another organisation's name, as a testimonial's attribution prints it."""
+    line = re.sub(rf"^{_PREPOSITION}", "", line.strip(" \t,;:."))
+    if not line or len(line) > 80:
+        return False
+    named = _LEGAL_ORG.fullmatch(line) or _LEGAL_FIRST.fullmatch(line) or re.fullmatch(_WORD_ORG, line)
+    return named is not None and not _own_org(line, company)
+
+
+def _goes_on_elsewhere(rest: str, company: Company) -> bool:
+    """Does what follows a title on its line credit it to another organisation (", Kundbolaget AB", " på Volvo")?"""
+    joined = _JOINER.match(rest)
+    assert joined is not None                               # every part of the pattern is optional
+    tail = rest[joined.end():]
+    preposition = re.match(_PREPOSITION, tail)
+    if preposition:
+        tail = tail[preposition.end():]
+    org = _LEGAL_ORG.match(tail) or _LEGAL_FIRST.match(tail)
+    if org is None and joined.group(1):
+        org = re.match(_WORD_ORG, tail)
+    if org is None and preposition:
+        org = re.match(_CAPITALISED_RUN, tail)
+        if org is not None and _department_or_place(org.group(0)):
+            return False
+    return org is not None and not _own_org(org.group(0), company)
+
+
+_CREDIT_TEXT_MAX = 200_000       # run for each person named, on the loop: a staff list is well inside this
+
+
+# What may stand between a name and the title the page gives it: a few words of the same sentence ("…, vår nya "), or
+# nothing but the line break of a card. Anything longer is the next person's title.
+_SET_BESIDE = re.compile(r"[^.!?\n]{0,30}|[ \t,;:|–—-]{0,5}\n[ \t]{0,5}")
+
+
+def _credited_elsewhere(name: str, title: str, text: str, company: Company) -> bool:
+    """Every place the page sets this title beside this name goes on to another organisation — after the title on the
+    same line or on a line of its own below, or, with the title first ("VD Anna Berg, …"), after the name. One place
+    that does not is enough to keep the person."""
+    spelled = re.compile(r"\s+".join(re.escape(word) for word in name.split()), re.I)
+    titled = re.compile(re.escape(title), re.I)
+    before_name = re.compile(re.escape(title) + r"[ \t]*$", re.I)
+    searched = text[:_CREDIT_TEXT_MAX]
+    said: list[bool] = []
+    for mention in islice(spelled.finditer(searched), 20):
+        after = searched[mention.end(): mention.end() + 2 * _ADJACENT_CHARS]
+        same_line = after.partition("\n")[0]
+        if before_name.search(searched[max(0, mention.start() - _ADJACENT_CHARS): mention.start()]) \
+                and re.match(r"[ \t]*[,–—|]", same_line):
+            said.append(_goes_on_elsewhere(same_line, company))
+            continue
+        held = titled.search(after[:_ADJACENT_CHARS])
+        if held is None or not _SET_BESIDE.fullmatch(after[:held.start()]):
+            continue
+        rest = re.sub(r"^\w{0,3}(?!\w)", "", after[held.end():])           # an inflected title: "Platschefen"
+        line, _, below = rest.partition("\n")
+        if line.strip(" \t,;:.–—|-"):
+            said.append(_goes_on_elsewhere(line, company))
+        else:
+            said.append(_is_other_org_line(below.partition("\n")[0], company))
+    return bool(said) and all(said)
+
+
+# ── reading one page ─────────────────────────────────────────────────────────
+
+_STAFF_PAGES = ("team", "about", "contact")
+_SOMEBODY_ELSES = frozenset({"customers", "news"})      # pages whose people are as likely another company's
+_PAGE_EXTENSION = re.compile(r"\.(?:html?|php|aspx?|jsp)(?=/|$)", re.I)
+# Card parsing and relocation take seconds on a large page (13 s of relocation at 2.3 MB, 2026-10) and the page is a
+# stranger's: they run in a pool of their own — never on the event loop all runs share — on a bounded amount of HTML and
+# under a time limit, after which the page goes to the model as if it had no grid. The other readings of a page are
+# linear in the fetch cap and run in a plain worker thread with no limit: whose voice a name is in must not be skipped
+# because the card pool was busy.
+_PEOPLE_HTML_MAX = 600_000
+_PEOPLE_SECONDS = 4.0
+_PEOPLE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="phiuto-people")
+_MAX_CARDS_PER_PAGE = 300
+
+
+def _address_kinds(page: FetchResult) -> set[str]:
+    """The kinds of page its own address says it is."""
+    address = urlparse(page.final_url or page.url)
+    plain = address._replace(path=_PAGE_EXTENSION.sub("", address.path), query="", fragment="").geturl()
+    return set(classify_urls([plain], registrable_domain(plain)))
+
+
+def _chosen_kind(page: FetchResult) -> str:
+    """A page Jev picked as the one that presents the company's people, under whatever name ("Möt oss"), is read as its
+    team page — unless its address says it is about customers or news."""
+    return "" if _address_kinds(page) & _SOMEBODY_ELSES else "team"
+
+
+def _page_kind(page: FetchResult, smap: dict[str, list[str]]) -> str:
+    """"team", "about", "contact" or "" — from the site map, else from the page's own address. A page whose address
+    also says customers or news is none of the three: its people may be somebody else's."""
+    urls = {page.url.rstrip("/"), page.final_url.rstrip("/")}
+    for kind in _STAFF_PAGES:
+        if urls & {u.rstrip("/") for u in smap.get(kind, [])}:
+            return kind
+    found = _address_kinds(page)
+    if found & _SOMEBODY_ELSES:
+        return ""
+    return next((kind for kind in _STAFF_PAGES if kind in found), "")
+
+
+@dataclass
+class _Read:
+    """What the parsers made of one page, before any gate that needs the run."""
+
+    hay: str                                                  # the page's text, normalised once
+    voices: dom.Voices = field(default_factory=dom.Voices)    # normalised too
+    cards: list[dom.Card] = field(default_factory=list)
+    schema: list[dom.SchemaPerson] = field(default_factory=list)
+
+
+def _read_text(html: str, url: str, text: str, want_schema: bool) -> _Read:
+    """The linear readings: the normalised text, whose voice each part is, and the schema.org people."""
+    read = _Read(hay=normalise(text))
+    try:            # a parser surprise on one odd page costs that reading, nothing more
+        voices = dom.page_voices(html, url)
+        read.voices = dom.Voices(normalise(voices.outside), normalise(voices.marked), normalise(voices.quoted))
+    except Exception as exc:
+        log.info("a page's blocks could not be read: %s", type(exc).__name__)
+    if want_schema:
+        try:
+            read.schema = dom.schema_people(html, url)
+        except Exception as exc:
+            log.info("a page's markup could not be read: %s", type(exc).__name__)
+    return read
+
+
+def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
+    """May this card be one of the company's own people? Not a testimonial, not a title held elsewhere — and on a page
+    that is not the team, about or contact page, only a card that carries an address on the company's own domain."""
+    if card.quoted or (card.has_quote and kind != "team"):
+        return False
+    if _names_other_org(card.title, company) or any(_is_other_org_line(line, company) for line in card.lines):
+        return False
+    return kind in _STAFF_PAGES or any(registrable_domain(e.rpartition("@")[2]) == company.domain for e in card.emails)
+
+
+def _grid_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str,
+                 hay: str) -> Callable[[], list[dom.Card]]:
+    """The card parser's job for one page: deterministic first (``identity/13`` §5). A grid saved on an earlier run is
+    tried first, adaptively, so a redesigned site is re-found rather than re-learned."""
+    pattern, url = title_pattern(goal), page.final_url
+    identifier = f"{company.domain}:{urlparse(url).path or '/'}:people"
+    storage, html = ctx.s.data_dir / "adaptive.sqlite3", page.html[:_PEOPLE_HTML_MAX]
+    keep = partial(_wanted, company=company, kind=kind)
+
+    def job() -> list[dom.Card]:
+        try:
+            cards = (dom.relocate_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep)
+                     or dom.people_cards(html, url, pattern, storage_file=storage, identifier=identifier, keep=keep))
+        except Exception as exc:        # a parser surprise on one odd page falls through to the model path
+            log.info("a page's card grid could not be read: %s", type(exc).__name__)
+            return []
+        return [c for c in cards[:_MAX_CARDS_PER_PAGE] if _named_in(c.name, c.title, hay)]     # the model path's gate
+
+    return job
+
+
+async def _read_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str) -> _Read:
+    # a public scout never produces a named person, from markup or from anything else
+    want_schema = ctx.s.people and not ctx.s.visitor and kind in _STAFF_PAGES
     text = page.page.text
-    for card in cards:
-        if not _named_with_title(card.name, card.title, text):
-            continue                                        # the same gate as the model path
+    read = await asyncio.to_thread(_read_text, page.html, page.final_url, text, want_schema)
+    job = _grid_people(ctx, goal, company, page, kind, read.hay)
+    try:
+        running = asyncio.get_running_loop().run_in_executor(_PEOPLE_POOL, job)
+        read.cards = await asyncio.wait_for(running, _PEOPLE_SECONDS)
+    except asyncio.TimeoutError:
+        log.warning("reading a page's card grid took too long and was given up")
+    return read
+
+
+def _only_a_customer(name: str, read: _Read, kind: str) -> bool:
+    """Is the name on the page only inside what others say — a testimonial, review, customer or reference block, or,
+    off the team and about pages (a founder signs a quote there), a bare quotation?"""
+    needle = normalise(name).strip(" .,:;\"'")
+    if not needle or (needle not in read.voices.marked and needle not in read.voices.quoted):
+        return False
+    spelled = re.compile(rf"(?<!\w){re.escape(needle)}s?(?!\w)")
+    if spelled.search(read.voices.outside):
+        return False
+    return bool(spelled.search(read.voices.marked)
+                or (kind not in ("team", "about") and spelled.search(read.voices.quoted)))
+
+
+def _refused_as_outsider(ctx: Ctx, company: Company, name: str, title: str, page: FetchResult, read: _Read,
+                         kind: str) -> bool:
+    """The page names this person, but not as this company's: counted, and said nowhere."""
+    if _names_other_org(title, company) or _credited_elsewhere(name, title, page.page.text, company):
+        count_refusal(ctx.llm, "people.other_organisation")
+        return True
+    if _only_a_customer(name, read, kind):
+        count_refusal(ctx.llm, "people.testimonial")
+        return True
+    return False
+
+
+def _site_person(company: Company, page: FetchResult, name: str, title: str, function: str = "",
+                 seniority: str = "") -> Person:
+    """A person one of the company's own pages states, with that page as the source."""
+    evidence = Evidence(url=page.final_url, quote=f"{name} — {title}", grounded=True, fetched_at=page.fetched_at,
+                        source_kind="company_site")
+    return Person(id=short_id(company.domain, name.casefold()), name=name, title=title, function=function,
+                  seniority=seniority or _seniority(title), evidence=[evidence])      # type: ignore[arg-type]
+
+
+def _same_page(found: dict[str, Person], person: Person) -> None:
+    """Add a second reading of ONE page: a new person, or what the first reading of them lacked."""
+    kept = found.setdefault(person.id, person)
+    if kept is not person:
+        kept.contact_route = kept.contact_route or person.contact_route
+        kept.function = kept.function or person.function
+
+
+def _listed_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str,
+                   read: _Read) -> dict[str, Person]:
+    """The people the parsers read: cards of a grid, and schema.org ``Person`` markup. No model is asked."""
+    found: dict[str, Person] = {}
+    for card in read.cards:
+        if _refused_as_outsider(ctx, company, card.name, card.title, page, read, kind):
+            continue
         if _erased_here(ctx, card.name, company.domain, [page]):
             continue
-        person = Person(id=short_id(company.domain, card.name.casefold()), name=card.name, title=card.title,
-                        seniority=_seniority(card.title),   # type: ignore[arg-type]
-                        evidence=[Evidence(url=page.final_url, quote=f"{card.name} — {card.title}", grounded=True,
-                                           fetched_at=page.fetched_at, source_kind="company_site")])
-        if card.email and registrable_domain(card.email.split("@")[-1]) == company.domain:
-            local = card.email.split("@")[0]
-            person.contact_route = ContactRoute(       # tied to this person by the employer's own markup
-                kind="email", value=card.email, scope="generic" if local in _GENERIC_LOCALPARTS else "personal_work",
-                evidence=Evidence(url=page.final_url, quote=card.email, grounded=True,
-                                  fetched_at=page.fetched_at, source_kind="company_site"))
-            if person.contact_route.scope == "generic":
-                person.contact_route = None
-        people.append(person)
-    return people
+        person = _site_person(company, page, card.name, card.title)
+        person.contact_route = _card_route(card.name, card.emails, page, company.domain)
+        _same_page(found, person)
+    if not read.schema:
+        return found
+    pattern = title_pattern(goal)
+    printed = set(page.page.emails) | set(find_emails(page.page.text))
+    for stated in read.schema:
+        name, title = ctx.untrusted.value(stated.name, 80), ctx.untrusted.value(stated.title, 90)
+        if not title or not dom.is_name(name, pattern):
+            continue
+        if stated.works_for and not _own_org(stated.works_for, company):
+            count_refusal(ctx.llm, "people.other_organisation")
+            continue
+        # gate 1 · the markup pairs the two; the page a visitor reads must still show each (a template's sample
+        # person, left in the markup, is on no page)
+        needle = normalise(name)
+        if needle not in read.hay or not _title_in(title, read.hay):
+            count_refusal(ctx.llm, "people.name_title")
+            continue
+        if _refused_as_outsider(ctx, company, name, title, page, read, kind):
+            continue
+        if _erased_here(ctx, name, company.domain, [page]):
+            count_refusal(ctx.llm, "people.erased")
+            continue
+        person = _site_person(company, page, name, title)
+        if stated.email in printed:                 # gate 3 · an address only the markup holds is not published
+            person.contact_route = _card_route(name, (stated.email,), page, company.domain)
+        _same_page(found, person)
+    return found
 
 
-async def _people_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult) -> list[Person]:
-    cards = _cards_on_page(ctx, goal, company, page)
-    if cards:
-        ctx.emit("info", f"{company.name}: {len(cards)} people read from a card grid — no model call needed",
-                 domain=company.domain, people=len(cards), method="deterministic")
-        return cards
+async def _model_people(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str,
+                        read: _Read) -> list[Person]:
     text = page.page.text
     vocab = [t for r in goal.persona for t in r.titles]
     # a short persona title is a WORD on the page, not letters inside one ("VD" in "avdelning")
-    if not _GENERIC_TITLE_WORDS.search(text) and not any(_title_on_page(v, text) for v in vocab):
+    if not _GENERIC_TITLE_WORDS.search(text) and not any(_title_in(v, read.hay) for v in vocab):
         return []   # no title-shaped word anywhere: skip the model call entirely
     functions = ", ".join(f'"{r.function}"' for r in goal.persona)
     out = await ctx.llm.structured(
@@ -239,16 +589,15 @@ async def _people_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: Fetc
         name, title = p.name.strip(), p.title.strip()
         if len(name.split()) < 2 or not title:
             continue
-        if not _named_with_title(name, title, text):
+        if not _named_in(name, title, read.hay):
             count_refusal(ctx.llm, "people.name_title")
             continue                                        # gate 1 · grounding ("VD" is a real title)
+        if _refused_as_outsider(ctx, company, name, title, page, read, kind):
+            continue
         if _erased_here(ctx, name, company.domain, [page]):
             count_refusal(ctx.llm, "people.erased")
             continue                                        # gate 2 · erasure index
-        ev = Evidence(url=page.final_url, quote=f"{name} — {title}", grounded=True,
-                      fetched_at=page.fetched_at, source_kind="company_site")
-        person = Person(id=short_id(company.domain, name.casefold()), name=name, title=title,
-                        function=p.function.strip(), seniority=p.seniority, evidence=[ev])
+        person = _site_person(company, page, name, title, p.function.strip(), p.seniority)
         email = p.work_email.strip().lower()
         if email and "@" in email:                          # gate 3 · observed, never derived
             # The model's pairing of an address with a person is a claim, held to the rule a printed address meets
@@ -260,6 +609,29 @@ async def _people_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: Fetc
                 person.contact_route = route
         people.append(person)
     return people
+
+
+def _someone_for_the_role(people: Iterable[Person], goal: GoalSpec) -> bool:
+    return any(_role_for(p.title, p.function, goal.persona) or _FALLBACK_OWNER.search(p.title) for p in people)
+
+
+async def _people_on_page(ctx: Ctx, goal: GoalSpec, company: Company, page: FetchResult, kind: str | None = None,
+                          ask_model: bool = True) -> list[Person]:
+    """The people one page names. Parsers first. The model is skipped only on a team page where they already named
+    someone for the role (or the fallback owner): a grid elsewhere says nothing about who else the prose names."""
+    kind = _page_kind(page, {}) if kind is None else kind
+    read = await _read_page(ctx, goal, company, page, kind)
+    found = _listed_people(ctx, goal, company, page, kind, read)
+    enough = kind == "team" and _someone_for_the_role(found.values(), goal)
+    if found and (enough or not ask_model):
+        source, method = (("a card grid", "deterministic") if read.cards
+                          else ("the page's own markup", "structured-data"))
+        ctx.emit("info", f"{company.name}: {len(found)} people read from {source} — no model call needed",
+                 domain=company.domain, people=len(found), method=method)
+    if ask_model and not enough:
+        for person in await _model_people(ctx, goal, company, page, kind, read):
+            _same_page(found, person)
+    return list(found.values())
 
 
 async def _classify_person_jev(ctx: Ctx, title: str, persona: list[BuyingRole]) -> tuple[int, BuyingRole] | None:
@@ -358,6 +730,15 @@ async def names_on_pages(goal: GoalSpec, pages: list[FetchResult], *, timeout_s:
         return set()
 
 
+def _merge(found: dict[str, Person], batch: list[Person]) -> None:
+    """One person named on several pages is one person, with each page's evidence."""
+    for person in batch:
+        kept = found.setdefault(person.id, person)
+        if kept is not person:
+            kept.evidence += person.evidence
+            kept.contact_route = kept.contact_route or person.contact_route
+
+
 async def find_people(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> PeopleResult:
     """``page.find_people`` + ``page.find_contact`` + ``team.map`` over pages already mapped."""
     company, smap = assessed.company, assessed.smap
@@ -368,13 +749,17 @@ async def find_people(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> PeopleRes
     result = PeopleResult(pages_checked=len(pages))
     result.generic_route = _generic_route(company, pages, smap.get("contact", []))
 
+    order = {kind: rank for rank, kind in enumerate(_STAFF_PAGES)}
+    ranked = sorted(((p, _page_kind(p, smap)) for p in pages), key=lambda pk: order.get(pk[1], len(order)))
+    team = [p for p, kind in ranked if kind == "team"]
     found: dict[str, Person] = {}
-    for batch in await asyncio.gather(*(_people_on_page(ctx, goal, company, p) for p in pages)):
-        for person in batch:
-            kept = found.setdefault(person.id, person)
-            if kept is not person:
-                kept.evidence += person.evidence
-                kept.contact_route = kept.contact_route or person.contact_route
+    for batch in await asyncio.gather(*(_people_on_page(ctx, goal, company, p, "team") for p in team)):
+        _merge(found, batch)
+    # Later pages one at a time: they are put to the model only while nobody found holds the role the seller sells to
+    # (their card grids are still read, which costs nothing).
+    for page, kind in ranked[len(team):]:
+        matched = any(_role_for(p.title, p.function, goal.persona) for p in found.values())
+        _merge(found, await _people_on_page(ctx, goal, company, page, kind, ask_model=not matched))
     owner, group, note = await _select(ctx, goal, list(found.values()))
     result.owner, result.buying_group, result.via = owner, group, "company_site" if owner else ""
     if note:
@@ -399,7 +784,7 @@ def _work_email(raw: str, company_domain: str) -> str:
     if not email or len(email) > 254 or find_emails(email) != [email]:
         return ""
     local, _at, host = email.rpartition("@")
-    if registrable_domain(host) != company_domain or local in _GENERIC_LOCALPARTS:
+    if registrable_domain(host) != company_domain or _role_mailbox(local):
         return ""
     return email
 
@@ -505,8 +890,25 @@ async def find_via_broker(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> tuple
     return owner, group, [note] if note else []
 
 
-_FOLD = str.maketrans("åäöéèüøæ", "aaoeeuoa")
 _LOCAL_PART = re.compile(r"[._+-]+")      # the separators a work address is built from
+# The two ways an address writes a name's own letters: "bjorn" or "bjoern" for Björn, "asa" or "aasa" for Åsa.
+_SPELLINGS = (str.maketrans("åäöéèüøæ", "aaoeeuoa"),
+              str.maketrans({"å": "aa", "ä": "ae", "ö": "oe", "é": "e", "è": "e", "ü": "ue", "ø": "oe", "æ": "ae"}))
+_PARTICLES = frozenset("von van der den de af av da di du la le".split())
+
+
+def _plain(text: str, spelling: dict[int, str]) -> str:
+    folded = unicodedata.normalize("NFKD", text.casefold().translate(spelling))
+    return "".join(c for c in folded if not unicodedata.combining(c))
+
+
+_ROLE_LOCALPARTS = frozenset(_plain(word, spelling) for word in _ROLE_WORDS for spelling in _SPELLINGS)
+
+
+def _role_mailbox(local: str) -> bool:
+    """Is this the mailbox of a function or a department, whatever its separators or a trailing number?"""
+    joined = "".join(part for part in _LOCAL_PART.split(_plain(local, _SPELLINGS[0])) if part).rstrip("0123456789")
+    return local.casefold() in _GENERIC_LOCALPARTS or joined in _ROLE_LOCALPARTS
 
 
 def _names_the_person(given: str, family: list[str], parts: list[str]) -> bool:
@@ -519,6 +921,43 @@ def _names_the_person(given: str, family: list[str], parts: list[str]) -> bool:
     return any((surname in whole and (given in whole or initial in whole))
                or bool({f"{given}{surname}", f"{initial}{surname}", f"{surname}{given}"} & whole)
                for surname in family)
+
+
+def _spelled_names(name: str, local: str) -> Iterator[tuple[str, list[str], list[str]]]:
+    """The name's (given, family) and the local part's parts, in each spelling an address may use."""
+    for spelling in _SPELLINGS:
+        tokens = [t for t in (_plain(w, spelling) for w in re.findall(r"[^\W\d_]+", name.casefold())) if len(t) >= 2]
+        if len(tokens) >= 2:
+            yield tokens[0], tokens[1:], [p for p in _LOCAL_PART.split(_plain(local, spelling)) if p]
+
+
+def _whole_name(name: str, local: str) -> bool:
+    return any(_names_the_person(given, family, parts) for given, family, parts in _spelled_names(name, local))
+
+
+def _half_name(name: str, local: str) -> bool:
+    """The given name or the family name alone, or the given name and the family's initial ("karin@", "karinl@"):
+    enough only where the employer's own markup sets the address beside the person."""
+    for given, family, parts in _spelled_names(name, local):
+        surnames = [f for f in family if f not in _PARTICLES]
+        if "".join(parts) in {given, *surnames, "".join(family), *(f"{given}{f[0]}" for f in surnames)}:
+            return True
+    return False
+
+
+def _card_route(name: str, emails: Iterable[str], page: FetchResult, company_domain: str) -> ContactRoute | None:
+    """The address inside a person's own card or markup — theirs only when it is on the company's domain, is no role
+    mailbox and names them. A card also carries the switchboard, an assistant or the finance inbox."""
+    own = [e for e in emails if registrable_domain(e.rpartition("@")[2]) == company_domain
+           and not _role_mailbox(e.rpartition("@")[0])]
+    full = [e for e in own if _whole_name(name, e.rpartition("@")[0])]
+    half = [e for e in own if _half_name(name, e.rpartition("@")[0])]
+    chosen = full[0] if full else half[0] if len(half) == 1 else ""
+    if not chosen:
+        return None
+    return ContactRoute(kind="email", value=chosen, scope="personal_work",
+                        evidence=Evidence(url=page.final_url, quote=chosen, grounded=True,
+                                          fetched_at=page.fetched_at, source_kind="company_site"))
 
 
 def _observed_email_for(name: str, page: FetchResult, company_domain: str) -> ContactRoute | None:
@@ -534,18 +973,13 @@ def _observed_email_for(name: str, page: FetchResult, company_domain: str) -> Co
     published address; and a given name alone cannot tell two colleagues who share one apart. When
     more than one address on the page fits, none is returned: the page did not say which is theirs,
     and emailing the wrong human is worse than handing the seller the switchboard."""
-    tokens = [t.translate(_FOLD) for t in re.findall(r"[^\W\d_]+", name.casefold()) if len(t) >= 2]
-    if len(tokens) < 2:
-        return None
-    given, family = tokens[0], tokens[1:]
     hits: list[str] = []
     for email in sorted(set(page.page.emails) | set(find_emails(page.page.text))):
         local, _, host = email.partition("@")
-        if registrable_domain(host) != company_domain or local in _GENERIC_LOCALPARTS:
+        if registrable_domain(host) != company_domain or _role_mailbox(local):
             continue
         # token BOUNDARIES, not substrings: "per" is inside "personal", but it is not a part of it
-        parts = [p for p in _LOCAL_PART.split(local.casefold().translate(_FOLD)) if p]
-        if _names_the_person(given, family, parts):
+        if _whole_name(name, local):
             hits.append(email)
     if len(hits) != 1:
         return None
@@ -646,12 +1080,9 @@ async def _owner_from_chosen_pages(ctx: Ctx, goal: GoalSpec, assessed: Assessed)
 
     async def read() -> Person | None:
         found: dict[str, Person] = {}
-        for batch in await asyncio.gather(*(_people_on_page(ctx, goal, assessed.company, p) for p in pages)):
-            for person in batch:
-                kept = found.setdefault(person.id, person)
-                if kept is not person:
-                    kept.evidence += person.evidence
-                    kept.contact_route = kept.contact_route or person.contact_route
+        for batch in await asyncio.gather(*(_people_on_page(ctx, goal, assessed.company, p, _chosen_kind(p))
+                                            for p in pages)):
+            _merge(found, batch)
         owner, _group, fallback_note = await _select(ctx, goal, list(found.values()))
         # a fallback (no person in the role, so the CEO "likely decides") is an assumption the exploration agent exists to
         # improve on: it is not an answer to stop at
@@ -766,6 +1197,14 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
         if not own_site and not names_company(company.name, company.domain, page.page.text):
             count_refusal(ctx.llm, "people.not_this_company")
             continue                                   # a press page must actually be about this company
+        if _names_other_org(title, company) or _credited_elsewhere(name, title, page.page.text, company):
+            count_refusal(ctx.llm, "people.other_organisation")
+            continue
+        if own_site:        # on the company's own site a quoted voice may be a customer's; in the press it is a source
+            read = await asyncio.to_thread(_read_text, page.html, page.final_url, page.page.text, False)
+            if _only_a_customer(name, read, _page_kind(page, assessed.smap)):
+                count_refusal(ctx.llm, "people.testimonial")
+                continue
         quote = mention.quote if grounds_claim(mention.quote, page.page.text) else f"{name} — {title}"
         person = Person(id=short_id(company.domain, name.casefold()), name=name, title=title,
                         function=role.function, relation=role.relation,

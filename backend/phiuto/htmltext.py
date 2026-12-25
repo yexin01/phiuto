@@ -17,7 +17,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from urllib.parse import urldefrag, urljoin, urlparse
+from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
 # Below this much visible text a page is an SPA shell or a parked domain, not a site.
 # Deliberately low: a real one-page company site can be under 200 characters.
@@ -194,9 +194,7 @@ class _Extractor(HTMLParser):
             self._a_href, self._a_text = href, []
             low = href.lower()
             if low.startswith("mailto:"):
-                addr = href[7:].split("?")[0].strip()
-                if "@" in addr:
-                    self.page.emails.append(addr)
+                self.page.emails.extend(mailto_addresses(href))
             elif low.startswith("tel:"):
                 self.page.phones.append(href[4:].strip())
 
@@ -518,6 +516,32 @@ def find_orgnr(text: str) -> str:
 
 def find_emails(text: str) -> list[str]:
     return sorted({m.group(0).lower().rstrip(".") for m in _EMAIL.finditer(text)})
+
+
+# One address out of a ``mailto:`` link's list: a mailbox, one "@", a host — no space, no bracket, no second "@", so
+# what a percent-escape decodes to (a line break, a second recipient, markup) is never stored as an address.
+_MAILTO_ADDRESS = re.compile(r"""[^\s<>()\[\]"',;:@]++@[^\s<>()\[\]"',;:@]++""")
+_MAILTO_MAX_ADDRESSES = 10          # one link's; a page that lists more in one href is not publishing a contact route
+_MAX_ADDRESS = 254                  # RFC 5321
+
+
+def mailto_addresses(href: str) -> list[str]:
+    """The addresses a ``mailto:`` link writes to, as a mail program reads them: the scheme in any case, the list
+    percent-decoded and split at "," and ";", "Name <a@b>" read as ``a@b``, the ``?subject=…`` query left out. An
+    href of any other scheme, and a part that is not one plain address, give nothing."""
+    href = href.strip()
+    if href[:7].lower() != "mailto:":
+        return []
+    out: list[str] = []
+    for part in re.split("[,;]", unquote(href[7:].split("?", 1)[0])):
+        part = part.strip()
+        if part.endswith(">") and "<" in part:
+            part = part[part.rindex("<") + 1:-1].strip()
+        if len(part) <= _MAX_ADDRESS and _MAILTO_ADDRESS.fullmatch(part):
+            out.append(part)
+            if len(out) == _MAILTO_MAX_ADDRESSES:
+                break
+    return out
 
 
 def clip(text: str, limit: int) -> str:

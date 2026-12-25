@@ -247,8 +247,9 @@ def test_card_grids_are_read_by_the_parser_and_the_model_is_not_called_for_them(
     assert group == {"Maja Exempelsson": "influencer", "Olle Provsson": "sponsor"}   # the CFO influences, the VD signs
     # the address comes from inside Karin's own <li>, not from a guess about who "karin.lindqvist@" is
     assert leads["Hallsta Verkstad AB"].person.contact_route.value == "karin.lindqvist@hallsta-verkstad.example"
-    # prose pages and single-person pages still go to the model: exactly three such pages in this corpus
-    assert run["_llm"].meter.lines["page.find_people"].calls == 3
+    # prose pages and single-person pages still go to the model, until someone holds the role: exactly two such pages
+    # in this corpus (the injected home page is read after its team page named the person, so it is not asked about)
+    assert run["_llm"].meter.lines["page.find_people"].calls == 2
 
 
 def test_no_persons_data_reaches_scraplings_adaptive_store(run_engine, settings):

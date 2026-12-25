@@ -20,10 +20,12 @@ from contextlib import AsyncExitStack, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
+import httpx
 from fastapi import HTTPException, Request
 
 from .. import auth, booking
 from ..auth import Charge, Principal
+from ..config import Settings
 from ..control import ControlPlane, is_public_token          # the handle's one shape (control.py owns it)
 from ..publicplane import OpenedPage, PublicPlane, ScoutBusy, ScoutGone, ScoutReader, ScoutRef, StoredRun
 from ..store import Store
@@ -126,6 +128,20 @@ async def bookings_checked(request: Request) -> None:
     (K1 review M-2; architecture plan §5 rule 3 — no handler tests ``hosting``)."""
     if request.app.state.hosting.booking_verify != "calendly_token":
         raise Problem(404, booking.REFUSALS["booking_verify_off"], code="booking_verify_off")
+
+
+@dataclass(frozen=True)
+class MapsCheck:
+    """What the Google Maps check needs of the app (``api/places.py``)."""
+
+    settings: Settings
+    internet_facing: bool
+    transport: httpx.AsyncBaseTransport | None      # a test's ``MockTransport``; ``None`` is httpx's own
+
+
+def maps_check(request: Request) -> MapsCheck:
+    state = request.app.state
+    return MapsCheck(state.settings, state.hosting.internet_facing, getattr(state, "maps_transport", None))
 
 
 def calendly_client(request: Request) -> ApiClient:

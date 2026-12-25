@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .. import auth, localprofile
+from .. import auth, localprofile, places_google
 from ..auth import Principal
 from ..config import Settings
 from ..control import ControlPlane
@@ -48,6 +48,9 @@ def session_payload(request: Request, principal: Principal | None) -> dict[str, 
         view = workspace_view(request, principal)
         payload["user"] = {"email": principal.email}
         payload["workspace"] = {key: view[key] for key in ("id", "name", "website", "profile")}
+    # the UI offers its button only where the route would answer; absent everywhere else, the public server included
+    if places_google.enabled(state.settings, internet_facing=state.hosting.internet_facing):
+        payload["maps_check"] = True
     return payload
 
 

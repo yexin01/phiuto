@@ -474,6 +474,42 @@ function profileLink(p) {
   return h("p", { class: "src profile" }, link(p.profile_url, name), provider ? ", reported by a people-data provider, not opened or verified" : ", seen in a search result, not opened or verified");
 }
 
+/* The check on Google Maps (docs/adr/0022), offered only where the server says it is on. A section of its own, never
+ * part of the lead's evidence, and no map in it: what Google answers is drawn here and kept nowhere — not in the run, the
+ * lead or an export — so closing the dossier forgets it. */
+function mapsCheck(l, run) {
+  if (!state.session.maps_check) return null;
+  const path = `/api/runs/${run.id}/leads/${l.id}/maps-check`;
+  const out = h("div", { "aria-live": "polite" });
+  const press = async (button, method, show) => {
+    button.disabled = true;
+    try { mount(out, show(await api(path, { method }))); }
+    catch (err) { mount(out, h("p", {}, err.message)); }
+    button.disabled = false;
+  };
+  const answer = (a) => {
+    if (!a.found) return h("p", {}, "Google Maps names no place for this company's name and town.");
+    const g = a.google, brand = h("span", {}, "Google Maps");
+    brand.setAttribute("translate", "no");                    // Google's name is never translated
+    return [
+      h("p", { class: "src" }, "A possible match, not verified: Google's first hit for the company's name and town. Fetched live just now and not stored."),
+      h("div", { class: "gmaps" },
+        h("dl", { class: "kv" }, h("dt", {}, "Name"), h("dd", {}, g.name), h("dt", {}, "Business status"), h("dd", {}, g.business_status || "not stated")),
+        g.maps_uri ? h("p", {}, link(g.maps_uri, "Open the listing")) : null,
+        h("p", { class: "gmaps-by" }, brand, g.attributions.map(([provider, uri]) => [" · ", link(uri, provider)]))),
+      h("button", { class: "btn ghost small", type: "button", on: { click: (e) => press(e.currentTarget, "DELETE",
+        () => h("p", {}, "The link to that place was removed.")) } }, "Not this company? Remove the link"),
+    ];
+  };
+  return h("section", { class: "card maps" }, h("h3", {}, "Google Maps check"),
+    h("p", { class: "src" }, "Sends this company's name and town to Google. Of the answer, Phiuto keeps the place ID and nothing else."),
+    h("button", { class: "btn ghost small", type: "button", on: { click: (e) => press(e.currentTarget, "POST", answer) } }, "Check on Google Maps"),
+    out,
+    h("p", { class: "src" }, "This application includes Google Maps features and content. Their use is subject to the current ",
+      link("https://maps.google.com/help/terms_maps/", "Google Maps End User Additional Terms of Service"), " and the ",
+      link("https://policies.google.com/privacy", "Google Privacy Policy"), "."));
+}
+
 function openDossier(l, opener) {
   const c = l.confidence, run = state.run;
   const [sLabel, sKind] = STATUS[l.status] || [l.status, ""];
@@ -537,6 +573,7 @@ function openDossier(l, opener) {
     sec("Criteria", l.criteria.map((k) => h("div", { class: "claim" }, chip(k.verdict, k.verdict === "pass" ? "ok" : k.verdict === "fail" ? "accent" : "warn"), " ", k.text, h("div", { class: "src" }, k.reason), evidence(k.evidence)))),
     l.raise_confidence.length ? sec("What would raise confidence", list(l.raise_confidence)) : null,
     l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
+    mapsCheck(l, run),
     // store.get_outcomes feeds the run view and the JSON exports only: no stage reads a mark back
     sec("What happened?", h("p", { class: "src" }, "One click. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Phiuto does not yet use it to change later searches."),
       h("div", { class: "marks" }, state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(mark === m), on: { click: async (e) => {

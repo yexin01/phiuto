@@ -78,6 +78,8 @@ def test_the_defaults_are_the_ones_the_spec_states_and_nonsense_falls_back_to_th
     ({"PHIUTO_TERMS_URL": "http://phiuto.example/terms"}, "PHIUTO_TERMS_URL must be an https://"),
     ({"TYPESAFE_API_KEY": "k" * 32}, "TYPESAFE_API_KEY must NOT be set in hosted mode"),          # decision D5
     ({"PHIUTO_PEOPLE_PROVIDER": "treg"}, "PHIUTO_PEOPLE_PROVIDER must NOT be set in hosted mode"),
+    ({"GOOGLE_MAPS_API_KEY": "fake-" + "k" * 30}, "PHIUTO_GOOGLE_MAPS_CHECK must NOT be set in hosted mode"),
+    ({"PHIUTO_GOOGLE_MAPS_CHECK": "1"}, "PHIUTO_GOOGLE_MAPS_CHECK must NOT be set in hosted mode"),
 ])
 def test_hosted_mode_refuses_to_boot_misconfigured(change, complaint):
     with pytest.raises(HostingConfigError) as refused:

@@ -2128,6 +2128,23 @@ body:has(main > .authbox) {
   text-decoration-color: var(--color-divider);
 }
 
+/* The Google Maps check (docs/adr/0022): what Google answered sits in a box of its own, apart from the evidence, with
+   "Google Maps" set as Google asks (one line, unaltered, weight 400, its grey on white). */
+.maps .gmaps {
+  margin: 10px 0;
+  padding: 4px 16px 8px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-divider);
+}
+.maps .gmaps-by {
+  font: 400 14px/1.5 Roboto, Arial, sans-serif;
+  letter-spacing: normal;
+  color: #5e5e5e;
+}
+.maps .gmaps-by [translate="no"] {
+  white-space: nowrap;
+}
+
 /* Three dials, measured: label, an ink measure, the figure, what it asks. */
 .dials {
   margin: 26px 0 10px;

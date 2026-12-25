@@ -35,6 +35,8 @@ MATRIX: dict[tuple[str, str], dict] = {
     ("POST", "/api/runs/{run_id}/approve"): {"json": {"stage": "model", "options": {"n_leads": 1}}},
     ("POST", "/api/runs/{run_id}/cancel"): {},
     ("POST", "/api/runs/{run_id}/leads/{lead_id}/outcome"): {"json": {"mark": "won"}},
+    ("POST", "/api/runs/{run_id}/leads/{lead_id}/maps-check"): {},      # off when hosted: the owner gets a 409
+    ("DELETE", "/api/runs/{run_id}/leads/{lead_id}/maps-check"): {},
     ("GET", "/api/runs/{run_id}/export/{fmt}"): {},
     ("GET", "/api/runs/{run_id}/export/crm/{preset}"): {},
     ("GET", "/api/runs/{run_id}/sources"): {},

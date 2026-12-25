@@ -89,6 +89,19 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
     # -- what the seller marked on a lead, and the companies a workspace already knows (marks.py, memory.py) --
 
     # -- a lead's Google Maps place ID, and the count of requests made (places_google.py) --
+    FeatureTable(
+        name="place_links", owner="places_google", retention="days", keep_days=365, ts_column="linked_at",
+        holds="Google's place ID for one company a person checked: the site's name, the ID, two dates and the run",
+        # not in the download: the ID is Google's, and nothing of Google's leaves in an export
+        exported=False, erase_note="keyed by a company's website; holds no words anybody typed or a page printed",
+        ddl="CREATE TABLE IF NOT EXISTS place_links (company TEXT PRIMARY KEY, place_id TEXT NOT NULL, "
+            "run_id TEXT NOT NULL, linked_at TEXT NOT NULL, checked_at TEXT NOT NULL DEFAULT '')"),
+    FeatureTable(
+        name="place_usage", owner="places_google", retention="standing",
+        holds="how many requests of one kind were made in one month, or for one run; about no company",
+        exported=True, erase_note="a month, a counter's name and a number",
+        ddl="CREATE TABLE IF NOT EXISTS place_usage (month TEXT NOT NULL, counter TEXT NOT NULL, "
+            "count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (month, counter))"),
 
     # -- what the fetcher remembers about a host between runs (politeness.py) --
 

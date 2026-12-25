@@ -275,6 +275,8 @@ RATE_LIMITS: dict[str, tuple[int, float]] = {
 AMENDED_RATE_LIMITS: dict[str, tuple[int, float]] = {
     "login_any_ip.email": (100, 3600.0), "reset.ip": (5, 3600.0), "erase.workspace": (6, 60.0),
     "erase_daily.workspace": (50, 86_400.0), "export.workspace": (2, 60.0),
+    # a press of "Check on Google Maps" (api/places.py): the caps bound the money, this a script's pace
+    "maps_check.workspace": (20, 60.0),
 }
 
 

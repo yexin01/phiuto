@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings, get_settings, load_env
+from .places_google import OPERATOR_NOTICE, key_usable
 from .redact import looks_like_key, scrub
 
 OK, WARN, FAIL = "ok", "warn", "fail"
@@ -177,6 +178,24 @@ def _contact(settings: Settings) -> Check:
                                             "operator cannot reach you before blocking you. Set it to a URL or address you are happy to publish")
 
 
+def _google_maps(settings: Settings) -> Check:
+    """The check on one lead (phiuto/places_google.py) has three switches; say which one is holding it off."""
+    name = "Google Maps check"
+    switches = "It needs all three: GOOGLE_MAPS_API_KEY, PHIUTO_GOOGLE_MAPS_CHECK=1 and PHIUTO_GOOGLE_MAPS_TERMS_ACK=1"
+    if not settings.google_maps_check:
+        return Check(OK, name, f"off: PHIUTO_GOOGLE_MAPS_CHECK is not set. {switches}")
+    if not settings.google_maps_ack:
+        return Check(WARN, name, f"OFF until you accept. {switches}. {OPERATOR_NOTICE}")
+    if not key_usable(settings):
+        return Check(WARN, name, f"OFF: GOOGLE_MAPS_API_KEY is not set, or holds a space or another character a key never "
+                                 f"does (not shown). {switches}")
+    if settings.offline:
+        return Check(OK, name, "off in offline mode (PHIUTO_OFFLINE=1): no network is used")
+    return Check(WARN, name, "ON: when you press the button on a lead, the company's name and town go to Google; only the "
+                             f"place ID is kept. At most {settings.google_maps_per_run} requests a run and "
+                             f"{settings.google_maps_monthly_pro} Place Details Pro requests a month, counted here only")
+
+
 def _optional(settings: Settings) -> list[Check]:
     out: list[Check] = []
     if settings.typesafe_api_key and settings.use_jev:
@@ -192,6 +211,8 @@ def _optional(settings: Settings) -> list[Check]:
     if settings.people_provider and settings.treg_token:
         out.append(Check(WARN, "People-data provider", f"ON ({settings.people_provider}): company names and roles are sent to it, "
                                                       "and it bills you per lookup. identity/01 must be amended first (ADR-0013)"))
+    if settings.google_maps_check or settings.google_maps_api_key:
+        out.append(_google_maps(settings))
     if not settings.searxng_url:
         out.append(Check(OK, "Free search tier", "no SearXNG configured: web search is OpenAI's metered tool, only for what the registers did not cover"))
     return out

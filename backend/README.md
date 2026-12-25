@@ -285,6 +285,8 @@ always win.
 | `PHIUTO_FILINGS_SE`, `PHIUTO_FILINGS_LOOKUP_CAP` | `1`, `40` | Sweden's digitally filed annual reports (Bolagsverket, CC BY 4.0): a Swedish company's average head-count decides the size criterion the register's file cannot. Inert until `python -m phiuto.filings_se` has built the directory (weekly; in hosted mode the `register-sync` service does it). The cap is the most reports one run reads |
 | `SCB_API_KEY`, `PHIUTO_SCB_LOOKUP_CAP` | —, `60` | SCB's business-register API: the employee-size class of any Swedish company. Free, key issued after a BankID registration at registreraafr.scb.se (its terms are yours to read). Local mode only — hosted and public servers refuse the variable |
 | `PHIUTO_OSM_PLACES`, `PHIUTO_OSM_PLACES_MAX` | off, `400` | OpenStreetMap businesses that state a website, in the sectors a plan names (via Overpass) — the policy-compliant route to the lists people reach for a Google Maps scraper to get. Off by default; refused in public mode. Rows are leads to verify, © OpenStreetMap contributors (ODbL) |
+| `GOOGLE_MAPS_API_KEY`, `PHIUTO_GOOGLE_MAPS_CHECK`, `PHIUTO_GOOGLE_MAPS_TERMS_ACK` | —, off, off | A check on Google Maps for one lead, at the press of a button. All three or nothing; local mode only (hosted and public servers refuse the key and the switch). Read [Google Maps check](#google-maps-check) first |
+| `PHIUTO_GOOGLE_MAPS_PER_RUN`, `PHIUTO_GOOGLE_MAPS_MONTHLY_PRO`, `PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE` | `25`, `4500`, `900` | Caps on the requests made to Google, counted before each is sent: per run, and per calendar month (UTC) for the two billed price classes (no request of the second is made today) |
 | `PHIUTO_EXPLORE_TIER` | `strong` | `fast` runs the people-exploration agent on the fast tier — measure the saving against labelled leads before you set it |
 | `PHIUTO_JEV_PRIOR`, `PHIUTO_JEV_PEOPLE_LINKS` | `1`, `1` | With Jev on: its ICP-fit judgement orders a wave's register rows, and it picks the homepage links that present a team before the exploration agent starts (`phiuto/jevprior.py`, `people.py`). Ignored while Jev is off |
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
@@ -309,6 +311,36 @@ there), and `PHIUTO_CLIENT_IP_HEADER`. Each is described, with its default, in
 
 Cost figures are **estimates** from token counts at OpenAI's list prices (`PRICES_USD` in
 `phiuto/config.py`, re-checked 2026-09-21 — it will drift). The client's OpenAI dashboard is the record.
+
+## Google Maps check
+
+Off unless you switch it on, and only on your own machine. On a lead's dossier a button, **Check on Google Maps**, asks
+Google for the company's place and shows its name, business status and a link to the listing beside the lead. It is a
+check on one company you are looking at, never a way to find companies, and no run, export, draft or model sees what
+Google answers ([`docs/adr/0022`](../docs/adr/0022-google-maps-is-a-check-on-one-lead-never-a-source.md)).
+
+Read this before you set `PHIUTO_GOOGLE_MAPS_TERMS_ACK=1` (`python -m phiuto doctor` prints it too, while the check is
+asked for and not accepted):
+
+- **Sent to Google** (`places.googleapis.com`), only when you press the button: the company's name and town, and its
+  country as a region code. Never a person, an e-mail address, your name or your brief; a name that reads as a person's
+  is not sent.
+- **Kept:** Google's place ID for the company, two dates, and request counts. Nothing else Google returns is stored,
+  logged, exported or given to a model. A place ID is dropped after 365 days, or when you remove the link.
+- **Which terms:** a Google Cloud account billed in the EEA (Sweden is) is under Google's EEA terms, which allow Places
+  content only for listed *Permitted Uses*. This relies on no. 3, "enable Customers to visualize and manage Places content
+  related to a sales team's customers or opportunities". **That is our reading; Google has not confirmed it.** You switch
+  it on under your own Google account and terms.
+- **Not for finding companies:** those terms do not allow it.
+- **Cost:** you need your own billing account and key. Prices and free allowances are Google's and can change (the caps'
+  defaults sit under the allowances as they were read in December 2026, not re-verified). The caps count only this
+  program's requests: restrict the key to Places API (New) and set a daily quota in the Cloud console.
+- **Your terms:** an application that shows this must say it includes Google Maps features and content, whose use is
+  subject to the [Google Maps End User Additional Terms of Service](https://maps.google.com/help/terms_maps/) and the
+  [Google Privacy Policy](https://policies.google.com/privacy).
+- **Do not copy** what the panel shows into a CRM, by hand or in bulk.
+
+A 403 or 429 from Google stops the check until Phiuto is restarted. Nothing is retried.
 
 ## What it deliberately does not do
 
@@ -415,6 +447,7 @@ phiuto/
   plan.py        plan + preview                                  discover.py  the discovery ladder
   registers.py   Norway, Finland, Wikidata   registers_se.py  Sweden's bulk register   jobs.py  Swedish job ads
   filings_se.py  Swedish annual reports     scb_api.py       SCB size classes (key)   places_osm.py  OSM businesses (off)
+  places_google.py  Google Maps check on one lead (off)      tables.py        tables a feature module owns
   jev.py         TypeSafe System One         jevprior.py      ICP-fit order (Jev on)
   websearch.py   SearXNG client              apiclient.py     polite open-data HTTP client
   seed.py        universe from search        qualify.py       website acceptance + criteria

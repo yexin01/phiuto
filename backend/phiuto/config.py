@@ -245,6 +245,16 @@ class Settings:
     # vendors whose terms are not signed). ``scb_lookup_cap`` is the most companies one run may ask about
     scb_api_key: str = field(default="", repr=False)
     scb_lookup_cap: int = 60
+    # The Google Maps check on one lead (phiuto/places_google.py, docs/adr/0022): a few live facts beside a company the
+    # seller is looking at, never a source of leads. ON only with all three of key, check and ack, in local mode (hosting
+    # refuses the key and the flag elsewhere): the ack is the operator's statement that they read the notice about what is
+    # sent and under whose terms. The caps are requests this program counts before it sends them.
+    google_maps_api_key: str = field(default="", repr=False)
+    google_maps_check: bool = False
+    google_maps_ack: bool = False
+    google_maps_per_run: int = 25
+    google_maps_monthly_pro: int = 4500
+    google_maps_monthly_enterprise: int = 900
     # OpenStreetMap places as a lead source (phiuto/places_osm.py): businesses on the map that state a website, in the sectors a
     # plan names. OFF by default (a new third-party recipient: it is sent a country code and a sector tag set, nothing a client
     # wrote) and refused in public mode; ``osm_places_max`` bounds the objects one query returns.
@@ -356,6 +366,12 @@ def get_settings() -> Settings:
     s.filings_lookup_cap = env_int(env, "PHIUTO_FILINGS_LOOKUP_CAP", 40, low=0, high=200)
     s.scb_api_key = env_text(env, "SCB_API_KEY")
     s.scb_lookup_cap = env_int(env, "PHIUTO_SCB_LOOKUP_CAP", 60, low=0, high=500)
+    s.google_maps_api_key = env_text(env, "GOOGLE_MAPS_API_KEY")
+    s.google_maps_check = env_flag(env, "PHIUTO_GOOGLE_MAPS_CHECK")
+    s.google_maps_ack = env_flag(env, "PHIUTO_GOOGLE_MAPS_TERMS_ACK")
+    s.google_maps_per_run = env_int(env, "PHIUTO_GOOGLE_MAPS_PER_RUN", 25, low=0, high=200)
+    s.google_maps_monthly_pro = env_int(env, "PHIUTO_GOOGLE_MAPS_MONTHLY_PRO", 4500, low=0, high=100_000)
+    s.google_maps_monthly_enterprise = env_int(env, "PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE", 900, low=0, high=100_000)
     s.osm_places = env_flag(env, "PHIUTO_OSM_PLACES")
     s.osm_places_max = env_int(env, "PHIUTO_OSM_PLACES_MAX", 400, low=10, high=400)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()

@@ -22,26 +22,26 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from datetime import date, datetime, timezone
 from itertools import chain
-from typing import Any, Awaitable
+from typing import Any, Awaitable, Iterable
 
-from . import extras
+from . import ats, extras
 from .context import Ctx, lane
 from .gateway import DENY_HOSTS, FetchResult
-from .htmltext import Page, clip, grounds_claim, is_grounded, names_company, normalise
+from .htmltext import Page, grounds_claim, is_grounded, names_company, normalise, select_passages
 from .llm import BudgetExceeded, SearchHit, count_refusal, soft
 from .jev import note as jev_note
 from .proposition import supported_sentence
-from .models import SIGNALS, Company, CompetitorView, Evidence, GoalSpec, Person, ProductModel, Signal
+from .models import SIGNALS, BuyingRole, Company, CompetitorView, Evidence, GoalSpec, Person, ProductModel, Signal
 from .provenance import record_job_ads, say_study
 from .qualify import Assessed
 from .research import free_research, profile_from_hits
 from .schemas import QuoteCheckOut, ResearchOut
 from .seed import search_options
-from .urls import hostname, is_or_under, on_company_site, registrable_domain
+from .urls import hostname, is_or_under, isolated_site, normalise_url, on_company_site, registrable_domain
 
 log = logging.getLogger("phiuto.signals")
 
@@ -108,17 +108,23 @@ _MONTH_NAMES = (
 )
 
 
+_FROM_MARKUP = "(date read from the page's markup)"
+
+
 def _date_on_page(iso: str, page: Page) -> bool:
     """Does the page carry the date ``iso`` names — printed in its text, or stated for machines (a ``<time datetime>``,
-    the published time in its head: :attr:`htmltext.Page.dates`, review M-7)? A signal's date says how fresh it is, and
-    a fresh date is what moves the timing dial — so a date a model wrote and the page does not carry is not kept (Q1
-    item 1). Refused on the safe side, the signal then undated: a year-less "15 mars", "den 15:e mars"."""
+    the published time in its head, its JSON-LD: :attr:`htmltext.Page.dates`, review M-7)? A signal's date says how
+    fresh it is, and a fresh date is what moves the timing dial — so a date a model wrote and the page does not carry is
+    not kept (Q1 item 1). Refused on the safe side, the signal then undated: a year-less "15 mars", "den 15:e mars"."""
     try:
         d = date.fromisoformat(iso[:10])
     except ValueError:
         return False
-    if d.isoformat() in {stated[:10] for stated in page.dates}:
-        return True
+    return d.isoformat() in {stated[:10] for stated in page.dates} or _date_printed(d, page)
+
+
+def _date_printed(d: date, page: Page) -> bool:
+    """Is the date in the words a visitor reads, not only in the page's mark-up?"""
     hay = normalise(page.text)
     y, m, day = d.year, d.month, d.day
     numeric = {f"{y}-{m:02}-{day:02}", f"{y}/{m:02}/{day:02}", f"{y}.{m:02}.{day:02}", f"{day}.{m}.{y}",
@@ -240,14 +246,6 @@ def role_terms(titles: list[str], function: str) -> list[re.Pattern[str]]:
     return _stem_terms(titles, function) + _literal_terms(titles, function)
 
 
-def _line_with(text: str, term: re.Pattern[str]) -> str:
-    """The first line of ``text`` whose normalised words ``term`` finds, as the page prints it — "" when none."""
-    for line in text.split("\n"):
-        if term.search(normalise(line)):
-            return line.strip()[:280]
-    return ""
-
-
 def _from_vendor(src: str, token: str) -> bool:
     """Is the script ``src`` served from the vendor's own domain — the host is, or is under, ``<token>.<suffix>`` for
     the host's own public suffix (``munchkin.marketo.net`` for "Marketo")? Letters inside another host's name are not
@@ -309,7 +307,58 @@ def competitor_footprint(model: ProductModel, goal: GoalSpec, pages: list[FetchR
 # kulturen" is prose about who is already there.
 _HIRING = re.compile(r"(?<![^\W_])(?:söker|sökes|rekryterar|rekrytering|ledig|lediga|ledigt|tjänst|tjänsten|hiring|"
                      r"vacancy|vacancies|opening|openings|position|apply|ansök|ansökan|stilling|stillingen|haemme|"
-                     r"rekrytoimme)(?![^\W_])")
+                     r"rekrytoimme|ledige|søker|søger|rekrutterer|gesucht|wir suchen|stellenangebot|stellenangebote|"
+                     r"etsimme|avoin|avoimet|recruiting)(?![^\W_])")
+# A word that makes a line a job title: the role part of a compound ("hållbarhetschef") or a role word beside the
+# function ("Head of Sustainability"). "ledare", "leder" and "ansvarlig" only inside a compound: alone they are prose
+_ROLE = re.compile(r"(?:chef|ansvarig|direktör|samordnare|strateg|controller|specialist|manager|ingenjör|konsult|"
+                   r"utvecklare|koordinator|analytiker|inköpare|säljare|tekniker|assistent|ekonom|handläggare|expert|"
+                   r"rådgivare|sjef|rådgiver|ingeniør|konsulent|leiter|leiterin|berater|entwickler|referent|johtaja|"
+                   r"päällikkö|asiantuntija|insinööri|suunnittelija|koordinaattori|lead|head|director|officer|"
+                   r"coordinator|engineer|analyst|consultant|developer|advisor|adviser|architect|scientist|designer|"
+                   r"representative|buyer|accountant)(?![^\W_])|(?<=[^\W_])(?:ledare|leder|ansvarlig|beauftragte)(?![^\W_])")
+# What a title may start with before the function's own word
+_TITLE_LEAD = re.compile(r"(?:(?:senior|junior|sr\.?|jr\.?|global|group|regional|nordic|head of|chef för|lead|principal|"
+                         r"interim|deputy|biträdande|vikarierande|erfaren|business|strategisk|strategic|technical|"
+                         r"teknisk|ny|new)\s+)*")
+_MAX_TITLE_WORDS = 12
+
+# A page that says it has no openings (sv, no/da, en, fi, de). "We are not hiring" needs its "now": "we do not hire for
+# merits alone" says nothing about openings
+_NOW = r"(?= (?:at|right now|currently|for now|now|this|just nu|för tillfället|för närvarande)(?![^\W_])|[.!,;]|$)"
+_NO_OPENINGS = re.compile(
+    r"(?:(?<![^\W_])(?:"
+    r"(?:inga|ingen) (?:lediga|öppna|aktuella|utannonserade|ledige|åpne|åbne) "
+    r"(?:tjänster|tjänst|jobb|platser|roller|vakanser|befattningar|stillinger|stilling|jobber|job)"
+    r"|(?:inga|ingen) (?:tjänster|jobb|vakanser) (?:ute|utlysta|just nu|för tillfället|för närvarande)"
+    rf"|(?:rekryterar|anställer)(?: vi)? inte{_NOW}"
+    r"|no (?:(?:current|open|available|job|live) )*"
+    r"(?:openings|vacancies|open positions|open roles|positions available|jobs available|vacant positions)"
+    r"|not (?:currently|actively) (?:hiring|recruiting)"
+    rf"|not (?:hiring|recruiting){_NOW}"
+    r"|(?:do not|don't|does not|doesn't) (?:currently )?have (?:any )?(?:open )?(?:positions|roles|vacancies|openings|jobs)"
+    r"|ei (?:ole )?(?:tällä hetkellä )?avoimia (?:työpaikkoja|tehtäviä|paikkoja)"
+    r"|emme (?:tällä hetkellä )?rekrytoi"
+    r"|keine (?:offenen|freien|aktuellen|vakanten) (?:stellen|positionen|stellenangebote|vakanzen|jobs)"
+    r"|keine (?:stellenangebote|vakanzen)"
+    rf")|n't (?:(?:currently|actively) (?:hiring|recruiting)|(?:hiring|recruiting){_NOW}))(?![^\W_])")
+# …unless the sentence only supposes it ("If there are no open roles…") or means some openings ("…that suit you")
+_SUPPOSED = re.compile(r"(?<![^\W_])(?:om|if|falls|hvis|jos|wenn|although|though|should)(?![^\W_])")
+_ONLY_SOME = re.compile(r"(?<![^\W_])(?:som passar|som matchar|som passer|that suits?|that match(?:es)?|that fits?|"
+                        r"matching|die (?:zu )?(?:dir|ihnen) passt|sopivaa)(?![^\W_])")
+
+
+_OPENINGS_TEXT_MAX = 150_000            # characters of a careers page read for it: this runs on the event loop
+
+
+def _says_no_openings(text: str) -> bool:
+    for raw in re.split(r"(?<=[.!?])\s+|\n", text[:_OPENINGS_TEXT_MAX]):
+        sentence = normalise(raw)
+        hit = _NO_OPENINGS.search(sentence)
+        if (hit and not sentence.endswith("?") and not _SUPPOSED.search(sentence[:hit.start()])
+                and not _ONLY_SOME.search(sentence)):
+            return True
+    return False
 
 
 def _opening_with(page: Page, term: re.Pattern[str]) -> str:
@@ -328,26 +377,106 @@ def _opening_with(page: Page, term: re.Pattern[str]) -> str:
     return ""
 
 
+def _stem_opening(page: Page, stem: re.Pattern[str]) -> str:
+    """The first line of a careers page that is an opening in the function ``stem`` names, as the page prints it, or "".
+    A function's stem is also an ordinary word ("Hållbarhet genomsyrar allt vi gör"), so a line counts only when it says
+    it is hiring, or reads as a job title — starting with the function, naming a role, short, no sentence — that stands
+    in a list or heads a link."""
+    def titled(seen: str) -> bool:
+        lead = _TITLE_LEAD.match(seen)
+        return stem.match(seen, lead.end() if lead else 0) is not None
+
+    heads = tuple(re.sub(r"\s", "", head) for head in (normalise(link.text) for link in page.links)
+                  if head and titled(head))
+    items = set(page.list_lines)
+    for line in page.main_text.split("\n"):
+        seen = normalise(line)
+        if not stem.search(seen):
+            continue
+        if _HIRING.search(seen):
+            return line.strip()[:280]
+        if (titled(seen) and _ROLE.search(seen) and len(seen.split()) <= _MAX_TITLE_WORDS
+                and not seen.endswith((".", "!", "?"))):
+            compact = re.sub(r"\s", "", seen)
+            # the line begins with a link, or is the first line of one (a card that links its title and its place)
+            if line in items or compact.startswith(heads) or any(head.startswith(compact) for head in heads):
+                return line.strip()[:280]
+    return ""
+
+
+async def _declared_hiring(ctx: Ctx, role: BuyingRole, assessed: Assessed, page: FetchResult) -> ats.DeclaredHiring:
+    """The careers page's own ``JobPosting`` data — read only when the page is on the company's own site."""
+    company = assessed.company
+    own = {company.domain, isolated_site(assessed.home.final_url)} - {""}       # as ``Company.domain`` is keyed
+    # no postings, no worker: a hop for every careers page would reorder which company's spend is reserved first
+    if isolated_site(page.final_url) not in own or "JobPosting" not in page.html:
+        return ats.DeclaredHiring()
+    return await asyncio.to_thread(
+        ats.declared_hiring, page.html, page.final_url, company.domain, company_name=company.name,
+        role_titles=role.titles, role_function=role.function, known=frozenset(ctx.known_names),
+        fetched_at=page.fetched_at)
+
+
+def _without(text: str, titles: tuple[str, ...]) -> str:
+    """``text`` without the lines that carry one of ``titles`` (already normalised)."""
+    kept = []
+    for line in text.split("\n"):
+        seen = normalise(line)
+        if not any(title in seen for title in titles):
+            kept.append(line)
+    return "\n".join(kept)
+
+
 async def _careers_signal(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Signal | None:
-    """The persona's function staffed on the company's careers page. A stem ("hållbarhe") reads every line, as a
-    Nordic compound is a title wherever it stands; a title's literal ("VD", "CTO") only an opening the page lists
-    (:func:`_opening_with`), because a short acronym is also in the page's prose about the people already there."""
+    """The persona's function staffed on the company's careers page: a posting its structured data declares, else an
+    opening its words list (:func:`_stem_opening`, and for a title with no stem :func:`_opening_with`). A page that
+    says it has no openings yields nothing."""
     urls = assessed.smap.get("careers", [])[:1]
     if not urls:
         return None
     page = await ctx.gw.fetch(urls[0])
-    if not page.ok:
+    if not page.ok or _says_no_openings(page.page.text):
         return None
     role = goal.persona[0]
+    declared = await _declared_hiring(ctx, role, assessed, page)
+    if declared.signal is not None and declared.signal.date:
+        return declared.signal
+    listed = page.page
+    if declared.expired:        # the words of a posting whose end date passed are not an opening
+        listed = replace(listed, main_text=_without(listed.main_text, declared.expired))
     line = next((line for line in chain(
-        (_line_with(page.page.main_text, term) for term in _stem_terms(role.titles, role.function)),
-        (_opening_with(page.page, term) for term in _literal_terms(role.titles, role.function))) if line), "")
+        (_stem_opening(listed, term) for term in _stem_terms(role.titles, role.function)),
+        (_opening_with(listed, term) for term in _literal_terms(role.titles, role.function))) if line), "")
     if not line:
-        return None
+        return declared.signal
     ev = Evidence(url=page.final_url, quote=line, grounded=True, fetched_at=page.fetched_at, source_kind="job_post")
     return score_signal(Signal(
         type="hiring_relevant_role", verified=True, evidence=[ev],
         summary=f"Their careers page lists a role in {role.function} — the function you sell to is being staffed."))
+
+
+# How many pages of a kind the run may already hold, beyond those the assessment read (``people.find_people``)
+_HELD_PAGES = {"team": 2, "contact": 1, "careers": 1}
+
+
+def held_pages(ctx: Ctx, assessed: Assessed, kinds: Iterable[str]) -> list[FetchResult]:
+    """The company's own pages of these kinds that the run has ALREADY fetched and the assessment did not hand on.
+    No request is made: a page nobody opened is not opened here."""
+    held = getattr(ctx.gw, "_run_cache", None) or {}
+    own = {assessed.company.domain, isolated_site(assessed.home.final_url)} - {""}
+    seen = {page.final_url for page in assessed.pages}
+    out: list[FetchResult] = []
+    for kind in kinds:
+        for url in assessed.smap.get(kind, [])[:_HELD_PAGES[kind]]:
+            try:
+                page = held.get(normalise_url(url))
+            except ValueError:
+                continue
+            if page is not None and page.ok and page.final_url not in seen \
+                    and isolated_site(page.final_url) in own:
+                seen.add(page.final_url)
+                out.append(page)
+    return out
 
 
 async def _job_ad_signal(ctx: Ctx, goal: GoalSpec, company: Company) -> Signal | None:
@@ -419,7 +548,7 @@ async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str,
 
     # the page is somebody else's, and the claim a model's reading of pages: neither may address the checker (task U1)
     prompt = (f"CLAIM: {ctx.untrusted.line(claim, 400)}\n\nPAGE: {page.final_url}\n\n"
-              f"{ctx.untrusted.text(clip(page.page.main_text, 7000))}")
+              f"{ctx.untrusted.text(select_passages(page.page.main_text, claim, 7000))}")
     out = await soft(ctx, "", lambda: ctx.llm.structured("signal.quote_check", _CHECK_SYSTEM, prompt, QuoteCheckOut,
                                                          tier="fast"), None)
     if out is None:
@@ -439,12 +568,15 @@ async def find_company_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, as
     owner is, so the engine may run it beside the people search (docs/PIPELINE-STEP-3-4 D6)."""
     company = assessed.company
     pages = assessed.pages + (extra_pages or [])
-    result = SignalResult(competitor_view=competitor_footprint(model, goal, pages))
+    careers = await _careers_signal(ctx, goal, assessed)
+    # the careers page too, now that it is held: a tool a job ad asks for is a tool they use. Not the team or contact
+    # pages — a colleague's former employer is named there, and the people search may still be fetching them
+    footprint = competitor_footprint(model, goal, pages + held_pages(ctx, assessed, ("careers",)))
+    result = SignalResult(competitor_view=footprint)
     for view in result.competitor_view:
         result.signals.append(score_signal(Signal(
             type="competitor_footprint", verified=True, evidence=view.evidence,
             summary=f"{view.competitor} shows up on their own site ({view.basis.lower()}).")))
-    careers = await _careers_signal(ctx, goal, assessed)
     if careers:
         result.signals.append(careers)
     job_ad = await _job_ad_signal(ctx, goal, company)
@@ -563,11 +695,14 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         age = _age_days(dated) if dated else None
         if age is not None and age > _MAX_AGE_DAYS:
             return None
+        summary = s.summary.strip()
+        if age is not None and not _date_printed(date.fromisoformat(dated[:10]), page.page):
+            summary = f"{summary} {_FROM_MARKUP}"
         kind = "job_post" if s.type == "hiring_relevant_role" else (
             "company_site" if on_company_site(s.url, company.domain) else "press")
         ev = Evidence(url=page.final_url if page else s.url, quote=quote if verified else "",
                       grounded=verified, fetched_at=page.fetched_at if page else "", source_kind=kind)
-        sig = Signal(type=s.type, summary=s.summary.strip(), date=dated[:10] if age is not None else "",
+        sig = Signal(type=s.type, summary=summary, date=dated[:10] if age is not None else "",
                      age_days=age, verified=verified, evidence=[ev])
         if s.type == "competitor_footprint" and s.competitor and verified:
             if not any(v.competitor.casefold() == s.competitor.casefold() for v in result.competitor_view):

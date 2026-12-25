@@ -569,6 +569,30 @@ PAGE_KINDS: dict[str, list[str]] = {
 }
 
 _SKIP_EXT = re.compile(r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|pptx?|mp4|mp3|ics|xml|json)(\?|$)", re.I)
+_PAGE_EXT = re.compile(r"\.(?:html?|php|aspx?|jsp)$")        # how a page is served, not what it is called
+_ALL_PAGE_WORDS = frozenset(word for words in PAGE_KINDS.values() for word in words)
+_PLAIN_ANCHOR = str.maketrans("åäö", "aao")
+# words that END many a phrase about something else: "Läs mer om", "social media", "asset management", "job board"
+_NOT_AS_AN_ENDING = frozenset({"om", "ura", "pris", "price", "join", "board", "media", "company", "management",
+                               "leadership", "sobre", "stellen", "stories"})
+
+
+def segment_matches(segment: str, word: str) -> bool:
+    """Is ``word`` what a lower-cased path segment names: the segment without its file extension, ``_`` read as
+    ``-``, is the word, or starts or ends with it as a whole part ("team.aspx", "medarbetare_sv")."""
+    name = _PAGE_EXT.sub("", segment).replace("_", "-")
+    return name == word or name.startswith(word + "-") or name.endswith("-" + word)
+
+
+def _anchor_matches(anchor: str, words: list[str]) -> bool:
+    """Does a link's words name a page of a kind: they are one of ``words``, start with one, or — in a short label
+    that is not itself a known word — end with one ("Vårt team", "Our people")."""
+    plain = anchor.translate(_PLAIN_ANCHOR)                 # "lediga-tjänster" is listed as "lediga-tjanster"
+    if plain in words or any(anchor == w or anchor.startswith(w + "-") for w in words):
+        return True
+    if anchor.count("-") > 3 or plain in _ALL_PAGE_WORDS:
+        return False                                        # a whole known word is that, not what it ends with
+    return any(len(w) >= 4 and w not in _NOT_AS_AN_ENDING and anchor.endswith("-" + w) for w in words)
 
 
 def classify_urls(urls: list[str], home_domain: str) -> dict[str, list[str]]:
@@ -581,7 +605,7 @@ def classify_urls(urls: list[str], home_domain: str) -> dict[str, list[str]]:
         path = urlparse(url).path.lower().strip("/")
         segments = [seg for seg in path.split("/") if seg]
         for kind, words in PAGE_KINDS.items():
-            if any(seg == w or seg.startswith(w + "-") or seg.endswith("-" + w) for seg in segments for w in words):
+            if any(segment_matches(seg, w) for seg in segments for w in words):
                 found.setdefault(kind, []).append((len(segments) * 10 + len(path), url))
     return {kind: [u for _d, u in sorted(set(items))][:4] for kind, items in found.items()}
 
@@ -601,8 +625,8 @@ def site_map(page: Page) -> dict[str, list[str]]:
         segments = [seg for seg in path.split("/") if seg]
         anchor = re.sub(r"[^a-z0-9åäöæøüéèß]+", "-", link.text.lower()).strip("-")
         for kind, words in PAGE_KINDS.items():
-            hit = any(seg == w or seg.startswith(w + "-") or seg.endswith("-" + w) for seg in segments for w in words)
-            hit = hit or any(anchor == w or anchor.startswith(w + "-") for w in words)
+            hit = any(segment_matches(seg, w) for seg in segments for w in words)
+            hit = hit or _anchor_matches(anchor, words)
             if hit:
                 depth = len(segments) * 10 + len(path)
                 found[kind].append((depth, link.url))

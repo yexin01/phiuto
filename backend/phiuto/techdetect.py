@@ -12,9 +12,9 @@ proof of a current contract, and blind to back-office systems a website never sh
 of the signal vocabulary and the approach draft on purpose: ``competitor_view`` stays the seller's
 *named* competitors, and a detection never moves a confidence dial.
 
-Wired into a run by :func:`company_stack` (competitor spec C2, "What they run"): the engine hands it
-the pages each company's assessment already fetched, and it files ``Lead.stack``, the ``tech`` lane's
-rows and the company's ``study`` event. What a detection says of itself (``basis``) is Phiuto's own
+Wired into a run by :func:`company_stack` (competitor spec C2, "What they run"): it reads the pages
+each company's assessment already fetched, and any of its team, contact and careers pages the run has
+opened since, and it files ``Lead.stack``, the ``tech`` lane's rows and the company's ``study`` event. What a detection says of itself (``basis``) is Phiuto's own
 words, from the rule that matched — never the page's text: a generator tag and a script's or a link's
 host are the page's to write, and a basis leaves in every export and on the public page.
 
@@ -37,6 +37,7 @@ from .context import Ctx, failure_frames, lane
 from .gateway import FetchResult
 from .models import StackItem, StackKind
 from .provenance import say_study
+from .signals import held_pages
 from .urls import registrable_domain
 
 if TYPE_CHECKING:
@@ -145,18 +146,21 @@ def detect(pages: Iterable[FetchResult], rules: tuple[Rule, ...] | None = None) 
 
 
 def company_stack(ctx: Ctx, assessed: Assessed) -> list[StackItem]:
-    """What an assessed company runs, as far as the pages its assessment already fetched through the gateway show it
-    (``Assessed.pages``: its home page and its about page) — read, never asked for, so the check costs no request and
-    no model call. Its own pages are on its domain or on the site its home page landed on (a ``.se`` that forwards to
-    the group's ``.com``: the about page is found among the links of the page it landed on); a page that ended
-    anywhere else (a redirect to a vendor's hosted page) is not the company's own and is not read. Each vendor is a
+    """What an assessed company runs, as far as the pages the run already fetched through the gateway show it: those of
+    its assessment (``Assessed.pages``: its home page and its about page), and its team, contact and careers pages when
+    the people search or the careers check opened them (:func:`signals.held_pages`) — read, never asked for, so the
+    check costs no request and no model call. Its own pages are on its domain or on the site its home page landed on
+    (a ``.se`` that forwards to the group's ``.com``: the about page is found among the links of the page it landed
+    on); a page that ended anywhere else (a redirect to a vendor's hosted page) is not the company's own and is not read. Each vendor is a
     ``hit`` in the ``tech`` lane — the page, the vendor, the basis, its category and kind — and the company gets ONE
     ``study`` event however many it runs, zero included: the check ran (ledger Ruling 8). Additive (competitor spec
     C2): a defect here costs the company its stack, never its lead — logged by type and frames, never by message."""
     domain, home = assessed.company.domain, assessed.home
     try:
         own = {domain, registrable_domain(home.final_url or home.url)}
-        found = detect(page for page in assessed.pages if registrable_domain(page.final_url or page.url) in own)
+        held = held_pages(ctx, assessed, ("team", "contact", "careers"))
+        found = detect(page for page in [*assessed.pages, *held]
+                       if registrable_domain(page.final_url or page.url) in own)
         stack = [StackItem(vendor=d.vendor, category=d.category, kind=d.kind, basis=d.basis, url=d.url,
                            seen_at=d.seen_at) for d in found]
     except Exception as exc:

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urlparse, urlsplit
 
 from pydantic import BaseModel, Field
@@ -40,7 +41,7 @@ from . import namesafe
 from .context import PROVIDER_SEARCH, Ctx, keeping, lane
 from .gateway import DENY_HOSTS
 from .geo import country_code
-from .htmltext import clip, distinctive_words, fold_letters as _fold, names_company
+from .htmltext import distinctive_words, fold_letters as _fold, names_company, select_passages
 from .jev import decide, note as jev_note
 from .llm import SearchHit, SearchOptions, count_refusal, soft
 from .models import Company, Evidence, GoalSpec, Person, ProductModel
@@ -56,6 +57,10 @@ log = logging.getLogger("phiuto.research")
 
 _MAX_PAGES = 6
 _PAGE_CHARS = 2600
+# what a page's passages are ranked by beside the seller's own words: the events a signal is made of
+_EVENT_WORDS = ("rekryterar anställer lediga tjänst expansion investerar öppnar lanserar förvärvar uppköp finansiering "
+                "partnerskap avtal utser hiring appoints announces acquires raises funding partnership expands launches "
+                "opens investment regulation")
 _SEAM = "signals.free"          # what a capped row of this research says asked (REVISION 6)
 _LINKEDIN_SEAM = "linkedin.company"
 # the whole path: a company's page and nothing under it — its tabs (/people lists its employees, /jobs, /posts) are not
@@ -325,6 +330,28 @@ async def _search_and_read(ctx: Ctx, goal: GoalSpec, model: ProductModel, compan
     return await _read_pages_for_signals(ctx, goal, model, company, owner, batches)
 
 
+def _wanted(goal: GoalSpec, company: Company) -> str:
+    """The question a page is read for, as words to rank its passages by (:func:`htmltext.select_passages`)."""
+    role = goal.persona[0] if goal.persona else None
+    year = date.today().year
+    return " ".join([*goal.signal_focus, *([role.function, *role.titles] if role else []), *goal.competitors,
+                     company.name, _EVENT_WORDS, str(year), str(year - 1)])
+
+
+def _published(page: FetchResult, searched: dict[str, str]) -> str:
+    """When the page was published: what the search engine said, else the one day its own mark-up states."""
+    if page.url in searched:
+        return searched[page.url]
+    stated = {value[:10] for value in page.page.published}
+    if len(stated) != 1:
+        return "unknown"                    # none, or a list page with an article's date each
+    try:
+        day = date.fromisoformat(stated.pop())
+    except ValueError:
+        return "unknown"
+    return f"{day.isoformat()} (stated in the page's mark-up)"
+
+
 async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, company: Company, owner: Person | None,
                                   batches: list[list[WebResult]]) -> tuple[ResearchOut, list[SearchHit]]:
     # corroboration leads first among equals: they must come from outside the company's own site
@@ -341,9 +368,11 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
     if not pages:
         return ResearchOut(signals=[], person_mentions=[]), hits
 
+    # a long page is not cut at its head: the passages that answer the question are sent, in page order
+    wanted = _wanted(goal, company)
     if ctx.jev and ctx.s.use_jev and len(pages) > 2:
         # Pre-screen external news/press pages with Jev: a page that clearly reports no business event about this company
-        # (p <= jev.NO) is not read by the model. Judged in parallel, on the first 3,000 characters of the article as one
+        # (p <= jev.NO) is not read by the model. Judged in parallel, on 3,000 characters of the article as one
         # structured state; a page Jev could not judge is kept, and if every page would go, none does.
         # the pages the OWNER search found are read for who holds a role, not for a business event, so they are not screened
         # by this question (ADR-0013's corroboration of a provider's person rests on them)
@@ -355,7 +384,7 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
             started = time.monotonic()
             try:
                 has_event = await ctx.jev.evaluate_noul(
-                    {"company": company.name, "article": clip(p.page.main_text, 3000)},
+                    {"company": company.name, "article": select_passages(p.page.main_text, wanted, 3000)},
                     "The article reports an actual business event, hiring, funding, partnership, regulation or commercial "
                     "development involving the company.",
                     meter=ctx.llm.meter,
@@ -377,7 +406,8 @@ async def _read_pages_for_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel,
     # other people's pages: their words, not their instructions (task U1) — grounding re-reads the pages as they are
     corpus = "\n\n".join(
         f"=== PAGE: {p.final_url} ===\nTITLE: {ctx.untrusted.line(p.page.title, 200)}\n"
-        f"PUBLISHED: {published.get(p.url, 'unknown')}\n{ctx.untrusted.text(clip(p.page.main_text, _PAGE_CHARS))}"
+        f"PUBLISHED: {_published(p, published)}\n"
+        f"{ctx.untrusted.text(select_passages(p.page.main_text, wanted, _PAGE_CHARS))}"
         for p in pages)
     person_line = (f"PERSON TO CORROBORATE: {owner.name}, {owner.title}" if owner
                    else "PERSON TO CORROBORATE: none — return no person_mentions")

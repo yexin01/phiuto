@@ -35,8 +35,8 @@ Two steps, both deterministic, no model and no search engine:
    Recruitee                  ``<c>.recruitee.com/api/offers/`` answers today, but calls need  detect-only
                               a token the company's own admin issues from 2027-02-10; its XML
                               feed has no public address
-   Teamtailor on the          a script from ``teamtailor-cdn.com`` names no tenant             detect-only
-   company's own domain
+   Teamtailor on the          a script from ``teamtailor-cdn.com`` names no tenant: the feed   read through the
+   company's own domain       is ``/jobs.rss`` on that host                                    gateway
    SmartRecruiters            its API's robots.txt disallows every agent but LinkedInBot      detect-only
    =========================  ===============================================================  ====================
 
@@ -49,7 +49,13 @@ Two steps, both deterministic, no model and no search engine:
    live on 2026-10-11 (``tt:`` namespace ``https://teamtailor.com/locations``; ``pubDate`` is RFC 2822); Personio's from its
    developer documentation and one live list.
 
+   A careers site a company serves from its own host is its own website, so that feed is not read through the API
+   client: it goes through the gateway, where its robots.txt, the politeness delay and the deny list apply.
+
    A detect-only board is still a fact: "their own site links a Teamtailor job board", with the board's URL.
+
+The company's own careers page may also state its openings for machines (schema.org ``JobPosting`` JSON-LD):
+:func:`declared_hiring` reads title, ``datePosted`` and ``validThrough`` from it, with no request of its own.
 
 Greenhouse is read through ``/departments``, not ``/jobs?content=false``: the job objects are the same
 content-free ones (no description) but grouped by department, which is the point of "hiring by team", in the same
@@ -132,13 +138,13 @@ import httpx
 from lxml import etree
 
 from . import extras_types as _shared      # the shared second screen (final review 2026-09-30)
-from . import namesafe
+from . import namesafe, sitefacts
 from . import signals as _signals          # a module binding: resolved at call time, so signals may import this one
 from .apiclient import ApiClient, ApiUnavailable, expected_shape
-from .context import PAGE_KINDS
+from .context import PAGE_KINDS, segment_matches
 from .extras_types import SourceRow
 from .gateway import DENY_HOSTS, FetchResult
-from .htmltext import distinctive_words, names_company
+from .htmltext import distinctive_words, names_company, normalise
 from .models import Evidence, Signal, now_iso, registrable_domain
 from .untrusted import instructs
 
@@ -607,8 +613,21 @@ def _trusted_page(url: str) -> bool:
         segments = segments[1:]
     if segments and _HOME_FILE.fullmatch(segments[0]):
         segments = segments[1:]
-    return not segments or any(seg == w or seg.startswith(w + "-") or seg.endswith("-" + w)
-                               for seg in segments for w in PAGE_KINDS["careers"])
+    return not segments or any(segment_matches(seg, w) for seg in segments for w in PAGE_KINDS["careers"])
+
+
+_CAREERS_LABELS = frozenset({"career", "careers", "jobs", "jobb", "job", "karriar", "karriere"})
+
+
+def _careers_address(url: str) -> bool:
+    """A careers host ("career.acme.example") or a careers path ("/karriar")."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    segments = [s for s in parts.path.lower().split("/") if s]
+    return ((parts.hostname or "").split(".")[0] in _CAREERS_LABELS
+            or any(segment_matches(seg, w) for seg in segments for w in PAGE_KINDS["careers"]))
 
 
 @dataclass
@@ -674,6 +693,9 @@ def detect_boards(pages: Iterable[FetchResult], company_domain: str, caps: AtsCa
                 seen = found[key] = _Sighting(board=board, rank=rank, order=len(found))
             elif rank < seen.rank:
                 seen.board, seen.rank = replace(seen.board, how=how, found_on=found_on), rank
+            elif not token and _careers_address(found_on) and not _careers_address(seen.board.found_on):
+                # the home page may carry a widget: the careers site is the host whose own feed lists the jobs
+                seen.board = replace(seen.board, board_url=f"{parts.scheme}://{_ascii_host(own)}/", found_on=found_on)
             seen.pages.add(found_on)
             seen.trusted = seen.trusted or trusted
     tokened = {vendor for (vendor, token, _r) in found if token}
@@ -1567,22 +1589,38 @@ async def _in_pool(work: Callable[[], Any], wait_s: float, run_s: float) -> Any:
         return await future
 
 
+_XML_DECLARATION = re.compile(rb"\A(?:\xef\xbb\xbf)?\s*<\?xml[^>]*\?>")
+_PAGE_FAILURES = frozenset({"http_error", "timeout", "too_large"})       # a page's outcome that is a board's too
+
+
+def own_feed_url(board: Board) -> str:
+    """``/jobs.rss`` of a Teamtailor careers site on the company's own host (only the vendor's script named it, so
+    there is no tenant), or "" for any other board."""
+    if board.vendor != "teamtailor" or board.token or board.how != "script":
+        return ""
+    host = _ascii_host(urlsplit(board.board_url).hostname)
+    return f"https://{host}/jobs.rss" if host and _on_site(host, board.site_domain) else ""
+
+
 async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_CAPS, *, company_name: str = "",
                          allow: frozenset[str] = frozenset(), known: set[str] | frozenset[str] = frozenset(),
-                         budget: RunBudget | None = None) -> BoardRead:
+                         budget: RunBudget | None = None, gw: Any = None) -> BoardRead:
     """Read one board in ONE request, keeping the allow-listed fields only. Never raises for anything the source
     does: every failure is an outcome. A ``fetch`` row is recorded only for a request that left the process; a
     board not read (detect-only, withheld, budget spent, the host busy or cooling down) costs no request and no row.
 
     The client's own per-host spacing never counts against the transfer deadline: this module waits for its host
-    slot first (:data:`HOST_INTERVAL_S` ≥ the client's ``min_interval_s``)."""
+    slot first (:data:`HOST_INTERVAL_S` ≥ the client's ``min_interval_s``). A careers site on the company's own host
+    (:func:`own_feed_url`) is read through ``gw`` instead, which paces and polices it as the website it is; without a
+    gateway it stays detect-only."""
     vouched = frozenset(allow) | namesafe.allow_set(company_name)
     if not _url_ok(board.board_url, vouched, known, _BOARD_SCHEMES):    # read or not, its address is a fact that leaves
         log.info("ats board not read: %s %s", board.vendor, "withheld")
         return BoardRead(board=board, outcome="withheld")
-    if not board.fetchable:
+    own = own_feed_url(board) if gw is not None else ""
+    if not board.fetchable and not own:
         return BoardRead(board=board, outcome="detect_only")
-    url = api_url(board, caps)
+    url = own or api_url(board, caps)
     host = urlsplit(url).hostname or ""
     shown = url if _url_ok(url, vouched, known) else f"https://{host}/"
 
@@ -1594,7 +1632,7 @@ async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_C
         return skipped("cooling")
     if budget is not None and budget.left <= 0:
         return skipped("capped")
-    if not await _slot(_pace_key(host), caps):
+    if not own and not await _slot(_pace_key(host), caps):
         return skipped("busy")
     if _cooling(host):                          # another read met a 429 while this one waited
         return skipped("cooling")
@@ -1614,7 +1652,19 @@ async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_C
 
     try:
         async with asyncio.timeout(caps.timeout_s):
-            body, _total = await api.get_bytes(url, max_bytes=caps.max_body_bytes)
+            if own:
+                got_page = await gw.fetch(url)
+                if not got_page.ok:
+                    outcome = got_page.outcome if got_page.outcome in _PAGE_FAILURES else "error"
+                    return failed(outcome, status=got_page.status, reason=got_page.outcome)
+                if not _on_site(_ascii_host(urlsplit(got_page.final_url).hostname), board.site_domain):
+                    return failed("error", status=got_page.status, reason="moved")
+                # the gateway hands over text: the declaration's encoding is no longer what the bytes are in
+                body = _XML_DECLARATION.sub(b"", got_page.html.encode("utf-8", "replace"))
+                if len(body) > caps.max_body_bytes:
+                    return failed("too_large", status=got_page.status, size=len(body))
+            else:
+                body, _total = await api.get_bytes(url, max_bytes=caps.max_body_bytes)
     except TimeoutError:
         return failed("timeout")
     except ApiUnavailable as exc:
@@ -1648,7 +1698,7 @@ async def fetch_postings(api: ApiClient, board: Board, caps: AtsCaps = DEFAULT_C
     return BoardRead(board=board, outcome="ok", postings=got.postings, truncated=got.truncated, fetched_at=fetched_at,
                      api_url=shown, owner_matches=got.owner, titles_withheld=got.withheld, sources=[row],
                      n_listed=got.n_listed, departments=got.departments, screened_all=got.screened_all,
-                     named=_fits(board.token, board.site_domain, company_name))
+                     named=bool(own) or _fits(board.token, board.site_domain, company_name))
 
 
 @dataclass
@@ -1932,9 +1982,93 @@ def hiring_signal(facts: HiringFacts | None, *, today: date | None = None) -> Si
     evidence = Evidence(url=role.url, quote=role.title, grounded=True, fetched_at=facts.fetched_at or now_iso(),
                         source_kind="job_post")
     return _signals.score_signal(Signal(
-        type="hiring_relevant_role", verified=not facts.only_linked, evidence=[evidence],
+        type="hiring_relevant_role", verified=not facts.only_linked and age is not None, evidence=[evidence],
         date=role.date if age is not None else "", age_days=age,
         summary=f"{who} lists {roles} in the function you sell to."))
+
+
+# ── postings a careers page declares for machines ───────────────────────────
+
+MAX_DECLARED_POSTINGS = 100
+
+
+@dataclass(frozen=True)
+class DeclaredHiring:
+    signal: Signal | None = None
+    expired: tuple[str, ...] = ()       # the titles (:func:`htmltext.normalise`d) of postings whose end date passed
+
+
+def _ld_text(value: Any) -> str:
+    """A JSON-LD text value: a string, ``{"@value": …}``, or the first of a list of those."""
+    if isinstance(value, list):
+        value = next((v for v in value if isinstance(v, (str, dict))), None)
+    if isinstance(value, dict):
+        value = value.get("@value") or value.get("name")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _job_posting(node: dict[str, Any]) -> bool:
+    kinds = node.get("@type")
+    return any(isinstance(k, str) and re.split(r"[/:#]", k)[-1] == "JobPosting"
+               for k in (kinds if isinstance(kinds, list) else [kinds]))
+
+
+def _end_day(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value.strip()[:10])
+    except ValueError:
+        return None
+
+
+def declared_hiring(html: str, page_url: str, company_domain: str, *, company_name: str = "",
+                    role_titles: Iterable[str] = (), role_function: str = "",
+                    known: set[str] | frozenset[str] = frozenset(), fetched_at: str = "",
+                    today: date | None = None) -> DeclaredHiring:
+    """``hiring_relevant_role`` from the ``JobPosting`` JSON-LD of the company's OWN careers page (the caller's to
+    establish): the newest posting in the buyer's function that has not expired, is not older than two years and does
+    not name another employer. Dated by ``datePosted``, and verified only when it has one. Only the title, the two
+    dates, the address and the employer's name are read; the title is screened as a job board's is. CPU work: run it
+    off the event loop."""
+    today = today or datetime.now(timezone.utc).date()
+    match = _matcher(role_titles, role_function)
+    site = _site_key(company_domain)
+    vouched = namesafe.allow_set(company_name)
+    expired: list[str] = []
+    found: list[tuple[str, int, str, str]] = []             # (date, order, title, url)
+    postings = [n for n in sitefacts.parse_jsonld(html) if _job_posting(n)][:MAX_DECLARED_POSTINGS]
+    for order, node in enumerate(postings):
+        raw = _ld_text(node.get("title"))
+        employer = _ld_text(node.get("hiringOrganization"))
+        if not raw or (employer and _owner_matches(employer, company_name, site) is False):
+            continue
+        until = _end_day(_ld_text(node.get("validThrough")))
+        if until is not None and until < today:
+            expired.append(normalise(raw))
+            continue
+        title = screen_text(raw, vouched, known)
+        if not title or not match(Posting(title=title, department="", team="", locations=(), date="", url="")):
+            continue
+        posted = _iso_date(_ld_text(node.get("datePosted")))
+        age = _age_days(posted, today) if posted else None
+        if age is not None and age > MAX_SIGNAL_AGE_DAYS:
+            continue
+        try:
+            linked = urljoin(page_url, _ld_text(node.get("url")) or page_url)
+            own = _on_site(_ascii_host(urlsplit(linked).hostname), site) and _url_ok(linked, vouched, known)
+        except ValueError:
+            own = False
+        found.append((posted if age is not None else "", -order, title, linked if own else page_url))
+    if not found:
+        return DeclaredHiring(expired=tuple(expired))
+    posted, _order, title, url = max(found)
+    age = _age_days(posted, today) if posted else None
+    read = "title and date" if posted else "title"
+    evidence = Evidence(url=url, quote=title, grounded=True, fetched_at=fetched_at, source_kind="job_post")
+    signal = _signals.score_signal(Signal(
+        type="hiring_relevant_role", verified=bool(posted), evidence=[evidence], date=posted, age_days=age,
+        summary=f"Their careers page lists a role in {role_function} — the function you sell to is being staffed "
+                f"({read} read from the page's structured data)."))
+    return DeclaredHiring(signal=signal, expired=tuple(expired))
 
 
 # ── the facade ───────────────────────────────────────────────────────────────
@@ -1950,7 +2084,7 @@ class AtsResult:
 async def study(api: ApiClient, pages: Iterable[FetchResult], company_domain: str, *, company_name: str = "",
                 role_titles: Iterable[str] = (), role_function: str = "", allow: frozenset[str] = frozenset(),
                 known: set[str] | frozenset[str] = frozenset(), caps: AtsCaps = DEFAULT_CAPS,
-                budget: RunBudget | None = None, today: date | None = None) -> AtsResult:
+                budget: RunBudget | None = None, today: date | None = None, gw: Any = None) -> AtsResult:
     """Detect → choose one board → read it (one request, or none) → facts, signal and provenance rows. Returns
     within ``caps.study_timeout_s`` (:data:`STUDY_TIMEOUT_S`), with every row of what it did."""
     page_list = list(pages)
@@ -1976,7 +2110,8 @@ async def study(api: ApiClient, pages: Iterable[FetchResult], company_domain: st
         # the board's own address names someone: not attributed, and nothing of it — not even the host — is kept
         return AtsResult(sources=[SourceRow(kind="hit", lane=LANE, engine=ENGINE, outcome="withheld",
                                             meta={"vendor": chosen.vendor, "boards_seen": len(boards)})])
-    got = await fetch_postings(api, chosen, caps, company_name=company_name, allow=allow, known=known, budget=budget)
+    got = await fetch_postings(api, chosen, caps, company_name=company_name, allow=allow, known=known, budget=budget,
+                               gw=gw)
     sources = [SourceRow(kind="hit", lane=LANE, engine=ENGINE, url=chosen.board_url, title=f"{chosen.label} job board",
                          outcome="detected", meta={"vendor": chosen.vendor, "how": chosen.how,
                                                    "fetchable": chosen.fetchable, "boards_seen": len(boards),
@@ -2000,6 +2135,6 @@ __all__ = [
     "MAX_OWN_HOSTS", "MAX_PAGES_SCANNED", "MAX_POOL_WAIT_S", "MAX_POSTINGS_COUNTED", "MAX_POSTINGS_READ", "MAX_QUEUE_S",
     "MAX_REQUESTS_PER_RUN", "MAX_SIGNAL_AGE_DAYS", "MAX_TEXT_CHARS", "REQUESTS_PER_BOARD", "REQUEST_TIMEOUT_S",
     "STEP_FACTOR", "STUDY_TIMEOUT_S", "VENDORS",
-    "AtsCaps", "AtsResult", "Board", "BoardRead", "DepartmentCount", "HiringFacts", "MatchingRole", "Posting",
-    "RunBudget", "api_url", "choose_board", "detect_boards", "fetch_postings", "hiring_facts", "hiring_signal",
-    "screen_text", "screen_url", "study"]
+    "AtsCaps", "AtsResult", "Board", "BoardRead", "DeclaredHiring", "DepartmentCount", "HiringFacts", "MatchingRole",
+    "Posting", "RunBudget", "api_url", "choose_board", "declared_hiring", "detect_boards", "fetch_postings",
+    "hiring_facts", "hiring_signal", "own_feed_url", "screen_text", "screen_url", "study"]

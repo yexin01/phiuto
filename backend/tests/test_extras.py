@@ -353,7 +353,7 @@ def test_defaults_are_the_proposed_ones_with_wayback_dns_timeline_and_france_off
     assert (flags.wayback, flags.dns, flags.timeline, flags.register_fr) == (False, False, False, False)
     assert flags.enabled and flags.ats and flags.sitefacts and flags.newsroom and flags.marketsize
     assert flags.register_fr_websites and flags.gleif and flags.moderation
-    assert (flags.ats_requests_per_run, flags.dns_run_requests, flags.newsroom_fetches_per_run) == (30, 600, 40)
+    assert (flags.ats_requests_per_run, flags.dns_run_requests, flags.newsroom_fetches_per_run) == (30, 600, -1)
     assert (flags.marketsize_max_calls, flags.marketsize_deadline_s) == (12, 40.0)
     assert (flags.gleif_max_companies, flags.gleif_max_requests, flags.gleif_customer_lookups) == (60, 150, 10)
     assert (flags.moderation_max_requests, flags.moderation_max_chars) == (80, 100_000)
@@ -364,7 +364,9 @@ def test_the_flag_defaults_equal_the_constants_the_modules_export():
     flags = ExtrasFlags()
     assert flags.ats_requests_per_run == ats.MAX_REQUESTS_PER_RUN
     assert flags.dns_run_requests == dnsfacts.RunBudget().remaining
-    assert flags.newsroom_fetches_per_run == newsroom.MAX_FETCHES_PER_RUN
+    # the newsroom's is scaled with the run instead (-1): two fetches for every company it may enrich
+    scaled = ExtrasRun.for_run(flags, user_agent=UA, offline=True).newsroom_budget.fetches
+    assert scaled == newsroom.MAX_FETCHES_PER_COMPANY * flags.max_companies
     assert flags.marketsize_max_calls == marketsize.MAX_CALLS_PER_STUDY
     assert flags.marketsize_deadline_s == marketsize.STUDY_DEADLINE_S
     assert flags.gleif_max_companies == gleif.MAX_COMPANIES_PER_RUN
@@ -398,7 +400,7 @@ def test_from_env_reads_booleans_numbers_and_ignores_garbage():
     assert (flags.ats, flags.dns, flags.wayback, flags.timeline) == (False, True, True, True)
     assert flags.ats_requests_per_run == 12 and flags.marketsize_deadline_s == 25.5
     assert flags.gleif is True                              # "maybe" is no answer: the default stands
-    assert flags.newsroom_fetches_per_run == 40             # neither is "lots"
+    assert flags.newsroom_fetches_per_run == -1             # neither is "lots"
 
 
 def test_from_env_clamps_numbers_and_refuses_nan_and_inf():

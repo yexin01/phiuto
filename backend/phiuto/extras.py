@@ -136,7 +136,7 @@ class ExtrasFlags:
     dns: bool = False
     dns_run_requests: int = 600
     newsroom: bool = True
-    newsroom_fetches_per_run: int = 40
+    newsroom_fetches_per_run: int = -1      # -1: scaled with the run, so every company it may enrich has its fetches
     timeline: bool = False
     wayback: bool = False
     wayback_run_cap: int = 0                # 0: TimelineBudget.for_run(max_companies)'s own scaling
@@ -328,6 +328,15 @@ def make_extras_client(flags: ExtrasFlags, *, user_agent: str,
 # ── the per-run state ────────────────────────────────────────────────────────
 
 
+def _newsroom_fetches(flags: ExtrasFlags) -> int:
+    """The run's newsroom fetches: the operator's number, else every company the run may enrich gets its own
+    (:data:`newsroom.MAX_FETCHES_PER_COMPANY`), held to the flag's bound."""
+    if flags.newsroom_fetches_per_run >= 0:
+        return flags.newsroom_fetches_per_run
+    highest = int(ExtrasFlags.BOUNDS["newsroom_fetches_per_run"][1])
+    return min(highest, newsroom.MAX_FETCHES_PER_COMPANY * max(0, flags.max_companies))
+
+
 @dataclass
 class ExtrasRun:
     """What one run's extras share: the API client, and every per-run budget the modules expose. Built once per run
@@ -358,7 +367,7 @@ class ExtrasRun:
         return cls(flags=flags, api=None if offline else api, offline=offline,
                    ats_budget=_ats().RunBudget(flags.ats_requests_per_run),
                    dns_budget=dnsfacts.RunBudget(flags.dns_run_requests),
-                   newsroom_budget=newsroom.NewsroomBudget(fetches=flags.newsroom_fetches_per_run),
+                   newsroom_budget=newsroom.NewsroomBudget(fetches=_newsroom_fetches(flags)),
                    timeline_budget=timeline_budget,
                    gleif_run=gleif.GleifRun(max_companies=flags.gleif_max_companies,
                                             max_requests=flags.gleif_max_requests))
@@ -577,7 +586,7 @@ async def _do_ats(ctx: Any, run: ExtrasRun, goal: Any, assessed: Any, pages: Seq
     res = await _ats().study(run.api, [*pages, *careers], company.website or company.domain,
                           company_name=company.name, role_titles=list(getattr(role, "titles", None) or []),
                           role_function=str(getattr(role, "function", "") or ""), allow=allow, known=known,
-                          budget=run.ats_budget)
+                          budget=run.ats_budget, gw=ctx.gw)        # gw: a Teamtailor site on their own host
     part.sources = list(res.sources)
     part.free = sum(1 for row in res.sources if row.kind == "fetch")
     part.fact = res.facts.to_dict() if res.facts is not None else None

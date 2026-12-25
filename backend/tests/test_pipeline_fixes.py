@@ -546,8 +546,9 @@ def test_a_careers_page_that_names_the_ceo_in_prose_is_not_hiring_one(settings):
     # the quote is the page's own line, as grounding reads it — not the link's text, joined from its pieces
     split = _careers(settings, ["CTO"], "Technology", "<ul><li><a href='/jobb/1'><b>CTO</b>, Stockholm</a></li></ul>")
     assert split is not None and split.evidence[0].quote == "CTO, Stockholm"
-    # a stem reads the page as it did: "Hållbarhetscontroller" is an opening wherever it stands
-    stem = _careers(settings, ["Hållbarhetschef"], "Sustainability", "<p>Hållbarhetscontroller till Köping</p>")
+    # a stem is held to the same: "Hållbarhetscontroller" in an openings list is one
+    stem = _careers(settings, ["Hållbarhetschef"], "Sustainability",
+                    "<ul><li>Hållbarhetscontroller till Köping</li></ul>")
     assert stem is not None
 
 

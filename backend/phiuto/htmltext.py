@@ -13,9 +13,13 @@ page can *say* anything, but it cannot make us record something it did not say.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
@@ -46,6 +50,23 @@ _INVISIBLE = re.compile("[" + "".join(f"{re.escape(chr(low))}-{re.escape(chr(hig
 _DATE_META = frozenset({"article:published_time", "og:published_time", "pubdate", "publishdate", "publish_date",
                         "date", "dc.date", "dc.date.issued", "dcterms.created", "dcterms.issued"})
 _MAX_DATES = 50
+# Two ways pages also write those dates, both turned into ``YYYY-MM-DD``: eight digits ("20261110") and the form mail
+# and feeds use (RFC 2822, "Tue, 10 Nov 2026 09:00:00 +0100"). Anything else is kept as written.
+_COMPACT_DATE = re.compile(r"(\d{4})(\d{2})(\d{2})(?=$|[T ])")
+_RFC2822_DATE = re.compile(r"(?:[A-Za-z]{3,9},\s*)?\d{1,2}[\s-]+[A-Za-z]{3,9}[\s-]+\d{4}\s+\d{1,2}:\d{2}")
+# JSON-LD is a stranger's data: a bounded number of bounded blocks, and only its two date keys are taken, by a pattern
+# rather than a parser (nothing is built, so no nesting or size can cost more than one pass over the block)
+_LD_TYPE = "application/ld+json"
+_LD_MAX_BLOCKS, _LD_MAX_CHARS = 8, 128_000
+_LD_DATE = re.compile(r'"(datePublished|dateModified)"\s*:\s*"([^"\\\n]{1,64})"')
+# A consent banner is what a visitor clicks away, not what the company says: left out of what models read. Matched on
+# id and class names, the common consent tools' among them
+_BANNER_MARKS = ("cookie", "consent", "onetrust", "cybot", "didomi", "usercentrics", "cmplz", "cky-")
+_BANNER_TAGS = frozenset({"div", "section", "aside", "dialog", "form", "ul", "ol", "p", "span"})
+_STATE_START = ("has-", "with-", "no-", "is-", "js-")          # a state flag on a page wrapper, not the banner itself
+_STATE_END = ("-accepted", "-enabled", "-given", "-set")
+_NEVER_IN_A_BANNER = frozenset({"h1", "main", "article"})      # found inside one: it was a wrapper, keep all of it
+_MAX_LIST_LINES = 500
 
 _SKIP = {"script", "style", "noscript", "template", "svg", "iframe", "object", "canvas"}
 _CHROME = {"nav", "header", "footer", "aside", "form"}
@@ -99,8 +120,13 @@ class Page:
     # what the page's images say they are (``alt`` / ``title``): a customer wall is often logos and nothing else. Never
     # part of ``text`` — it is not what a visitor reads — so only the seller-customer read grounds a name on it
     logo_names: list[str] = field(default_factory=list)
-    # dates the page states for machines, as written: <time datetime> values and the published time in its head
+    # dates the page states for machines, as written or as ``YYYY-MM-DD`` (:func:`_machine_date`): <time datetime>
+    # values, the published time in its head and its JSON-LD's ``datePublished`` / ``dateModified``
     dates: list[str] = field(default_factory=list)
+    # those of them that say when the page itself was published (never a <time> or a modification)
+    published: list[str] = field(default_factory=list)
+    # the lines of ``main_text`` that stand in a list item
+    list_lines: list[str] = field(default_factory=list)
 
     @property
     def looks_rendered_client_side(self) -> bool:
@@ -121,12 +147,29 @@ class _Extractor(HTMLParser):
         self._side: list[str] = []
         self._a_href: str | None = None
         self._a_text: list[str] = []
+        self._plain: list[str] = []                 # everything but consent banners
+        self._li: list[str] = []
+        self._in_li = False
+        self._ld: list[str] | None = None           # the JSON-LD block being read
+        self._ld_size = self._ld_blocks = 0
+        self._banner_tag, self._banner_depth = "", 0
+        self._held: list[tuple[str, int, int]] = []     # an open banner's text, with where each piece would have gone
 
     # -- helpers
-    def _date(self, value: str) -> None:
-        value = value.strip()[:40]
+    def _date(self, value: str, *, published: bool = False) -> None:
+        value = _machine_date(value)
         if value and len(self.page.dates) < _MAX_DATES:
             self.page.dates.append(value)
+        if value and published and len(self.page.published) < _MAX_DATES:
+            self.page.published.append(value)
+
+    def _structured_dates(self) -> None:
+        if self._ld is None or self._ld_size > _LD_MAX_CHARS:     # a block over the cap is not read at all
+            return
+        for key, value in _LD_DATE.findall("".join(self._ld)):
+            self._date(value, published=key == "datePublished")
+            if len(self.page.dates) >= _MAX_DATES:
+                return
 
     def _logo(self, value: str) -> None:
         squashed = _squash(value)
@@ -144,10 +187,29 @@ class _Extractor(HTMLParser):
 
     def _emit(self, s: str) -> None:
         self._all.append(s)
-        if not self._chrome:
+        if self._banner_depth:
+            self._held.append((s, self._chrome, self._noise))
+            return
+        self._keep(s, self._chrome, self._noise)
+        if self._in_li and not self._chrome:
+            self._li.append(s)
+
+    def _keep(self, s: str, chrome: int, noise: int) -> None:
+        self._plain.append(s)
+        if not chrome:
             self._main.append(s)
-        elif not self._noise:
+        elif not noise:
             self._side.append(s)
+
+    def _release(self) -> None:
+        """The open "banner" is not one (a wrapper of the page, or mark-up never closed): its text is the page's."""
+        held, self._held, self._banner_depth = self._held, [], 0
+        for piece in held:
+            self._keep(*piece)
+
+    def _item(self, inside: bool) -> None:
+        self._in_li = inside
+        self._li.append("\n")
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: (v or "") for k, v in attrs}
@@ -160,8 +222,12 @@ class _Extractor(HTMLParser):
             if name == "generator":
                 self.page.generator = a.get("content", "").strip()
             if name in _DATE_META or a.get("itemprop", "").lower() == "datepublished":
-                self._date(a.get("content", ""))
+                self._date(a.get("content", ""), published=True)
             return
+        if (tag == "script" and not self._skip and self._ld_blocks < _LD_MAX_BLOCKS
+                and a.get("type", "").split(";")[0].strip().lower() == _LD_TYPE):
+            self._ld, self._ld_size = [], 0
+            self._ld_blocks += 1
         if tag == "time" and not self._skip:     # in a <template>, <noscript> or <svg>: no visitor reads it (review m-5)
             self._date(a.get("datetime", ""))
         if tag == "script" and a.get("src"):
@@ -181,6 +247,15 @@ class _Extractor(HTMLParser):
             return
         if tag == "title":
             self._in_title = True
+        if self._banner_depth:
+            if tag == self._banner_tag:
+                self._banner_depth += 1
+            elif tag in _NEVER_IN_A_BANNER:
+                self._release()
+        elif tag in _BANNER_TAGS and _is_banner(a):
+            self._banner_tag, self._banner_depth = tag, 1
+        if tag in {"li", "ul", "ol"}:
+            self._item(tag == "li")
         if tag in _CHROME:
             self._chrome += 1
             if tag in _CHROME_NOISE:
@@ -199,11 +274,20 @@ class _Extractor(HTMLParser):
                 self.page.phones.append(href[4:].strip())
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._ld is not None:
+            self._structured_dates()
+            self._ld = None
         if tag in _SKIP:
             self._skip = max(0, self._skip - 1)
             return
         if tag == "title":
             self._in_title = False
+        if self._banner_depth and tag == self._banner_tag:
+            self._banner_depth -= 1
+            if not self._banner_depth:
+                self._held.clear()                  # closed: its words stay out
+        if tag in {"li", "ul", "ol"}:
+            self._item(False)
         if tag in _CHROME:
             self._chrome = max(0, self._chrome - 1)
             if tag in _CHROME_NOISE:
@@ -222,6 +306,10 @@ class _Extractor(HTMLParser):
             self._a_href = None
 
     def handle_data(self, data: str) -> None:
+        if self._ld is not None:
+            if self._ld_size <= _LD_MAX_CHARS:
+                self._ld.append(data)
+            self._ld_size += len(data)
         if self._skip:
             return
         if self._in_title:
@@ -230,6 +318,28 @@ class _Extractor(HTMLParser):
         self._emit(data)
         if self._a_href is not None:
             self._a_text.append(data)
+
+
+def _machine_date(value: str) -> str:
+    value = value.strip()[:64]
+    try:
+        if compact := _COMPACT_DATE.match(value):
+            return date(int(compact[1]), int(compact[2]), int(compact[3])).isoformat()
+        if _RFC2822_DATE.match(value):
+            return parsedate_to_datetime(value).date().isoformat()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        pass
+    return value[:40]
+
+
+def _is_banner(attrs: dict[str, str]) -> bool:
+    """Does an element's id or class name a consent banner? A state flag a page wrapper carries ("has-cookie-bar",
+    "cookies-accepted") does not."""
+    names = f"{attrs.get('id', '')[:200]} {attrs.get('class', '')[:500]}".lower()
+    if not any(mark in names for mark in _BANNER_MARKS):      # asked of every element: the cheap test first
+        return False
+    return any(any(mark in name for mark in _BANNER_MARKS) and not name.startswith(_STATE_START)
+               and not name.endswith(_STATE_END) for name in names.split())
 
 
 def _joined(base: str, href: str) -> str:
@@ -282,6 +392,8 @@ def extract(html: str, url: str) -> Page:
         parser.close()
     except Exception:  # a malformed page still yields whatever was parsed so far
         pass
+    if parser._banner_depth:
+        parser._release()
     page = parser.page
     page.title = _squash(page.title)
     page.text = _blocks(parser._all)
@@ -289,7 +401,10 @@ def extract(html: str, url: str) -> Page:
     if len(main) >= 200:
         page.main_text, page.side_text = main, _blocks(parser._side)
     else:
-        page.main_text = page.text
+        plain = _blocks(parser._plain)
+        # nothing readable beside the banner: better the whole page than none of it
+        page.main_text = plain if len(plain) >= MIN_READABLE_CHARS else page.text
+    page.list_lines = [line for line in _blocks(parser._li).split("\n") if line][:_MAX_LIST_LINES]
     seen: set[str] = set()
     unique: list[Link] = []
     for link in page.links:
@@ -550,3 +665,77 @@ def clip(text: str, limit: int) -> str:
         return text
     cut = text.rfind("\n", 0, limit)
     return text[: cut if cut > limit * 0.6 else limit] + "\n[…trimmed]"
+
+
+# ── what of a long page to send a model ──────────────────────────────────────
+
+_PASSAGE_CHARS = 400            # a passage: the page's lines gathered up to about this many characters
+_SELECT_TEXT_MAX = 150_000      # characters of a page ranked: a passage further down is not found
+_BM25_K1, _BM25_B = 1.5, 0.75
+_GAP = "[…]"
+
+
+def _stems(text: str) -> list[str]:
+    """Words of three characters or more, cut to six: a crude stem that lets "hållbarhetschef" meet "hållbarhet"."""
+    return [word[:6] for word in re.findall(r"\w{3,}", text.casefold())]
+
+
+def _passages(text: str, size: int) -> list[str]:
+    out: list[str] = []
+    held = ""
+    for line in text.split("\n"):
+        start = 0
+        while len(line) - start > size:             # one very long line: cut at a space, never copied whole again
+            if held:
+                out.append(held)
+                held = ""
+            cut = line.rfind(" ", start + size // 2, start + size)
+            cut = cut if cut > 0 else start + size
+            out.append(line[start:cut])
+            start = cut + 1 if line[cut:cut + 1] == " " else cut
+        rest = line[start:]
+        if held and len(held) + 1 + len(rest) > size:
+            out.append(held)
+            held = ""
+        held = f"{held}\n{rest}" if held else rest
+    if held:
+        out.append(held)
+    return out
+
+
+def select_passages(text: str, query: str, limit: int) -> str:
+    """About ``limit`` characters of ``text``: its first passage, then the passages that answer ``query`` best (BM25
+    over passages), then whatever else fits, all sent in the page's order with a mark where something was left out. A
+    text within the limit is returned as it is. Deterministic. Every passage is the page's own words, so a quote taken
+    from one is still grounded against the page."""
+    if len(text) <= limit:
+        return text
+    passages = _passages(text[:_SELECT_TEXT_MAX], max(80, min(_PASSAGE_CHARS, limit // 4)))
+    counts = [Counter(_stems(passage)) for passage in passages]
+    lengths = [sum(count.values()) for count in counts]
+    average = sum(lengths) / max(1, len(lengths)) or 1.0
+    scores = [0.0] * len(passages)
+    for term in sorted(set(_stems(query[:2000]))):      # sorted: the sum is the same in every process
+        holding = [i for i, count in enumerate(counts) if term in count]
+        idf = math.log(1 + (len(passages) - len(holding) + 0.5) / (len(holding) + 0.5))
+        for i in holding:
+            tf = counts[i][term]
+            scores[i] += idf * tf * (_BM25_K1 + 1) / (tf + _BM25_K1 * (1 - _BM25_B + _BM25_B * lengths[i] / average))
+    if not any(scores):
+        return clip(text, limit)
+    chosen: set[int] = set()
+    room = limit
+    for i in [0, *sorted(range(1, len(passages)), key=lambda i: (-scores[i], i))]:
+        cost = len(passages[i]) + len(_GAP) + 2
+        if cost <= room:
+            chosen.add(i)
+            room -= cost
+    out: list[str] = []
+    last = -1
+    for i in sorted(chosen):
+        if i != last + 1:
+            out.append(_GAP)
+        out.append(passages[i])
+        last = i
+    out.append("[…trimmed]")
+    return "\n".join(out)

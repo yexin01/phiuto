@@ -31,7 +31,7 @@ from urllib.parse import urljoin, urlparse
 from scrapling.fetchers import FetcherSession
 from scrapling.spiders import LinkExtractor, Spider
 
-from .context import PAGE_KINDS
+from .context import PAGE_KINDS, segment_matches
 
 # which links to follow first: the pages that tell us what is sold, to whom, and who already bought
 _PRIORITY = {"customers": 90, "product": 80, "industries": 75, "about": 70, "pricing": 60, "news": 30, "partners": 25,
@@ -47,7 +47,7 @@ def link_priority(url: str) -> int:
     segments = [s for s in urlparse(url).path.lower().strip("/").split("/") if s]
     best = 0
     for kind, words in PAGE_KINDS.items():
-        if any(seg == w or seg.startswith(w + "-") or seg.endswith("-" + w) for seg in segments for w in words):
+        if any(segment_matches(seg, w) for seg in segments for w in words):
             best = max(best, _PRIORITY.get(kind, 0))
     return best - 3 * len(segments)          # shallow pages first within a kind
 

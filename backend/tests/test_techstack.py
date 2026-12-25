@@ -4,7 +4,7 @@ the ``tech`` lane, one ``study`` event per company, and ``RunResult.stack_summar
 evidence that a page LOADS the vendor, dated by the fetch: never a contract, never a signal, never a confidence dial.
 
 Offline: the fixture web (Hallsta Verkstad's home page loads HubSpot, its about page names WordPress in its generator
-tag, its team page — which a scout never opens — loads Intercom), OfflineLLM, no network, no key. Every name below is
+tag, its team page — which a run reads for people and a scout never opens — loads Intercom), OfflineLLM, no network, no key. Every name below is
 invented."""
 
 from __future__ import annotations
@@ -43,6 +43,8 @@ HOME, ABOUT, TEAM = (f"https://{HALLSTA}/", f"https://{HALLSTA}/om-oss", f"https
 # what the fixture web's Hallsta pages load, as the scout reports it: detect's order (category, then vendor)
 HALLSTA_STACK = [("WordPress", "cms", "generator", "generator tag names WordPress", ABOUT),
                  ("HubSpot", "crm-marketing", "script_host", "script from hs-scripts.com", HOME)]
+# what a run that looks for people sees as well: it has opened the team page by the time the stack is read
+TEAM_CHAT = ("Intercom", "chat-support", "script_host", "script from intercom.io", TEAM)
 ITEM_KEYS = {"vendor", "category", "kind", "basis", "url", "seen_at"}
 
 
@@ -241,21 +243,20 @@ def test_a_run_gives_each_lead_what_its_own_pages_load_and_the_result_counts_the
     run, store = engine_run(tmp_path, "run")
     result = RunResult.model_validate(run["result"])
     leads = {lead.company.domain: lead for lead in result.leads}
-    assert as_tuples(leads[HALLSTA].stack) == HALLSTA_STACK
+    expected = [TEAM_CHAT, *HALLSTA_STACK]
+    assert as_tuples(leads[HALLSTA].stack) == expected
     assert all(item.seen_at for item in leads[HALLSTA].stack)
     assert all(lead.stack == [] for domain, lead in leads.items() if domain != HALLSTA)
-    # the team page loads Intercom; a run holds it (people are on here) but the check reads only the pages the
-    # assessment fetched, the home page and its about page
-    assert "Intercom" not in json.dumps(run["result"])
     assert result.stack_summary == [StackSummary(vendor="HubSpot", category="crm-marketing", n_companies=1),
+                                    StackSummary(vendor="Intercom", category="chat-support", n_companies=1),
                                     StackSummary(vendor="WordPress", category="cms", n_companies=1)]
 
     rows = tech_rows(store, run["id"])
-    assert [(r["url"], r["title"], r["snippet"]) for r in rows] == [(u, v, b) for v, _c, _k, b, u in HALLSTA_STACK]
+    assert [(r["url"], r["title"], r["snippet"]) for r in rows] == [(u, v, b) for v, _c, _k, b, u in expected]
     # one study event per lead, each naming the company it read — the live view counts them as they land
     studies = tech_studies(run["events"])
     assert sorted(s["company"] for s in studies) == sorted(leads)
-    assert {s["company"]: s["n_hits"] for s in studies}[HALLSTA] == 2
+    assert {s["company"]: s["n_hits"] for s in studies}[HALLSTA] == 3
     assert all(set(s) == {"study", "engine", "n_hits", "company"} and s["engine"] == "techdetect" for s in studies)
 
 

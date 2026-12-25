@@ -4,11 +4,11 @@
 
 > **SCOPE 2026-09-29 — not used at launch.** Clients never sign in and upload nothing, so Phiuto processes nothing on a client's behalf and these terms have no one to govern. Kept for account mode, which is not deployed.
 
-> **ERRATA 2026-09-29 — the operator's OpenAI key.** Since ADR-0013 (2026-09-23) every run spends **Phiuto's own** OpenAI key; a client supplies none and Phiuto holds no client key. §1.4, §5.2 and §5.3 are rewritten below; other mentions of "your API key", "your OpenAI account" or "your project" in this draft (and in Annex B and the reviewer questions) are **superseded** and are kept only so the reviewer can see what changed. `byok-disclosure.md` is retired. The terms-version line is unchanged so the version test stays green; **bump `TERMS_VERSION` in `hosting.py`, this header and `byok-disclosure.md` together before these terms are offered to anyone.**
+> **CORRECTED 2026-12-25 — the operator's OpenAI key.** Every run spends **Phiuto's own** OpenAI key; a client supplies none and Phiuto holds no client key (`docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md`). The clauses that assumed a client's key or a client's OpenAI account are rewritten (§1.4, §2, §4.5, §5.2–5.4, §7.5, §9.6, §10, §12.2, Annex A.8, Annex B), and the terms version moved with them. Reviewer notes that still discuss the earlier design are history.
 
 | | |
 |---|---|
-| **Terms version** | `2026-09-21-draft` — equal to `TERMS_VERSION` in `backend/phiuto/hosting.py` as read on 2026-09-22, and a test holds the two equal (`test_cli.py`, `test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`). The text was corrected on 2026-09-21 and twice on 2026-09-22 under the same version (the second time §4.6, §5.4, §8, §9.1, §9.2, §9.5 and Annex A.9, after a verification pass against the code): the hosted product has not been run for a real client (ADR-0011), so no client can have accepted an earlier wording (`docs/legal/README.md`, change log). That the two values are equal is a **release-blocking check** (Annex B row 12). |
+| **Terms version** | `2026-12-25-draft` — equal to `TERMS_VERSION` in `backend/phiuto/hosting.py`, and a test holds the two equal (`test_cli.py`, `test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`). The hosted product has not been run for a real client (ADR-0011), so no client can have accepted an earlier wording (`docs/legal/README.md`, change log). That the two values are equal is a **release-blocking check** (Annex B row 12). |
 | **Drafted by** | An AI coding agent, from the design spec and the code: written on 2026-09-21, re-checked against `backend/phiuto/` and `backend/tests/` on 2026-09-22. Not a lawyer. |
 | **Reviewer** | `[TO FILL: name, firm, date read]` — nobody yet |
 | **Processor ("Phiuto", "we")** | `[TO FILL: legal entity, registered address, organisation number]` |
@@ -57,7 +57,7 @@ handled by Phiuto as controller, to provide the service. See `privacy-notice.DRA
 |---|---|
 | **Subject matter** | Reading your uploaded material so that Phiuto's description of what you sell, your playbook and your lead search reflect it |
 | **Duration** | From upload until you delete the document or the workspace, or we delete the workspace under §9.4. Uploads have no automatic expiry (§4.8) |
-| **Nature** | Storage; type detection; text extraction; for PDFs, transcription by a model on your OpenAI key; reduction of lists to company names and domains, and of tables to their columns without people; inclusion of extracted text in prompts sent to OpenAI on your key; display back to you; export; deletion |
+| **Nature** | Storage; type detection; text extraction; for PDFs, transcription by an OpenAI model on Phiuto's account; reduction of lists to company names and domains, and of tables to their columns without people; inclusion of extracted text in prompts sent to OpenAI from Phiuto's account; display back to you; export; deletion |
 | **Purpose** | Yours: prospecting for your own business. We have no purpose of our own for your uploads |
 | **Types of personal data** | Whatever your material contains. Typically: names, job titles and employers of your customers' staff in case studies and testimonials; names of your own staff; a person's name in a file name. From **lists**: none is kept — see §4.3, and its limits. From **tables** (lost deals, or a table uploaded as material): what is left once labelled person columns, e-mail local parts and phone numbers are removed — a name written inside a sentence stays. **A PDF is refused as a list or as lost deals** (§4.3) |
 | **Data subjects** | People named in your material: your customers' and prospects' employees, your own employees |
@@ -137,9 +137,9 @@ size and compression ratio checked before anything is inflated; a part containin
 declaration or an entity declaration is refused; no part is written to disk; no external link is
 followed. Extraction runs off the request thread with a 20-second limit.
 
-**4.5 PDFs go to OpenAI on your key.** We have no local PDF parser, and a PDF is accepted as
+**4.5 PDFs go to OpenAI.** We have no local PDF parser, and a PDF is accepted as
 *material* only (§4.3). Its text comes from one model transcription of the **whole file**, sent as
-inline file data with your OpenAI API key — so nothing is left in your OpenAI file store — at the
+inline file data with Phiuto's OpenAI API key — so nothing is left in an OpenAI file store — at the
 start of the first run that uses the document (inside that run's budget, at most 30 % of it) or
 when you press *transcribe* (at most €0.50 for that one call). The limit is 20 MB. The transcript
 is stored whole, labelled as a machine transcript; the same file uploaded twice is read once. If a
@@ -199,7 +199,7 @@ for data at rest. The spec recommends an EU host and does not enforce one in cod
 **5.3 What we do to limit what OpenAI keeps.** Requests are sent with `store=False`, so nothing is kept as application state, with two exceptions: a fallback to stored state if the account rejects the stateless tool loop, and the opt-in thorough search, which runs in background mode and is therefore sent with `store=True` (a background answer is fetched back by id and only a stored one can be). Stored responses are retained by OpenAI for at least 30 days **in Phiuto's project** until deleted. `[TO FILL: Phiuto deletes them after retrieval — code change pending (audit `llm-02`); until it ships, they age out with OpenAI's period and Phiuto cannot honour an earlier erasure for those copies.]` OpenAI's abuse-monitoring logs, which can include prompts and responses, are "retained for up to 30 days, unless longer retention is required by law, or is reasonably necessary to protect our services or any third party from harm" (https://developers.openai.com/api/docs/guides/your-data, read 2026-09-21); a zero-data-retention approval for Phiuto's organisation, if granted, would change that `[TO FILL]`. The public scout never uses the stored path.
 
 **5.4 Search.** Company names from your *targets*, *customers* and *exclusions* lists may appear in
-requests sent to OpenAI with its web search attached, on your key, and in queries sent through the
+requests sent to OpenAI with its web search attached, from Phiuto's account, and in queries sent through the
 operator's self-hosted metasearch and the engines behind it (`docs/adr/0010`):
 
 - **Every** request that asks OpenAI's web search for new companies (`seed.search`, and the opt-in
@@ -247,16 +247,8 @@ and uploads. There is no application-level encryption at rest (§A.9).*
 read" view, `GET /api/documents/{id}/text`) and delete it if people were kept as companies (§4.3),
 and you do not rely on us to strip personal data from free text.
 
-7.5 Your use of your OpenAI API key with this service is permitted by your agreement with OpenAI.
-**We have not verified this for you.** OpenAI's API reference says of a key: *"Don't share it with
-others or expose it in any client-side code such as browsers or apps"*
-(https://developers.openai.com/api/reference/overview, read 2026-09-21), and we have had no legal
-review of whether OpenAI's terms allow a customer to use its key with a hosted service. Check your
-agreement before you accept.
-*Note: the two sentences above are part of the terms, so that the confirmation is an informed one;
-the sign-up text says the same (`byok-disclosure.md`, block 2). We could not read OpenAI's
-Services Agreement (HTTP 403 to our fetcher on 2026-09-21). When `docs/legal/README.md` step 3 is
-done, replace them with what the legal read found.*
+7.5 *Removed 2026-12-25: you supply no OpenAI key, so there is nothing to confirm about its use. The number is
+kept so that references to §7.6 stay right.*
 
 7.6 You do not use the service to look for people to hire — candidates, job seekers, recruiting on
 your behalf. The service refuses a brief that asks for that. Selling to HR or recruiting teams, as
@@ -340,7 +332,7 @@ window is asked to change it again. *As built on 2026-09-22 this is an operator 
 `backend/DEPLOY.md` "Restore" step 5 lists the deletions from the pre-restore audit log and names the
 commands; it has been tested against a real backup, but a full restore has never been rehearsed.*
 
-9.6 **OpenAI.** Deleting data here does not delete anything in your OpenAI account (§5.3).
+9.6 **OpenAI.** Deleting data here does not delete what OpenAI keeps in Phiuto's project (§5.3).
 
 ## 10. Personal-data breaches
 
@@ -355,7 +347,7 @@ notification is a person writing to you; what the notice contains; who pays for 
 (spec §9, §13), to keep personal data and secrets out of logs. The control database has an audit
 table (identifiers and counts only). As read on 2026-09-22 it records: sign-up (with the accepted
 terms version), sign-in, sign-out, password change and reset, reset links and invitations issued
-by the operator, key checks (result code only), workspace updates (field names only), exports,
+by the operator, workspace updates (field names only), exports,
 disabling, enabling and deletion, document uploads, transcriptions and deletions, run starts,
 playbook approvals and erasures (counts only) — Annex B, row 11. It does not record failed
 sign-ins, reads of data, or requests refused by a rate limit. There is no intrusion detection, and
@@ -367,20 +359,19 @@ no monitoring ships with the deployment (`backend/DEPLOY.md`, residual risk 9).*
 information necessary to demonstrate compliance and allowing for audits. What we can offer
 today without further work: this repository's design spec and ADRs; the test suite, including the
 two-workspace isolation tests that walk every route (`backend/tests/test_isolation.py`) and the
-canary-key test (`test_byok.py`); the deployment files. To settle: frequency, notice, cost,
+canary-key tests (`test_tenancy.py`, `test_keycheck.py`); the deployment files. To settle: frequency, notice, cost,
 confidentiality, and whether a written questionnaire satisfies a client of this size.
 
 ## 12. International transfers
 
 12.1 **By us:** `[TO FILL: hosting region. If outside the EEA, the transfer mechanism.]`
 
-12.2 **Through your OpenAI account:** governed by your agreement with OpenAI. Its DPA §4.1 says
-that for EEA and Swiss data, transfers outside the EEA are made on the basis of standard
-contractual clauses or an adequacy decision. Where your data is processed depends on your OpenAI
-project's region. *The code has no per-workspace OpenAI endpoint setting, and hosted mode refuses
-to start with `OPENAI_BASE_URL` set, so every call goes to OpenAI's default endpoint; a client with
-an EU-residency project (`eu.api.openai.com`) is an untested case, and OpenAI's page says
-background mode cannot be used in the EU region.*
+12.2 **Through OpenAI:** under Phiuto's account and Phiuto's agreement with OpenAI (§5.2). OpenAI's DPA §4.1
+says that for EEA and Swiss data, transfers outside the EEA are made on the basis of standard contractual clauses or
+an adequacy decision. Where the data is processed depends on the region of Phiuto's OpenAI project `[TO FILL]`.
+*The code has no per-workspace OpenAI endpoint setting, and hosted mode refuses to start with `OPENAI_BASE_URL` set,
+so every call goes to OpenAI's default endpoint; an EU-residency project (`eu.api.openai.com`) is an untested case,
+and OpenAI's page says background mode cannot be used in the EU region.*
 
 ## 13. Liability, term, law
 
@@ -414,7 +405,7 @@ client.*
 | A.5 | **From lists, company columns only**; person columns and e-mail local parts dropped at ingestion; **a PDF refused for every list kind and for lost deals**; tables kept without their people; originals discarded after extraction, except a PDF awaiting transcription. | §5.6, §7, §15 | ✓ `documents.py` (`storable_text`, `parse_company_list`), `server.py` (`_keep_upload`); `tests/test_api_hosted.py`, `test_golden_hosted.py` |
 | A.6 | **Accounts**: passwords hashed with scrypt on a bounded pool; session tokens stored only as an HMAC; cookie `Secure`, `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed; 14-day sliding and 90-day absolute session lifetime; invitation-only sign-up by default. | §5.1 | ✓ `auth.py`, `control.py`; `tests/test_auth.py` |
 | A.7 | **Request guards**: host allow-list, custom-header, `Origin` and `Sec-Fetch-Site` CSRF checks, security headers, per-scope rate limits that fail closed, body-size cap, validation errors that never echo input. | §5.2, §15 | ✓ `server.py` (`Guards`), `auth.py`; `tests/test_api_hosted.py` |
-| A.8 | **Secrets stay out of storage and logs**: the OpenAI key is never stored; key-shaped strings are redacted from anything persisted or logged, including every log record of the process. | §5.3 | ✓ `redact.py`, `keycheck.py`; `tests/test_byok.py` (a canary key, absent from disk, responses, the event stream, exports, the audit log and debug logs) |
+| A.8 | **Secrets stay out of storage and logs**: Phiuto's OpenAI key is read from the environment and never stored by the application; key-shaped strings are redacted from anything persisted or logged, including every log record of the process. | §5.3 | ✓ `redact.py`, `keycheck.py`; `tests/test_tenancy.py` (a canary key, absent from the run record, its events, exports and every byte on disk), `test_keycheck.py` (absent from log lines) |
 | A.9 | **Not present: application-level encryption at rest.** No vetted cipher is available under the dependency freeze (spec §1). Disk encryption is the hosting provider's. The control database file is created owner-readable only; deleted values are zeroed in each workspace's database and in the control database (`secure_delete`). Not in the scraping-fingerprint store, whose rows an erasure deletes over a plain connection, and not in a deleted workspace's files, which are removed, not overwritten. | §3 | ✓ `control.py` (`_owner_only`), `store.py` (`_SCHEMA`; `_forget_adaptive` without it), `tenancy.py` (`Workspaces.delete`: `shutil.rmtree`); `tests/test_store_hosted.py` |
 | A.10 | **Deployment**: one app container, non-root user, read-only root filesystem, every capability dropped and one added back (`SYS_CHROOT`, which Chromium's sandbox needs), no privilege escalation, no access logs; host firewall rules drop container egress to private and metadata address ranges. These are instructions to whoever deploys. | §5.5, §13 | ✓ `backend/deploy/docker-compose.yml` (`user: "10001:10001"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`) and `backend/deploy/Caddyfile` (no access log; a filter deletes client IP, port, URI and headers from Caddy's runtime log) — re-read 2026-09-22; container logs rotated at 10 MB × 5 (SearXNG 1 MB × 1). The firewall rules (`backend/deploy/egress-firewall.sh`) take effect only when the operator installs them. `backend/DEPLOY.md` notes that the app's own warning-level log can still carry the URL of a page it failed to fetch |
 | A.11 | **The only path to an untrusted URL is the fetch gateway** (SSRF rules, deny-list, `robots.txt`). Three kinds of fixed, configured host are reached outside it, by design: the open company registers and the operator's metasearch, through a client with a host allow-list that follows no redirects (`apiclient.py`), and OpenAI, through its own SDK client. Evasion cannot be enabled when hosted. | §4, §5.5; `docs/adr/0010` | ✓ `hosting.py`, `gateway.py`, `apiclient.py` |
@@ -436,8 +427,8 @@ client.*
 | 8 | Workspace deletion removes the directory and the account rows; audit rows stay | `Workspaces.delete` in `tenancy.py`; `ControlPlane.delete_workspace` in `control.py` |
 | 9 | 404, never 403, across workspaces | `backend/tests/test_isolation.py` |
 | 10 | Terms acceptance is recorded | `ControlPlane.sign_up`, `accept_terms` in `control.py` |
-| 11 | **Which events the audit table actually records** — §10 must list them, and only them | `grep -n "audit(" backend/phiuto/*.py` — on 2026-09-22: `user.signed_up` (`control.py`); `user.logged_in`, `user.logged_out`, `user.password_changed`, `user.password_reset`, `key.checked`, `workspace.updated`, `workspace.exported`, `workspace.deleted`, `document.uploaded`, `document.deleted`, `document.transcribed`, `run.started`, `strategy.approved`, `person.erased` (`server.py`); `invite.created`, `reset.issued`, `workspace.disabled`, `workspace.enabled`, `workspace.deleted`, `person.erased` (`__main__.py`). Re-check at release. |
-| 12 | **Release-blocking:** `TERMS_VERSION` equals the version in this document's header and in `byok-disclosure.md`. A release that has a sign-up screen must not ship while they differ, or a recorded acceptance does not say which text was shown | `backend/phiuto/hosting.py` — on 2026-09-22: `TERMS_VERSION = "2026-09-21-draft"`, equal; held equal by `tests/test_cli.py` (`test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`) |
+| 11 | **Which events the audit table actually records** — §10 must list them, and only them | `grep -n "audit(" backend/phiuto/*.py` — on 2026-09-22: `user.signed_up` (`control.py`); `user.logged_in`, `user.logged_out`, `user.password_changed`, `user.password_reset`, `workspace.updated`, `workspace.exported`, `workspace.deleted`, `document.uploaded`, `document.deleted`, `document.transcribed`, `run.started`, `strategy.approved`, `person.erased` (`server.py`); `invite.created`, `reset.issued`, `workspace.disabled`, `workspace.enabled`, `workspace.deleted`, `person.erased` (`__main__.py`). Re-check at release. |
+| 12 | **Release-blocking:** `TERMS_VERSION` equals the version in this document's header and in `byok-disclosure.md`. A release that has a sign-up screen must not ship while they differ, or a recorded acceptance does not say which text was shown | `backend/phiuto/hosting.py` — on 2026-12-25: `TERMS_VERSION = "2026-12-25-draft"`, equal; held equal by `tests/test_cli.py` (`test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`) |
 | 13 | **A PDF is refused for every list kind and for lost deals** (§4.3) | ✓ 2026-09-22: `_PDF_LIST_REFUSAL`, `_LIST_KINDS_NO_PDF` in `backend/phiuto/server.py`; `tests/test_api_hosted.py` (`test_a_pdf_is_refused_for_every_list_kind`). A PDF read as material is still sent whole to OpenAI (§4.5) |
 | 14 | Deleting a document deletes the versions derived from it and takes its content out of the runs that chose it (§9.1) | `Store.delete_document`, `_forget_document` in `backend/phiuto/store.py`; `tests/test_understand_documents.py`, `test_store_hosted.py` |
 | 15 | What survives a workspace deletion, and what it still reveals (§9.2) | `ControlPlane.delete_workspace`, `audit`, `add_erasure_hash` in `backend/phiuto/control.py`; `tests/test_api_hosted.py` (`test_a_deleted_account_leaves_nothing_readable_in_the_control_database`) |
@@ -461,7 +452,7 @@ client.*
    names from the client's customers and exclusions lists, beside its own name and its competitors'.
 9. §4.3, §4.5 — *overtaken in part by the code:* a PDF is now refused for every list kind and for
    lost deals. What remains: a material PDF is held whole on disk until it is read and is sent
-   whole to OpenAI on the client's key; a table's free text keeps a name written inside a sentence.
+   whole to OpenAI from Phiuto's account; a table's free text keeps a name written inside a sentence.
    Is the client's basis, accepted once, enough for that (E6 questions 15 and 27)?
 10. §9.2 — after a workspace is deleted, the audit log and the timestamps still tie the client to
     any erasure it made (E6 §10, question 12). Must these terms say so before a client accepts?

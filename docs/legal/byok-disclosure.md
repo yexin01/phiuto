@@ -1,49 +1,28 @@
-# The OpenAI key disclosure and the terms-acceptance text
+# The terms-acceptance text, and the withdrawn OpenAI key disclosure
 
 > **DRAFT — NOT LEGAL ADVICE — not reviewed by a qualified professional. identity/08 (E6) requires that review before the first run for any external client.**
 
-> **RETIRED 2026-09-29.** Since ADR-0013 no client enters an OpenAI key, so this disclosure and the key panel in the UI (`backend/phiuto/ui/auth.js`) describe a flow that no longer exists. Kept only because `TERMS_VERSION` is compared with the version below; the UI copy and `TERMS_ACCEPTANCE` (`hosting.py`) must be replaced by the session that owns them, and `TERMS_VERSION` bumped in the same change as the processor terms.
+> **Block 1 WITHDRAWN 2026-12-25.** No client enters an OpenAI key
+> (`docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md`, sections 4.4 and 5.3): the key panel is
+> gone from the app and block 1 is shown nowhere. It is kept for the record. **Block 2 is live**: rewritten the same
+> day, it is what a client accepts at sign-up.
 
-This file is **product copy, not a draft of law**. It holds the two texts the hosted app shows a
-client: what happens to their OpenAI API key (before they enter one), and what they accept (at
-sign-up). The wording is fixed for this build; whether it is *legally sufficient* is unreviewed,
-which is why the banner above is here too.
+This file is **product copy, not a draft of law**. Block 2 is what a client accepts when they sign up. Whether it is
+*legally sufficient* is unreviewed, which is why the banner above is here too.
 
-**Versioned by** `TERMS_VERSION` in `backend/phiuto/hosting.py`. The two blocks below are version
-**`2026-09-21-draft`**, which is what the constant read on 2026-09-21 and still reads on
-2026-09-22; a test holds this file and the constant equal (`backend/tests/test_cli.py`). The blocks
-were corrected several times on 2026-09-21 under the same version (`docs/legal/README.md`, change
-log). **On 2026-09-22 every sentence of both blocks was checked against the finished code and none
-had become untrue, so no word inside either block changed** (the table below says where each
-sentence is seen). A second verification pass later that day corrected two notes *outside* the
-blocks (the status lines below, and the table row on the SDK's variables) and again found no
-sentence inside either block untrue. The sign-up screen and the key panel now exist and show both blocks; the hosted
-product has not been run for a real client (ADR-0011), so no client has been shown, or has
-accepted, any wording yet. **From the first release served to a client, changing a word inside
-either block means bumping the constant** (`docs/legal/README.md`), and a release must not ship
-while the constant and this file disagree.
+**Versioned by** `TERMS_VERSION` in `backend/phiuto/hosting.py`. Block 2 below is version **`2026-12-25-draft`**; a
+test holds this file and the constant equal (`backend/tests/test_cli.py`). No client has been shown, or has accepted,
+any wording yet (ADR-0011). **From the first release served to a client, changing a word inside block 2 means bumping
+the constant** (`docs/legal/README.md`), and a release must not ship while the constant and this file disagree.
 
-**For the UI.** The text between each pair of `BEGIN`/`END` markers is copied **verbatim** —
-same sentences, same order, nothing added, nothing softened, no exclamation marks — into
-`backend/phiuto/ui/auth.js` (`KEY_DISCLOSURE`, `TERMS_ACCEPTANCE`; compared word for word on
-2026-09-22: identical). Block 1 is shown in the key panel (`backend/phiuto/ui/start.js`) and behind "How your
-OpenAI API key is handled" at sign-up; block 2 beside the "I accept" tick-box. Both are built with
-text nodes, never `innerHTML` (spec §10). The only substitution allowed is `{terms_version}` in
-block 2, filled from `terms_version` in `GET /api/session`. Do not add reassurance this file does
-not contain ("bank-grade", "fully secure", "we never see your key" — the server does see it, for
-the length of a run). *The key panel also shows short status lines of its own beside block 1 —
-for example that a remembered key is kept "until you press “Forget key”, or until another account
-signs in here" (`backend/phiuto/ui/start.js`), and, on the sign-in page, "if another account signs in, it is
-removed" (`backend/phiuto/ui/auth.js`, `heldKeyNotice`). They are not part of the versioned text, and **they say
-more than the code does**: a key is stored with the workspace's id, not the user's (`keyScope` in
-`backend/phiuto/ui/app.js`), and `keyEntry` removes only an entry whose workspace differs. A colleague in the same
-workspace who signs in on the same browser keeps the remembered key and uses it. The lines should
-read "an account of another workspace" — a UI wording fix outside the blocks, which needs no
-version bump.*
+**For the UI.** The text between the `terms-acceptance` markers is copied **verbatim** — same sentences, same order,
+nothing added, nothing softened, no exclamation marks — into `backend/phiuto/ui/auth.js` (`TERMS_ACCEPTANCE`) and
+shown beside the "I accept" tick-box, built with text nodes, never `innerHTML`. The only substitution allowed is
+`{terms_version}`, filled from `terms_version` in `GET /api/session`.
 
 ---
 
-## Block 1 — shown in the key panel, before the client enters a key
+## Block 1 — withdrawn, shown nowhere (kept for the record)
 
 Heading plus body: 168 words, counting "web-search" as one (limit 170).
 
@@ -63,18 +42,11 @@ Phiuto runs on your own OpenAI key. It is used for three things only: the model 
 
 ## Block 2 — shown at sign-up, beside the acceptance tick-box
 
-One paragraph. The tick-box is required (`accept_terms: true`, spec §6); the box itself is
-labelled "I accept".
+One paragraph. The tick-box is required (`accept_terms: true`); the box itself is labelled "I accept".
 
 <!-- BEGIN terms-acceptance -->
-By creating an account you accept, on behalf of your organisation, Phiuto's processor terms (version {terms_version}) for the documents and lists you upload, and you confirm that you have read how your OpenAI API key is handled. You confirm that you may lawfully upload that material, and that using your OpenAI key with a hosted service is allowed under your agreement with OpenAI. We have not verified that for you: OpenAI's documentation tells customers not to share an API key with others, and we have had no legal review of whether OpenAI's terms allow this use. Check your agreement with OpenAI before you accept. We record the version you accepted and when. People found in public sources are handled as described in our privacy notice. These terms are a draft that has not yet had professional legal review.
+By creating an account you accept, on behalf of your organisation, Phiuto's processor terms (version {terms_version}) for the documents and lists you upload. You confirm that you may lawfully upload that material. Phiuto reads public pages and uses OpenAI's API, under Phiuto's own account, to do the work. We record the version you accepted and when. People found in public sources are handled as described in our privacy notice. These terms are a draft that has not yet had professional legal review.
 <!-- END terms-acceptance -->
-
-**The two sentences that begin "We have not verified that for you" are tied to
-`docs/legal/README.md` step 3.** They are true for as long as nobody has given Phiuto a legal read
-of OpenAI's terms on this point. Without them the client would be confirming something the
-operator had looked into and the client had not been told about. When step 3 is done, replace
-them with what the read found, and bump the version.
 
 **The last sentence of block 2 is tied to the `-draft` suffix.** It is true for as long as
 `TERMS_VERSION` ends in `-draft`, and it must be removed in the same change that drops the
@@ -84,11 +56,13 @@ The words "processor terms" and "privacy notice" link to wherever the operator p
 `processor-terms` and `privacy-notice`, given as `PHIUTO_TERMS_URL` and `PHIUTO_PRIVACY_URL`
 (hosted mode refuses to start if either is set to anything but an `https://` address); when they
 are not set, the words stay plain text and the sentence is unchanged (`termsText` in
-`backend/phiuto/ui/auth.js`). "How your OpenAI API key is handled" shows block 1.
+`backend/phiuto/ui/auth.js`).
 
 ---
 
 ## Where each sentence of block 1 comes from
+
+*Record of the withdrawn block as checked on 2026-09-22; the key routes and tests it cites are gone.*
 
 | Sentence | Source | Seen in code on 2026-09-22 |
 |---|---|---|
@@ -103,7 +77,9 @@ are not set, the words stay plain text and the sentence is unchanged (`termsText
 | Costs shown are estimates | `backend/README.md`: estimates from token counts at list prices; "your OpenAI dashboard is the truth" | — |
 | The key check costs a fraction of a cent on your key | Spec §5.3: one `GET /v1/models`, then one request capped at 16 output tokens, `store=False`. **Unmeasured** — no live call was made during the build, so no figure is given | ✓ `keycheck.py`; rate-limited to 10 a minute per workspace |
 
-## What the disclosure does not say, on purpose — for the reviewer
+## What the disclosure did not say, on purpose
+
+*Record of the withdrawn block. These were notes about a client's own key and are closed with it.*
 
 1. **OpenAI's own guidance points the other way.** Its API reference says: *"Remember that your
    API key is a secret. Don't share it with others or expose it in any client-side code such as

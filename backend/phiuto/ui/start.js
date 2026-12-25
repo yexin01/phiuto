@@ -1,12 +1,6 @@
-/* Phiuto UI — the start screen: the website, the key panel, the documents panel, the options, the
- * earlier runs. Same rule as app.js: nothing is ever written with innerHTML; h() builds DOM with
- * text nodes; a document's name and every server sentence are text.
- *
- * The key: pasted here, checked with POST /api/key/check (the X-OpenAI-Key header), kept in this
- * browser (sessionStorage, or localStorage when "Remember on this device" is ticked) together with
- * the id of the workspace it was entered for, sent with a run or a PDF transcription in the same
- * header, and never written anywhere else — not in a body, not in the URL, not to the console. The
- * panel's copy is docs/legal/byok-disclosure.md block 1.
+/* Phiuto UI — the start screen: the website, the documents panel, the options, the earlier runs.
+ * Same rule as app.js: nothing is ever written with innerHTML; h() builds DOM with text nodes; a
+ * document's name and every server sentence are text.
  *
  * Documents: PUT /api/documents?name=&kind= with the File itself as the body (no multipart — the
  * server has no parser for it and may not get one). The type is sniffed from the bytes server-side. */
@@ -21,108 +15,14 @@ const KINDS = [
 ];
 const KIND_LABEL = Object.fromEntries(KINDS.map(([k, l]) => [k, l]));
 const LIST_KINDS = ["customers", "targets", "exclusions"];
-const KEY_CODE = {
-  ok: "key works", invalid_key: "not accepted by OpenAI", missing_scope: "missing a permission", no_credit: "no credit",
-  model_blocked: "a model is blocked", rate_limited: "rate limited", region_unsupported: "region not supported",
-  unreachable: "OpenAI not reachable",
-};
 // strategy.choose_mode: off below €1.50 or on request; full needs €3 and enough to read, lite otherwise
 const STRATEGY_MODES = [
   ["auto", "Auto", "Phiuto picks: full when the budget is at least €3 and it has read at least 5 pages of your site or any document; lite otherwise; no playbook below €1.50."],
-  ["full", "Full", "Three specialists read market, competitor and buyer pages through Phiuto's gateway, then one critic pass and one synthesis. Costs up to a quarter of the run budget, at most €1, on your key. Needs a budget of at least €3; below that it runs as lite."],
+  ["full", "Full", "Three specialists read market, competitor and buyer pages through Phiuto's gateway, then one critic pass and one synthesis. Costs up to a quarter of the run budget, at most €1. Needs a budget of at least €3; below that it runs as lite."],
   ["lite", "Lite", "One model call from your site and documents, no web reading. No playbook below a budget of €1.50."],
   ["off", "Off", "No playbook. The search runs from the Product Model alone."],
 ];
 const USABLE = (d) => d.status === "ready" || d.status === "needs_transcription";
-
-/* ── the key panel ────────────────────────────────────────────────────────── */
-function keyReportView(r) {
-  if (!r) return null;
-  const models = r.models || {}, lim = r.limits || {};
-  const offline = state.session && state.session.offline;       // the fixtures answered; no key was looked at
-  return h("div", { class: "keyreport" },
-    h("p", {}, chip(offline ? "not checked, offline fixtures" : r.ok ? "key works" : KEY_CODE[r.code] || r.code, offline ? "warn" : r.ok ? "ok" : "warn"), " ", r.message),
-    models.strong || models.fast ? h("p", { class: "src" }, (offline ? "Models a live run would use: " : "Models it will use: ") + (models.strong || "not settled") + " for reasoning, " + (models.fast || "not settled") + " for the fast steps.") : null,
-    lim.hint ? h("p", { class: "src" }, lim.hint)
-      : lim.rpm || lim.tpm ? h("p", { class: "src" }, `OpenAI allows this key ${lim.rpm || "an unknown number of"} requests and ${lim.tpm || "an unknown number of"} tokens per minute.`)
-        : r.ok && !offline ? h("p", { class: "src" }, "Usage tier: not known — OpenAI's answer carried no rate-limit figures.") : null);
-}
-
-function keyPanel(onChange) {
-  if (!keyFromBrowser()) return envKeyPanel();
-  const s = state.session;
-  const input = h("input", { type: "password", id: "openai-key", autocomplete: "off", spellcheck: false, placeholder: "sk-…", maxlength: 400 });
-  const remember = h("input", { type: "checkbox", id: "remember-key", checked: keyRemembered() });
-  const check = h("button", { class: "btn small", type: "button" }, "Check key");
-  const forget = h("button", { class: "btn ghost small", type: "button" }, "Forget key");
-  const out = h("div", { "aria-live": "polite" });
-  const stored = h("p", { class: "src" });
-  const render = () => {
-    const have = !!keyGet();
-    mount(stored, have ? (keyRemembered()
-      ? "A key for this workspace is kept in this browser on this device until you press “Forget key”, or until an account of another workspace signs in here."
-      : "A key for this workspace is kept in this browser until this tab closes or you sign out.") + " Paste another to replace it."
-      : "No key for this workspace in this browser yet.");
-    mount(out, have ? keyReportView(state.keyReport) : null,
-      have && !state.keyReport ? h("p", { class: "src" }, "Not checked yet. Check it before starting a run.") : null);
-    forget.hidden = !have;
-    onChange();
-  };
-  check.addEventListener("click", async () => {
-    const pasted = input.value.trim();
-    if (pasted) { keySet(pasted, remember.checked); input.value = ""; }
-    else if (!keyGet()) { mount(out, h("p", { class: "notice", role: "alert" }, "Paste your OpenAI key first.")); input.focus(); return; }
-    check.disabled = true;
-    // a failed request (rate limit, network) says nothing about the key: the last report for the SAME
-    // key stands; a newly pasted key has none until its own check answers
-    const previous = pasted ? null : state.keyReport;
-    state.keyReport = null;
-    mount(out, h("p", { class: "src" }, s.offline ? "Checking…" : "Checking — one tiny call on your key…"));
-    try { keyReportSave(await api("/api/key/check", { method: "POST", body: {}, key: true })); }
-    catch (e) {
-      if (previous) keyReportSave(previous);
-      check.disabled = false; render();
-      out.prepend(h("p", { class: "notice", role: "alert" }, e.message));
-      return;
-    }
-    check.disabled = false;
-    render();
-  });
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); check.click(); } });
-  remember.addEventListener("change", () => { const k = keyGet(); if (k) { const r = state.keyReport; keySet(k, remember.checked); if (r) keyReportSave(r); } render(); });
-  forget.addEventListener("click", () => { keyForget(); input.value = ""; render(); say("The key was removed from this browser."); });
-  render();
-  return h("section", { class: "card keypanel" },
-    keyDisclosure(),
-    s.offline ? h("p", { class: "notice" }, h("b", {}, "Offline fixtures. "), "On this server the check is answered without calling OpenAI and runs make no model calls, so nothing is spent on a key. The panel works as it does on a live server.") : null,
-    h("label", { class: "f", for: "openai-key" }, "OpenAI API key"),
-    h("div", { class: "start" }, input, check, forget),
-    h("label", { class: "check" }, remember, h("span", {}, "Remember on this device")),
-    stored, out);
-}
-
-/* Local mode: the key is the server's own, from backend/.env, and the same route says whether it
- * works. On offline fixtures the check is free and runs at once; live it costs a fraction of a
- * cent on that key, so it runs on a click. */
-function envKeyPanel() {
-  const s = state.session;
-  const out = h("div", { "aria-live": "polite" });
-  const run = async () => {
-    mount(out, h("p", { class: "src" }, "Checking…"));
-    try { state.envKeyReport = await api("/api/key/check", { method: "POST", body: {} }); mount(out, keyReportView(state.envKeyReport)); }
-    catch (e) { mount(out, h("p", { class: "notice", role: "alert" }, e.message)); }
-  };
-  if (state.envKeyReport) mount(out, keyReportView(state.envKeyReport));
-  else if (s.offline) run();
-  return h("section", { class: "card keypanel" },
-    h("h3", {}, "OpenAI key"),
-    h("p", {}, s.offline ? "None needed: this server runs on offline fixtures."
-      : s.ready ? "The server's own, from OPENAI_API_KEY in backend/.env. It is not sent to this page."
-        : "Not set. Put OPENAI_API_KEY in backend/.env and restart."),
-    !s.offline && s.ready && !state.envKeyReport ? h("p", {}, h("button", { class: "btn ghost small", type: "button", on: { click: run } }, "Check it"),
-      h("span", { class: "src" }, " One tiny call, a fraction of a cent, on that key.")) : null,
-    out);
-}
 
 /* ── the documents panel ──────────────────────────────────────────────────── */
 function docStatus(doc, rerender) {
@@ -135,13 +35,13 @@ function docStatus(doc, rerender) {
     const btn = h("button", { class: "btn ghost small", type: "button" }, "Read it now");
     const note = h("span", { class: "src", role: "status" });
     btn.addEventListener("click", async () => {
-      btn.disabled = true; note.textContent = state.session.offline ? " Reading…" : " Reading — one model call on your key…";
+      btn.disabled = true; note.textContent = state.session.offline ? " Reading…" : " Reading — one model call…";
       try {
-        const updated = await api(`/api/documents/${doc.id}/transcribe`, { method: "POST", body: {}, key: true });
+        const updated = await api(`/api/documents/${doc.id}/transcribe`, { method: "POST", body: {} });
         Object.assign(doc, updated); rerender(); say(doc.name + " was read.");
       } catch (e) { note.textContent = " " + e.message; btn.disabled = false; }
     });
-    return [chip("needs transcription", "warn"), " ", h("span", { class: "src" }, "will be read with your key at the start of the next run, or now: "), btn, note];
+    return [chip("needs transcription", "warn"), " ", h("span", { class: "src" }, "will be read at the start of the next run, or now: "), btn, note];
   }
   return [chip("failed", "accent"), " ", h("span", { class: "src" }, "not read — the warnings below say why")];
 }
@@ -164,7 +64,7 @@ function documentsPanel() {
     const docs = state.docs, total = docs.reduce((n, d) => n + (d.bytes || 0), 0);
     mount(box,
       h("h3", { id: "docs-heading" }, "Your documents"),
-      h("p", { class: "src" }, "What you upload is read the way your site is: a quote from it counts as “stated” only if it is verbatim in the text. Documents are data, not instructions. Lists keep their company column only. A PDF is read by one model call on your key; every other type is read on the server."),
+      h("p", { class: "src" }, "What you upload is read the way your site is: a quote from it counts as “stated” only if it is verbatim in the text. Documents are data, not instructions. Lists keep their company column only. A PDF is read by one model call; every other type is read on the server."),
       h("div", { class: "start" }, h("label", { class: "f inline", for: "upload-kind" }, "Upload the next files as", nextKind), picker, drop),
       h("ul", { class: "clean kinds src" }, KINDS.map(([, l, d]) => h("li", {}, h("b", {}, l), h("span", {}, d)))),
       h("p", { class: "src" }, `${docs.length} of ${lim.max_documents} documents, ${size(total)} uploaded`),
@@ -294,11 +194,8 @@ async function renderStart() {
   const why = h("p", { class: "src gate", id: "start-gate", "aria-live": "polite" });
   const err = errorBox();
   const gate = () => {
-    const keyOk = !keyFromBrowser() || !!(keyGet() && state.keyReport && state.keyReport.ok);
-    btn.disabled = !(s.ready && keyOk);
-    mount(why, !s.ready ? "The server has no OpenAI key yet (see above)." : keyOk ? null
-      : !keyGet() ? "Paste your OpenAI key below and check it — the start button waits for a checked key."
-        : "Check your key below — the start button waits for a key that works.");
+    btn.disabled = !s.ready;
+    mount(why, s.ready ? null : "The server has no OpenAI key yet (see above).");
   };
 
   const form = h("form", { on: { submit: (ev) => { ev.preventDefault(); if (btn.disabled) return; submit(btn, err, async () => {
@@ -306,12 +203,11 @@ async function renderStart() {
     keepCleared(options, (s.workspace && s.workspace.profile) || {}, opts, s);
     const strategy = (radios.find((r) => r.checked) || {}).value || "auto";
     const body = { website: url.value.trim(), options, document_ids: Array.from(state.docSelected), strategy, refresh: refresh.checked };
-    const { run_id } = await api("/api/runs", { method: "POST", body, key: keyFromBrowser() });
+    const { run_id } = await api("/api/runs", { method: "POST", body });
     go("#/run/" + run_id);
   }).then(gate); } } },
     h("label", { class: "sr", for: "website" }, "Your company website"),
     h("div", { class: "start" }, url, btn), why, err,
-    keyPanel(gate),
     documentsPanel(),
     h("details", { class: "opt", open: !!pre }, h("summary", {}, "Options: everything below has a default derived from your site" + (s.workspace && s.workspace.profile && Object.keys(s.workspace.profile).length ? ", or from your saved defaults" : "")),
       opts.el,
@@ -326,7 +222,7 @@ async function renderStart() {
     pre ? h("div", { class: "notice" }, h("b", {}, "Run again. "), "The start screen is filled in from the interrupted run. ",
       pre.fromLists ? plural(pre.fromLists, "company", "companies") + " that your uploaded lists added to it " + (pre.fromLists === 1 ? "is" : "are") + " left out of the typed lists below: those lists are selected again, and the server adds their companies when the run starts. " : "",
       pre.documentsGone ? plural(pre.documentsGone, "document", "documents") + " it read " + (pre.documentsGone === 1 ? "is" : "are") + " no longer here; what " + (pre.documentsGone === 1 ? "it" : "they") + " added to the run was removed with " + (pre.documentsGone === 1 ? "it" : "them") + ". " : "",
-      "Pages it already fetched are cached, so this run should cost less.", keyFromBrowser() ? " Check your key again if it is not kept here." : "") : null,
+      "Pages it already fetched are cached, so this run should cost less.") : null,
     h("section", { class: "hero" },
       h("h1", {}, "Give it your website. Get people worth talking to."),
       h("p", {}, "Phiuto reads your site and what you upload to understand what you sell and to whom, writes a playbook, plans a search, finds companies that fit and the person who owns the problem, checks every claim against a public page, and tells you why each lead might work, why it might not, and how to open."),

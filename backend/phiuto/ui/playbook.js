@@ -86,7 +86,7 @@ function renderPlaybook(s, opts = {}) {
         (opts.meta && opts.meta.version) || s.version ? "Version " + ((opts.meta && opts.meta.version) || s.version) : null,
         s.created_at ? "made " + when(s.created_at) + " UTC" : null,         // left out, never printed empty, when a row has none
         plural((s.sources_read || []).length, "source", "sources") + " read",
-        typeof s.cost_eur === "number" ? `stage cost ≈ ${eur(s.cost_eur)}, estimated from token counts at OpenAI list prices; your OpenAI dashboard is the record.` : "stage cost not recorded."]
+        typeof s.cost_eur === "number" ? `stage cost ≈ ${eur(s.cost_eur)}, estimated from token counts at OpenAI list prices${hosted() ? "." : "; your OpenAI dashboard is the record."}` : "stage cost not recorded."]
         .filter(Boolean).join(", ")),
       skipped.length ? h("p", { class: "src" }, "Did not run: " + skipped.join(", ") + ". Their parts of the playbook are unknown, not guessed; the flags below say why.") : null,
       h("div", { class: "src legend" }, h("span", {}, chip("stated", "ok"), " verbatim in your site or documents"), h("span", {}, chip("inferred"), " concluded by Phiuto"),

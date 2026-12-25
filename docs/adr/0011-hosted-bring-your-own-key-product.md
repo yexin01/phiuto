@@ -8,6 +8,13 @@
 > before it is used or written (the run's row, and the stored Product Model version it was built on), and a run saves no
 > approved Product Model once a document it was read from has been deleted.
 
+> **Update 2026-12-25:** clients no longer bring an OpenAI key, so decision 3, the key sentences of decisions 1, 2, 6, 8
+> and 9, and "the client's" project in decision 10 describe the past
+> ([the key design](../superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), sections 4 and 5.3). Every
+> run uses the operator's `OPENAI_API_KEY` in both modes, hosted mode refuses to boot without it, no route takes a key
+> from a request and the browser UI neither asks for one nor keeps one. The sign-up acceptance text says so
+> (`TERMS_VERSION` `2026-12-25-draft`).
+
 **Review trigger:** any of — (1) a feature that needs the client's key while the client is away
 (scheduled or monitored runs): that is the moment decision 3 stops fitting and a server-side vault,
 and therefore the `cryptography` dependency, has to be decided; (2) a second application instance,

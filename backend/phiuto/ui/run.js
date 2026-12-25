@@ -176,7 +176,7 @@ function renderRun() {
     state.keep && state.keep.runId === run.id && run.status === "done" ? state.keep.el : null,
     run.status === "failed" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "The run stopped. "), run.error_help ? run.error_help.message : run.error || "") : null,
     run.status === "cancelled" ? h("div", { class: "notice" }, h("b", {}, "Cancelled. "), run.result ? "What it found before it was stopped is below." : "It was stopped before it found anything.") : null,
-    run.status === "interrupted" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "Interrupted. "), run.error || "The server restarted while this run was in progress.", run.result ? " What it found so far stays exportable." : " It had not found anything to export yet.", " “Run again” fills in the start screen; pages already fetched are cached", keyFromBrowser() ? ", and the key is asked for again if this browser no longer holds it." : ".") : null,
+    run.status === "interrupted" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "Interrupted. "), run.error || "The server restarted while this run was in progress.", run.result ? " What it found so far stays exportable." : " It had not found anything to export yet.", " “Run again” fills in the start screen; pages already fetched are cached.") : null,
     continueCard(run),
     pause,
     h("div", { class: "layout" },
@@ -219,7 +219,8 @@ function reviewPause(run) {
   const isModel = run.stage === "model";
   if (isModel && state.tab === "leads") state.tab = "model";      // the model and the playbook are what is under review
   const s = state.session;
-  const ceiling = (run.options && run.options.budget_eur) || s.defaults.budget_eur;
+  // a hosted session reports no budget (the money is the operator's), so there is no figure to approve there
+  const ceiling = hosted() ? null : (run.options && run.options.budget_eur) || s.defaults.budget_eur;
   // what the playbook cost THIS run, from the ledger (playbookSpend); filled in by sync() on each
   // render, because the pause is built once and the ledger may not have arrived yet
   const spentNote = h("span", {});
@@ -242,7 +243,7 @@ function reviewPause(run) {
     }
   }
   const asked = isModel ? reviewQuestions(run.questions) : null;
-  const n = h("input", { type: "number", id: "plan-n", inputmode: "numeric", min: "1", max: String(s.limits.max_n_leads), placeholder: String(run.goal ? run.goal.n_leads : "") });
+  const n = h("input", { type: "number", id: "plan-n", inputmode: "numeric", min: "1", max: s.limits.max_n_leads, placeholder: String(run.goal ? run.goal.n_leads : "") });
   // role="alert" works for the 422 path, where this element is already in the document when the
   // message is mounted. It does NOT announce the stale-review sentence below, which is mounted before
   // insertion — the status line (role="status") is what announces that one.
@@ -258,7 +259,7 @@ function reviewPause(run) {
     err.hidden = false;
     state.reviewStale = null;
   }
-  const btn = h("button", { class: "btn accent", type: "button" }, `Approve and spend up to ${eur(ceiling)}`);
+  const btn = h("button", { class: "btn accent", type: "button" }, ceiling == null ? "Approve and continue" : `Approve and spend up to ${eur(ceiling)}`);
   const send = async () => {
     const body = { stage: run.stage };
     err.hidden = true;
@@ -333,7 +334,7 @@ function reviewPause(run) {
       : "This is the plan, and what a cheap probe found. ",
       // what approving does with a correction, and nothing more: the server decides a claim's status,
       // and the tabs show what it decided after the approval
-      isModel ? "What you correct is used as you write it, and a corrected playbook is saved as a new approved version. Nothing is searched, and nothing more is spent on the key, until you approve."
+      isModel ? "What you correct is used as you write it, and a corrected playbook is saved as a new approved version. Nothing is searched, and nothing more is spent, until you approve."
         : (run.plan && run.plan.preview ? run.plan.preview.narrative : "")),
     isModel ? h("p", { class: "src" }, "The Product Model is laid out in the “What I understood” tab below; the playbook in full is in the “Playbook” tab.") : null,
     asked ? asked.el : null,
@@ -348,8 +349,8 @@ function reviewPause(run) {
     isModel && !run.strategy ? h("p", { class: "src" }, (run.extras || {}).strategy === "off" ? "No playbook for this run: it was switched off." : "No playbook for this run: the budget was below the playbook's floor, or the stage could not run. The ledger says which.") : null,
     err,
     // the sign-off line: spend starts at this button, so the checker's stamp sits on its rule
-    h("p", { class: "approve" }, h("span", { class: "stamp", "aria-hidden": "true" }, "Sign-off", h("small", {}, "ceiling " + eur(ceiling))),
-      btn, " ", h("span", { class: "src" }, `${eur(ceiling)} is this run's hard ceiling`, spentNote, ". Estimates from token counts; your OpenAI dashboard is the record."))));
+    h("p", { class: "approve" }, h("span", { class: "stamp", "aria-hidden": "true" }, "Sign-off", ceiling == null ? null : h("small", {}, "ceiling " + eur(ceiling))),
+      btn, ceiling == null ? null : [" ", h("span", { class: "src" }, `${eur(ceiling)} is this run's hard ceiling`, spentNote, ". Estimates from token counts; your OpenAI dashboard is the record.")])));
   state.pause = { key, el, sync };
   sync();
   return el;
@@ -610,7 +611,7 @@ async function findMore(run, button) {
     }
     const body = { website: run.website, options: { ...(run.options || {}), include_seen: false }, document_ids: ids,
       strategy: ex.strategy || "auto", refresh: false };
-    const { run_id } = await api("/api/runs", { method: "POST", body, key: keyFromBrowser() });
+    const { run_id } = await api("/api/runs", { method: "POST", body });
     go("#/run/" + run_id);
   } catch (e) { say(e.message); button.disabled = false; }
 }

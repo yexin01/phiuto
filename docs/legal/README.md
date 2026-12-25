@@ -2,8 +2,8 @@
 
 > **DRAFT — NOT LEGAL ADVICE — not reviewed by a qualified professional. identity/08 (E6) requires that review before the first run for any external client.**
 
-**Draft set:** terms and key disclosure `2026-09-21-draft` (equal to `TERMS_VERSION` in
-`backend/phiuto/hosting.py`) · E6 `E6-0.7-draft` · privacy notice `0.6-draft` · **Written:**
+**Draft set:** terms and sign-up text `2026-12-25-draft` (equal to `TERMS_VERSION` in
+`backend/phiuto/hosting.py`) · E6 `E6-0.7-draft` · privacy notice `0.7-draft` · **Written:**
 2026-09-21, corrected twice the same day after internal accuracy checks against the code;
 **re-checked on 2026-09-22** against the finished code and its adversarial-review amendments (spec
 §15), with every dated "not yet built" note replaced by what the code does, and corrected again
@@ -28,7 +28,7 @@ correct and sign off, instead of a blank page.
 | [`E6-legitimate-interest-assessment.DRAFT.md`](E6-legitimate-interest-assessment.DRAFT.md) | The written legitimate-interest assessment `identity/08` calls E6, for the **controller flow**: public professional information about people who appear in results. Purpose, necessity and balancing tests; a per-field table for both flows (§3.1 controller, §3.2 processor); the open questions, numbered (31). | Draft. Not read by a professional. |
 | [`processor-terms.DRAFT.md`](processor-terms.DRAFT.md) | Processor terms for the **processor flow**: what a client uploads (documents; customer, target and exclusion lists). | Draft. Not read by a professional. Blanks to fill. |
 | [`privacy-notice.DRAFT.md`](privacy-notice.DRAFT.md) | Privacy notice for (a) people who use the hosted app and (b) people who appear in results. | Draft. Not read by a professional. Blanks to fill. |
-| [`byok-disclosure.md`](byok-disclosure.md) | **Product copy, not a legal draft:** the exact text the app shows before a client enters an OpenAI key, and the one-paragraph terms-acceptance text shown at sign-up. The UI copies both verbatim (`backend/phiuto/ui/auth.js`; compared word for word on 2026-09-22). | Wording final for this build — no sentence had become untrue on 2026-09-22; its legal adequacy is unreviewed. |
+| [`byok-disclosure.md`](byok-disclosure.md) | **Product copy, not a legal draft:** the terms-acceptance text shown at sign-up (block 2), which the UI copies verbatim (`backend/phiuto/ui/auth.js`). Its block 1, about a client's own OpenAI key, is withdrawn and shown nowhere. | Block 2 rewritten 2026-12-25; its legal adequacy is unreviewed. |
 
 `identity/03` constraint 8 and `identity/08` ("Personal data") allow **two flows, and only two**.
 The E6 draft covers the first; the processor terms cover the second; the privacy notice speaks to
@@ -59,7 +59,7 @@ an external client.** Nothing in code enforces these sentences; they are rules f
 |---|---|---|---|
 | 1 | **E6 is read by someone who does this professionally**, corrected, and given a version id. `identity/12` §6.4(2) has `lawful_basis_ref` point at an assessment *version*, so the version id matters. The identity docs name no signer, only a professional reader; we recommend the document names the reviewer and the date. | Founder commissions; the reviewer reads | The E6 file carries a reviewer name, a date, a version without `-draft`, and every numbered question in its §16 has a recorded answer. If a field cannot be justified, the field changes in code first. |
 | 2 | **The processor terms are finalised and signed or accepted.** `identity/08` says "a processor agreement signed at onboarding". The code records a click-through acceptance at sign-up — the version and time on the workspace, and an audit row — in one transaction with the account (`ControlPlane.sign_up`). Whether a click-through satisfies "signed" for these clients is a question for the reviewer. The terms now carry a draft acceptable-use clause (§7.6) the spec calls for; it needs the reviewer's words. | Founder + reviewer | The terms have no blanks, the reviewer has approved the acceptance mechanism, and `TERMS_VERSION` has been bumped to a non-draft value. **Release-blocking check:** `TERMS_VERSION` in `hosting.py` equals the version in the header of `processor-terms.DRAFT.md` and in `byok-disclosure.md` (processor terms, Annex B row 12). A test enforces it (`backend/tests/test_cli.py`, `test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`), so a release with a red backend gate does not ship. |
-| 3 | **A legal read of OpenAI's terms on a customer handing its API key to a hosted third-party service.** We could not read them — see "What we could not read" below. OpenAI's API reference says of a key: *"Don't share it with others or expose it in any client-side code such as browsers or apps."* This product asks a client to do something close to both. Whether that is permitted, tolerated or a breach of the client's agreement with OpenAI is **unknown to us**. | Founder + reviewer | A written answer exists, with the clause numbers it rests on. If the answer is "not permitted", the BYOK design changes before launch. |
+| 3 | *Closed by design, 2026-12-25:* clients hand over no API key (`docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md`), so no read of OpenAI's key-sharing terms is needed. Phiuto's own agreement with OpenAI is in the processor terms §5.2. | — | — |
 | 4 | **A decision on geography beyond the Nordics.** `identity/08` locks the first market as Sweden with Nordic targets, and `identity/12` pins `jurisdiction="SE"`. The hosted app accepts any client website and any target geography (spec §12(i)). E6 as drafted describes the processing, not a jurisdiction-by-jurisdiction analysis. | Founder decides; reviewer says which jurisdictions E6 covers | Either the app restricts target geography to what E6 covers, or E6 is extended. Recorded in `docs/adr/0011`. |
 | 5 | **Fill the blanks**: the operator's legal entity and address, the contact address for objections and erasure, the hosting provider and region, the supervisory authority, governing law, liability terms. They are marked `[TO FILL: …]` in each file. | Founder | `grep -n "TO FILL" docs/legal/*.DRAFT.md` returns nothing. |
 | 6 | **Re-verify every factual claim in these drafts against the shipped code.** Done once, on 2026-09-22, against the finished code and its tests (E6 §17, processor terms Annex B, privacy notice Annex A). Other sessions were still editing some of those files that day, so it has to be done again against the release. | Engineering | Each row of each table is ticked against the release that will serve the first client. |
@@ -100,7 +100,7 @@ against the finished code; the "Status" column says what the code does now.
 | s | Cached page bodies are reused for 24 hours (`cache_ttl_hours`, not configurable) and read by nothing after that. **Closed 2026-09-22: the period came down from 14 days to 2** — the reuse window plus the sweep's daily interval. Cached register answers (company data) keep their own week. | **Narrowed**; whether 2 days is short enough is still E6 question 18 | `config.py`, `gateway._fresh`, `hosting.payload_retention_days` | E6 §3.1 row 12, §5, question 18; notice B.1, B.5 |
 | t | **New.** Hosted mode does not refuse `OPENAI_LOG`, which the OpenAI SDK reads by itself; at `debug` the SDK logs every request's options, prompts with page text and names included, to the container log. Nor are the HTTP library's proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) refused. | **Closed 2026-09-22.** `OPENAI_LOG` joined the refused SDK variables; the six proxy variables are refused in their own check, because httpx trusts the environment and one of them would put an operator-chosen endpoint inside every client's OpenAI request and every page fetch. Both are tested; `DEPLOY.md` says to use the egress firewall instead. | `hosting._OPENAI_ENV`, `hosting._PROXY_ENV` | E6 §6, §9, §13.1; `byok-disclosure.md` table |
 | u | **New.** A run that stops on an unexpected error writes the exception's text into `runs.error`, into an `error` event and, with the traceback, into the app log (`log.exception`); an exception's text can quote a value. `server.py` avoids logging exception text for exactly that reason; the engine does not. Erasure rewrites `runs.error`, not the event. | **Closed 2026-09-22.** The engine records the exception's **type** only — in `runs.error`, in the event and in the log, where the traceback is reduced to its frames. No exception message reaches the ledger, which is not erasable. | `Engine._guarded` | E6 §3.1 row 22, §9, §10 limit 10 |
-| v | **New.** The UI status lines say a remembered key is removed "until another account signs in here"; the code removes it only for an account of another workspace. | **Open** — a UI wording fix outside the versioned blocks | `backend/phiuto/ui/start.js`, `backend/phiuto/ui/auth.js` (`heldKeyNotice`); `keyEntry` in `backend/phiuto/ui/app.js` | `byok-disclosure.md`; notice A.2 |
+| v | **New.** The UI status lines say a remembered key is removed "until another account signs in here"; the code removes it only for an account of another workspace. | **Closed 2026-12-25.** The lines went with the key panel: no client enters a key. | `backend/phiuto/ui/` | `byok-disclosure.md`; notice A.2 |
 | w | **New.** The erasure rate limit (50 a day per workspace) is held in memory and reset by every restart. | **Open** — a question of whether the bound E6 relies on must survive restarts | `auth.RateLimiter`, `AMENDED_RATE_LIMITS` | E6 §6, §8, question 28; notice B.6 |
 | x | **New.** An erasure deletes fingerprint rows from `adaptive.sqlite3` over a plain connection, without `secure_delete`; a deleted workspace is removed with `shutil.rmtree`, not overwritten. | **Open** | `Store._forget_adaptive`, `Workspaces.delete` | E6 §6, row 13; processor terms §9.2, Annex A.9 |
 | y | **New.** On the paid path, a mention page is checked for the person's name only, not the company's; and the LinkedIn block sent to OpenAI's search is dropped when an account rejects the filter or has only the preview tool, after which OpenAI's LinkedIn citations are read as profile links. | **Open** | `signals.check_mention`; `llm._search_tool_spec`, `_degrade`; `signals.find_signals` | E6 §3.1 rows 7 and 16, questions 24 and 31; notice B.1 |
@@ -111,11 +111,11 @@ against the finished code; the "Status" column says what the code does now.
 `backend/phiuto/hosting.py` holds one constant:
 
 ```python
-TERMS_VERSION = "2026-09-21-draft"   # bump when docs/legal/processor-terms or the key disclosure changes
+TERMS_VERSION = "2026-12-25-draft"   # bump when docs/legal/processor-terms or the sign-up acceptance text changes
 ```
 
-**In step on 2026-09-22.** That is the line as it stands in `hosting.py`, and the processor terms
-and both blocks of `byok-disclosure.md` carry the same version; `backend/tests/test_cli.py`
+**In step on 2026-12-25.** That is the line as it stands in `hosting.py`, and the processor terms
+and block 2 of `byok-disclosure.md` carry the same version; `backend/tests/test_cli.py`
 (`test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`) fails if the constant and
 the two headers ever differ. For a few hours they did not: after
 the first accuracy check the texts were relabelled `2026-09-21-draft.2`, while the constant — in a
@@ -135,8 +135,8 @@ below). **If any hosted instance has already recorded an acceptance** — `admin
 each workspace's accepted version — this rule no longer holds, and the constant must be bumped
 before those corrections count.
 
-**What it versions.** The pair a client accepts at sign-up: `processor-terms.DRAFT.md` and the two
-text blocks in `byok-disclosure.md`. It does **not** version E6 (which has its own version id,
+**What it versions.** The pair a client accepts at sign-up: `processor-terms.DRAFT.md` and block 2
+of `byok-disclosure.md`. It does **not** version E6 (which has its own version id,
 because `lawful_basis_ref` points at it) and it does not version the privacy notice (a notice is
 given, not accepted).
 
@@ -155,7 +155,7 @@ given, not accepted).
 **When to bump.** Any of:
 
 1. a change to the wording of `processor-terms.DRAFT.md` that changes what either party agrees to (not a typo);
-2. any change to the text inside the two marked blocks of `byok-disclosure.md`;
+2. any change to the text inside the `terms-acceptance` block of `byok-disclosure.md`;
 3. a change in what the product *does* that makes either text untrue — for example a server-side
    key vault (the spec's named follow-up), a new sub-processor, a new place the key travels, a
    changed retention default. Change the text first, then the code, then the constant.
@@ -169,7 +169,7 @@ given, not accepted).
    for as long as the text has not been professionally reviewed (step 2 of the table above). Two
    changes on one day: append `.2`. The first reviewed version drops `-draft`; that is the only
    version an external client should ever accept.
-3. If block 1 or block 2 of `byok-disclosure.md` changed, re-copy it into the UI verbatim.
+3. If block 2 of `byok-disclosure.md` changed, re-copy it into the UI verbatim.
    While `TERMS_VERSION` ends in `-draft`, block 2 keeps its last sentence; remove that sentence in
    the same change that drops `-draft`.
 4. Check that the constant, the header of `processor-terms.DRAFT.md` and the "Versioned by"
@@ -190,6 +190,7 @@ question 17).
 | `TERMS_VERSION` | Date | What it is | Reviewed by |
 |---|---|---|---|
 | `2026-09-21-draft` | 2026-09-21 (corrected 2026-09-22) | The processor terms, the key disclosure and the acceptance text as they stand after the changes listed below. No acceptance of any wording exists: the hosted product has not been run for a real client (ADR-0011). | Nobody |
+| `2026-12-25-draft` | 2026-12-25 | No client supplies an OpenAI key: the acceptance text loses every sentence about one and says that Phiuto reads public pages and uses OpenAI's API under its own account; the processor terms' key clauses are rewritten (§7.5 removed); the key disclosure (block 1) is withdrawn. | Nobody |
 
 ### Change log within `2026-09-21-draft` — notes, not versions
 
@@ -226,7 +227,7 @@ and `backend/searxng/settings.yml`.
 
 | Page | Result | Consequence |
 |---|---|---|
-| OpenAI Services Agreement — https://openai.com/policies/services-agreement/ | HTTP 403 | **Unverified:** whether a customer may hand its API key to a hosted third-party service. Step 3 above. |
+| OpenAI Services Agreement — https://openai.com/policies/services-agreement/ | HTTP 403 | Unread. The question it bore on, a customer handing its API key to a hosted service, no longer arises (step 3 above). |
 | OpenAI help article, "Best practices for API key safety" — https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety | HTTP 403 | Same. |
 | EUR-Lex, Regulation (EU) 2016/679 — https://eur-lex.europa.eu/eli/reg/2016/679/oj | Returned an empty page to our fetcher | GDPR wording is quoted from an unofficial mirror. The reviewer should read the official text. |
 | EDPB Guidelines 1/2024 on Article 6(1)(f) | The morning's attempt recorded a DNS failure for `edpb.europa.eu`. In the afternoon the site answered (`https://www.edpb.europa.eu/…`; the bare host redirects) — see the table above. **No longer unread.** | Read in the afternoon for E6 0.3. E6 takes its three-step structure from them and quotes the passages listed above; it still does not *apply* them. The reviewer should. |
@@ -245,8 +246,8 @@ above) and describe the code anyway. The full list is §15 of the E6 draft. The 
 most:
 
 - **Model provider.** `identity/12` §6.4(4) has model providers as *Phiuto's* processors under a
-  DPA with standard contractual clauses. Under BYOK the OpenAI agreement and DPA are the
-  **client's**; Phiuto is not a party to them (spec §12(b)).
+  DPA with standard contractual clauses. The design now matches: every run is on Phiuto's own
+  OpenAI account (processor terms §5.2). E6 still describes the earlier design (see its errata).
 - **Geography.** `identity/08`: Sweden. Spec: any.
 - **Erasure key.** `identity/12`: a peppered hash of (name, organisation number). Spec and code:
   a peppered hash of (name, company web domain).

@@ -1,6 +1,6 @@
 # Phiuto — the lead engine
 
-A client brings **two things**: their own OpenAI API key and their company's website. Everything
+A client brings **their company's website**; the model calls run on Phiuto's own OpenAI key. Everything
 else is optional — decks, battle cards, a customer list, a target list. Phiuto reads their site and
 documents, drafts a **go-to-market playbook** for them to approve, then returns people worth talking
 to — and for each one: why they fit, why they might not, how sure we are and what limits that, a
@@ -11,7 +11,7 @@ It runs in one of two modes, from the same code:
 | | `PHIUTO_MODE=local` (default) | `PHIUTO_MODE=hosted` |
 |---|---|---|
 | Who uses it | you, on your own machine | external clients, over the internet |
-| The OpenAI key | yours, in `backend/.env` | **each client's own**, pasted in the browser, held in server memory for one run, never stored |
+| The OpenAI key | yours, in `backend/.env` | yours, a secret of the deployment; a client supplies none |
 | Sign-in | none — loopback only | invite-only accounts, one workspace per client |
 | Data | `backend/var/` | one directory per workspace, plus a control-plane database |
 | Decision record | [`docs/adr/0009`](../docs/adr/0009-local-single-key-demo-backend.md) | [`docs/adr/0011`](../docs/adr/0011-hosted-bring-your-own-key-product.md) |
@@ -19,7 +19,9 @@ It runs in one of two modes, from the same code:
 
 This is a deliberately reduced version of the backend specified in `identity/12`–`14`. The two ADRs
 above list every place it departs from them, and why. The design contract for hosted mode is
-[`docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`](../docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md).
+[`docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`](../docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md);
+what it says about a client's own key is superseded by
+[the key design](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md).
 
 > **Before the first external client.** `identity/08` (E6) requires a written legitimate-interest
 > assessment, read by a professional, before any run for a seller who is not us. The drafts in
@@ -137,17 +139,13 @@ No e-mail is ever sent. Invites and password resets are links you pass on yourse
 
 ### What a client sees
 
-1. **Sign up** with the invite link, and accept the processor terms and the key disclosure
-   (`docs/legal/byok-disclosure.md`, shown verbatim).
-2. **Paste their OpenAI key** and press *Check key*: one tiny call on their key says whether it
-   works, which models it can use and roughly which rate-limit tier it is on. The key stays in their
-   browser — for the tab, or on the device if they tick *Remember* — and is sent only with a key
-   check, a run, or a PDF transcription.
-3. **Optionally upload documents** and say what each one is (below).
-4. **Type their website** and start. By default the run pauses twice: once to show what Phiuto
+1. **Sign up** with the invite link, and accept the processor terms and the acceptance text
+   (block 2 of `docs/legal/byok-disclosure.md`, shown verbatim).
+2. **Optionally upload documents** and say what each one is (below).
+3. **Type their website** and start. By default the run pauses twice: once to show what Phiuto
    read and the draft playbook — every claim marked `stated`, `inferred` or `unknown`, editable — and
    once to show the plan and what a cheap probe found, before the budget is spent.
-5. Leads arrive one at a time; the playbook, the rejected set, the gap report and CSV / JSON / HTML
+4. Leads arrive one at a time; the playbook, the rejected set, the gap report and CSV / JSON / HTML
    exports are in the run view. *Download everything* and *Delete workspace* are on the account page.
 
 ## What it does
@@ -186,7 +184,7 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    company registers (Sweden, Norway, Finland) and Wikidata first; the operator's own SearXNG next;
    then, in local mode and only with the operator's key, a paid search provider
    ([`0026`](../docs/adr/0026-keyed-search-providers-behind-the-search-seam.md));
-   OpenAI web search on the client's key only for the shortfall. The playbook's recipes lead each
+   OpenAI web search on the operator's key only for the shortfall. The playbook's recipes lead each
    wave. Anything a search returns is **a lead to fetch, never a fact**. Two optional open-data lead
    lists join the free tier when the operator switches them on, OpenStreetMap and Overture Maps — see
    *Places from open data*.
@@ -267,8 +265,8 @@ dependency set), capped in size and count per workspace. Say what each one is:
 
 How files are read: Word, PowerPoint and Excel with `zipfile` and a hardened XML parser, under
 zip-bomb and entity guards; CSV, TSV, text, Markdown, HTML and JSON locally. **A PDF has no local
-parser**, so its text is one model transcription on the client's key, sent inline so nothing stays in
-their OpenAI Files API. Its quotes are matched against that transcript, and the dossier says so.
+parser**, so its text is one model transcription on the operator's key, sent inline so nothing stays in
+the OpenAI Files API. Its quotes are matched against that transcript, and the dossier says so.
 Legacy binary Office files, macro-enabled files and encrypted files are refused with a plain reason.
 
 **What is kept is reduced text, not the file.** For the list kinds only the company column survives
@@ -455,7 +453,7 @@ there), and `PHIUTO_CLIENT_IP_HEADER`. Each is described, with its default, in
 `deploy/hosted.env.example`.
 
 Cost figures are **estimates** from token counts at OpenAI's list prices (`PRICES_USD` in
-`phiuto/config.py`, re-checked 2026-09-21 — it will drift). The client's OpenAI dashboard is the record.
+`phiuto/config.py`, re-checked 2026-09-21 — it will drift). Your OpenAI dashboard is the record.
 
 ## Google Maps check
 
@@ -498,9 +496,9 @@ A 403 or 429 from Google stops the check until Phiuto is restarted. Nothing is r
 - **Guess an email address.** A route is delivered only if a fetched page prints it *and* it is on the
   company's own domain. "Not published" is a delivered fact.
 - **Send anything.** Openers are drafts. There is no sending feature and no `sent` state.
-- **Store a client's OpenAI key.** Not on disk, not in a database, a log or a backup.
-- **Run anything unattended for a client.** Standing scouts are the local demo's, on your own key; whose key would pay
-  for a hosted run while the client is away is not decided ([`docs/adr/0025`](../docs/adr/0025-standing-scouts.md)).
+- **Ask a client for an OpenAI key.** Every run uses the operator's own, read from the environment; the browser holds none.
+- **Run anything unattended for a client.** Standing scouts are the local demo's, on your own key; what a hosted run
+  may spend while the client is away is not decided ([`docs/adr/0025`](../docs/adr/0025-standing-scouts.md)).
 - **Keep an uploaded file.** What is kept is the reduced text; list uploads keep company names only.
 - **Get past a bot wall** — unless you set `PHIUTO_STEALTH=1`, which is local mode only.
 - **Use a register that needs an account.** Sweden, Norway and Finland have free, open ones, and

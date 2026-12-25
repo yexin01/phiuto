@@ -24,8 +24,7 @@ Design: [`docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`](../d
 > "[Verified and not verified](#verified-and-not-verified)" at the end, which is the exact list.
 >
 > Two things block a first real client and are **not engineering**: the written
-> legitimate-interest assessment, and a legal read of the processor terms and of OpenAI's terms
-> for a client handing their key to a hosted third party
+> legitimate-interest assessment, and a legal read of the processor terms
 > ([`docs/legal/`](../docs/legal/README.md), drafts, not legal advice).
 
 ## What hosted mode is
@@ -44,11 +43,10 @@ a local-mode port to anything but `127.0.0.1`; for anyone else, run hosted mode.
 - Clients sign in. Each client is a **workspace**, and each workspace is a **directory**,
   `/data/ws/<id>`, with its own SQLite database, its own page cache and its own uploads. Accounts,
   sessions, invitations and the global erasure index are in `/data/control.sqlite3`.
-- **Clients bring their own OpenAI key.** The browser sends it with each run; the server holds it
-  in memory for that run and stores it nowhere — not in a database, a log or a backup. Separately,
-  the deployment needs its own `OPENAI_API_KEY`: hosted mode **refuses to boot without it**
-  (docs/adr/0013), checked once at start-up. Set it as a secret (`fly secrets set` / your secrets
-  manager), never written into a committed file. Hosted mode still refuses to boot if any other
+- **Every run uses the deployment's own `OPENAI_API_KEY`.** Clients supply no key, and none is taken
+  from a browser. Hosted mode **refuses to boot without it** and checks it once at start-up
+  ([the decision](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), section 4).
+  Set it as a secret (`fly secrets set` / your secrets manager), never written into a committed file. Hosted mode still refuses to boot if any other
   variable the OpenAI SDK reads by itself is set (`OPENAI_BASE_URL`, `OPENAI_ADMIN_KEY`,
   `OPENAI_CUSTOM_HEADERS`, `OPENAI_WEBHOOK_SECRET`,
   `OPENAI_API_TYPE`, `OPENAI_API_VERSION`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`,
@@ -61,7 +59,7 @@ a local-mode port to anything but `127.0.0.1`; for anyone else, run hosted mode.
   of them set; control egress with the firewall of step 9, which is outside the TLS session.
 - Evasion (`PHIUTO_STEALTH`, `PHIUTO_PROXIES`) is unreachable: hosted mode refuses to boot with
   either.
-- It is **one process in one container.** Approvals and client keys live in that process's
+- It is **one process in one container.** Approvals waiting for a client live in that process's
   memory. There is no second instance, no scale-out, no zero-downtime deploy.
 
 What `/data` holds once clients run searches: names, job titles and employer-published work
@@ -310,7 +308,7 @@ docker stop phiuto-smoke && cd deploy
 synthetic web and canned model answers from the fixtures baked into the image; every company
 and person in them is invented. Expect `SMOKE TEST OK` and exit 0 (2026-09-22: 8 leads, 4
 rejected, the whole `docker exec` in 2.3 s). It proves the image starts,
-writes its database and completes a run. It proves nothing about live sites, a client's key,
+writes its database and completes a run. It proves nothing about live sites, the OpenAI key,
 speed or cost. Never set `PHIUTO_OFFLINE` on the production service.
 
 **The public image has a second leg.** With `PHIUTO_MODE=public` the same script runs the public checks (no docs,
@@ -517,10 +515,9 @@ Measured on 2026-09-22 through Caddy: the link signed an account up (the answer 
 second sign-up with the same link was refused with 400 `invite_invalid`. `admin workspaces
 --users` then listed the workspace, its accepted terms version and the address.
 
-The client opens it, chooses a password, accepts the terms, then pastes their **own** OpenAI key
-in the browser. Tell them what the UI tells them: use a dedicated OpenAI project key with a
-spend limit and an expiry; it is kept in their browser, sent with a run, held in memory for that
-run and never stored by Phiuto.
+The client opens it, chooses a password, accepts the terms and types their website. They are asked
+for no OpenAI key: every run spends the deployment's `OPENAI_API_KEY`, so give that key its own OpenAI
+project with a hard spend limit and an expiry date.
 
 ## Scheduled jobs
 
@@ -865,8 +862,7 @@ install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress
   25 s (an event-stream response ends by itself within 15 s), then the server cancels its runs,
   gives them 20 s to unwind and marks each one **`interrupted`**; the next boot marks any row it
   left behind the same way. The progress stream ends, the partial result stays exportable, and
-  the UI offers **Run again** — cheaper the second time because fetched pages are cached, and the
-  client's key is asked for again because it was only ever in memory.
+  the UI offers **Run again** — cheaper the second time because fetched pages are cached.
 - **Measured on 2026-09-22** (offline fixtures, a run parked at its review pause):
   `docker compose stop app` took **13.8 s** with a browser-style event stream open — the stream
   ended on its own 15 s after it was opened, then the process exited — and **0.6 s** without one.
@@ -890,8 +886,8 @@ install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress
   passing health check (every 10 s) once it has marked the app down. Measured on the workstation:
   after a stop of under a second, requests got through again 2.1 s after `docker compose start
   app`; after the app had been down for about 40 s, Caddy answered 503 for 8.3 s after the start.
-- **One instance only — never scale out.** Approvals waiting for a client and the clients' keys
-  live in the memory of the one process. A second container on the same volume would not see
+- **One instance only — never scale out.** Approvals waiting for a client live in the memory of
+  the one process. A second container on the same volume would not see
   them, and two writers on one SQLite file is how data is lost. `docker compose up --scale app=2`
   is always a mistake; so is a second host on a copy of the volume.
 - **Rollback:** `docker tag phiuto-app:previous phiuto-app && docker compose up -d`. If the new
@@ -960,10 +956,11 @@ including reading a body.
 - **`OPENAI_LOG` is refused at boot for this reason.** Set to `debug` it makes the OpenAI SDK log
   every request's options, which include the prompt — so the page text and the people named in it
   would be written to the container log, which no erasure and no retention sweep reaches. If you
-  need to debug a client's key, use `admin` commands and the app's own events, not SDK logging.
-- **A client's OpenAI key must never appear in a log.** The server scrubs anything shaped like
-  one from log records, stored errors and events (spec §5.3). If you ever see one, tell the
-  client to revoke it, then find out why. Measured on 2026-09-22: a canary key sent in
+  need to debug a model call, use `admin` commands and the app's own events, not SDK logging.
+- **The OpenAI key must never appear in a log.** The server scrubs anything shaped like
+  one from log records, stored errors and events (spec §5.3). If you ever see one, revoke it at
+  OpenAI, set a new one, then find out why. Measured on 2026-09-22, when clients still sent their own:
+  a canary key sent in
   `X-OpenAI-Key` with four runs through Caddy was in none of the four services' logs, in no file
   on the data volume and in no backup copy. (Offline, the model is canned, so the key was never
   sent onward: this proves storage and logging, not the provider path.)
@@ -1318,7 +1315,7 @@ installed by step 2's commands as written, the backend copied in, and steps 6 to
   pause landed while a scout ran, `/api/health` said `accepting: false` (reason `closing`), a second start got 429,
   the running scout finished `done`, and resuming restored starts.
 
-**Not run by anyone:** a client's real OpenAI key or a live site through the hosted server (so
+**Not run by anyone:** a real OpenAI key or a live site through the hosted server (so
 nothing about the provider path, cost or speed); a real
 certificate from a real CA; the egress rules at a hosting provider (a real VPC resolver and metadata service;
 the 2026-10-06 hosts were virtual machines with a private resolver and no metadata service) and with Docker versions

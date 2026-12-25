@@ -3,11 +3,11 @@
 Goal-driven data acquisition. You define the goal; the agents find, acquire and
 verify the data — and return it structured, with provenance.
 
-This repository holds the web frontend, and beside it in `backend/` the **lead engine** — an
-OpenAI key in, a seller's website in (documents optional), a go-to-market playbook and worked leads
-out. The two are independent: the site is static and calls nothing; the engine serves its own UI.
-It runs as a local single-key demo on loopback, or in hosted mode for external clients who bring
-their own key. [`backend/README.md`](backend/README.md) is how to run it,
+This repository holds the web frontend, and beside it in `backend/` the **lead engine** — a
+seller's website in (documents optional), a go-to-market playbook and worked leads out, on an OpenAI key from the
+server's own environment. The two are independent: the site is static and calls nothing; the engine serves its own UI.
+It runs as a local single-key demo on loopback, or in hosted mode for external clients, every run
+on the operator's own key. [`backend/README.md`](backend/README.md) is how to run it,
 [`docs/adr/0009-local-single-key-demo-backend.md`](docs/adr/0009-local-single-key-demo-backend.md)
 and [`docs/adr/0011-hosted-bring-your-own-key-product.md`](docs/adr/0011-hosted-bring-your-own-key-product.md)
 are where it deliberately departs from `identity/12`–`14`, and why.

@@ -1,35 +1,15 @@
 /* Phiuto UI — sign-in, invite sign-up with terms acceptance, password reset, the account page.
  * Same rule as app.js: nothing is ever written with innerHTML; h() builds DOM with text nodes.
  *
- * The two disclosure blocks below are copied VERBATIM from docs/legal/byok-disclosure.md — same
- * sentences, same order, nothing added. The only substitution is {terms_version} in block 2, filled
- * from GET /api/session. Changing a word there means bumping TERMS_VERSION (docs/legal/README.md). */
+ * The terms text below is copied VERBATIM from block 2 of docs/legal/byok-disclosure.md — same
+ * sentences, same order, nothing added. The only substitution is {terms_version}, filled from
+ * GET /api/session. Changing a word there means bumping TERMS_VERSION (docs/legal/README.md). */
 "use strict";
 
-/* Block 1 — shown in the key panel, before the client enters a key. */
-const KEY_DISCLOSURE = {
-  heading: "Your OpenAI API key",
-  body: "Phiuto runs on your own OpenAI key. It is used for three things only: the model calls in your runs, reading PDFs you upload, and checking that the key works.",
-  points: [
-    "The key is kept in this browser: until you close this tab, or on this device if you tick \"Remember on this device\". \"Forget key\" removes it.",
-    "It is sent to Phiuto over an encrypted connection with each run, key check or PDF transcription, and held in server memory only while that run or request lasts.",
-    "Phiuto never writes it to disk, a database, a backup or a log.",
-    "You can revoke it at any time in your OpenAI dashboard, under API keys.",
-    "We recommend a dedicated OpenAI project key with an expiry date and a hard project spend limit.",
-    "OpenAI bills model and web-search usage to you, not to Phiuto. Costs shown here are estimates; your OpenAI dashboard is the record.",
-    "Checking the key costs a fraction of a cent, on your key.",
-  ],
-};
-/* Block 2 — shown at sign-up, beside the acceptance tick-box. */
-const TERMS_ACCEPTANCE = "By creating an account you accept, on behalf of your organisation, Phiuto's processor terms (version {terms_version}) for the documents and lists you upload, and you confirm that you have read how your OpenAI API key is handled. You confirm that you may lawfully upload that material, and that using your OpenAI key with a hosted service is allowed under your agreement with OpenAI. We have not verified that for you: OpenAI's documentation tells customers not to share an API key with others, and we have had no legal review of whether OpenAI's terms allow this use. Check your agreement with OpenAI before you accept. We record the version you accepted and when. People found in public sources are handled as described in our privacy notice. These terms are a draft that has not yet had professional legal review.";
+/* Shown at sign-up, beside the acceptance tick-box. */
+const TERMS_ACCEPTANCE = "By creating an account you accept, on behalf of your organisation, Phiuto's processor terms (version {terms_version}) for the documents and lists you upload. You confirm that you may lawfully upload that material. Phiuto reads public pages and uses OpenAI's API, under Phiuto's own account, to do the work. We record the version you accepted and when. People found in public sources are handled as described in our privacy notice. These terms are a draft that has not yet had professional legal review.";
 
-function keyDisclosure() {
-  return h("div", { class: "disclosure" },
-    h("h3", {}, KEY_DISCLOSURE.heading),
-    h("p", {}, KEY_DISCLOSURE.body),
-    list(KEY_DISCLOSURE.points));
-}
-/* Block 2 as text nodes. "processor terms" and "privacy notice" become links only when the session
+/* The terms as text nodes. "processor terms" and "privacy notice" become links only when the session
  * names where the operator publishes them (processor_terms_url / privacy_notice_url, http(s) only);
  * the words stay the same either way. */
 function termsText() {
@@ -51,20 +31,6 @@ function termsText() {
  * read out; empty where the page does not know the address (a reset link does not reveal it). */
 function hiddenUsername(value) {
   return h("input", { type: "text", class: "sr", autocomplete: "username", value: value || "", readonly: true, tabindex: "-1", "aria-hidden": "true" });
-}
-
-/* What the sign-in and sign-up pages say about a key this browser still holds, before anyone is
- * signed in: which workspace it belongs to cannot be shown, only that it is there and whose it is not. */
-function heldKeyNotice() {
-  const held = keyHeld();
-  if (!held) return null;
-  const box = h("div", { class: "notice" });
-  const forget = h("button", { class: "btn ghost small", type: "button", on: { click: () => { keyForget(); mount(box, "The key was removed from this browser."); } } }, "Forget key");
-  mount(box, "This browser holds an OpenAI key ",
-    held === "localStorage" ? "remembered on this device " : "kept for this tab ",
-    "for the workspace that entered it. Only that workspace can use it here; if an account of another workspace signs in, it is removed. ",
-    forget);
-  return box;
 }
 
 // auth.validate_password: 10 to 256 characters, not the e-mail address; length is the only strength rule
@@ -106,7 +72,6 @@ function renderSignIn() {
   }); } } },
     h("h1", {}, "Sign in"),
     state.returnTo ? h("p", { class: "src" }, "Sign in to continue where you were.") : null,
-    heldKeyNotice(),
     field("E-mail", email), field("Password", pw),
     err, h("p", {}, btn),
     h("p", { class: "src" }, "Accounts are created by invitation. If you were given an invitation link, open it; it takes you to sign-up.",
@@ -143,13 +108,11 @@ function renderJoin(token) {
     h("h1", {}, "Create your account"),
     s.authenticated && s.user ? h("p", { class: "notice" }, "You are signed in as " + s.user.email + ". Creating an account here signs you in to the new one instead.") : null,
     h("p", { class: "src" }, invite ? "You are here through an invitation link. It works once." : "Sign-up without an invitation is open on this server."),
-    heldKeyNotice(),
     field("E-mail", email, "your sign-in name; nothing is ever sent to it"),
     field("Password", pw, PASSWORD_RULES),
     field("Workspace name", ws, "optional — the name of your company or team. Used only when the invitation creates a workspace and did not come with a name of its own"),
     h("div", { class: "card terms-card" },
       termsText(),
-      h("details", {}, h("summary", {}, "How your OpenAI API key is handled"), keyDisclosure()),
       h("label", { class: "check" }, accept, h("span", {}, h("b", {}, "I accept")))),
     err, h("p", {}, btn),
     h("p", { class: "src" }, "Already have an account? ", h("a", { href: "#/signin" }, "Sign in"), "."));
@@ -187,11 +150,13 @@ const num = (el) => (el.value.trim() ? Number(el.value) : null);
 /* The run options form, shared by the start screen and the account page. Returns {el, collect()}
  * where collect() gives only the fields the client set — a stored default then keeps following the
  * service's default for everything left blank. Review defaults to ON when hosted: the client
- * approves the Product Model and the playbook before the search spends on their key. */
+ * approves the Product Model and the playbook before the search runs. */
 function optionsForm(profile, session) {
   const p = profile || {}, d = session.defaults, lim = session.limits;
   const f = {};
   const shown = (v) => (Array.isArray(v) ? v.join("\n") : v == null ? "" : String(v));
+  // a hosted session reports the batch size only: the money and time ceilings are the operator's, so none is quoted
+  const atMost = (v) => (v == null ? "" : `, at most ${v}`);
   const fld = (key, label, hint, area, type) => {
     f[key] = h(area ? "textarea" : "input", area ? { rows: 3 } : { type: type || "text", inputmode: type === "number" ? "decimal" : null, step: type === "number" ? "any" : null, min: type === "number" ? "0" : null });
     f[key].value = shown(p[key]);
@@ -209,19 +174,19 @@ function optionsForm(profile, session) {
   };
   const el = h("div", {},
     h("div", { class: "grid" },
-      fld("n_leads", "How many leads", `default ${d.n_leads}, at most ${lim.max_n_leads}`, false, "number"),
+      fld("n_leads", "How many leads", `default ${d.n_leads}` + atMost(lim.max_n_leads), false, "number"),
       fld("geographies", "Target geography", "one per line — else read from your site and documents; if none says, the playbook asks", true),
       fld("persona_titles", "Titles you sell to", "one per line", true),
       fld("competitors", "Competitors", "added to what your site names", true),
       fld("capacity_per_week", "Conversations you can run per week", "default 20 — drives routing and the 30/60/90 targets", false, "number"),
-      fld("budget_eur", "Budget ceiling, €", `hard stop, default ${eur(d.budget_eur)}, at most ${eur(lim.max_budget_eur)}`, false, "number"),
-      fld("max_minutes", "Time ceiling, minutes", `default ${d.max_minutes}, at most ${lim.max_minutes}`, false, "number"),
+      fld("budget_eur", "Budget ceiling, €", "hard stop" + (d.budget_eur == null ? "" : `, default ${eur(d.budget_eur)}` + atMost(eur(lim.max_budget_eur))), false, "number"),
+      fld("max_minutes", "Time ceiling, minutes", d.max_minutes == null ? null : `default ${d.max_minutes}` + atMost(lim.max_minutes), false, "number"),
       fld("language", "Opener language", "ISO code, e.g. sv — else your site's"),
       fld("exclusions", "Exclude these companies", "customers, open deals — one per line", true),
       fld("target_list", "Your own target list", "names or domains — worked first", true),
       fld("brief", "Anything else Phiuto should know", "in your words", true)),
-    h("label", { class: "check" }, thorough, h("span", {}, h("b", {}, "Thorough search. "), "Add OpenAI's long-running agentic search to build the company universe: more companies considered, several extra minutes, and roughly €1–2 more on the key (an estimate, not measured). Off = four fast search angles.")),
-    h("label", { class: "check" }, review, h("span", {}, h("b", {}, "Pause for my review. "), "Stop after reading my site and documents to show the Product Model and the playbook, and again to approve the plan — before the search spends on the key. Off = fully automatic.")));
+    h("label", { class: "check" }, thorough, h("span", {}, h("b", {}, "Thorough search. "), "Add OpenAI's long-running agentic search to build the company universe: more companies considered, several extra minutes, and roughly €1–2 more (an estimate, not measured). Off = four fast search angles.")),
+    h("label", { class: "check" }, review, h("span", {}, h("b", {}, "Pause for my review. "), "Stop after reading my site and documents to show the Product Model and the playbook, and again to approve the plan — before the search runs. Off = fully automatic.")));
   const collect = () => {
     const out = {};
     const put = (k, v) => { if (v != null && v !== "" && !(Array.isArray(v) && !v.length)) out[k] = v; };
@@ -279,20 +244,9 @@ async function renderAccount() {
         ws.terms_version ? `. Terms version ${ws.terms_version} accepted ${when(ws.terms_accepted_at)} UTC` : ""),
       wsForm),
     h("section", { class: "card" }, h("h2", {}, "Download everything"),
-      h("p", {}, "One JSON file with your runs and their ledgers, your documents as Phiuto kept them, the seller models, the playbooks and your outcome marks. It holds no cached pages of other people's sites, and no key — there is none to export."),
+      h("p", {}, "One JSON file with your runs and their ledgers, your documents as Phiuto kept them, the seller models, the playbooks and your outcome marks. It holds no cached pages of other people's sites."),
       h("p", {}, h("a", { class: "btn ghost small", href: "/api/workspace/export", download: true }, "Download everything (JSON)"))),
   ];
-  // The key lives in this browser, not in the workspace, so the page that manages the workspace has
-  // to say where it is — otherwise the only place that explains it is the start screen's key panel,
-  // which is not where anyone goes to take something back.
-  if (hosted()) {
-    const keyCard = keyHeld()
-      ? h("section", { class: "card" }, h("h2", {}, "Your OpenAI key"), heldKeyNotice(),
-        h("p", { class: "src" }, "Phiuto never stores it: it is sent with a run and held for that run only. Forgetting it here removes it from this browser, nothing else."))
-      : h("section", { class: "card" }, h("h2", {}, "Your OpenAI key"),
-        h("p", {}, "This browser holds no key. Enter one on the start screen when you begin a run — Phiuto keeps it in the browser, never on the server."));
-    sections.push(keyCard);
-  }
   if (hosted()) {
     const username = () => hiddenUsername(s.user ? s.user.email : "");
     const cur = h("input", { type: "password", id: "pwcur", autocomplete: "current-password", required: true });
@@ -311,14 +265,10 @@ async function renderAccount() {
     const delErr = errorBox();
     const delForm = h("form", { on: { submit: (ev) => { ev.preventDefault(); submit(delBtn, delErr, async () => {
       await api("/api/workspace", { method: "DELETE", body: { password: delPw.value } });
-      // the key was kept for this workspace only, and the workspace is gone: nothing can use it here any more
-      const held = !!keyGet();
-      if (held) keyForget();
       Object.assign(s, { authenticated: false, user: null, workspace: null });
       renderChrome();
       mount($main, h("div", { class: "authbox" }, h("h1", {}, "Workspace deleted"),
         h("p", {}, "Its runs, documents, playbooks, outcome marks and accounts are gone. The audit log keeps identifiers and counts, and nothing else. People you erased stay blocked from collection."),
-        held ? h("p", {}, "The OpenAI key this browser held for the workspace was removed from this browser. It still works at OpenAI until you revoke it in your OpenAI dashboard, under API keys.") : null,
         h("p", {}, h("a", { href: "#/signin" }, "Sign in"), " with another account.")));
     }); } } },
       h("p", {}, h("b", {}, "This cannot be undone. "), "Every run, document, playbook, outcome mark and account in this workspace is deleted, and the workspace's directory on the server is removed. A run in progress is stopped first. Download everything first if you want to keep any of it."),

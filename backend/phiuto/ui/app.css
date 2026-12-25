@@ -1420,34 +1420,10 @@ p.src.gate {
   margin-top: 0;
 }
 
-.keypanel > h3,
-.disclosure h3,
 .docs > h3 {
   font-size: 19px;
   margin-bottom: 8px;
 }
-.keypanel .start {
-  margin-top: 8px;
-}
-.keypanel .start input[type="password"] {
-  flex: 1 1 260px;
-  min-width: 0;
-  font-family: var(--font-mono);
-}
-.keypanel > label.f {
-  margin-top: 16px;
-}
-.disclosure ul.clean li {
-  margin: 6px 0;
-}
-.keyreport {
-  margin-top: 10px;
-  font-size: 14px;
-}
-.keyreport p {
-  margin: 4px 0;
-}
-
 .docs .start {
   align-items: stretch;
   margin-top: 16px;
@@ -1711,13 +1687,6 @@ body:has(main > .authbox) {
 }
 .terms a {
   color: var(--color-text);
-}
-.terms-card details {
-  margin-top: 10px;
-  font-size: 14px;
-}
-.terms-card .disclosure {
-  padding: 4px 0 8px;
 }
 
 /* ── account, defaults, the playbook page ─────────────────────────────────── */

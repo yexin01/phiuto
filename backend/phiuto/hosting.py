@@ -46,7 +46,7 @@ from .redact import looks_like_key
 _FALSY = {"0", "false", "no", "off"}
 _LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
 MIN_SECRET_CHARS = 32
-TERMS_VERSION = "2026-09-21-draft"   # bump when docs/legal/processor-terms or the key disclosure changes
+TERMS_VERSION = "2026-12-25-draft"   # bump when docs/legal/processor-terms or the sign-up acceptance text changes
 
 
 class HostingConfigError(RuntimeError):

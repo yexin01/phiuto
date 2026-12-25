@@ -18,8 +18,7 @@ What this module is, and is not:
   id. A run or document id that is not in the caller's workspace is 404, never 403 — isolation is
   by file (one SQLite database per workspace), so another tenant's id simply does not exist here.
 * **One key, the operator's.** ``OPENAI_API_KEY`` from the environment in both modes (the spec above, §12).
-  Nothing key-shaped is read from a request or written anywhere; the browser stops holding one in
-  Task 12 (``ui/start.js`` still saves it, ``ui/app.js`` still attaches it, until then).
+  Nothing key-shaped is read from a request, written anywhere or held by the browser.
 * **Errors are sentences.** ``{"detail": "<what happened and what to do>", "code": "<for the UI>"}``.
   A validation error names field paths and nothing else: FastAPI's default echoes the request body,
   and a body can hold a secret.

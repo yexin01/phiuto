@@ -5,13 +5,13 @@
  * with text nodes and forwards only a known set of attributes; `link()` refuses anything but
  * http(s); `upload://` evidence renders as "your document: <name>", never as a link.
  *
- * One code base, two modes. GET /api/session says which: "local" (no sign-in, the key from the
- * server's environment) or "hosted" (sign-in required, the client's own key kept in this browser
- * and sent in the X-OpenAI-Key header on the three routes that take it). Every state-changing
- * request carries X-Phiuto-Request: 1 — the server's CSRF guard. A 401 anywhere goes to #/signin.
+ * One code base, two modes. GET /api/session says which: "local" (no sign-in) or "hosted" (sign-in
+ * required). In both, model calls run on the server's own OpenAI key: this page never asks for one,
+ * holds one or sends one. Every state-changing request carries X-Phiuto-Request: 1 — the server's
+ * CSRF guard. A 401 anywhere goes to #/signin.
  *
  * Files: app.js (this) · auth.js (sign-in, invite sign-up, reset, account) · playbook.js (the
- * playbook, read-only and as an editor) · start.js (the start screen: key, documents, options) ·
+ * playbook, read-only and as an editor) · start.js (the start screen: documents, options) ·
  * run.js (the run view, the review pause, the dossier). They share this file's global scope and
  * are loaded with `defer` in that order; boot() runs on DOMContentLoaded, after all of them. */
 "use strict";
@@ -25,8 +25,6 @@ const state = {
   keep: null,               // the keep-scouting card's DOM, kept the same way: {runId, el}
   returnTo: "",             // where to go after signing in
   prefill: null,            // "Run again": what the start screen starts from
-  keyReport: null,          // the last KeyReport for the key in this browser (never the key itself)
-  envKeyReport: null,       // the server-side key's report, in local mode
   docs: [], uploads: [], docSelected: new Set(),
 };
 const $main = document.getElementById("main");
@@ -129,81 +127,11 @@ function evidence(evs) {
   });
 }
 
-/* ── the key, kept in this browser and nowhere else ────────────────────────── */
-// sessionStorage by default; localStorage only when "Remember on this device" is ticked. The key is
-// read here and put in one request header by api(); it is never logged, never put in a URL or body.
-// It is stored WITH the id of the workspace it was entered for, and used for that workspace only: an
-// entry that belongs to another workspace is removed the moment another account is signed in here,
-// never sent — one client's runs must not bill another client's OpenAI account. Signing out removes
-// the copy kept for the tab; a key remembered on this device stays, for its own workspace.
-const KEY_NAME = "phiuto.openai_key", KEY_REPORT = "phiuto.key_report";
-const KEY_STORES = ["sessionStorage", "localStorage"];
-/* The workspace a key may be used for: the signed-in one, or none. */
-function keyScope() {
-  const s = state.session;
-  return s && s.authenticated && s.workspace && s.workspace.id ? String(s.workspace.id) : "";
-}
-function keyStore(name) { try { return window[name]; } catch { return null; } }
-/* {ws, key} from one store; an entry an earlier build wrote without a workspace reads as {ws: ""}. */
-function keyRead(name) {
-  const store = keyStore(name);
-  let raw = null;
-  try { raw = store && store.getItem(KEY_NAME); } catch { return null; }
-  if (!raw) return null;
-  try { const v = JSON.parse(raw); if (v && typeof v.ws === "string" && typeof v.key === "string") return v; } catch { /* not ours */ }
-  return { ws: "", key: "" };
-}
-function keyRemove(name) {
-  const store = keyStore(name);
-  try { if (store) { store.removeItem(KEY_NAME); store.removeItem(KEY_REPORT); } } catch { /* storage unavailable */ }
-}
-/* The signed-in workspace's key and where it is kept, or null. Nobody signed in: nothing is used and
- * nothing is removed. Signed in: an entry for any other workspace is removed, not used. */
-function keyEntry() {
-  const ws = keyScope();
-  if (!ws) return null;
-  let found = null;
-  for (const name of KEY_STORES) {
-    const v = keyRead(name);
-    if (!v) continue;
-    if (v.ws !== ws || !v.key) { keyRemove(name); continue; }
-    if (!found) found = { store: name, key: v.key };
-  }
-  return found;
-}
-/* Whether this browser holds a key for ANY workspace, and how — for the sign-in page, where nobody
- * is signed in yet. */
-function keyHeld() {
-  for (const name of KEY_STORES) { const v = keyRead(name); if (v && v.key) return name; }
-  return "";
-}
-function keyGet() { const e = keyEntry(); return e ? e.key : ""; }
-function keyRemembered() { const e = keyEntry(); return !!e && e.store === "localStorage"; }
-function keyForget() {
-  for (const name of KEY_STORES) keyRemove(name);
-  state.keyReport = null;
-}
-function keySet(value, remember) {
-  keyForget();
-  const ws = keyScope();
-  if (!ws) return;
-  const store = keyStore(remember ? "localStorage" : "sessionStorage");
-  try { if (store) store.setItem(KEY_NAME, JSON.stringify({ ws, key: value })); } catch { /* storage unavailable */ }
-}
-function keyReportSave(report) {           // the report holds no key: ok, code, message, models, limits
-  state.keyReport = report;
-  const e = keyEntry(), store = e && keyStore(e.store);
-  try { if (store) store.setItem(KEY_REPORT, JSON.stringify({ ws: keyScope(), report })); } catch { /* storage unavailable */ }
-}
-/* Brings state.keyReport in line with who is signed in: the report of this workspace's key, or none. */
-function keySync() {
-  const e = keyEntry(), store = e && keyStore(e.store);
-  state.keyReport = null;
-  if (!store) return;
-  try {
-    const v = JSON.parse(store.getItem(KEY_REPORT) || "null");
-    if (v && v.ws === keyScope() && v.report && typeof v.report === "object") state.keyReport = v.report;
-  } catch { /* no report, or not ours */ }
+/* An earlier version of this page asked for the reader's own OpenAI key and kept it in browser
+ * storage. Nothing reads it now and there is no button left to forget it, so it is removed here. */
+for (const name of ["sessionStorage", "localStorage"]) {
+  try { window[name].removeItem("phiuto.openai_key"); window[name].removeItem("phiuto.key_report"); }
+  catch { /* storage unavailable */ }
 }
 
 /* ── api() ─────────────────────────────────────────────────────────────────── */
@@ -217,8 +145,8 @@ function plainSeconds(n) {
   if (n < 5400) return "about " + plural(Math.round(n / 60), "minute", "minutes");
   return "about " + plural(Math.round(n / 3600), "hour", "hours");
 }
-/* opts: method, body (an object → JSON; a File/Blob with raw:true → the body as it is), key:true adds
- * the X-OpenAI-Key header from this browser, noRedirect:true keeps a 401 on the page (sign-in). */
+/* opts: method, body (an object → JSON; a File/Blob with raw:true → the body as it is),
+ * noRedirect:true keeps a 401 on the page (sign-in). */
 async function api(path, opts = {}) {
   const method = (opts.method || "GET").toUpperCase();
   const headers = {};
@@ -226,7 +154,6 @@ async function api(path, opts = {}) {
   if (changes) headers["X-Phiuto-Request"] = "1";
   // JSON on every state-changing request (the CSRF contract); a raw upload is the one exception
   if (changes || opts.body != null) headers["Content-Type"] = opts.raw ? "application/octet-stream" : "application/json";
-  if (opts.key) { const k = keyGet(); if (k) headers["X-OpenAI-Key"] = k; }
   const body = opts.body == null ? undefined : opts.raw ? opts.body : JSON.stringify(opts.body);
   let res;
   try { res = await fetch(path, { method, headers, body, credentials: "same-origin", cache: "no-store" }); }
@@ -268,16 +195,13 @@ function fieldErrors(err) {
 
 /* ── chrome: header, footer ───────────────────────────────────────────────── */
 const hosted = () => !!state.session && state.session.mode === "hosted";
-/* Whether this browser supplies the key. Hosted: always — also on offline fixtures, where the server
- * says key_source "env" because it needs none, so the panel still behaves as it does live. */
-const keyFromBrowser = () => hosted() || (!!state.session && state.session.key_source === "client");
 
 function renderChrome() {
   const s = state.session, r = state.run && state.run.result;
   $brandsub.textContent = hosted() ? "Lead engine" : "Lead engine, local";
   const signedIn = !!s.authenticated;
   mount($meta,
-    chip(s.offline ? "offline fixtures" : hosted() ? "live, your OpenAI key" : s.ready ? "live, OpenAI" : "no API key",
+    chip(s.offline ? "offline fixtures" : s.ready ? "live, OpenAI" : "no API key",
       s.offline ? "warn" : s.ready ? "ok" : "accent"),
     chip(hosted() ? "hosted" : "local"),
     r ? chip("≈ " + eur(r.total_cost_eur) + " est.") : null,
@@ -295,20 +219,16 @@ function renderChrome() {
   const calls = s.offline
     ? "This server runs on offline fixtures: every company and person is invented, and no call leaves it. "
     : hosted()
-      ? "Model calls go to OpenAI on your key; the search reads public web pages. "
+      ? "Model calls go to OpenAI under Phiuto's account; the search reads public web pages. "
       : "The only outside calls are to OpenAI, on the key in backend/.env, and to the public web pages the search reads. ";
   mount($foot, where, calls, "Phiuto sends nothing to a lead — every opener is a draft for you to rewrite.");
 }
 async function signOut() {
   try { await api("/api/auth/logout", { method: "POST", body: {}, noRedirect: true }); } catch { /* the cookie is gone either way */ }
-  // the copy kept for this tab goes with the session; one remembered on this device stays, for this workspace only
-  const e = keyEntry();
-  if (e && e.store === "sessionStorage") keyRemove("sessionStorage");
   Object.assign(state.session, { authenticated: false, user: null, workspace: null });
-  state.keyReport = null;
   state.returnTo = "";
   go("#/signin");
-  say(e && e.store === "sessionStorage" ? "Signed out. The OpenAI key kept for this tab was removed from this browser." : "Signed out.");
+  say("Signed out.");
 }
 
 /* ── router ───────────────────────────────────────────────────────────────── */
@@ -335,7 +255,6 @@ async function route() {
   // must not be waiting when the seller opens some later review
   state.runId = null; state.run = null; state.pause = null; state.erase = null; state.reviewStale = null;
   mount($runstatus);
-  keySync();               // who is signed in decides which key, if any, this browser may use
   const r = parseRoute(), s = state.session;
   const open = r.name === "signin" || r.name === "join" || r.name === "reset";
   if (hosted() && !s.authenticated && !open) { signInRequired(); return; }

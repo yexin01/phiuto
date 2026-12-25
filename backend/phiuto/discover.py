@@ -1028,7 +1028,7 @@ class Discovery:
                        f"being worked as {other[1]} (no. {other[0]}). One website cannot be evidence about two "
                        "companies, so this one was left out rather than merged into the other."))
             return False
-        note = f"{hit.register}: {hit.sector or 'industry class match'}"
+        note = f"{hit.register}: {hit.note or hit.sector or 'industry class match'}"
         if hit.employees is not None:
             note += f"; {hit.employees} employees on file"
         if resolved == "number":

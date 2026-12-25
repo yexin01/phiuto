@@ -322,8 +322,8 @@ class SwedenRegister:
         except sqlite3.Error as exc:
             raise ApiUnavailable(f"Swedish register index: {type(exc).__name__}") from exc
         hits = [RegisterHit(name=name, orgnr=orgnr, city=city, country="SE", register=self.name, licence=self.licence,
-                            sector=("Hiring for your buyer's role right now; " if hiring else "")
-                                   + f"SNI 2025 class match (file of {synced})",
+                            note=("Hiring for your buyer's role right now; " if hiring else "")
+                                 + f"SNI 2025 class match (file of {synced})",
                             source_url=DATASET_PAGE) for orgnr, name, city, hiring in rows]
         return RegisterPage(hits, total)
 

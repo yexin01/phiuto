@@ -205,7 +205,9 @@ def test_the_register_counts_by_class_and_puts_hiring_and_main_activity_first(in
     assert [h.name for h in asyncio.run(reg.enumerate(q)).hits] == ["Hallsta Verkstad AB", "Östgöta Gjuteri AB", "Dalarna Mekan AB"]
     reg.prefer = {"556678-9011"}                                                                   # Dalarna has a live ad
     page = asyncio.run(reg.enumerate(q))
-    assert page.hits[0].name == "Dalarna Mekan AB" and page.hits[0].sector.startswith("Hiring for your buyer")
+    assert page.hits[0].name == "Dalarna Mekan AB" and page.hits[0].note.startswith("Hiring for your buyer")
+    # what the file says of a row is a note: it names no industry, and the index holds no class names to give instead
+    assert [(h.sector, "SNI 2025 class match (file of " in h.note) for h in page.hits] == [("", True)] * 3
     assert (page.total, page.hits[0].website, page.hits[0].employees, page.hits[0].country) == (3, "", None, "SE")
     assert [h.name for h in asyncio.run(reg.enumerate(RegisterQuery(country="SE", industry_codes=("25.53",), limit=2, page=1))).hits] == [
         "Östgöta Gjuteri AB"]
@@ -347,6 +349,9 @@ def test_a_swedish_run_end_to_end_register_resolution_job_ads_and_a_profile_link
     assert "confirmed by the registration number" in hallsta.company.origin_note and hallsta.company.orgnr == "556123-4567"
     assert any("25.62" in e["message"] and "match no active company" in e["message"] for e in run["events"])
     assert jobs.asked and any("live job ad" in e["message"] for e in run["events"])            # hiring-first ordering
+    # the file's note stays with the row's origin; the industry is what the company's own pages say, never the note
+    assert "SNI 2025 class match (file of " in hallsta.company.origin_note
+    assert not any(l.company.sector.startswith(("SNI", "Hiring")) for l in result.leads)
     assert next(c for c in hallsta.criteria if c.criterion_id == "C-geo").evidence[0].source_kind == "register"
 
     # a free, dated hiring signal from the job-ads API — this company's, by number

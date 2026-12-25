@@ -87,6 +87,7 @@ class RegisterHit:
     register: str = ""           # human name of the source, shown to the seller
     licence: str = ""
     source_url: str = ""         # a public URL for this record — the claim's provenance
+    note: str = ""               # what the source says of this row beside its facts; never the company's industry
 
 
 @dataclass

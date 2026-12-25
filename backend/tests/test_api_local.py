@@ -149,7 +149,9 @@ def test_local_mode_answers_this_machine_only_whatever_the_host_header_says(sett
             refused = lan.request(method, path, headers=CSRF, json={"website": SITE, "options": {"n_leads": 1}}
                                   if method == "POST" else None)
             assert (refused.status_code, refused.json()["code"]) == (403, "peer_refused"), (method, path)
-            assert "PHIUTO_ALLOW_LAN" in refused.json()["detail"] and refused.headers["x-content-type-options"]
+            sentence = refused.json()["detail"]
+            assert "PHIUTO_ALLOW_LAN" in sentence and "tunnel that has its own sign-in" in sentence
+            assert refused.headers["x-content-type-options"]
         assert lan.app.state.workspaces.store_for("local").list_runs() == [], "nothing was started"
     for address in ("127.0.0.1", "127.0.0.53", "::1", "::ffff:127.0.0.1", "testclient"):
         with _peer(settings, address) as own:
@@ -157,7 +159,7 @@ def test_local_mode_answers_this_machine_only_whatever_the_host_header_says(sett
     for address in ("192.168.1.20", "10.0.0.7", "::ffff:192.168.1.20", "fe80::1%eth0", "0.0.0.0"):
         with _peer(settings, address) as other:
             assert other.get("/api/session").status_code == 403, address
-    # the operator's opt-in, for a network they trust — read from the environment by create_app
+    # the operator's opt-in drops the peer check, and only that (the next test); create_app reads it from the environment
     with _peer(settings, "192.168.1.20", allow_lan=True) as opted_in:
         assert opted_in.get("/api/session").status_code == 200
     import phiuto.server as server
@@ -171,6 +173,21 @@ def test_local_mode_answers_this_machine_only_whatever_the_host_header_says(sett
 
     with _peer(settings, "203.0.113.9", hosting=hosted_config()) as internet:
         assert internet.get("/api/session").status_code == 200
+
+
+def test_the_lan_switch_is_for_a_published_port_and_opens_nothing_to_another_device(settings):
+    """``PHIUTO_ALLOW_LAN`` lets in a peer that is not loopback: a container's published port, reached from its own host
+    with a loopback address. Another device's browser sends the LAN address as Host, and local mode, which has no
+    sign-in, refuses it."""
+    with _peer(settings, "172.17.0.1", allow_lan=True) as published:        # the Docker host, as a container sees it
+        assert published.get("/api/session").json()["authenticated"] is True
+    lan_address = {**CSRF, "Host": "192.168.1.5:8000", "Origin": "http://192.168.1.5:8000"}
+    with _peer(settings, "192.168.1.20", allow_lan=True) as device:
+        for method, path in (("GET", "/"), ("GET", "/api/session"), ("POST", "/api/runs")):
+            refused = device.request(method, path, headers=lan_address,
+                                     json={"website": SITE} if method == "POST" else None)
+            assert (refused.status_code, refused.json()["code"]) == (421, "host_refused"), (method, path)
+        assert device.app.state.workspaces.store_for("local").list_runs() == []
 
 
 def test_a_state_changing_request_now_needs_the_csrf_header(client):

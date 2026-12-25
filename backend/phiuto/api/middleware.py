@@ -61,8 +61,10 @@ _IN_FLIGHT = ("Too many requests from this address are still being answered. Wai
               "again.")
 _BUSY = "Phiuto is answering as many requests as it can right now. Try again in a few seconds."
 _INTERNAL = "Phiuto hit an internal error while answering. Try again; if it keeps happening, tell us."
-_PEER_REFUSED = ("This Phiuto runs in local mode, which answers this machine only. To use it from another device, "
-                 "start it with PHIUTO_ALLOW_LAN=1 on a network you trust — or run it in hosted mode (DEPLOY.md).")
+_PEER_REFUSED = ("This Phiuto runs in local mode, which has no sign-in and answers this machine only. PHIUTO_ALLOW_LAN=1 "
+                 "is for a container whose published port you open from its own host, at a loopback address such as "
+                 "http://localhost:8000. To use Phiuto from another device, run it in hosted mode (DEPLOY.md) or through "
+                 "a tunnel that has its own sign-in.")
 
 
 # ── the guards (spec §5.2) ───────────────────────────────────────────────────
@@ -237,7 +239,8 @@ class Guards:
         # 2. who is asking. Local mode answers THIS machine only: the Host check below stops a browser
         #    being turned against it (DNS rebinding), but a Host header is whatever any other client
         #    writes — and the image serves local mode on 0.0.0.0. So the peer itself must be loopback,
-        #    unless the operator opted in (PHIUTO_ALLOW_LAN=1). Not the operator's client-address
+        #    unless the operator opted in (PHIUTO_ALLOW_LAN=1, which drops this check only: the Host and
+        #    Origin below stay loopback names). Not the operator's client-address
         #    header: that is a header, and in local mode anyone may send it. An internet-facing server
         #    (hosted or public) is meant for peers on the internet.
         if not hosting.internet_facing and not getattr(state, "allow_lan", False) and \

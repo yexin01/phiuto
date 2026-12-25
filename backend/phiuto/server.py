@@ -271,7 +271,7 @@ def create_app(settings: Settings | None = None, hosting: Hosting | None = None)
     env = load_env()
     # the operator's opt-in (spec §5.2), as Hosting read it — the one reader, which public mode refuses it in
     state.client_ip_header = hosting.client_ip_header
-    # local mode answers loopback peers only (Guards); the operator may open it to a network they trust
+    # local mode answers loopback peers only (Guards); the operator may drop that check for a container's published port
     state.allow_lan = env_flag(env, "PHIUTO_ALLOW_LAN")
     state.clock = None
     state.engine_factory = None

@@ -428,7 +428,7 @@ always win.
 | `PHIUTO_COMPANY_CONCURRENCY`, `PHIUTO_LLM_CONCURRENCY`, `PHIUTO_FETCH_CONCURRENCY` | `6`, `6`, `16` | Throughput inside one run: companies worked at once, model calls and page fetches in flight. Clamped to 1–12, 1–16, 1–32 |
 | `PHIUTO_CACHE_TTL_HOURS` | `24` | How long a fetched page is reused (1–24 hours) |
 | `PHIUTO_PORT` | `8000` | |
-| `PHIUTO_ALLOW_LAN` | off | Local mode answers **this machine only**: another device gets 403, even if it reaches the port (the container image listens on every address). `1` opens it to your network — on a network you trust, and remember there is no sign-in in local mode |
+| `PHIUTO_ALLOW_LAN` | off | Local mode answers **this machine only**: any other peer gets 403, even if it reaches the port (the container image listens on every address). `1` drops that one check, for a container whose published port you open from its own host with a loopback address in the browser (`docker run -p 127.0.0.1:8000:8000 …`, then `http://localhost:8000`). It does **not** open local mode to another device: `Host` and `Origin` must still be loopback names, so a LAN address gets 421. Publish the port on `127.0.0.1` only — with the switch on, a program that reaches the port and writes `Host: localhost` itself gets in, and there is no sign-in. Another device needs hosted mode, or a tunnel with its own sign-in (SSH port forwarding, say) |
 | `PHIUTO_DATA_DIR` | `backend/var/` | Holds personal data once run live — gitignored |
 | `PHIUTO_USER_AGENT` | a string naming the local demo | The product token every outbound request carries. Set it for anything you run for someone else. |
 | `PHIUTO_CONTACT` | — | Operator contact for the open-data APIs' User-Agent |

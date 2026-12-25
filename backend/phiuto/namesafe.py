@@ -769,6 +769,158 @@ def safe_url(url: str, known: set[str] | frozenset[str] = frozenset(), allow: fr
     return f"{parts.scheme}://{parts.netloc}/" if parts.scheme and parts.netloc else ""
 
 
+# ── what a visitor's brief may not hold (``api.bodies.public_brief_or_400``) ──
+#
+# The brief asks for what the seller sells and the ROLES they sell to, so it is held harder than a page's words. These
+# rules are no part of :func:`has_name`: a page quotes a company's own street, and a title alone would cost a scout the
+# whole quote. A lower-case full name cannot be told from ordinary words without a list of family names, so it is read
+# only as a listed given name before a Nordic family name; "john smith" and "hans müller" in lower case stay through.
+
+# A title before a name. One written all in capitals is as often an acronym ("MR scanners", "DR planning", "FRU
+# stock"), and then counts only before a listed given name or a Nordic family name.
+_TITLE_BEFORE_A_NAME = _words(
+    "mr mrs ms dr sir herr frau fraulein fru froken monsieur madame mademoiselle mme mlle signor signora senhor "
+    "senhora senor senora sra srta dhr mevr mevrouw meneer herra rouva pani")
+_DOTTED_TITLES = _words("sig dott frk m")      # a title only with its full stop: "Sig. Rossi", not "Sig Sauer"
+# As often a role, a department or a plain word as a title ("near miss reporting"), so before a listed given name or a
+# Nordic family name only. "Hr." is the Danish "Mr"; "HR" is a department.
+_ROLE_TITLES = _words("prof professor hr miss mister mx")
+_POLISH_ENDINGS = ("ski", "cki", "dzki", "ska", "cka", "dzka", "wicz", "czyk")    # "Pan Kowalski", not "Pan European"
+_SUITE_WORDS = _words("dynamics azure excel access exchange windows word power sharepoint sql visio project outlook "
+                      "teams intune defender entra fabric server")                 # "Ms Dynamics": Microsoft
+_ARTICLES = _words("der den das")
+_DEGREES = _words("tech arch phil comm")
+_AFTER_TITLE = re.compile(r"\.?[ \t]{0,3}")
+# What a family name ends in, for one written in lower case. Longer than :data:`_SURNAME_ENDINGS`, which is read beside
+# a comma and a capital: "-son", "-sen" and "-nen" alone also end "person", "reisen" and "maschinen".
+_FAMILY_ENDINGS = ("sson", "rson", "nson", "lson", "kson", "dson", "tson", "nsen", "lsen", "rsen", "dsen", "strom",
+                   "qvist", "kvist", "quist", "berg", "blom", "gren", "lind", "lund", "dahl", "stedt", "holm")
+_NOT_FAMILY_NAMES = _words("lesson parson arson iceberg blind maelstrom")
+# Listed given names that are also a word of an offer or a team: "per person", "liv" (life), "mark" (land), "marine"
+_ORDINARY_GIVEN = _words("per liv bo mark stig rut saga bas gård marina marine tine finn")
+# Words that say a person follows (:data:`_PERSON_BEFORE`, and these), with "for", "efter", "nach" … between
+_ASKS_FOR = _PERSON_BEFORE | _words("frage fragen demandez contactez spørg spør")
+_ASKED_AFTER = _words("for efter etter nach till to sie")
+_ASKS_GAP = re.compile(r"[ \t]{0,2}[.:]?[ \t]{1,3}|:")
+# A street and a house number. Never a year or a version ("Vägen 2030", "Arbeitsplatz 4.0").
+_HOUSE = r"(?!(?:19|20)\d\d(?!\d))\d{1,4}(?!\d|[.,:/]\d|[ ]?%)"
+_PROPER = r"[A-ZÀ-ÖØ-ÞŁŚŻŹ][\w'’.-]*"
+_STREET_ADDRESSES = (
+    # one word, the street type at its end: "Storgatan 12", "Hauptstraße 5", "Mannerheimintie 12", "Keizersgracht 3"
+    re.compile(r"\b[^\W\d_]{2,30}(?<!bri)(?<!rene)(?:gatan|gata|gaten|vägen|vagen|väg|veien|vejen|vej|vei|gaden|gade|"
+               r"gränd|stigen|torget|allé|allee|strasse|straße|str\.|weg|gasse|straat|laan|gracht|katu|ntie|kuja)"
+               rf"[ \t]{{1,3}}{_HOUSE}", re.I),
+    # two words: "Berliner Straße 5", "Karl Johans gate 5" (the genitive: not a "Stage gate 3")
+    re.compile(rf"\b[A-ZÄÖÜ][\w-]{{1,30}}[ \t](?i:straße|strasse|str\.|weg|allee|gasse)[ \t]{_HOUSE}"),
+    re.compile(rf"\b[A-ZÅÄÖÆØ][\w-]{{1,30}}s[ \t](?i:gate|gata|vei|vej|väg)[ \t]{_HOUSE}"),
+    # "221B Baker Street", "12 Main Road, Leeds": the number first, and nothing but a stop or a postcode after
+    re.compile(rf"\b(?<![Tt]op ){_HOUSE}[A-Za-z]?[ \t](?:{_PROPER}[ \t]){{1,3}}(?:Street|Road|Avenue|Lane|Boulevard|St\.|Rd\.?|Ave\.?)"
+               r"(?=[ \t]*(?:[,;.)]|$)|[ \t]+[A-Z]{1,2}\d)"),
+    re.compile(rf"^{_HOUSE}[a-z]?[ \t](?:[\w'’-]+[ \t]){{1,3}}(?:street|road|avenue|lane|boulevard)\.?$", re.I),
+    # "12 rue de la Paix", "3 avenue des Champs"
+    re.compile(rf"\b{_HOUSE}(?:[ \t]?(?:bis|ter))?,?[ \t](?:(?i:rue)[ \t]|(?:[Aa]venue|[Bb]oulevard|[Ii]mpasse|[Aa]llée|"
+               r"[Cc]hemin|[Qq]uai)[ \t](?:(?:de|du|des)[ \t](?:la[ \t]|l['’])?|d['’])?(?=[A-ZÀ-ÖØ-Þ]))"),
+    # "Calle Mayor 5", "Via Roma 12", "ul. Marszałkowska 5"
+    re.compile(rf"(?:^|[,;:.][ \t])(?:Calle|Carrer|Rua|Avenida|Via|Viale|Piazza)[ \t](?:(?:de|del|da|do|la|las|los)[ \t])*"
+               rf"{_PROPER}(?:[ \t]{_PROPER})?,?[ \t](?!36[05](?!\d)){_HOUSE}(?=[ \t]*(?:[,;.)]|$))"),   # not "Office 365"
+    re.compile(rf"\b(?i:ul\.|ulica)[ \t]?{_PROPER}(?:[ \t]{_PROPER})?[ \t]{_HOUSE}"),
+)
+# "12 Baker Street London": the same, a town this module knows standing where the stop would
+_STREET_THEN_PLACE = re.compile(
+    rf"\b{_HOUSE}[A-Za-z]?[ \t](?:{_PROPER}[ \t]){{1,3}}(?:Street|Road|Avenue|Lane|Boulevard)[ \t]+([^\W\d_]+)")
+
+
+def _family_name(folded: str) -> bool:
+    return (len(folded) >= 4 and folded.endswith(_FAMILY_ENDINGS) and not folded.endswith("person")
+            and folded not in _NOT_FAMILY_NAMES and folded not in _PLACES and _surname_like(folded))
+
+
+def _first_name(folded: str) -> bool:
+    return _given(folded) and folded not in _ORDINARY_GIVEN
+
+
+def _titled_name(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+    """"Mr. Lindqvist", "fru Andersson", "M. Dupont": a title, then a word that reads as a name. Particles and initials
+    between them are stepped over."""
+    for i, m in enumerate(toks[:-1]):
+        title, word = folded[i], m.group(0)
+        dotted = text[m.end():m.end() + 1] == "."
+        if not (title in _TITLE_BEFORE_A_NAME or title in _ROLE_TITLES or title == "pan"
+                or (dotted and title in _DOTTED_TITLES)):
+            continue
+        if title == "hr" and (not dotted or word.isupper()):
+            continue
+        if not _AFTER_TITLE.fullmatch(text[m.end():toks[i + 1].start()]):
+            continue
+        j = i + 1
+        while j < len(toks) - 1 and ((toks[j].group(0) in _PARTICLES and not (j == i + 1 and folded[j] in _ARTICLES))
+                                     or (len(toks[j].group(0)) == 1 and toks[j].group(0).isupper())):
+            j += 1
+        name, said = toks[j].group(0), folded[j]
+        if title == "pan":
+            if name[0].isupper() and said.endswith(_POLISH_ENDINGS):
+                return True
+            continue
+        if _first_name(said) or _family_name(said):
+            return True
+        if title in _ROLE_TITLES or (len(word) > 1 and word.isupper()):
+            continue
+        if not (_capitalised(name, said) and _surname_like(said)) or (title == "ms" and said in _SUITE_WORDS):
+            continue
+        # "M. Sc", "M. Tech": a degree. "L. M. …": initials, which :func:`has_name` reads with a firm's name in mind
+        if title == "m" and (len(said) < 4 or said in _DEGREES or (i and len(toks[i - 1].group(0)) == 1)):
+            continue
+        return True
+    return False
+
+
+def _lower_case_name(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+    """"anna svensson", "maria von dahl": a listed given name, then a Nordic family name, whatever the case."""
+    for i in range(len(toks) - 1):
+        if not _first_name(folded[i]):
+            continue
+        j = i + 1
+        while j < len(toks) - 1 and folded[j] in _PARTICLES:
+            j += 1
+        if _family_name(folded[j]) and all(_SPACE.fullmatch(text[toks[k].end():toks[k + 1].start()])
+                                           for k in range(i, j)):
+            return True
+    return False
+
+
+def _asked_for(text: str, toks: list[re.Match[str]], folded: list[str]) -> bool:
+    """"ask for Johan", "kontakta karin": a word that says a person follows, then a listed given name."""
+    for i in range(len(toks) - 1):
+        if folded[i] not in _ASKS_FOR:
+            continue
+        j = i + 1
+        while j < len(toks) - 1 and j - i <= 2 and folded[j] in _ASKED_AFTER:
+            j += 1
+        if _first_name(folded[j]) and all(_ASKS_GAP.fullmatch(text[toks[k].end():toks[k + 1].start()])
+                                          for k in range(i, j)):
+            return True
+    return False
+
+
+def _street_address(text: str) -> bool:
+    if any(pattern.search(text) for pattern in _STREET_ADDRESSES):
+        return True
+    return any(fold(m.group(1)) in _PLACES for m in _STREET_THEN_PLACE.finditer(text))
+
+
+def unfit_for_a_brief(text: str, *, role: bool = False) -> bool:
+    """Does a visitor's offer or role name a person in a way :func:`has_name` lets through — a title before a name, a
+    lower-case name, a name asked for — or give a street address? With ``role``, a listed given name standing alone is
+    one too: no job title is "Anna" (an acronym in capitals, "SAM", is not read as one)."""
+    text = clean(text)
+    toks = list(_WORD.finditer(text))
+    folded = [fold(m.group(0)) for m in toks]
+    if role and len(toks) == 1 and _first_name(folded[0]) and not toks[0].group(0).isupper():
+        return True
+    return (_titled_name(text, toks, folded) or _lower_case_name(text, toks, folded)
+            or _asked_for(text, toks, folded) or _street_address(text))
+
+
 # ── Ruling 61: one person's own business ─────────────────────────────────────
 
 

@@ -110,11 +110,13 @@ def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str
     # a stranger's free text reaches a prompt and the search lanes: the product shows roles, never people, and the
     # visitor's own words are held to the same line (security plan RT-01). The sentence never repeats what was typed.
     # a name in the offer is refused like one in a persona: blanking it would start (and charge) a scout with no offer and say nothing
-    if offer and (namesafe.has_contact(offer) or "://" in offer or namesafe.has_name(offer) or untrusted.instructs(offer)):
+    if offer and (namesafe.has_contact(offer) or "://" in offer or namesafe.has_name(offer)
+                  or namesafe.unfit_for_a_brief(offer) or untrusted.instructs(offer)):
         raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
     for value in personas:
         if (len(value) > MAX_PUBLIC_PERSONA_CHARS or namesafe.has_contact(value) or "://" in value
-                or namesafe.has_name(value) or untrusted.instructs(value)):
+                or namesafe.has_name(value) or namesafe.unfit_for_a_brief(value, role=True)
+                or untrusted.instructs(value)):
             raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
     if offer:
         offer = namesafe.safe_text(offer)

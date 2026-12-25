@@ -37,6 +37,7 @@ uv sync --no-build              # wheels only — nothing is compiled or execute
 uv run scrapling install        # once: Chromium for JavaScript rendering (~hundreds of MB).
                                 # Optional for a run; REQUIRED for the test suite — see Tests.
 uv run python -m phiuto.registers_se    # once, then weekly: the free Swedish company register (~1 min)
+                                        # Optional: an index of local businesses — see Places from open data.
 uv run python -m phiuto         # → open http://127.0.0.1:8000
 ```
 
@@ -130,7 +131,9 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    [`0012`](../docs/adr/0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md)): free open
    company registers (Sweden, Norway, Finland) and Wikidata first; the operator's own SearXNG next;
    OpenAI web search on the client's key only for the shortfall. The playbook's recipes lead each
-   wave. Anything a search returns is **a lead to fetch, never a fact**.
+   wave. Anything a search returns is **a lead to fetch, never a fact**. Two optional open-data lead
+   lists join the free tier when the operator switches them on, OpenStreetMap and Overture Maps — see
+   *Places from open data*.
 5. **Qualify, one company at a time.** Website acceptance → criteria tested against the company's
    own words → the person who owns the problem, from their team / management / contact pages, or
    dated press if the site is silent → signals (including free Swedish job-ads data), competitor
@@ -142,6 +145,56 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
 7. **Deliver.** A ranked pipeline of dossiers, the **rejected set** with a reason and evidence per
    company, a gap report, and exports. The opener draft may cite only numbered, verified facts —
    including the playbook's own messaging for the lead's segment, labelled as such.
+
+### Places from open data
+
+Trades, shops, clinics and workshops are often on a map with a website long before a register or a search engine lists
+them. Two optional sources reach them. Both are lead lists, not registers: a row is a name, a website and a town to verify
+on the company's own site, and it proves no size, legal form or registration number. Both are off by default.
+
+**OpenStreetMap** (`PHIUTO_OSM_PLACES=1`, ODbL) is asked live, through Overpass, for a country and the sectors a plan
+names. The public instance, `overpass-api.de`, has a usage policy that is not written for commercial bulk use: **a
+commercial deployment should run or rent its own instance** and name it in `PHIUTO_OVERPASS_URL`.
+
+**Overture Maps places** (`PHIUTO_OVERTURE_PLACES=1`, [`docs/adr/0023`](../docs/adr/0023-open-places-index-from-overture.md);
+CDLA-Permissive-2.0, some records under Apache-2.0 or CC0-1.0) is a local index you build once from your own export;
+nothing is sent at run time. With [DuckDB](https://duckdb.org), taking `<RELEASE>` from Overture's release calendar:
+
+```sql
+INSTALL httpfs;
+LOAD httpfs;
+SET s3_region = 'us-west-2';
+COPY (
+  SELECT id,
+         names.primary                             AS name,
+         taxonomy.primary                          AS category,
+         basic_category,
+         array_to_string(taxonomy.hierarchy, ';')  AS hierarchy,
+         array_to_string(taxonomy.alternates, ';') AS alternates,
+         confidence,
+         operating_status,
+         array_to_string(websites, ' ')            AS websites,
+         addresses[1].country                      AS country,
+         addresses[1].region                       AS region,
+         addresses[1].locality                     AS locality,
+         addresses[1].postcode                     AS postcode,
+         array_to_string(list_distinct([s.dataset FOR s IN sources]), ';') AS datasets,
+         array_to_string(list_distinct([s.license FOR s IN sources]), ';') AS licences
+  FROM read_parquet('s3://overturemaps-us-west-2/release/<RELEASE>/theme=places/type=place/*')
+  WHERE addresses[1].country = 'SE' AND len(websites) > 0
+) TO 'places-se.csv.gz' (FORMAT csv, HEADER, COMPRESSION gzip);
+```
+
+```bash
+uv run python -m phiuto.places_overture import places-se.csv.gz --country SE    # --min-confidence, default 0.7
+```
+
+The file needs the columns `id, name, category, confidence, operating_status, websites, country, datasets`;
+`basic_category, hierarchy, alternates, region, locality, postcode, licences` are optional and anything else is ignored.
+E-mail addresses, phone numbers, social links and street addresses are never stored, nor is a place that reads as one
+person's. An import **replaces** the index (for several countries, export them together); a failed one leaves the old
+index. It lives in `PHIUTO_REGISTER_DIR`, and `python -m phiuto doctor` says when it was built. **Neither the query nor
+the import has been run against a real extract yet.**
 
 ### Documents
 
@@ -281,12 +334,14 @@ always win.
 | `PHIUTO_USER_AGENT` | a string naming the local demo | The product token every outbound request carries. Set it for anything you run for someone else. |
 | `PHIUTO_CONTACT` | — | Operator contact for the open-data APIs' User-Agent |
 | `PHIUTO_REGISTERS` | `1` | Tier 0: the open registers and Wikidata. `0` switches them off |
-| `PHIUTO_REGISTER_DIR` | the data dir | Where the shared Swedish register index lives. Company data, not tenant data: one copy however many workspaces |
+| `PHIUTO_REGISTER_DIR` | the data dir | Where the shared indexes live (the Swedish register, the Overture places). Company data, not tenant data: one copy however many workspaces |
 | `PHIUTO_FILINGS_SE`, `PHIUTO_FILINGS_LOOKUP_CAP` | `1`, `40` | Sweden's digitally filed annual reports (Bolagsverket, CC BY 4.0): a Swedish company's average head-count decides the size criterion the register's file cannot. Inert until `python -m phiuto.filings_se` has built the directory (weekly; in hosted mode the `register-sync` service does it). The cap is the most reports one run reads |
 | `SCB_API_KEY`, `PHIUTO_SCB_LOOKUP_CAP` | —, `60` | SCB's business-register API: the employee-size class of any Swedish company. Free, key issued after a BankID registration at registreraafr.scb.se (its terms are yours to read). Local mode only — hosted and public servers refuse the variable |
 | `PHIUTO_OSM_PLACES`, `PHIUTO_OSM_PLACES_MAX` | off, `400` | OpenStreetMap businesses that state a website, in the sectors a plan names (via Overpass) — the policy-compliant route to the lists people reach for a Google Maps scraper to get. Off by default; refused in public mode. Rows are leads to verify, © OpenStreetMap contributors (ODbL) |
 | `GOOGLE_MAPS_API_KEY`, `PHIUTO_GOOGLE_MAPS_CHECK`, `PHIUTO_GOOGLE_MAPS_TERMS_ACK` | —, off, off | A check on Google Maps for one lead, at the press of a button. All three or nothing; local mode only (hosted and public servers refuse the key and the switch). Read [Google Maps check](#google-maps-check) first |
 | `PHIUTO_GOOGLE_MAPS_PER_RUN`, `PHIUTO_GOOGLE_MAPS_MONTHLY_PRO`, `PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE` | `25`, `4500`, `900` | Caps on the requests made to Google, counted before each is sent: per run, and per calendar month (UTC) for the two billed price classes (no request of the second is made today) |
+| `PHIUTO_OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass interpreter the row above asks; only that host is contacted. The public instance's policy is not written for commercial bulk use, so a commercial deployment should run or rent its own. An address that cannot be used switches OpenStreetMap places off; it never falls back to the public instance |
+| `PHIUTO_OVERTURE_PLACES`, `PHIUTO_OVERTURE_PLACES_MAX` | off, `400` | Businesses with a website from the imported Overture Maps index (*Places from open data*), read locally. Inert until an index is imported. The number is the most companies one query of a run is served |
 | `PHIUTO_EXPLORE_TIER` | `strong` | `fast` runs the people-exploration agent on the fast tier — measure the saving against labelled leads before you set it |
 | `PHIUTO_JEV_PRIOR`, `PHIUTO_JEV_PEOPLE_LINKS` | `1`, `1` | With Jev on: its ICP-fit judgement orders a wave's register rows, and it picks the homepage links that present a team before the exploration agent starts (`phiuto/jevprior.py`, `people.py`). Ignored while Jev is off |
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
@@ -448,6 +503,7 @@ phiuto/
   registers.py   Norway, Finland, Wikidata   registers_se.py  Sweden's bulk register   jobs.py  Swedish job ads
   filings_se.py  Swedish annual reports     scb_api.py       SCB size classes (key)   places_osm.py  OSM businesses (off)
   places_google.py  Google Maps check on one lead (off)      tables.py        tables a feature module owns
+  places_overture.py  imported Overture Maps places (off)
   jev.py         TypeSafe System One         jevprior.py      ICP-fit order (Jev on)
   websearch.py   SearXNG client              apiclient.py     polite open-data HTTP client
   seed.py        universe from search        qualify.py       website acceptance + criteria

@@ -260,6 +260,12 @@ class Settings:
     # wrote) and refused in public mode; ``osm_places_max`` bounds the objects one query returns.
     osm_places: bool = False
     osm_places_max: int = 400
+    osm_overpass_url: str = ""      # the Overpass interpreter to ask ("" = the public overpass-api.de); only that host is contacted
+    # Overture Maps places (phiuto/places_overture.py), imported by the operator into the register directory and read locally:
+    # no request leaves at run time. OFF by default, and inert until `python -m phiuto.places_overture import` has built the
+    # index; ``overture_places_max`` bounds the companies one query of a run is served.
+    overture_places: bool = False
+    overture_places_max: int = 400
     searxng_url: str = ""           # the operator's self-hosted SearXNG; "" = no free search tier
     pixelrag_url: str = ""          # PixelRAG's search API (docs/adr/0014); "" = off; needs searxng_url; local mode only
     search_query_cap: int = 60      # free-search queries one run may spend
@@ -374,6 +380,9 @@ def get_settings() -> Settings:
     s.google_maps_monthly_enterprise = env_int(env, "PHIUTO_GOOGLE_MAPS_MONTHLY_ENTERPRISE", 900, low=0, high=100_000)
     s.osm_places = env_flag(env, "PHIUTO_OSM_PLACES")
     s.osm_places_max = env_int(env, "PHIUTO_OSM_PLACES_MAX", 400, low=10, high=400)
+    s.osm_overpass_url = env_text(env, "PHIUTO_OVERPASS_URL")
+    s.overture_places = env_flag(env, "PHIUTO_OVERTURE_PLACES")
+    s.overture_places_max = env_int(env, "PHIUTO_OVERTURE_PLACES_MAX", 400, low=10, high=2000)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
     s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
     s.search_query_cap = env_int(env, "PHIUTO_SEARCH_QUERY_CAP", 60, low=0, high=1000)   # bounded: a typo must not lift the cap off a run

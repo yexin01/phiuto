@@ -23,6 +23,8 @@ What it is, as deliberately:
   (``namesafe.looks_personal``) is dropped everywhere; and of each object **only** its name, its website and its town are
   read: never a phone number, an e-mail address, an operator, an owner or any other tag. The ladder files what is left as
   directory leads, so the company check of a visitor's scout (Ruling 61) still applies to them.
+* **The public instance unless the operator names another** (``PHIUTO_OVERPASS_URL``): its usage policy is not written for
+  commercial bulk use, so a commercial deployment should run or rent its own. Only the host configured is contacted.
 * **Light on a free public service** (its policy: under 10 000 queries and 1 GB a day, a User-Agent that says who we are, a
   pause after HTTP 429): one query per country and sector set, the whole answer kept for the week and paged from memory, a
   25 s query timeout, one shared cool-down after any 429/504, and no retry.
@@ -42,6 +44,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from . import namesafe
 from .apiclient import ApiClient, ApiUnavailable
@@ -141,6 +144,23 @@ def sectors_for(terms: tuple[str, ...]) -> list[Sector]:
     return found[:MAX_SECTORS_PER_QUERY]
 
 
+def overpass_endpoint(url: str = "") -> tuple[str, str]:
+    """``(interpreter address, host)`` to ask: the public instance when ``url`` is empty, else the operator's own. Raises
+    ValueError on anything that is not a plain http(s) address; the message does not repeat it (it may hold a password)."""
+    url = (url or "").strip() or _ENDPOINT
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        usable = bool(parts.scheme in ("http", "https") and host and "*" not in host and parts.username is None
+                      and parts.password is None and not parts.query and not parts.fragment and parts.port != 0)
+    except ValueError:                           # an address that cannot be read, or a port that is not one
+        usable = False
+    if not usable:
+        raise ValueError("PHIUTO_OVERPASS_URL must be the http(s) address of an Overpass interpreter "
+                         "(https://host/api/interpreter), without a user name, a query or a fragment")
+    return url, host
+
+
 def overpass_query(country: str, sectors: list[Sector], limit: int = MAX_ROWS) -> str:
     """The Overpass QL for ``sectors`` in ``country``: every map object (node, way or relation) carrying one of the tags and
     a website tag, name and town only. Built from the table above and a validated country code; raises on anything else, so
@@ -168,8 +188,9 @@ class OsmPlaces(_Cached):
     filters_size = False
     official = False        # a map, not a register: the ladder files its rows as directory leads (discover._from_register)
 
-    def __init__(self, api: ApiClient, store: Store | None, *, max_rows: int = MAX_ROWS) -> None:
+    def __init__(self, api: ApiClient, store: Store | None, *, max_rows: int = MAX_ROWS, url: str = "") -> None:
         super().__init__(api, store)
+        self.endpoint, self.host = overpass_endpoint(url)
         self.max_rows = max(1, min(max_rows, MAX_ROWS))
         self._answers: dict[str, RegisterPage] = {}
 
@@ -191,13 +212,13 @@ class OsmPlaces(_Cached):
 
     async def _ask(self, country: str, sectors: list[Sector]) -> RegisterPage:
         if time.monotonic() < _NEXT_OK[0]:
-            raise ApiUnavailable(f"{OVERPASS_HOST}: cooling down after a refusal")
+            raise ApiUnavailable(f"{self.host}: cooling down after a refusal")
         try:
-            data = await self.api.get_json(_ENDPOINT, {"data": overpass_query(country, sectors, self.max_rows)},
+            data = await self.api.get_json(self.endpoint, {"data": overpass_query(country, sectors, self.max_rows)},
                                            timeout_s=QUERY_TIMEOUT_S + 5)
             if "runtime error" in str(data.get("remark") or "").lower():
                 # HTTP 200 with a half answer: the server ran out of time or memory. Not an empty list, and not kept.
-                raise ApiUnavailable(f"{OVERPASS_HOST}: the query did not finish", status=504)
+                raise ApiUnavailable(f"{self.host}: the query did not finish", status=504)
         except ApiUnavailable as exc:
             if exc.status in (429, 503, 504):
                 _NEXT_OK[0] = time.monotonic() + COOLDOWN_S

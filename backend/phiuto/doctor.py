@@ -196,6 +196,36 @@ def _google_maps(settings: Settings) -> Check:
                              f"{settings.google_maps_monthly_pro} Place Details Pro requests a month, counted here only")
 
 
+def _osm(settings: Settings) -> Check:
+    from .places_osm import overpass_endpoint  # noqa: PLC0415 — only the doctor needs it here
+    try:
+        _url, host = overpass_endpoint(settings.osm_overpass_url)
+    except ValueError as exc:
+        return Check(WARN, "OpenStreetMap places", f"off: {exc}")
+    return Check(WARN, "OpenStreetMap places", f"ON: a country code and a sector tag set are sent to Overpass ({host}) to "
+                                               "list businesses on the map that state a website. The rows are leads to "
+                                               "verify, under the ODbL (© OpenStreetMap contributors)")
+
+
+def _overture(settings: Settings) -> list[Check]:
+    """The imported places index: said whenever it is switched on or an index is there."""
+    from .places_overture import index_info  # noqa: PLC0415 — only the doctor needs it here
+    name, command = "Overture places", "uv run python -m phiuto.places_overture import <export.csv.gz>"
+    try:
+        info = index_info(settings.registers_path)
+    except (sqlite3.Error, OSError, KeyError, ValueError) as exc:
+        return [Check(WARN, name, f"the index cannot be read ({type(exc).__name__}): import it again with {command}")]
+    if info is None:
+        return [Check(WARN, name, f"switched on but no index is imported, so it adds nothing. Run: {command}")] \
+            if settings.overture_places else []
+    built = f"index built {info.built}: {info.places:,} places ({info.countries})"
+    if not settings.overture_places:
+        return [Check(OK, name, f"{built}; off until PHIUTO_OVERTURE_PLACES=1")]
+    if not settings.registers:
+        return [Check(OK, name, f"{built}; not used (PHIUTO_REGISTERS=0)")]
+    return [Check(OK, name, f"{built}; read locally, nothing is sent")]
+
+
 def _optional(settings: Settings) -> list[Check]:
     out: list[Check] = []
     if settings.typesafe_api_key and settings.use_jev:
@@ -205,9 +235,8 @@ def _optional(settings: Settings) -> list[Check]:
         out.append(Check(OK, "SCB business register", f"ON: the organisation number of a Swedish company the register could not size "
                                                        f"is sent to SCB, up to {settings.scb_lookup_cap} a run (employee-size class only is read)"))
     if settings.osm_places:
-        out.append(Check(WARN, "OpenStreetMap places", "ON: a country code and a sector tag set are sent to Overpass "
-                                                       "(overpass-api.de) to list businesses on the map that state a website. "
-                                                       "The rows are leads to verify, under the ODbL (© OpenStreetMap contributors)"))
+        out.append(_osm(settings))
+    out += _overture(settings)
     if settings.people_provider and settings.treg_token:
         out.append(Check(WARN, "People-data provider", f"ON ({settings.people_provider}): company names and roles are sent to it, "
                                                       "and it bills you per lookup. identity/01 must be amended first (ADR-0013)"))

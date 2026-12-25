@@ -21,7 +21,8 @@ from .filings_se import BULK_HOST as FILINGS_HOST, FilingsIndex, RunFilings
 from .jobs import JOBTECH_HOST, JobAds
 from .peoplesearch import RunPeople
 from .pixelrag import PixelRag, WithPixelRag
-from .places_osm import OVERPASS_HOST, OsmPlaces
+from .places_osm import OsmPlaces, overpass_endpoint
+from .places_overture import OverturePlaces
 from .registers import REGISTER_HOSTS, Register, build_registers
 from .registers_se import SwedenRegister
 from .scb_api import SCB_HOST, ScbRegister
@@ -117,12 +118,23 @@ def make_sources(s: Settings, store: Store) -> Sources:
         sources.jobs = JobAds(api)
         sources._clients.append(api)
         if s.osm_places:
-            # its own client: the shared one's host list is the registers' and stays so. Overpass asks for a pause between
-            # queries, a User-Agent that says who we are, and no parallel scripts
-            osm = ApiClient({OVERPASS_HOST}, user_agent=s.open_data_user_agent, min_interval_s=5.0, timeout_s=35.0,
-                            max_calls=12, max_calls_per_host=12)
-            sources.registers.append(OsmPlaces(osm, store, max_rows=s.osm_places_max))
-            sources._clients.append(osm)
+            try:
+                _url, host = overpass_endpoint(s.osm_overpass_url)
+            except ValueError as exc:       # never the public instance instead of the one the operator meant
+                log.warning("OpenStreetMap places disabled: %s", exc)
+            else:
+                # its own client, pinned to that one host: the shared one's host list is the registers' and stays so.
+                # Overpass asks for a pause between queries, a User-Agent that says who we are, and no parallel scripts
+                osm = ApiClient({host}, user_agent=s.open_data_user_agent, min_interval_s=5.0, timeout_s=35.0,
+                                max_calls=12, max_calls_per_host=12)
+                sources.registers.append(OsmPlaces(osm, store, max_rows=s.osm_places_max, url=s.osm_overpass_url))
+                sources._clients.append(osm)
+        if s.overture_places:
+            places = OverturePlaces(s.registers_path, max_rows=s.overture_places_max)
+            if places.present:              # a local file the operator imported: no request, no client
+                sources.registers.append(places)
+            else:
+                log.warning("PHIUTO_OVERTURE_PLACES is on but no index is imported (python -m phiuto.places_overture import)")
         if s.filings_se and s.filings_lookup_cap > 0:
             index = FilingsIndex(s.registers_path)
             if index.synced:            # no directory built: nothing to look up, and no request made

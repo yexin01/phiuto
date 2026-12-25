@@ -3254,18 +3254,25 @@ substack.com
 surge.sh
 wordpress.com
 // Site builders small companies use for their own front page.
+blogspot.se
 business.site
+company.site
 godaddysites.com
 hemsida24.se
 jimdofree.com
 jimdosite.com
 mozellosite.com
+mystore.se
 mystrikingly.com
 n.nu
+quickbutik.com
+site123.me
 squarespace.com
+starweb.se
 starwebserver.se
 strikingly.com
 tilda.ws
+ueniweb.com
 webador.se
 webnode.at
 webnode.com
@@ -3280,6 +3287,7 @@ webnode.page
 webnode.pl
 webnode.pt
 webnode.se
+webs.com
 weebly.com
 weeblysite.com
 zyrosite.com

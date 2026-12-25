@@ -192,3 +192,11 @@ def test_ascii_host_does_not_spend_the_event_loop_on_a_label_no_dns_label_can_be
     assert urls.ascii_host(host) == host
     assert time.perf_counter() - started < 0.05
     assert urls.ascii_host("bücher.example") == "xn--bcher-kva.example"      # a label that fits is still punycode
+
+
+@pytest.mark.parametrize("platform", ["mystore.se", "quickbutik.com", "starweb.se", "company.site", "webs.com",
+                                      "site123.me", "ueniweb.com", "blogspot.se"])
+def test_two_firms_on_one_site_builder_are_two_companies(platform):
+    alfa, beta = (urls.isolated_site(f"https://{name}.{platform}/kontakt") for name in ("alfa", "beta"))
+    assert (alfa, beta) == (f"alfa.{platform}", f"beta.{platform}")
+    assert not urls.on_company_site(f"https://beta.{platform}/", alfa)

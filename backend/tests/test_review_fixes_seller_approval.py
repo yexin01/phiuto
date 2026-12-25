@@ -3,16 +3,20 @@ run waited comes back through the approval. Offline, synthetic companies and peo
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 
 import pytest
 
 from phiuto import engine as engine_module
-from phiuto import offline
+from phiuto import offline, understand
+from phiuto.engine import Engine
+from phiuto.models import RunOptions
 from phiuto.understand import settle_model
 from tests.conftest import await_status, hosted_config, join, wait_until
 from tests.test_api_hosted import upload
+from tests.test_engine_robustness import _at_the_clock
 from tests.test_seller_profile import FIXTURE_WEB, approve, read
 from tests.test_understand_documents import add_text
 
@@ -177,3 +181,27 @@ def test_a_deleted_lists_entries_do_not_return_in_the_options_the_run_holds(clie
     for column in ("options", "goal", "model"):
         assert not holds(run[column], "Fiktivia Kunder AB"), column
     stop(client, karin, run_id)
+
+
+# ── a clock that ends during the playbook research ────────────────────────────
+
+
+def test_a_clock_that_ends_during_the_playbook_research_costs_the_playbook_only(settings, store, monkeypatch):
+    async def research(*_args, **_kwargs):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(understand, "derive_strategy", research)
+    _at_the_clock(monkeypatch, "understand", seconds=3.0)
+
+    async def go() -> str:
+        engine = Engine(settings, store)
+        run_id = engine.start("nordlys.example", RunOptions(n_leads=4))
+        store.set_run_extras(run_id, {"strategy": "auto"})
+        await engine.handles[run_id].task
+        return run_id
+
+    run_id = asyncio.run(go())
+    run = store.get_run(run_id)
+    assert run["status"] == "done", run["error"]
+    assert run["model"]["seller_name"] and run["strategy"] is None
+    assert any(e["kind"] == "warn" and "without a playbook" in e["message"] for e in store.events_after(run_id, 0))

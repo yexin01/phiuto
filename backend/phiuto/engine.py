@@ -75,7 +75,7 @@ from .studies import run_studies
 from .studies.reddit import RedditConfig
 from .understand import (
     GATE_WARNINGS, as_stored, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
-    playbook_angles, playbook_sources,
+    model_without_playbook, playbook_angles, playbook_sources,
 )
 from .urls import isolated_site, normalise_url, on_company_site
 from .yields import SourceBandit, YieldEstimator
@@ -637,7 +637,9 @@ class Engine:
         model, cut = (resume.model, False) if resume else await _in_time(
             ctx, derive_product_model(ctx, website, pages, options), None)
         if cut:
-            raise LLMUnavailable(_NOT_READ_IN_TIME[s.visitor])
+            model = model_without_playbook(ctx)     # read and paid for: the clock costs the playbook only
+            if model is None:
+                raise LLMUnavailable(_NOT_READ_IN_TIME[s.visitor])
         # a public scout's content check (moderation §4; None for every other run, and offline)
         ctx.moderation = extras.moderation_run(ctx)
         await self._store_shown(ctx, model_json=model)

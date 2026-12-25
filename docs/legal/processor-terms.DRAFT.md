@@ -345,11 +345,12 @@ notification is a person writing to you; what the notice contains; who pays for 
 
 *Facts that bear on detection: access logging is off at the proxy and the app server by design
 (spec §9, §13), to keep personal data and secrets out of logs. The control database has an audit
-table (identifiers and counts only). As read on 2026-09-22 it records: sign-up (with the accepted
+table (identifiers and counts only). As read on 2026-12-25 it records: sign-up (with the accepted
 terms version), sign-in, sign-out, password change and reset, reset links and invitations issued
 by the operator, workspace updates (field names only), exports,
-disabling, enabling and deletion, document uploads, transcriptions and deletions, run starts,
-playbook approvals and erasures (counts only) — Annex B, row 11. It does not record failed
+disabling, enabling and deletion, document uploads, transcriptions and deletions, run starts and
+continuations, playbook approvals, erasures (counts only), erasure suppressions lifted by the
+operator and public scouts deleted (ids only) — Annex B, row 11. It does not record failed
 sign-ins, reads of data, or requests refused by a rate limit. There is no intrusion detection, and
 no monitoring ships with the deployment (`backend/DEPLOY.md`, residual risk 9).*
 
@@ -427,7 +428,7 @@ client.*
 | 8 | Workspace deletion removes the directory and the account rows; audit rows stay | `Workspaces.delete` in `tenancy.py`; `ControlPlane.delete_workspace` in `control.py` |
 | 9 | 404, never 403, across workspaces | `backend/tests/test_isolation.py` |
 | 10 | Terms acceptance is recorded | `ControlPlane.sign_up`, `accept_terms` in `control.py` |
-| 11 | **Which events the audit table actually records** — §10 must list them, and only them | `grep -n "audit(" backend/phiuto/*.py` — on 2026-09-22: `user.signed_up` (`control.py`); `user.logged_in`, `user.logged_out`, `user.password_changed`, `user.password_reset`, `workspace.updated`, `workspace.exported`, `workspace.deleted`, `document.uploaded`, `document.deleted`, `document.transcribed`, `run.started`, `strategy.approved`, `person.erased` (`server.py`); `invite.created`, `reset.issued`, `workspace.disabled`, `workspace.enabled`, `workspace.deleted`, `person.erased` (`__main__.py`). Re-check at release. |
+| 11 | **Which events the audit table actually records** — §10 must list them, and only them | `grep -rn "audit(" backend/phiuto` — on 2026-12-25: `user.signed_up`, `erasure.removed`, `public_run.deleted` (`control.py`); `user.logged_in`, `user.logged_out`, `user.password_changed`, `user.password_reset`, `workspace.updated`, `workspace.exported`, `workspace.deleted`, `document.uploaded`, `document.deleted`, `document.transcribed`, `run.started`, `run.continued`, `strategy.approved`, `person.erased` (`api/`); `invite.created`, `reset.issued`, `workspace.disabled`, `workspace.enabled`, `workspace.deleted`, `person.erased` (`__main__.py`). Re-check at release. |
 | 12 | **Release-blocking:** `TERMS_VERSION` equals the version in this document's header and in `byok-disclosure.md`. A release that has a sign-up screen must not ship while they differ, or a recorded acceptance does not say which text was shown | `backend/phiuto/hosting.py` — on 2026-12-25: `TERMS_VERSION = "2026-12-25-draft"`, equal; held equal by `tests/test_cli.py` (`test_the_terms_version_in_the_code_is_the_one_the_legal_drafts_name`) |
 | 13 | **A PDF is refused for every list kind and for lost deals** (§4.3) | ✓ 2026-09-22: `_PDF_LIST_REFUSAL`, `_LIST_KINDS_NO_PDF` in `backend/phiuto/server.py`; `tests/test_api_hosted.py` (`test_a_pdf_is_refused_for_every_list_kind`). A PDF read as material is still sent whole to OpenAI (§4.5) |
 | 14 | Deleting a document deletes the versions derived from it and takes its content out of the runs that chose it (§9.1) | `Store.delete_document`, `_forget_document` in `backend/phiuto/store.py`; `tests/test_understand_documents.py`, `test_store_hosted.py` |

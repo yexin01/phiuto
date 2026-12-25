@@ -4,6 +4,10 @@
 **Decided:** 2026-12-25
 **Review trigger:** a row that has to name a person; memory or marks leaving their workspace; or a company that has to be told apart by something other than its domain (two firms on one domain, one firm on several).
 
+> **Update 2026-12-25:** the limit under "Retention and personal data" is narrower, and an erasure now holds for what is written after it.
+> An erasure also recognises a domain that writes the whole name run together, without its accents or surname first ("ylvaqvarnstrom.example" for Ylva Qvarnström), so a company restored before the erasure loses its name-domain from the mark history too. Letters inside a longer word still do not count ("karinlindqvistbygg.example"): the same rule would take "boekonomi.example" for a Bo Ek. A company restored beforehand on such a domain keeps it in its history.
+> For a company that is an erased person, a run that was already going writes no memory row, and a mark made later is kept without its domain and facts and writes none either. The erasure index holds only hashes, so those two writers ask it about each name the company could be spelling. They therefore act only for a company on the domain the erasure named, and miss one whose domain drops accents or runs three or more words together when neither its name nor a person on the lead spells the name.
+
 ## Context
 
 A seller's mark on a lead was one row in `outcomes`, replaced by the next one, with nothing about the lead. The run's result, which said what the mark was about, is swept after 180 days, and a mark could name a lead that was in no run. Nothing carried from one run to the next either: the same search delivered, and billed for, the same companies again.

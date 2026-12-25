@@ -419,6 +419,15 @@ def _studies_without(studies: dict[str, Any], name: str) -> dict[str, Any]:
             if isinstance(study, dict) else _without_names(study, [name]) for key, study in studies.items()}
 
 
+def _scrubber(names: list[str]) -> tables.Scrub:
+    """``tables.Scrub`` for these folded names. ``slugs`` is each name's words, as written and as ASCII, for a rule that
+    has to compare a name letter by letter rather than as words in a text (``memory.spells_name`` on a domain)."""
+    def scrub(value: Any) -> Any:
+        return _without_names(value, names)
+    scrub.slugs = frozenset(run for name in names for run in _slug_runs(name))  # type: ignore[attr-defined]
+    return scrub
+
+
 def _tombstone(result: dict[str, Any], is_target: Callable[[str, str], bool],
                named: tuple[str, frozenset[str]] | None = None) -> tuple[dict[str, Any], int, bool]:
     """Remove every person ``is_target(name, company_domain)`` points at from a stored run result.
@@ -1218,6 +1227,15 @@ class Store:
         # the global index may hold her under the pepper of an earlier secret, so every hash is asked
         return bool(self._is_globally_erased and any(self._is_globally_erased(h) for h in hashes))
 
+    def erased_scrub(self, names: Iterable[str], company_domain: str) -> tables.Scrub | None:
+        """The scrubber for whichever of ``names`` the erasure index holds at this company, or None when it holds none —
+        for a writer whose values no erasure has run over (``memory.is_erased_company``). The index keeps hashes, so the
+        writer offers every name its values could spell; ``names`` is not read while nobody is erased."""
+        if self._is_globally_erased is None and not self._one("SELECT 1 FROM erasure_index LIMIT 1"):
+            return None
+        found = [n for n in dict.fromkeys(map(_norm_name, names)) if n and self.is_erased(n, company_domain)]
+        return _scrubber(found) if found else None
+
     def _without_erased(self, result: Any) -> Any:
         """The live-run race: the engine holds its leads in memory and rewrites the whole result on
         every snapshot, so an erasure applied to the stored copy would be undone by the next one.
@@ -1398,8 +1416,7 @@ class Store:
     def _erase_from_features(self, target: str, domains: frozenset[str]) -> int:
         """The registered tables that can carry somebody's words (``tables.FeatureTable.erase``): each takes the name
         out of its own rows, one transaction a table. A table without a hook has said why nobody is in it."""
-        def scrub(value: Any) -> Any:
-            return _without_names(value, [target])
+        scrub = _scrubber([target])
         changed = 0
         for table in tables.registered():
             if table.erase is None:

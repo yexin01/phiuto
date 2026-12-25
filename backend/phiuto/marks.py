@@ -130,6 +130,15 @@ def _key_of(lead: dict[str, Any]) -> str:
     return memory.company_key(str((lead.get("company") or {}).get("domain") or ""))
 
 
+def _about(store: Store, run: dict[str, Any], lead: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+    """(company key, company name, facts) of a stored lead, as a mark may keep them. Nothing of a company that is an
+    erased person: an erasure leaves the domain in a stored result, and a mark made later would write it back."""
+    key, name = _key_of(lead), str((lead.get("company") or {}).get("name") or "")
+    if memory.is_erased_company(store, key, name):
+        return "", "", {}
+    return key, name, facts_of(run, lead)
+
+
 def _facts_json(facts: Any) -> str:
     return json.dumps(facts, ensure_ascii=False, sort_keys=True)
 
@@ -181,9 +190,7 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
         earlier = history(store, run_id=run_id, lead_id=lead_id) if lead_id else []
         found = _stored_lead(store, run_id, lead_id)
         if found:
-            run, lead = found
-            key, facts = _key_of(lead), facts_of(run, lead)
-            name = str((lead.get("company") or {}).get("name") or "")
+            key, name, facts = _about(store, *found)
         elif earlier:
             key, name, facts = earlier[-1].company_key, "", earlier[-1].facts
         else:
@@ -207,7 +214,7 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
             key, facts = earlier[-1].company_key, earlier[-1].facts
         else:                                   # marked before there was a history
             found = _stored_lead(store, run_id, lead_id)
-            key, facts = (_key_of(found[1]), facts_of(*found)) if found else ("", {})
+            key, _, facts = _about(store, *found) if found else ("", "", {})
         event = _append(store, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):

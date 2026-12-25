@@ -13,7 +13,8 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Iterable, Mapping
+import unicodedata
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -121,6 +122,29 @@ def known_companies(store: Store, settings: Settings, options: RunOptions, selle
     return KnownDomains(seller_domain, remembered)
 
 
+def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
+    """Every name the company at ``key`` could be spelling: the people on its lead, every stretch of its name and of its
+    domain's words that begins at a word, and the domain's label cut in two, in either order ("lindqvistkarin")."""
+    yield from people
+    parts = re.split(r"[-_]+", key.split(".", 1)[0])
+    for text in (name, " ".join(parts)):
+        text = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+        for word in re.finditer(r"(?<!\w)(?=\S)", text):
+            yield from (text[word.start():end] for end in range(word.start() + 1, len(text) + 1))
+    label = "".join(parts)
+    for cut in range(1, len(label)):
+        yield from (f"{label[:cut]} {label[cut:]}", f"{label[cut:]} {label[:cut]}")
+
+
+def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] = ()) -> bool:
+    """Whether the company at ``key`` is itself a person this server was asked to erase, so that ``erase`` would forget it
+    whole: its name holds a name the index has at this domain, or its domain spells one. Asked before writing what no
+    erasure has run over: the leads a run still holds, and a mark made afterwards on a stored lead."""
+    name = _name(name)          # no more of it than would be written, however long a page made it
+    scrub = store.erased_scrub(_spellings(key, name, people), key)
+    return scrub is not None and (scrub(name) != name or spells_name(key, scrub))
+
+
 def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iterable[Lead]) -> int:
     """Remembers the companies a run delivered, and returns how many. A state the seller gave a company stays; a snooze
     that has run out ends here. Never raises a database error: a run that found its leads is not failed by the note
@@ -132,7 +156,9 @@ def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iter
         with store.tx():
             for lead in leads:
                 key = company_key(lead.company.domain)
-                if not key:
+                people = [p.name for p in (lead.person, *lead.buying_group) if p]
+                # an erasure filed while the run was going never ran over these leads
+                if not key or is_erased_company(store, key, lead.company.name, people):
                     continue
                 written += store.write(
                     "INSERT INTO company_memory"
@@ -184,9 +210,18 @@ def snooze(store: Store, domain: str, until: date) -> bool:
 
 
 def spells_name(key: str, scrub: Scrub) -> bool:
-    """Whether a domain's own words are the erased name ("karin-lindqvist.example")."""
-    words = " ".join(re.split(r"[-_]+", key.split(".", 1)[0]))
-    return bool(words) and scrub(words) != words
+    """Whether a domain spells the erased name: its words hold it ("karin-lindqvist.example"), or it writes it with the
+    accents left out, run together or surname first ("ylvaqvarnstrom.example"). Comparing letters takes whole words or the
+    whole label only: the name inside a longer word ("boekonomi.example" for a Bo Ek) is other words that share its
+    letters, and a match forgets a company and what the seller said about it."""
+    parts = re.split(r"[-_]+", key.split(".", 1)[0])
+    words = " ".join(parts)
+    if words and scrub(words) != words:
+        return True
+    # ``slugs``: the erased name's words as an address may write them (``store._scrubber``)
+    runs = [run for slug in getattr(scrub, "slugs", ()) for run in (slug, slug[-1:] + slug[:-1])]
+    return any("".join(parts) == "".join(run) or any(tuple(parts[i:i + len(run)]) == run for i in range(len(parts)))
+               for run in runs)
 
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:

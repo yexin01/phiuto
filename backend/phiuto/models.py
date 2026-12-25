@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, PrivateAttr, SerializerFunctionWrapHandler, model_serializer
+from pydantic import BaseModel, Field, PrivateAttr, SerializerFunctionWrapHandler, field_serializer, model_serializer
 
 # moved to phiuto.urls (2026-09-30); the name stays importable from here until 2026-10-13, for the modules another
 # session is still editing
@@ -606,6 +606,12 @@ class CostLine(BaseModel):
     # the service tier the provider reported answering in (Fast/priority bills tokens at 2x, Flex at 0.5x); "" when no
     # answer named one (L1 REVISION 5)
     service_tier: str = ""
+
+    @field_serializer("est_eur")
+    def _shown(self, eur: float) -> float:
+        """Held unrounded so small charges add up; rounded where it is stored and shown, so the order calls ended in
+        leaves no trace in a result."""
+        return round(eur, 5)
 
 
 class CallStat(BaseModel):

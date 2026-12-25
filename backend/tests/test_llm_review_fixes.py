@@ -68,8 +68,10 @@ def test_an_answer_that_says_it_failed_is_booked_at_its_worst_case_even_when_it_
 def test_cost_unreported_reads_attributes_only():
     assert cost_unreported(type("R", (), {"usage": None, "status": "completed"})()) is True
     assert cost_unreported(type("R", (), {"usage": object(), "status": "cancelled"})()) is True
-    assert cost_unreported(type("R", (), {"usage": object(), "status": "completed"})()) is False
-    assert cost_unreported(type("R", (), {"usage": object(), "status": "incomplete"})()) is False, "reports what it cost"
+    used = type("U", (), {"input_tokens": 1000, "output_tokens": 0})()
+    assert cost_unreported(type("R", (), {"usage": used, "status": "completed"})()) is False
+    assert cost_unreported(type("R", (), {"usage": used, "status": "incomplete"})()) is False, "reports what it cost"
+    assert cost_unreported(type("R", (), {"usage": object(), "status": "completed"})()) is True, "it names no tokens"
     assert cost_unreported(object()) is True, "no usage attribute at all"
 
 

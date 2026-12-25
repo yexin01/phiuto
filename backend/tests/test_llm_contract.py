@@ -282,7 +282,7 @@ def test_the_meter_applies_the_long_context_and_cache_write_rules_and_never_unde
     asyncio.run(llm.structured("s", "sys", "user", QuoteCheckOut, tier="fast"))
     # over 272K input: 2x input and cached, 1.5x output; the 50K cache write at 1.25x the (doubled) input rate
     expected_usd = (150_000 * 0.4 + 50_000 * 0.4 * 1.25 + 100_000 * 0.04 + 1_000 * 1.8) / 1e6
-    assert abs(llm.meter.lines["s"].est_eur - round(expected_usd * 0.92, 5)) < 1e-9
+    assert abs(llm.meter.lines["s"].est_eur - expected_usd * 0.92) < 1e-9
 
 
 def test_a_specialist_can_run_on_the_fast_tier_with_its_provider_searches_capped():
@@ -396,7 +396,7 @@ def test_the_meter_prices_by_the_model_that_answered_and_never_underestimates():
     line = llm.meter.lines["s"]
     expected_usd = (200 * 0.2 + 800 * 0.02 + 200 * 1.2) / 1e6
     assert line.model == "gpt-5.6-luna" and line.cached_tokens == 800
-    assert abs(line.est_eur - round(expected_usd * 0.92, 5)) < 1e-9
+    assert abs(line.est_eur - expected_usd * 0.92) < 1e-9
 
 
 def test_a_model_the_account_lacks_costs_one_failed_call_not_a_failed_run():

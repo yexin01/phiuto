@@ -188,6 +188,80 @@ def test_a_retry_after_of_up_to_two_minutes_is_waited_exactly_as_the_sdk_waits_i
     assert llm._retry_delay(openai.RateLimitError("Rate limit reached", response=response, body=None), 0) == wait  # noqa: SLF001
 
 
+@pytest.mark.parametrize("fails", ["503", "connect"])
+def test_a_rung_that_does_not_answer_is_passed_over_for_that_call_only(fails: str):
+    """An overloaded first model ended every call of the run: only a MISSING model moved the ladder."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = _body(request)["model"]
+        if model != FAST_MODELS[0]:
+            return httpx.Response(200, json=_wire(model))
+        if fails == "connect":
+            raise httpx.ConnectError("no route", request=request)
+        return _error(503, "The server is overloaded.", code="server_error")
+    llm, sent = _llm(handler)
+    for _ in range(2):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+    one_call = [FAST_MODELS[0]] * (RETRIES + 1) + [FAST_MODELS[1]]
+    assert [b["model"] for b in sent] == one_call * 2, "the next call starts at the first rung again"
+
+
+def test_a_provider_that_is_down_is_asked_once_per_later_rung_and_is_no_missing_model():
+    llm, sent = _llm(lambda r: _error(503, "The server is overloaded.", code="server_error"))
+    with pytest.raises(openai.InternalServerError):                    # not LLMFatal: it passes by itself
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+    assert [b["model"] for b in sent] == [FAST_MODELS[0]] * (RETRIES + 1) + FAST_MODELS[1:]
+
+
+@pytest.mark.parametrize("lost", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout])
+def test_a_request_that_was_never_sent_costs_nothing(lost):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise lost("never left this machine", request=request)
+    llm, sent = _llm(handler, model_fast="gpt-6-luna")
+    with pytest.raises(openai.APIConnectionError):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+    assert len(sent) == RETRIES + 1 and llm.meter.total_eur == 0 and llm.meter.held == {}
+
+
+@pytest.mark.parametrize(("kind", "body"), [
+    ("text/html", b"<html>Sign in to this network</html>"), ("application/json", b"<html>proxy</html>"),
+    ("application/json", b"{}"), ("application/json", b"[]"), ("application/json", b"null"),
+    ("application/json", b'{"id": "resp_1", "outp'), ("application/json", b""),
+], ids=["portal", "html-as-json", "empty-object", "list", "null", "truncated", "empty"])
+def test_a_200_that_holds_no_response_is_unavailable_and_stays_booked(kind: str, body: bytes):
+    llm, sent = _llm(lambda r: httpx.Response(200, content=body, headers={"content-type": kind}),
+                     model_fast="gpt-6-luna")
+    with pytest.raises(LLMUnavailable):
+        asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+    assert len(sent) == 1 and llm.meter.held == {}
+    assert llm.meter.lines["s"].est_eur == pytest.approx(_worst_structured("gpt-6-luna"))
+
+
+@pytest.mark.parametrize("count", [-1_000_000, "1000", 1000.5, float("nan"), None],
+                         ids=["negative", "text", "fraction", "nan", "null"])
+@pytest.mark.parametrize("name", ["input_tokens", "output_tokens"])
+def test_usage_that_is_not_whole_numbers_is_booked_at_the_worst_case(name: str, count):
+    """A negative count lowered what the run had spent, a text one released the reservation and then raised."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        wire = _wire("gpt-6-luna")
+        wire["usage"][name] = count
+        return httpx.Response(200, content=json.dumps(wire), headers={"content-type": "application/json"})
+    llm, _sent = _llm(handler, model_fast="gpt-6-luna")
+    asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+    assert llm.meter.lines["s"].est_eur == pytest.approx(_worst_structured("gpt-6-luna")) and llm.meter.held == {}
+
+
+def test_tool_arguments_cut_off_in_the_agent_loop_are_unavailable():
+    def handler(request: httpx.Request) -> httpx.Response:
+        wire = _wire(_body(request)["model"])
+        wire["output"] = [{"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "fetch_page",
+                           "arguments": '{"url": "https://v.exa', "status": "completed"}]
+        return httpx.Response(200, json=wire)
+    llm, _sent = _llm(handler, model_strong="gpt-5.6-terra")
+    with pytest.raises(LLMUnavailable, match="could not be read"):
+        asyncio.run(llm.agent("people.explore", "sys", "user", PersonMentionsOut, tools=[_fetch_spec()], max_rounds=2))
+    assert llm.meter.total_eur > 0 and llm.meter.held == {}
+
+
 # ── 2. the reservation: calls in flight together cannot jointly pass the ceiling ──────────────────────────────────
 
 
@@ -590,6 +664,22 @@ def test_a_thorough_search_that_answers_its_post_failed_is_charged_its_worst_cas
     assert llm.meter.lines["seed.deep"].output_tokens == MAX_OUTPUT_TOKENS["background"] and llm.meter.held == {}
 
 
+@pytest.mark.parametrize(("lost", "posts"), [("read", 1), ("500", 1), ("connect", RETRIES + 1), ("429", RETRIES + 1)])
+def test_a_background_job_is_asked_for_again_only_where_none_can_have_been_made(lost: str, posts: int):
+    """A lost answer to the POST that creates a job was retried: up to four jobs ran and were billed, three of them
+    with no id to cancel or delete them by."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if lost == "read":
+            raise httpx.ReadTimeout("no answer", request=request)
+        if lost == "connect":
+            raise httpx.ConnectError("no route", request=request)
+        return _error(int(lost), "no", code="rate_limit_exceeded" if lost == "429" else "server_error")
+    llm, sent = _llm(handler, budget=50.0, model_strong="gpt-5.6-terra")
+    with pytest.raises(openai.APIError):
+        asyncio.run(_deep(llm))
+    assert [b["background"] for b in sent] == [True] * posts and llm.meter.held == {}
+
+
 def test_a_two_step_search_stores_nothing_so_deletes_nothing():
     """Only the thorough search's background request is stored: the two-step fallback of an ordinary search is not,
     and has nothing to delete."""
@@ -627,6 +717,14 @@ def test_a_background_job_that_ends_badly_still_meters_and_is_deleted(status: st
         asyncio.run(_deep(llm))
     assert llm.meter.lines["seed.deep"].output_tokens == MAX_OUTPUT_TOKENS["background"]
     assert ("DELETE", "/v1/responses/resp_bg") in seen and llm.meter.held == {}
+
+
+def test_a_poll_answered_by_something_else_is_unavailable_and_the_job_cancelled_and_deleted():
+    llm, seen = _background(lambda n: {})
+    with pytest.raises(LLMUnavailable, match="not a model response"):
+        asyncio.run(_deep(llm))
+    assert ("POST", "/v1/responses/resp_bg/cancel") in seen and ("DELETE", "/v1/responses/resp_bg") in seen
+    assert llm.meter.lines["seed.deep"].output_tokens == MAX_OUTPUT_TOKENS["background"] and llm.meter.held == {}
 
 
 def test_an_incomplete_background_job_is_metered_at_what_it_reported():
@@ -1033,7 +1131,7 @@ def test_a_completed_call_meters_exactly_what_it_metered_before():
     asyncio.run(llm.search("s", "sys", "user", CandidatesOut, options=SearchOptions(max_tool_calls=6)))
     line = llm.meter.lines["s"]
     assert (line.calls, line.input_tokens, line.output_tokens, line.searches) == (1, 1000, 200, 2)
-    assert line.est_eur == round(((1000 * 2.0 + 200 * 12.0) / 1e6 + 2 * 0.010) * 0.92, 5)
+    assert line.est_eur == pytest.approx(((1000 * 2.0 + 200 * 12.0) / 1e6 + 2 * 0.010) * 0.92, abs=1e-9)
     assert llm.meter.held == {}
 
 

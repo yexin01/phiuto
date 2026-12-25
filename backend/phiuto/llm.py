@@ -30,6 +30,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterator, Literal, Protocol, TypeVar
 
+import httpx
 from pydantic import BaseModel, ValidationError
 
 from .config import (
@@ -68,6 +69,10 @@ _RETRY_AFTER_MAX_S = 120.0
 SEARCH_CONTENT_TOKENS_EST = 10_000
 UNCAPPED_SEARCHES_EST = 10        # a search request whose ``max_tool_calls`` the account rejected
 _CLEANUP_TIMEOUT_S = 10.0         # cancelling and deleting a stored response is best effort, and bounded
+# the ways a request fails before any of it leaves this machine: nobody can have run it, so nobody billed it
+NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# what reading a 200 of the wrong shape raises inside the SDK (a body that is not JSON is a ValueError)
+_UNREADABLE = (ValueError, TypeError, AttributeError, KeyError, IndexError)
 
 
 _TIER_FACTORS = {"": 1.0, "default": 1.0, "auto": 1.0, "flex": 0.5, "priority": 2.5, "fast": 2.5}
@@ -420,7 +425,7 @@ class Meter:
         line.cached_tokens += cached_in
         line.output_tokens += tokens_out
         line.searches += searches
-        line.est_eur = round(line.est_eur + eur, 5)
+        line.est_eur += eur         # unrounded: rounded one by one, small charges added up to nothing
         scope = self.by_scope.setdefault(cost_scope.get(), {})
         scope[seam] = scope.get(seam, 0.0) + eur
 
@@ -462,7 +467,7 @@ class Meter:
         line.model = model
         line.input_tokens += tokens_in
         line.output_tokens += tokens_out
-        line.est_eur = round(line.est_eur + eur, 5)
+        line.est_eur += eur
         target_scope = scope if scope else cost_scope.get()
         s_dict = self.by_scope.setdefault(target_scope, {})
         s_dict[seam] = s_dict.get(seam, 0.0) + eur
@@ -512,12 +517,30 @@ def answer_outcome(resp: Any, *, structured: bool) -> str:
     return "ok"
 
 
+def _whole(value: Any) -> bool:
+    """A count a price can be worked out from. The SDK checks nothing, so a usage figure can be text, a fraction,
+    NaN or negative: priced, those break the sum or lower what the run is known to have spent."""
+    return type(value) is int and 0 <= value < 2**53
+
+
 def cost_unreported(resp: Any) -> bool:
-    """An answer that cannot settle its own reservation: it names no usage (the SDK types the field optional), or it ended
-    ``failed`` / ``cancelled`` — the provider may have run some of it and nobody says how much. It is BOOKED at the worst
-    case, as a background job that ends so is (:meth:`OpenAILLM._await_background`): a cost nobody knows is never counted
-    as nothing."""
-    return getattr(resp, "usage", None) is None or getattr(resp, "status", "") in {"failed", "cancelled"}
+    """An answer that cannot settle its own reservation: it names no usage (the SDK types the field optional) or one
+    that is not whole numbers, or it ended ``failed`` / ``cancelled`` — the provider may have run some of it and nobody
+    says how much. It is BOOKED at the worst case, as a background job that ends so is
+    (:meth:`OpenAILLM._await_background`): a cost nobody knows is never counted as nothing."""
+    usage = getattr(resp, "usage", None)
+    details = getattr(usage, "input_tokens_details", None)
+    cached = [getattr(details, name, None) for name in ("cached_tokens", "cache_write_tokens")]
+    counts = [getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None),
+              *(count for count in cached if count is not None)]
+    return not all(map(_whole, counts)) or getattr(resp, "status", "") in {"failed", "cancelled"}
+
+
+def _is_response(resp: Any) -> bool:
+    """Whether a 200 held a response at all. The SDK builds one from whatever came: a proxy's page is a string, another
+    service's JSON an object with no output."""
+    return isinstance(getattr(resp, "output", None), list) and all(
+        isinstance(getattr(resp, name, None), (str, type(None))) for name in ("model", "status"))
 
 
 def failure_outcome(exc: BaseException) -> str:
@@ -950,7 +973,7 @@ class OpenAILLM:
         """The one call path: model fallback, and recovery from every rejection that is about an
         *optional* parameter rather than about the request itself. The budget, the clock and the
         retries are per attempt, in :meth:`_send`; the answer comes back already metered."""
-        from openai import APIStatusError, BadRequestError, NotFoundError
+        from openai import APIConnectionError, APIStatusError, BadRequestError, NotFoundError
 
         # at once, not after waiting for a slot: what is BOOKED only — holds of calls in flight are _send's admission
         # to weigh, and it waits for them rather than refusing (L1 review I-1)
@@ -966,11 +989,18 @@ class OpenAILLM:
         # (the operator's, in every mode) for this one request, until _await_background deletes it.
         store = True if background else self._store
         last_error: Exception | None = None
-        # every retry that is not the last changes something for good — a model dropped from the ladder, an optional extra
-        # dropped, reasoning switched off for a model, the search tool renamed — so the loop is bounded by how much there is
-        # to change, not by a number that a longer ladder outgrows
-        for _attempt in range(2 * len(self._models[tier]) + _OPTIONAL_EXTRAS + 1):
-            model = self._models[tier][0]
+        # rungs that did not answer THIS call: passed over for it and kept for the next one, or a short outage of the
+        # provider would empty the ladder for the rest of the run
+        silent: set[str] = set()
+        silence: Exception | None = None
+        # every retry that is not the last changes something — a model dropped from the ladder or passed over, an
+        # optional extra dropped, reasoning switched off for a model, the search tool renamed — so the loop is bounded by
+        # how much there is to change, not by a number that a longer ladder outgrows
+        for _attempt in range(3 * len(self._models[tier]) + _OPTIONAL_EXTRAS + 1):
+            left = [name for name in self._models[tier] if name not in silent]
+            if not left:
+                break
+            model = left[0]
             kwargs: dict[str, Any] = {"model": model, "instructions": system, "input": input,
                                       "store": store, **extra}
             reasons = model.startswith(("gpt-5", "gpt-6", "o")) and model not in self._no_reasoning
@@ -1018,7 +1048,9 @@ class OpenAILLM:
                 kwargs["text"] = {"verbosity": "low"}       # the SDK adds the schema's ``format`` beside it
             worst = self._worst(seam, model, system, input, out_cap, kwargs, search_usd)
             try:
-                return await self._send(seam, tier, schema, kwargs, worst, background=background)
+                # a stand-in rung is asked once: every unanswered attempt may be billed
+                return await self._send(seam, tier, schema, kwargs, worst, background=background,
+                                        retries=0 if silent else RETRIES)
             except ValidationError as exc:
                 # The SDK parses the text into the schema *inside* the call, so an answer cut off at
                 # the output ceiling surfaces here as invalid JSON and the response object — usage
@@ -1039,9 +1071,17 @@ class OpenAILLM:
                         break
                 elif action == "raise":
                     raise
+            except APIConnectionError as exc:
+                if not isinstance(exc.__cause__, NEVER_SENT):
+                    raise
+                silent.add(model)
+                silence = exc
             except APIStatusError as exc:
                 last_error = exc
-                if exc.status_code == 403 and "model" in str(exc).lower() and not _missing_scope(exc):
+                if exc.status_code >= 500 and not background:   # a background create that failed may have made its job
+                    silent.add(model)
+                    silence = exc
+                elif exc.status_code == 403 and "model" in str(exc).lower() and not _missing_scope(exc):
                     if not await self._drop_model(tier, model):   # a valid key whose project lacks this model
                         break
                 elif exc.status_code in {401, 403}:
@@ -1055,10 +1095,12 @@ class OpenAILLM:
                     raise LLMFatal(f"{type(exc).__name__}: Error code: 429 - {money}") from exc
                 else:
                     raise
+        if silence is not None:
+            raise silence       # a rung that is down passes by itself: not a model the account does not have
         raise LLMFatal(f"no usable {tier} model for seam {seam}: {_failure(last_error)}")
 
     async def _send(self, seam: str, tier: Tier, schema: type[T] | None, kwargs: dict[str, Any], worst: _Worst, *,
-                    background: bool) -> Any:
+                    background: bool, retries: int) -> Any:
         """One request, retried where the SDK would have retried it (:meth:`_retry_delay`). Each attempt runs inside
         a concurrency slot and, first, is ADMITTED by the meter at its worst case (L1 REVISION 2: a check made before
         the slot let twelve queued calls each pass it at €0), waiting there while only the holds of calls in flight
@@ -1067,10 +1109,14 @@ class OpenAILLM:
         * an answer REPLACES the reservation with what it cost (:meth:`_record`) — unless it names no usage or says it
           failed (:func:`cost_unreported`), when the worst case is booked — or, for a background request, hands it to
           :meth:`_await_background`, which settles it however the job ends;
-        * a refusal before any work — any 4xx — releases it: nothing was billed;
-        * a time-out, a lost connection, a 5xx, a cancel, an answer lost to the SDK's own parse: the provider may
-          have billed it, so it stays BOOKED at the worst case (REVISION 7: a visitor's delete mid-call must not
-          book the call at zero), and a retry reserves again — each attempt is booked once."""
+        * a refusal before any work — any 4xx — releases it, and so does a request that was never sent
+          (:data:`NEVER_SENT`): nothing was billed;
+        * a time-out, a lost connection, a 5xx, a cancel, an answer that is no response or is lost to the SDK's own
+          parse: the provider may have billed it, so it stays BOOKED at the worst case (REVISION 7: a visitor's delete
+          mid-call must not book the call at zero), and a retry reserves again — each attempt is booked once.
+
+        At most ``retries`` retries. A background request creates a job, so it is sent again only where no job can
+        have been made: a lost answer would leave one running, billed, with no id to cancel or delete it by."""
         from openai import APIConnectionError, APIStatusError
 
         attempt = -1
@@ -1091,8 +1137,11 @@ class OpenAILLM:
                         self.meter.release(ticket)
                     self.meter.note_call(seam, worst.model, time.monotonic() - started, failure_outcome(exc))
                     failure: Exception = exc
-                except APIConnectionError as exc:       # a time-out too: sent, perhaps run, never answered
-                    self._book(ticket, worst)
+                except APIConnectionError as exc:       # a time-out too
+                    if isinstance(exc.__cause__, NEVER_SENT):
+                        self.meter.release(ticket)
+                    else:                               # sent, perhaps run, never answered
+                        self._book(ticket, worst)
                     self.meter.note_call(seam, worst.model, time.monotonic() - started, failure_outcome(exc))
                     failure = exc
                 except BaseException as exc:
@@ -1101,8 +1150,15 @@ class OpenAILLM:
                         self.meter.note_call(seam, worst.model, time.monotonic() - started, "unparsed")
                     elif isinstance(exc, Exception):        # an error of a kind not named above; a cancel is no outcome
                         self.meter.note_call(seam, worst.model, time.monotonic() - started, "error")
+                    if isinstance(exc, _UNREADABLE) and not isinstance(exc, ValidationError):
+                        raise LLMUnavailable(f"seam {seam}: the answer could not be read "
+                                             f"({type(exc).__name__})") from exc
                     raise
                 else:
+                    if not _is_response(resp) or background and not (isinstance(resp.id, str) and resp.id):
+                        self._book(ticket, worst)
+                        self.meter.note_call(seam, worst.model, time.monotonic() - started, "unparsed")
+                        raise LLMUnavailable(f"seam {seam}: what answered was not a model response")
                     PROVIDER_HEALTH.ok()                # an answered request: the account works
                     if background:
                         self._pending[resp.id] = (ticket, worst, tier, started)
@@ -1115,7 +1171,10 @@ class OpenAILLM:
                         self.meter.note_call(seam, getattr(resp, "model", "") or worst.model, time.monotonic() - started,
                                              answer_outcome(resp, structured=schema is not None))
                     return resp
-            delay = self._retry_delay(failure, attempt)
+            delay = self._retry_delay(failure, attempt) if attempt < retries else None
+            if background and not (isinstance(failure.__cause__, NEVER_SENT)
+                                   or getattr(failure, "status_code", None) == 429):
+                delay = None
             if delay is None:
                 raise failure
             await asyncio.sleep(delay)
@@ -1133,15 +1192,15 @@ class OpenAILLM:
             raise
 
     async def _drop_model(self, tier: Tier, model: str) -> bool:
-        """Advance past a model the account does not have. True = retry is worthwhile."""
+        """Take a model the account does not have off the ladder. True = retry is worthwhile."""
         async with self._lock:
             models = self._models[tier]
-            if not models or models[0] != model:
-                return True   # a concurrent call already advanced the list
+            if model not in models:
+                return True   # a concurrent call already took it off
             if len(models) == 1:
                 return False  # nothing left to fall back to
-            log.warning("model %s unavailable; falling back to %s", model, models[1])
-            models.pop(0)
+            log.warning("model %s unavailable; it is off the %s ladder for this run", model, tier)
+            models.remove(model)
             return True
 
     def _record(self, seam: str, tier: Tier, resp: Any, search_usd: float = USD_PER_WEB_SEARCH_CALL) -> None:
@@ -1414,12 +1473,18 @@ class OpenAILLM:
         while True:
             attempt += 1
             try:
-                return await self._client.responses.retrieve(response_id, timeout=self._call_timeout())
+                resp = await self._client.responses.retrieve(response_id, timeout=self._call_timeout())
             except (APIConnectionError, APIStatusError) as exc:
                 delay = self._retry_delay(exc, attempt)
                 if delay is None:
                     raise
                 await asyncio.sleep(delay)
+                continue
+            except _UNREADABLE as exc:
+                raise LLMUnavailable(f"the stored response could not be read ({type(exc).__name__})") from exc
+            if not _is_response(resp):
+                raise LLMUnavailable("what answered was not a model response")
+            return resp
 
     async def _discard_through_cancels(self, response_id: str, *, running: bool) -> None:
         """:meth:`_discard` as ONE task awaited through a shield (the idiom of ``Engine._close``): a second cancel — a

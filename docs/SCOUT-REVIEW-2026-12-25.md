@@ -1,8 +1,9 @@
 # Scout review — 2026-12-25
 
 The record of one round of work on the scout: how it runs now, what was found and what became of it, what was built,
-what was not built, and what only you can decide. The work is `8f41e6f..04d3324`, plus this record. The old code was
-read first, then built on, then two adversarial reviews tried to break what was built.
+what was not built, and what only you can decide. The work is `8f41e6f..04d3324`, plus this record and, afterwards,
+the protected-file fixes in section 6. The old code was read first, then built on, then two adversarial reviews tried to
+break what was built.
 
 **Nothing in this record has been run live.** No keyed service was called, the product read no live site and no real
 model was used. "Fixed" means the fix is in the code at `04d3324` and the tests pass on a development machine. It does
@@ -16,8 +17,9 @@ not mean it was seen working on real companies.
   where a fix stops.
 - The second adversarial review found 19 more, 1 critical and 5 major. All are fixed, except that one is only reduced
   and one only stated on screen (section 3).
-- Most urgent and still open: the automatic checks on `main` were already failing before this work and cannot pass
-  until a protected file is updated; and the website framework (`next`) has published critical security advisories.
+- Two of those 9 open ones were fixed afterwards, with your approval: the safety tool's checksum list, and the advisories
+  `npm audit` listed against `next`, one of them critical. `next` has newer ones it does not list yet (section 6).
+- Still open: the engine's automatic build fails 3 tests that read files it does not copy, as it did before this work.
 - The decisions waiting for you are in section 6.
 
 ## 1. How the scout runs now
@@ -87,8 +89,8 @@ English name; never tried against it.
 | Booking links point to `/scout/book`, a page that does not exist | Open |
 | The chat panel has no server behind it | Left: switched off |
 | The public scout now takes marks and company inputs; unchanged live results are still redrawn | Partly |
-| The safety tool's checksum list no longer matches one of its files (`tools/guard/allowlist.txt`) | Open: protected file |
-| `npm audit` flags the pinned `next` and others. Run again today: `next` is listed as critical | Open: protected file |
+| The safety tool's checksum list no longer matches one of its files (`tools/guard/allowlist.txt`) | Fixed afterwards (section 6) |
+| `npm audit` flags the pinned `next` and others. Run again today: `next` is listed as critical | Fixed afterwards for what ships; newer `next` advisories wait (section 6) |
 | The automatic build image for the engine lacks files that its tests read | Open: protected file |
 | Accepted-risk notes have expired or expire on 2026-12-31; the commit hooks are not switched on | Open: yours |
 | The checksum-list check compares file names, not contents; the automatic build runs none of `tools/checks/` | Open |
@@ -178,8 +180,9 @@ Checked at `04d3324`: the engine's whole test suite ran with 18,389 passed, 1 fa
 machine does not have), 57 skipped and 17 marked as expected to fail. Before the work: 16,356 passed and the same
 failure (not run again). The website type-checks, lints and builds, and no page address was added. The repo's own
 checks pass except the document-link check, which reports the same 203 broken links as before the work. The agent
-tests pass (238). Run in the folder layout of the automatic build, the only failures are 3 tests that need the
-`identity/` folder, which fail on `main` too. No automatic build has run this change.
+tests pass (238). The automatic build then ran on `main`: the engine job failed only 3 tests that read files it does
+not copy, which failed there before this work too, so its next step, building the production image, did not run. The
+other two jobs stopped at the checksum list (section 6).
 
 ADR numbers are decision records, listed in `docs/adr/README.md`.
 
@@ -237,13 +240,29 @@ indexes. **[S]** below means an official page was read; **[T]** a secondary sour
 
 ## 6. For you to decide
 
-**Needs your approval (protected files, none touched)**
+**Done with your approval (protected files)**
 
-- Update the safety tool's checksum list? Until then the automatic build on `main` fails at its first check and never
-  reaches the type check or the build.
-- Update `next` (the audit offers 15.5.31) and the other flagged packages? The build's own audit step would stop on this
-  once the first check passes.
-- Fix the engine's build image; renew the expired and expiring risk notes; switch on the commit hooks?
+- The safety tool's checksum list: one line, for `allowlist.txt`.
+- `next` 15.5.25 to 15.5.29, which clears all seven `next` advisories `npm audit` listed. You approved 15.5.31, but it
+  was 9 days old and the repository refuses versions younger than 14 unless an exception is written into
+  `cooldown-ack.txt`.
+- In the lockfile, `sharp` 0.35.4 to 0.35.6, `source-map-js` 1.2.1 to 1.2.2 and `semver` 7.8.5 to 7.8.6, for two more
+  high advisories and a moderate one. The audit of what ships finds nothing; the audit of the development tools still
+  lists findings, which the automatic build reports without failing.
+- The guard in the automatic build stops when a dependency in `package.json` changes version, so the run for that push
+  is red there. A run started by hand checks the whole tree instead.
+
+**Still needs your approval**
+
+- **`next` 15.5.31.** On 15 December Next.js published further advisories, fixed in 15.5.31, that `npm audit` does not
+  list yet. From secondary reports (the advisory pages are blocked here) and the site's code, none looks reachable: the
+  site has no server actions, `route.ts` handlers, middleware, `next/image` or experimental options. 15.5.31 passes the
+  14-day rule on 29 December at 21:16 UTC. Take it then, or now with that exception, which your patch plan
+  (`docs/security/PATCH-LANE.md`) keeps for code execution, sign-in bypass or data leaks in what the site runs?
+- **`react` and `react-dom`.** Their accepted-risk notes expired on 21 October, which fails the weekly audit. Bump them
+  with `next`, as your patch plan intended, or renew the notes?
+- Let the engine's automatic build copy `PRODUCT.md`, `identity/`, `.claude/`, `AGENTS.md`, `DESIGN.md` and `README.md`,
+  which its tests read; renew two Python risk notes that lapse after 31 December; switch on the commit hooks?
 
 **Product and legal**
 

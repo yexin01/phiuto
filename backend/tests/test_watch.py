@@ -550,6 +550,22 @@ def test_a_run_is_copied_into_the_approved_versions_as_an_erasure_left_it(store,
     assert approved and "Lindqvist" not in json.dumps(approved)
 
 
+def test_keeping_a_run_between_two_steps_of_an_erasure_leaves_no_copy_of_the_name(store, settings, monkeypatch):
+    run_id = finished_run(store)
+    store.update_run(run_id, model_json=product_model(f"Software championed by {NAMED}").model_dump())
+    real = store._erase_from_sources
+
+    def kept_scouting_midway(target):
+        # the stored versions have been rewritten by now and the runs have not: the copy comes from the old run
+        watch.create(store, settings, run_id, TERMS, confirm=True, now=NOW)
+        return real(target)
+
+    monkeypatch.setattr(store, "_erase_from_sources", kept_scouting_midway)
+    store.erase_person(NAMED, "hallsta-verkstad.example")
+    approved = store.latest_seller_model(status="approved")
+    assert approved and "Lindqvist" not in json.dumps(approved)
+
+
 def test_what_a_run_is_started_with_is_read_after_the_reservation_not_before(store, settings, monkeypatch):
     scout(store, settings, options=RunOptions(brief=f"Ask for {NAMED}"))
     real = watch._reserve

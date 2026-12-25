@@ -1472,6 +1472,8 @@ class Store:
             # counts only — the ledger never carries a person's values, least of all this one's
             self.add_event(run_id, "erasure_applied", _ERASED_MESSAGE,
                            {"people_removed": removed, "payloads_purged": purged})
+        # the versions once more: one copied from a run between the first pass and that run's rewrite still holds them
+        versions += self._erase_from_versions(target, needles) if target else 0
         report = {"runs_rewritten": touched, "people_removed": people, "payloads_purged": purged}
         self.add_event(WORKSPACE_LEDGER, "erasure_applied", _ERASED_NOTE,
                        {**report, "versions_rewritten": versions, **({"sources_blanked": sources} if sources else {}),

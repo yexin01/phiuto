@@ -2043,7 +2043,8 @@ def declared_hiring(html: str, page_url: str, company_domain: str, *, company_na
             continue
         until = _end_day(_ld_text(node.get("validThrough")))
         if until is not None and until < today:
-            expired.append(normalise(raw))
+            if words := normalise(raw):
+                expired.append(words)
             continue
         title = screen_text(raw, vouched, known)
         if not title or not match(Posting(title=title, department="", team="", locations=(), date="", url="")):

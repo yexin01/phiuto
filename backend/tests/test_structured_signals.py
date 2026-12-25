@@ -73,6 +73,7 @@ def test_prose_values_and_menu_items_about_the_function_are_not_hiring(settings,
 @pytest.mark.parametrize(("body", "quote"), [
     ("<ul><li>Hållbarhetscontroller, Köping</li></ul>", "Hållbarhetscontroller, Köping"),
     ("<p><a href='/jobb/7'>Senior Hållbarhetsstrateg</a> Köping</p>", "Senior Hållbarhetsstrateg Köping"),
+    ("<a href='/jobb/8'><h3>Hållbarhetsspecialist</h3><p>Köping</p></a>", "Hållbarhetsspecialist"),
     ("<p>Vi söker en Hållbarhetscontroller till Köping.</p>", "Vi söker en Hållbarhetscontroller till Köping."),
     ("<p>Vi søker en bærekraftig leder innen hållbarhet.</p>", "Vi søker en bærekraftig leder innen hållbarhet."),
 ])

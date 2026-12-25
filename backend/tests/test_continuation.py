@@ -214,6 +214,68 @@ def _settings_for(store):
     return Settings(offline=True, data_dir=store.path.parent)
 
 
+def _sole_trader() -> Company:
+    return Company(id="s", name="Testina Provperson", domain="testina-provperson.example",
+                   website="https://testina-provperson.example/")
+
+
+def test_a_company_read_before_an_erasure_is_not_written_back_after_it(store):
+    store.erase_person("Testina Provperson", "testina-provperson.example")
+    continuation.found(store, _settings_for(store), "0123456789ab", [
+        _sole_trader(), Company(id="b", name="Plåt AB", domain="plat.example", website="https://plat.example/")])
+    assert set(_candidates(store, "0123456789ab")) == {"plat.example"}
+    trader = Lead(id="s", status="company_only", rank=1, company=_sole_trader(), carried=True)
+    assert continuation.to_remember(store, [trader]) == []
+
+
+def test_an_erasure_during_the_plan_pause_of_a_continuation_holds(one_at_a_time, monkeypatch):
+    async def body():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=4)
+        old_id = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8))
+        await s.finish(old_id)
+        # found and not yet read: a sole trader; and a judgement whose words spell the same name
+        continuation.found(s.store, one_at_a_time, old_id, [_sole_trader()])
+        result = s.store.get_run(old_id)["result"]
+        result["rejected"].append({"company_name": "Plåt AB", "domain": "plat.example", "stage": "criteria",
+                                   "reason_code": "failed_hard_criterion", "reason": "Testina Provperson declined"})
+        s.store.update_run(old_id, result_json=result)
+        read = _reading(monkeypatch)
+        new_id = s.runs.continue_run(LOCAL, old_id, review=True)
+        for _ in range(2000):
+            run = s.store.get_run(new_id)
+            if run["status"] == "awaiting_user" and run["stage"] == "plan":
+                break
+            await asyncio.sleep(0.01)
+        for domain in ("testina-provperson.example", "plat.example"):
+            s.store.erase_person("Testina Provperson", domain)
+        assert s.runs.approve(LOCAL, new_id, "plan", {})
+        run, new = await s.finish(new_id)
+        held = _candidates(s.store, new_id)
+        await s.runs.shutdown()
+        assert "testina-provperson.example" not in read
+        assert "Provperson" not in str(run["result"]), "nothing held from before the pause came back"
+        assert [r for r in new.rejected if r.domain == "plat.example" and r.carried], "the judgement itself stays"
+        assert "testina-provperson.example" not in held
+
+    asyncio.run(body())
+
+
+def test_nothing_is_continued_while_an_erasure_is_being_carried_out(one_at_a_time, monkeypatch):
+    async def body():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=4)
+        old_id = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8))
+        await s.finish(old_id)
+        monkeypatch.setattr(s.workspaces, "erasing", lambda ws_id: True)
+        with pytest.raises(continuation.NotContinuable, match="erasure"):
+            s.runs.continue_run(LOCAL, old_id)
+        assert len(s.store.list_runs()) == 1
+        await s.runs.shutdown()
+
+    asyncio.run(body())
+
+
 def test_a_public_scout_keeps_no_candidates_and_is_never_continued(settings, store, tmp_path):
     company = Company(id="a", name="Plåt AB", domain="plat.example", website="https://plat.example/")
     settings.visitor = True

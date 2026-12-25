@@ -926,6 +926,10 @@ class Runs:
         store = self.workspaces.store_for(ws_id)
         if old_run_id in self._live:    # its row may say cancelled while its last results are still being written
             raise continuation.NotContinuable("This run is still ending. Try again in a moment.")
+        # an erasure in its thread rewrites the runs it listed when it began: a copy made now could slip past it. No
+        # await separates this from the writes (as at the approve route)
+        if self.workspaces.erasing(ws_id):
+            raise continuation.NotContinuable("An erasure is being carried out. Try again in a moment.")
         run = store.get_run(old_run_id)
         continuation.check(store, run, now=self._clock())
         assert run is not None

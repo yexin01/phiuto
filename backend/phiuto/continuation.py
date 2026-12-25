@@ -77,6 +77,10 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
     ts = now_iso()
     with store.tx():
         for company in companies:
+            # discovery holds its companies across waits: an erasure made meanwhile has already been through the rows,
+            # and a business that trades under the erased person's name must not be written back after it
+            if store.is_erased(company.name, company.domain):
+                continue
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
                         "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
 
@@ -292,6 +296,18 @@ class Resume:
         known.update(company.domain for company in pool)
         return pool
 
+    def reread(self, store: Store, run_id: str, pool: list[Company]) -> list[Company]:
+        """What is carried, read again once the plan pause and the probe are over: an erasure made meanwhile went
+        through the stored rows, so the copy read before those waits must not be what is written. Answers ``pool`` with
+        each carried company as it is stored now, and without those no longer there."""
+        now = load(store, run_id)
+        assert now is not None
+        self.leads, self.rejected, self.studies, self.market = now.leads, now.rejected, now.studies, now.market
+        carried = {company.domain for company in self.candidates}
+        stored = {company.domain: company for company in now.candidates}
+        return [stored[c.domain] if c.domain in carried else c
+                for c in pool if c.domain not in carried or c.domain in stored]
+
     def seed(self, state: Any) -> None:
         """Put the carried leads and rejections into the engine's find state: they count towards the goal, they are in
         every snapshot, and a company reached on a second domain is recognised."""
@@ -331,7 +347,10 @@ def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:
     if not any(lead.carried for lead in leads):
         return leads
     held = {row["company_key"] for row in memory.companies(store)}
-    return [lead for lead in leads if not (lead.carried and memory.company_key(lead.company.domain) in held)]
+    # nor one that trades under an erased person's name: memory has just forgotten it, and this copy is older than that
+    return [lead for lead in leads
+            if not (lead.carried and (memory.company_key(lead.company.domain) in held
+                                      or store.is_erased(lead.company.name, lead.company.domain)))]
 
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:

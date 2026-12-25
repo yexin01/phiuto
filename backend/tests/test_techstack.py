@@ -444,7 +444,8 @@ def test_the_csv_lists_each_leads_vendors_in_its_last_column_and_the_html_says_w
         id="c2", name="Beta AB", domain="beta.example", website="https://beta.example/"))], people=False)
     for public in (False, True):
         table = list(csv.reader(io.StringIO(to_csv(result, public=public).lstrip("﻿"))))
-        assert table[0][-1] == "stack" and [row[-1] for row in table[1:]] == ["WordPress; HubSpot", ""]
+        last = -1 if public else -2                    # the owner's file also says when each source was read, after it
+        assert table[0][last] == "stack" and [row[last] for row in table[1:]] == ["WordPress; HubSpot", ""]
     report = to_html("https://nordlys.example/", {}, {}, result, show_cost=False, show_model=False)
     assert report.count("What they run") == 1
     assert "<a href='https://acme.example/om-oss'>" in report and "generator tag names WordPress" in report

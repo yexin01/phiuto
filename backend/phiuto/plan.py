@@ -371,3 +371,41 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     preview._planned = {"seed_query": seeds, "assess": universe, "people": est_fit if people else 0.0,
                         "signals": fits, "approach": n, "study_themes": 1, "study_search": studies}
     return preview
+
+
+def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: int, candidate_multiplier: int,
+                         free_seed: bool = False, people: bool = True, cost_scale: float = 1.0,
+                         time_scale: float = 1.0, unit_costs: Mapping[str, float] | None = None,
+                         history_runs: int = 0, basis: str = "") -> PlanPreview:
+    """The estimate of a run that continues a stopped one. Nothing is searched or sampled for it, so nothing is
+    extrapolated from a probe: it prices the leads still wanted (``candidate_multiplier`` companies read for each, the
+    ``held`` ones first) and the approaches that ``undrafted`` carried leads still lack. No study is bought again."""
+    unit = {**_EST, **(unit_costs or {})}
+    n = goal.n_leads
+    left = max(0, n - carried)
+    read = left * max(1, candidate_multiplier)
+    fit = read * _FIT_PRIOR
+    seeds = (1 if free_seed else 4) if read > held else 0
+    cost = cost_scale * (seeds * unit["seed_query"] + read * unit["assess"] + (fit * unit["people"] if people else 0.0)
+                         + min(fit, left * 1.5) * unit["signals"] + (left + undrafted) * unit["approach"])
+    if not left:
+        said = (f"The stopped run's {carried} {'lead meets' if carried == 1 else 'leads meet'} the {n} asked for, so "
+                "nothing is left to search for or read.")
+    else:
+        said = (f"{carried} of the {n} {'lead' if n == 1 else 'leads'} asked for {'is' if carried == 1 else 'are'} "
+                f"carried over from the stopped run, and {left} {'is' if left == 1 else 'are'} still wanted. ")
+        if held:
+            said += (f"{held} {'company' if held == 1 else 'companies'} it found and had not read "
+                     f"{'is' if held == 1 else 'are'} held and read first"
+                     + (", and more are searched for if those are not enough." if read > held else "."))
+        else:
+            said += "No company it found is waiting to be read, so more are searched for."
+        said += f" No search was made for this estimate, which allows for reading about {read} companies."
+    if undrafted:
+        said += (f" It includes approaches for {undrafted} carried "
+                 f"{'lead that has' if undrafted == 1 else 'leads that have'} none.")
+    return PlanPreview(est_universe=read, est_qualifying=left if people else 0,
+                       est_company_only=0 if people else left, est_cost_eur=round(cost, 2),
+                       est_minutes=round((3 + read * 0.12) * time_scale, 1) if read else 0.0,
+                       narrative=f"{said} What is left comes to roughly €{cost:.2f}{basis}.",
+                       cost_scale=cost_scale, time_scale=time_scale, history_runs=history_runs)

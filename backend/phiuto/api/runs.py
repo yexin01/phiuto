@@ -208,6 +208,7 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     help_ = keycheck.explain_error_text(run.get("error"))
     run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
     run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run)
+    run["outcome_reasons"] = marks.reasons(store, run_id)        # beside ``outcomes``: why, where the seller said
     if (run["status"], run.get("stage")) == ("awaiting_user", "model") and run.get("model"):
         run["questions"] = review_questions(ProductModel.model_validate(run["model"]),
                                             RunOptions.model_validate(run.get("options") or {}))
@@ -370,7 +371,10 @@ def set_outcome(request: Request, run_id: str, lead_id: str, body: OutcomeBody,
 @routes.get("/api/runs/{run_id}/export/{fmt}")
 def export_run(request: Request, run_id: str, fmt: str, principal: Principal = Depends(require_principal)) -> Response:
     """The owner's export: the stored row as it is (``api.exports.run_export``, the public export's builder too)."""
-    return run_export(run_or_404(store_of(request, principal), run_id), fmt, stem=f"phiuto-leads-{run_id}", public=False)
+    store = store_of(request, principal)
+    run = run_or_404(store, run_id)
+    run["outcome_reasons"] = marks.reasons(store, run_id)
+    return run_export(run, fmt, stem=f"phiuto-leads-{run_id}", public=False)
 
 
 @routes.get("/api/runs/{run_id}/export/crm/{preset}")

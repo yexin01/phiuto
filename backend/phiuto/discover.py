@@ -420,6 +420,7 @@ class Discovery:
         self._buffer: dict[tuple[str, str], list[RegisterHit]] = {}
         self._exhausted: set[tuple[str, str]] = set()
         self._query_cursor = 0
+        self._unsent: list[SearchQueryOut] = []     # plan queries the free cap refused: the cursor is past them
         self.ledger = Ledger()                      # what each query has yielded (phiuto.adaptive, docs/adr/0019)
         self._list_query: dict[str, str] = {}       # a mined list page's host → the query that surfaced it
         self._unreadable: set[str] = set()          # list pages the gateway could not fetch
@@ -1414,6 +1415,8 @@ class Discovery:
             web.search(q.query, language=self._query_language.get(Ledger.key(q.query), self.plan.language),
                        max_results=10, seam="discover.search", page=page) for q, page in slate))
         self._refused_in_flight(web, [q.query for q, _page in slate], batches)
+        refused = {q.query for (q, _page), results in zip(slate, batches) if not results and web.refused_by_cap(q.query)}
+        self._unsent += [q for q in self._asked if q.query in refused]     # a keyed provider has its own cap
         pages: list[tuple[WebResult, str, str]] = []
         # another country's query goes first and takes no more than its share of what is still wanted; the rest waits
         share = max(1, (need - len(out)) // (len(abroad) + 1))
@@ -1430,7 +1433,8 @@ class Discovery:
     async def _tier_keyed(self, need: int, tally: _Tally) -> list[Company]:
         """A search provider the operator holds a key for (docs/adr/0026): PAID, so only for what the free tiers left and
         only while paid search is allowed, under its own query cap and the run's euro ceiling. It is put the queries this
-        wave's free search asked (another index answers them differently), or the plan's next ones where none was asked."""
+        wave's free search asked (another index answers them differently), or where none was asked those the free cap
+        refused and then the plan's next ones."""
         keyed = self.sources.keyed
         out: list[Company] = []
         if keyed is None or not self.sources.paid_allowed or not self.plan or need <= 0 or not keyed.available:
@@ -1438,9 +1442,10 @@ class Discovery:
         # each with where the cursor stands once it is sent. Looking ahead moves nothing: the loop stops as soon as the
         # wave is full or nobody answers, and a plan query no request carried is still to be asked
         dead = self.ledger.list_is_dead()
+        ahead = [(0, q) for q in self._unsent] + [(i + 1, q) for i, q in enumerate(self.plan.queries)
+                                                  if i >= self._query_cursor]
         queries = [(self._query_cursor, q) for q in self._asked] or [
-            (i + 1, q) for i, q in enumerate(self.plan.queries)
-            if i >= self._query_cursor and not (dead and q.kind == "list")][:_QUERIES_PER_WAVE]
+            (after, q) for after, q in ahead if not (dead and q.kind == "list")][:_QUERIES_PER_WAVE]
         pages: list[tuple[WebResult, str, str]] = []
         for after, q in queries:
             if len(out) >= need:
@@ -1449,6 +1454,7 @@ class Discovery:
             provider, results = await keyed.search(q.query, meter=self.ctx.llm.meter, language=self.plan.language)
             if keyed.used > sent:
                 self._query_cursor = max(self._query_cursor, after)
+                self._unsent = [u for u in self._unsent if u.query != q.query]
             if results is None:
                 break
             self.ctx.record_keyed_search(provider, q.query, results, "discover.keyed")

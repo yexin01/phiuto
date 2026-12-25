@@ -329,6 +329,8 @@ class Company(BaseModel):
     # how likely discovery thought this candidate to fit (``priors``): an ordering hint for the queue, never serialised
     # — it is not part of what the company IS, and no stored result or API answer carries it
     _prior: float = PrivateAttr(default=0.5)
+    # its own site was read and judged to be a company's: what the funnel counts, whatever the verdict
+    _site_read: bool = PrivateAttr(default=False)
 
 
 class CriterionResult(BaseModel):

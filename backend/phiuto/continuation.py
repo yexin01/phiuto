@@ -168,6 +168,16 @@ def _counted(result: dict[str, Any]) -> int:
                if (lead.get("person") if people else lead.get("status") == "company_only"))
 
 
+def _sites_read(result: dict[str, Any]) -> int:
+    """How many companies' own sites a stored result had read: what its funnel counted, less those the continuing run
+    will read, and count, again. One that stopped before it wrote a funnel still holds what it was carried."""
+    for step in (result.get("gap_report") or {}).get("funnel") or []:
+        if step.get("label") == "Usable website":
+            again = sum(1 for r in result.get("rejected") or [] if _unread(r) and r.get("criteria"))
+            return max(0, int(_number(step.get("count"), 0.0)) - again)
+    return int(_number(result.get("sites_read"), 0.0))
+
+
 def _first_started(run: dict[str, Any]) -> str:
     return str((run.get("extras") or {}).get("first_started") or run.get("created_at") or "")
 
@@ -261,6 +271,7 @@ def carry(store: Store, old_id: str, new_id: str) -> None:
              for lead in result.get("leads") or []]
     rejected = [{**r, "carried": True} for r in result.get("rejected") or [] if not _unread(r)]
     kept = {key: result[key] for key in ("people", "studies", "market") if key in result}
+    kept["sites_read"] = _sites_read(result)
     store.update_run(new_id, model_json=old["model"], goal_json=old["goal"], plan_json=old["plan"],
                      strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
     _keep(store, new_id, unfinished(store, old))
@@ -283,6 +294,7 @@ class Resume:
     candidates: list[Company] = field(default_factory=list)
     studies: dict[str, Study] = field(default_factory=dict)
     market: dict[str, Any] = field(default_factory=dict)
+    sites_read: int = 0         # companies whose own site the stopped runs read, for the funnel
     prepared: bool = False      # whether the free sources have been asked about yet: only a further search needs it
 
     def take_up(self, known: set[str]) -> list[Company]:
@@ -308,16 +320,20 @@ class Resume:
         return [stored[c.domain] if c.domain in carried else c
                 for c in pool if c.domain not in carried or c.domain in stored]
 
+    def counted(self, people: bool) -> int:
+        """How many of the carried leads count towards the goal."""
+        return sum(1 for lead in self.leads
+                   if (lead.person is not None if people else lead.status == "company_only"))
+
     def seed(self, state: Any) -> None:
         """Put the carried leads and rejections into the engine's find state: they count towards the goal, they are in
         every snapshot, and a company reached on a second domain is recognised."""
         state.leads.extend(self.leads)
         state.rejected.extend(self.rejected)
         state.named = sum(1 for lead in self.leads if lead.person)
-        state.carried = sum(1 for lead in self.leads
-                            if (lead.person is not None if state.people else lead.status == "company_only"))
+        state.carried = self.counted(state.people)
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
-        state.fetched_ok = len(self.leads)
+        state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
         # the market card is carried; its one sentence about the stopped run's own counts is not
         state.market = {key: value for key, value in self.market.items() if key != "market_scout"}
         for lead in self.leads:
@@ -338,7 +354,7 @@ def load(store: Store, run_id: str) -> Resume | None:
                   rejected=[Rejected.model_validate(r) for r in result.get("rejected") or []],
                   candidates=[_unpacked(row["company_json"]) for row in rows],
                   studies={name: Study.model_validate(s) for name, s in (result.get("studies") or {}).items()},
-                  market=result.get("market") or {})
+                  market=result.get("market") or {}, sites_read=int(_number(result.get("sites_read"), 0.0)))
 
 
 def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:

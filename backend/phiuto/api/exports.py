@@ -21,7 +21,7 @@ from .errors import Problem
 from .responses import JSONResponse, attachment, text_bytes
 
 FORMATS = ("json", "csv", "html")
-_JSON_KEYS = ("website", "model", "goal", "plan", "result", "outcomes", "strategy")
+_JSON_KEYS = ("website", "model", "goal", "plan", "result", "outcomes", "outcome_reasons", "strategy")
 # A public export is a file anyone holding a link can open — from our origin, if a browser renders it inline anyway.
 # The HTML one is page text and model text from strangers' sites: no script, no subresource, no form, no origin
 # (sandbox), and never sniffed into something else.

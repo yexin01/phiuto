@@ -739,6 +739,7 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     if not out.is_operating_company:
         return Rejected(company_name=company.name, domain=company.domain, reason_code="unresolvable_entity",
                         stage="website", reason="Not an operating company's own site (directory, media or listing page).")
+    company._site_read = True
 
     # Grounding is per PAGE, never against the pages concatenated: joining them lets a "verbatim"
     # quote begin on one page and end on another — a sentence nobody ever published — and the

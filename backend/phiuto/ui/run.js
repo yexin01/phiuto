@@ -164,7 +164,7 @@ function renderRun() {
       h("div", { class: "start" },
         live ? h("button", { class: "btn ghost small", type: "button", on: { click: () => api(`/api/runs/${run.id}/cancel`, { method: "POST", body: {} }).then(() => refresh()).catch((e) => say(e.message)) } }, "Cancel") : null,
         run.status === "interrupted" ? h("button", { class: "btn ghost small", type: "button", on: { click: () => runAgain(run.id) } }, "Run again") : null,
-        run.status === "done" ? h("button", { class: "btn small", type: "button", title: "A new run with the same options, documents and ceilings. Companies you already know are skipped.",
+        run.status === "done" ? h("button", { class: "btn small", type: "button", title: "A new run with the same options, documents and ceilings. " + (state.session.memory ? "Companies you already know are skipped." : "Company memory is off (PHIUTO_MEMORY), so it may deliver the same companies again."),
           on: { click: (e) => findMore(run, e.currentTarget) } }, "Find more like this run") : null,
         run.status === "done" && !hosted() ? h("button", { class: "btn ghost small", type: "button", title: "This search again on a schedule, under ceilings you approve first.",
           "aria-expanded": String(!!(state.keep && state.keep.runId === run.id)),
@@ -465,7 +465,7 @@ const PANELS = {
     const p = run.plan, g = run.goal; if (!p || !g) return h("p", { class: "empty" }, run.status === "interrupted" ? "The run was interrupted before a plan was made." : "Planning…");
     return h("div", {},
       h("div", { class: "card" }, h("h3", {}, "The plan, as a sentence"), h("p", {}, p.sentence), h("p", {}, p.archetypes.map((a) => [chip(a), " "]))),
-      p.preview ? h("div", { class: "card" }, h("h3", {}, "Preview: a small sample, and what it suggests (estimates)"), h("p", {}, p.preview.narrative)) : null,
+      p.preview ? h("div", { class: "card" }, h("h3", {}, (run.extras || {}).continues ? "Preview: what is left to do (estimates)" : "Preview: a small sample, and what it suggests (estimates)"), h("p", {}, p.preview.narrative)) : null,
       h("div", { class: "card" }, h("h3", {}, "Completion criteria"), g.criteria.map((c) => h("p", {}, chip(c.kind, c.kind === "hard" ? "ink" : ""), " ", c.text, " ", h("span", { class: "src" }, "(" + c.status + ")")))),
       h("div", { class: "card tablewrap" }, h("h3", {}, "Strategy ladder"), h("table", {}, h("thead", {}, h("tr", {}, ["Rung", "Purpose", "Sources", "Est. €"].map((t) => h("th", { scope: "col" }, t)))),
         h("tbody", {}, p.rungs.map((r) => h("tr", {}, h("td", {}, h("span", { class: "seq" }, r.id), h("b", {}, r.title)), h("td", {}, r.purpose, h("span", { class: "sub src" }, r.capabilities.join(", "))), h("td", {}, r.sources.join("; ")), h("td", {}, r.est_cost_eur.toFixed(2))))))),
@@ -654,7 +654,7 @@ function knownCard() {
   if (state.known && state.known.runId === state.runId) return state.known.el;
   const body = h("div", {}, h("p", { class: "empty" }, "Loading…"));
   const el = h("div", { class: "card" }, h("h3", {}, "Known companies"),
-    h("p", { class: "src" }, "Companies you were given, marked or dismissed, in any run. A later search skips them unless you restore them."), body);
+    h("p", { class: "src" }, "Companies you were given, marked or dismissed, in any run." + (state.session.memory ? " A later search skips them unless you restore them." : "")), body);
   state.known = { runId: state.runId, el };
   const row = (c) => {
     const item = h("div", { class: "claim" }, h("b", {}, c.name || c.company_key), h("span", { class: "src" }, "  " + c.company_key), " ",
@@ -752,15 +752,20 @@ function outcomeControls(run, l) {
   const url = `/api/runs/${run.id}/leads/${l.id}/outcome`;
   const why = h("select", { id: "why-" + l.id }, h("option", { value: "" }, "No reason given"),
     Object.entries(BAD_FIT_REASONS).map(([code, text]) => h("option", { value: code }, text)));
+  why.value = (run.outcome_reasons || {})[l.id] || "";
   const whyRow = h("label", { class: "f inline why", for: "why-" + l.id, hidden: run.outcomes[l.id] !== "bad_fit" }, "Why is it a bad fit?", why);
-  const remember = (mark) => {
+  const remember = (mark, reason) => {
     for (const r of [run, state.run]) {
       if (!r || r.id !== run.id || !r.outcomes) continue;
       if (mark) r.outcomes[l.id] = mark; else delete r.outcomes[l.id];
+      r.outcome_reasons = { ...r.outcome_reasons, [l.id]: reason || "" };
     }
   };
-  why.addEventListener("change", () => api(url, { method: "POST", body: { mark: "bad_fit", reason: why.value } })
-    .then(() => say("Reason saved.")).catch((e) => say(e.message)));
+  why.addEventListener("change", () => {
+    const reason = why.value;
+    api(url, { method: "POST", body: { mark: "bad_fit", reason } })
+      .then(() => { remember("bad_fit", reason); say("Reason saved."); }).catch((e) => say(e.message));
+  });
   const buttons = state.session.outcome_marks.map((m) => h("button", { class: "btn ghost small", type: "button", "aria-pressed": String(run.outcomes[l.id] === m), on: { click: async (e) => {
     const pressed = e.currentTarget, off = pressed.getAttribute("aria-pressed") === "true";
     try {
@@ -940,7 +945,7 @@ function openDossier(l, opener) {
     l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
     mapsCheck(l, run),
     // a mark is kept with the company's facts, and tells the next search not to deliver the company again (ADR-0024)
-    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. Later searches skip a company you were given or marked (see Known companies). Marks that agree may be proposed as a rule (see Learned); a mark changes nothing about how companies are found until you switch one on."),
+    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. " + (state.session.memory ? "Later searches skip a company you were given or marked (see Known companies). " : "Company memory is off (PHIUTO_MEMORY), so a later search may deliver this company again. ") + "Marks that agree may be proposed as a rule (see Learned); a mark changes nothing about how companies are found until you switch one on."),
       outcomeControls(run, l)));
   $drawer.setAttribute("aria-labelledby", "dossier-title");
   $drawer.removeAttribute("aria-label");

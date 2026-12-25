@@ -103,7 +103,8 @@ RULES_PATH = Path(__file__).parent / "data" / "newsroom_rules.json"
 # ── caps (per company unless named per run) ──────────────────────────────────
 MAX_FEEDS = 2                    # sources discover_feeds returns: the best one and a fallback
 MAX_FETCHES_PER_COMPANY = 2      # gateway GETs for one company; the second only when the first gave nothing
-MAX_FETCHES_PER_RUN = 40         # the default NewsroomBudget: twenty companies' worth
+MAX_FETCHES_PER_RUN = 40         # a NewsroomBudget given no number. A run gives one (``extras._newsroom_fetches``):
+                                 # PHIUTO_NEWSROOM_FETCHES, else MAX_FETCHES_PER_COMPANY for each company it may enrich
 MAX_CANDIDATES = 8               # ranked sources kept from one company's pages
 MAX_PAGES_SCANNED = 12           # fetched pages looked at for links
 MAX_HEAD_CHARS = 512_000         # of a page, scanned for <link rel=alternate> (and only up to </head>)

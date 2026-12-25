@@ -62,9 +62,9 @@ from .matrix import criteria_funnel, market_estimate
 from .priors import deep_priority, prior_of, queue_key
 from .angles import propose_angles
 from .replan import bucket_counts, dedupe_angles, merge_avoid, plan_next, rejection_digest
-from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, seed_angles
+from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, preview_of_remainder, seed_angles
 from .publicview import PUBLIC_VOCAB
-from .qualify import assess_company, looked_again, page_allowance, page_shares, screen_fit
+from .qualify import Assessed, assess_company, looked_again, page_allowance, page_shares, screen_fit
 from .redact import without_personnummer
 from .research import linkedin_company_page
 from .seed import _NOT_A_COMPANY_SITE, Exclusions, angle_origin, companies_from_target_list, deep_seed
@@ -722,7 +722,8 @@ class Engine:
         probed = _Probe(sampled=len(homes), scales=scales, costs=costs,      # none sampled where the clock cut the probe
                         usable=[h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS])
         paid_ok = ctx.sources.paid_allowed if ctx.sources is not None else True
-        plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool), queries=len(angles))
+        plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
+                                     queries=len(angles), resume=resume)
         await self._store_shown(ctx, plan_json=plan)
         ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
 
@@ -758,7 +759,8 @@ class Engine:
                 if names:
                     asked.add(_named_angle(names))      # resolved by the probe or just now
                 # the estimate the seller's edit implies, from what the probe already learned
-                plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool), queries=len(angles))
+                plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
+                                             queries=len(angles), resume=resume)
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
                 ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
             if goal.n_leads == shown_leads and plan.preview is not None:
@@ -820,7 +822,7 @@ class Engine:
         if goal_carried:
             queue = []
         avoid: list[str] = []           # D5: what the previous wave got wrong, for this wave's paid search brief
-        policy = self._policy(ctx, plan, goal)
+        policy = self._policy(ctx, plan, goal, state.carried)
         first_gain = 0
         asked_angles: list[str] = list(angles)      # R3: every question this run has put, so none is put twice
         while True:
@@ -1002,8 +1004,9 @@ class Engine:
                  cost_eur=ctx.llm.meter.total_eur, seconds=round(ctx.elapsed))
 
     def _preview(self, ctx: Ctx, goal: GoalSpec, model: ProductModel, disc: Discovery, probed: _Probe, *,
-                 candidates: int, queries: int) -> PlanPreview:
-        """The estimate ``goal`` implies, read off what the probe learned: no search and no model call."""
+                 candidates: int, queries: int, resume: continuation.Resume | None = None) -> PlanPreview:
+        """The estimate ``goal`` implies, read off what the probe learned: no search and no model call. A run that
+        continues another is estimated for what is left of the goal."""
         s = self.s
         usable = probed.usable
         fit_hits = sum(screen_fit(goal, model, urlparse(h.final_url).hostname or "", h.page.text, h.page.lang)
@@ -1016,6 +1019,14 @@ class Engine:
         costs = probed.costs
         if costs.units is not None:     # priced from the history: the whole-run correction of the constants is not for it
             cost_scale = 1.0
+        if resume:      # ``candidates``: what the stopped run found and never read
+            return preview_of_remainder(
+                goal, carried=resume.counted(s.people), held=candidates,
+                undrafted=sum(lead.approach is None and (lead.person is not None if s.people
+                                                         else lead.status != "undecidable") for lead in resume.leads),
+                candidate_multiplier=s.candidate_multiplier, free_seed=disc.has_free_tiers, people=s.people,
+                cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units, history_runs=costs.priced_runs,
+                basis=costs.basis)
         return preview_from_probe(goal, candidates, probed.sampled, len(usable), with_people,
                                   s.candidate_multiplier, queries,
                                   universe_note=disc.universe_note(), free_seed=disc.has_free_tiers,
@@ -1268,6 +1279,9 @@ class Engine:
                                f"({type(exc).__name__}). That says nothing about the company."))
                     return
                 counted = False
+                # the funnel's "Usable website": the site was read, whatever was then decided about the company
+                if outcome is not None and company._site_read:
+                    state.fetched_ok += 1
                 if outcome is None:             # one person's own business: nothing about it is kept (Ruling 61)
                     state.left_out += 1
                 elif isinstance(outcome, Rejected):
@@ -1364,13 +1378,14 @@ class Engine:
             state.retried += len(leads | set(verdicts))
             state.recovered += len(leads | {d for d, r in verdicts.items() if r.reason_code != "not_attempted"})
 
-    def _policy(self, ctx: Ctx, plan: Plan, goal: GoalSpec) -> Policy:
+    def _policy(self, ctx: Ctx, plan: Plan, goal: GoalSpec, carried: int = 0) -> Policy:
         """How this run decides between waves (docs/PIPELINE-STEP-5-6-7 E1–E3): the old chain, plus — when the setting and
         the kind of run say so — the rules that end a run whose next wave is not worth its price."""
         s = self.s
         early = s.early_stop == "always" or (s.early_stop == "visitor" and s.visitor)
         preview = plan.preview
-        per_lead = (preview.est_cost_eur / max(1, goal.n_leads)) if preview is not None else 0.0
+        # a continued run's preview is of the leads it still wants
+        per_lead = (preview.est_cost_eur / max(1, goal.n_leads - carried)) if preview is not None else 0.0
         pre_plan = sum(line.est_eur for seam, line in ctx.llm.meter.lines.items()
                        if seam in ("product.model", "doc.transcribe") or seam.startswith("strategy."))
         return Policy(early_stop=early, omega=s.marginal_omega, diagnose=s.deficit_replan, people=s.people,
@@ -1440,6 +1455,8 @@ class Engine:
             return turned
         assessed = await assess_company(ctx, goal, model, company, excl)
         state.saw_assessed(company)
+        if isinstance(assessed, Assessed):      # one that was assessed was read
+            company._site_read = True
         current = _CURRENT_HELD.get()
         if current is not None:
             current.assessed = True
@@ -1575,8 +1592,7 @@ class Engine:
         # counted every company in flight beside it (Q1 item 8)
         lead.cost_eur = ctx.llm.meter.scope_eur(company.domain)
         # counted with the lead in hand, not before (review M-3): a company its cap, the clock, money or a refused key
-        # cut off after its assessment is no usable website of the funnel, no new fit of its wave, no named lead
-        state.fetched_ok += 1
+        # cut off after its assessment is no new fit of its wave, no named lead
         state.fit_count += int(assessed.fit != "undecidable")
         state.named += int(named)
         if state.gate is not None:

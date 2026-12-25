@@ -176,6 +176,11 @@ def current(store: Store, run_id: str = "") -> list[MarkEvent]:
     return [_event(row) for row in rows]
 
 
+def reasons(store: Store, run_id: str) -> dict[str, str]:
+    """``{lead_id: reason}`` of the run's leads whose current mark was given one."""
+    return {event.lead_id: event.reason for event in current(store, run_id) if event.reason}
+
+
 def _append(store: Store, run_id: str, lead_id: str, key: str, mark: str, reason: str, actor: str,
             facts: dict[str, Any], manifest: str) -> MarkEvent:
     ts = now_iso()

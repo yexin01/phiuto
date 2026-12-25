@@ -18,9 +18,12 @@ from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.context import Ctx
 from phiuto.discover import Discovery, Sources
 from phiuto.models import BuyingRole, GoalSpec, Icp, ModelField, ProductModel
+from phiuto.querypacks import pack, places_in
 from phiuto.registers import Brreg, CompanyRecord, Prh, RegisterHit, RegisterPage, RegisterQuery
 from phiuto.registers_customers import MAX_NAMES, lookup_names, match_customers
 from phiuto.registers_se import SwedenRegister
+from phiuto.searchapis import KeyedSearch
+from phiuto.websearch import RunSearch, WebResult
 from tests.test_discover import LadderLLM
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -302,3 +305,135 @@ def test_a_customers_own_register_row_is_never_a_candidate(settings, store):
     assert [c.name for c in found] == ["Vimmerby Mekan AB"]
     assert [(r.company_name, r.reason_code) for r in disc.rejected] == [
         ("Hallsta Mekaniska Verkstäder AB", "excluded_by_seller")]
+
+
+# ── the free tier's own queries ──────────────────────────────────────────────
+
+
+def test_a_pack_is_templates_in_the_countrys_language_around_the_words_the_run_has():
+    queries = pack("SE", "sv", ['verkstadsindustri site:evil.example "x"'], ["Skåne"])
+    assert [(q.family, q.query.kind, q.query.query) for q in queries] == [
+        ("sector", "companies", "verkstadsindustri x företag"),
+        ("directory", "list", "verkstadsindustri x medlemsföretag branschförening"),
+        ("directory", "list", "verkstadsindustri x utställare mässa"),
+        ("regional", "companies", "verkstadsindustri x företag Skåne"),
+        ("directory", "list", "verkstadsindustri x leverantörer företagslista"),
+        ("hiring", "companies", "verkstadsindustri x företag lediga jobb")]
+    assert pack("IS", "is", ["málmsmíði"], []) == [] and pack("SE", "sv", [], ["Skåne"]) == []
+    assert not any(q.family == "regional" for q in pack("NO", "nb", ["verksted"], []))
+
+
+def test_places_are_those_inside_the_country_never_the_country_itself():
+    assert places_in("SE", ["Sweden", "Skåne", "Oslo"], ["Gnosjö"]) == ["Skåne", "Gnosjö"]
+    assert places_in("NO", ["Nordics", "Oslo"]) == ["Oslo"]
+
+
+class _Search:
+    name = "fixture-search"
+
+    def __init__(self, answers: dict[str, list[WebResult]] | None = None) -> None:
+        self.answers, self.asked = answers or {}, []
+
+    async def search(self, query: str, **kw: Any) -> list[WebResult]:
+        self.asked.append((query, kw.get("language", "")))
+        return next((results for needle, results in self.answers.items() if needle in query), [])
+
+    async def aclose(self) -> None: ...
+
+
+def _site(domain: str) -> WebResult:
+    return WebResult(url=f"https://{domain}/", title=domain.split(".")[0].replace("-", " ").title(), engines=("fixture",))
+
+
+def _local(**terms: str) -> list[dict[str, Any]]:
+    return [{"language": language, "terms": [term]} for language, term in terms.items()]
+
+
+_PLAN_QUERIES = [{"query": f"plan query {i}", "kind": "companies"} for i in range(1, 5)]
+
+
+def _waves(disc: Discovery, *needs: int, angles: list[str] | None = None) -> list[list[str]]:
+    async def run() -> list[list[str]]:
+        await disc.prepare()
+        return [[c.domain for c in await disc.wave(i + 1, angles or [], need)] for i, need in enumerate(needs)]
+    return asyncio.run(run())
+
+
+def _answers() -> dict[str, list[WebResult]]:
+    return {"plan query 1": [_site("ett.example")], "plan query 4": [_site("fyra.example")],
+            "verkstad medlemsföretag": [], "verkstad företag": [_site("fem.example")]}
+
+
+def test_the_packs_start_only_where_the_plans_own_queries_end(settings, store):
+    """The candidates of the plan's queries come first and in the same order with or without local terms."""
+    found, asked = [], []
+    for run_id, terms in (("without", []), ("with", _local(sv="verkstad"))):
+        search = _Search(_answers())
+        disc = _discovery(settings, store, Sources(web=RunSearch(search), paid_search="never"), run_id=run_id,
+                          plan=_plan(queries=_PLAN_QUERIES, local_terms=terms))
+        found.append(_waves(disc, 9, 9))
+        asked.append(search.asked)
+    assert found[0] == [["ett.example"], ["fyra.example"]]
+    assert found[1] == [["ett.example"], ["fyra.example", "fem.example"]]
+    assert asked[1][:3] == asked[0][:3]                                  # the first wave asks exactly what it asked
+    assert [q for q, _l in asked[1][3:]] == ["plan query 4", "verkstad företag",
+                                             "verkstad medlemsföretag branschförening"]
+    assert {language for _q, language in asked[1]} == {"sv"}
+
+
+def test_our_own_queries_never_use_more_than_half_the_runs_cap(settings, store):
+    search = _Search()
+    web = RunSearch(search, cap=8)
+    disc = _discovery(settings, store, Sources(web=web, paid_search="never"),
+                      plan=_plan(queries=_PLAN_QUERIES[:1], local_terms=_local(sv="verkstad")))
+    _waves(disc, 9, 9, 9)
+    assert web.used == 4 and len(search.asked) == 4                      # one of the plan's, three of ours
+
+
+def test_each_country_is_asked_in_its_own_language_and_keeps_its_share_of_the_wave(settings, store):
+    search = _Search({"plan query": [_site(f"svensk-{i}.example") for i in range(6)],
+                      "verksted bedrift": [_site(f"norsk-{i}.example") for i in range(6)]})
+    disc = _discovery(settings, store, Sources(web=RunSearch(search), paid_search="never"),
+                      goal=_goal(["Sweden", "Norway"]),
+                      plan=_plan(queries=_PLAN_QUERIES[:1], local_terms=_local(sv="verkstad", no="verksted")))
+    (first,) = _waves(disc, 6)
+    assert ("verksted bedrift", "nb") in search.asked
+    assert [d.split("-")[0] for d in first].count("norsk") == 3 and len(first) == 6
+
+
+class _Keyed:
+    name = "linkup"
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def search(self, query: str, *, language: str = "") -> list[WebResult]:
+        self.asked.append(query)
+        return []
+
+    async def aclose(self) -> None: ...
+
+
+def test_a_keyed_provider_is_never_put_our_own_queries(settings, store):
+    keyed = _Keyed()
+    sources = Sources(web=RunSearch(_Search()), keyed=KeyedSearch([(keyed, 0.01)]), paid_search="fallback")
+    disc = _discovery(settings, store, sources,
+                      plan=_plan(queries=_PLAN_QUERIES[:4], local_terms=_local(sv="verkstad")))
+    _waves(disc, 9, 9, 9)
+    assert keyed.asked == ["plan query 1", "plan query 2", "plan query 3", "plan query 4"]
+
+
+def test_a_wave_the_free_queries_fill_asks_no_paid_search(settings, store, monkeypatch):
+    seeded: list[list[str]] = []
+
+    async def seed_wave(_ctx, _goal, _model, angles, *_rest):
+        seeded.append(angles)
+        return []
+
+    monkeypatch.setattr("phiuto.discover.seed_wave", seed_wave)
+    for run_id, terms in (("without", []), ("with", _local(sv="verkstad"))):
+        search = _Search({"verkstad företag": [_site("fem.example"), _site("sex.example")]})
+        disc = _discovery(settings, store, Sources(web=RunSearch(search)), run_id=run_id,
+                          plan=_plan(queries=_PLAN_QUERIES[:1], local_terms=terms))
+        _waves(disc, 2, angles=["angle"])
+    assert seeded == [["angle"]]                                         # bought only by the run with nothing to ask

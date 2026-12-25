@@ -118,6 +118,12 @@ class FollowupOut(BaseModel):
                     "no quotes, no operators; at least one of kind 'list' when the companies look like members of something.")
 
 
+class LocalTermsOut(BaseModel):
+    language: str = Field(description="ISO 639-1 code, e.g. 'sv', 'no', 'fi', 'de'")
+    terms: list[str] = Field(description="1-2 short nouns: what firms of the target trade call their trade in this "
+                                         "language, e.g. 'verkstadsindustri', 'Maschinenbau'")
+
+
 class DiscoveryPlanOut(BaseModel):
     industry_classes: list[IndustryClassOut] = Field(
         description="At most 8 NACE classes for the TARGET companies' own main activity — who the seller sells "
@@ -127,6 +133,8 @@ class DiscoveryPlanOut(BaseModel):
     industry_terms: list[str] = Field(description="1-4 plain English industry names, e.g. 'software industry', 'plastics industry'")
     language: str = Field(description="ISO 639-1 code of the target market's main business language, e.g. 'sv', 'no', 'de', 'en'")
     queries: list[SearchQueryOut] = Field(description="6-9 queries, at least 3 of kind 'list'. Each must look somewhere different.")
+    local_terms: list[LocalTermsOut] = Field(default_factory=list, description="One entry per business language of the "
+                                                                              "target countries")
 
 
 # ── seam 3 · company.assess ──────────────────────────────────────────────────

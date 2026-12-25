@@ -20,7 +20,7 @@ from typing import Any
 from . import memory, namesafe
 from .config import Settings
 from .deliver import CONFIDENCE_VERSION, PLAYBOOK_MATCH
-from .geo import country_code
+from .geo import REGIONS, country_code
 from .models import now_iso
 from .outcomes import MARKS, reason_allowed
 from .redact import without_personnummer
@@ -36,6 +36,10 @@ _DIALS = ("company_fit", "person_identification", "timing")
 _ORIGINS = frozenset({"search", "lookalike", "signal_first", "seller_list", "register", "directory"})
 _CRITERION_ID = re.compile(r"C(-[a-z]+)?\d{0,4}\Z")
 _LABEL_CHARS, _LABEL_WORDS = 60, 8
+# a written head count: "1 200", "1.200", "1,200", "1'200", and with the narrow and thin spaces typography puts there
+_HEADCOUNT = re.compile(r"\d+(?:[ \u00a0\u2009\u202f.,'\u2019]\d{3})*")
+# "2k+", "1.5 million": a figure in thousands, which read by its digits alone is a very small company
+_IN_THOUSANDS = re.compile(r"\d\s*(?:k|thousand|tusen|tusind|tausend|tsd|million|miljon|mio)\b", re.IGNORECASE)
 
 
 class UnknownLead(LookupError):
@@ -58,8 +62,10 @@ class MarkEvent:
 
 def size_band(employees: str) -> str:
     """The head-count class of what a register or a page gave ("120", "20-49", "1 200"): "1-9", "10-49", "50-249",
-    "250+", or "" when no number is readable. A range counts by its lower end."""
-    found = re.search(r"\d+(?:[ \u00a0.,]\d{3})*", str(employees or ""))
+    "250+", or "" when no number is readable. A range counts by its lower end. A figure written in thousands is not
+    read: it gets no class, so no rule acts on it."""
+    text = str(employees or "")
+    found = None if _IN_THOUSANDS.search(text) else _HEADCOUNT.search(text)
     count = int(re.sub(r"\D", "", found.group())) if found else 0
     if count < 1:
         return ""
@@ -77,7 +83,10 @@ def _label(value: object) -> str:
 
 def _country(company: dict[str, Any]) -> str:
     for value in (str(company.get(key) or "").strip() for key in ("register_country", "country")):
-        code = value.upper() if re.fullmatch(r"[A-Za-z]{2}", value) else country_code([value])
+        if " ".join(value.split()).casefold() in REGIONS:       # "Nordics", "EU": several countries, so none of them
+            continue
+        # the geo table first: "UK" is the "GB" that "United Kingdom" is
+        code = country_code([value]) or (value.upper() if re.fullmatch(r"[A-Za-z]{2}", value) else "")
         if code:
             return code
     return ""

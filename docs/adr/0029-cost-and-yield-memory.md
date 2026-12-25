@@ -4,6 +4,10 @@
 **Decided:** 2026-12-25
 **Review trigger:** the first twenty live runs of one workspace. Compare what the preview said with what the runs cost, and look at which list pages were mined again, before changing any constant here.
 
+> **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2). A run whose
+> places the geo table cannot read takes list pages and yields only from runs that had the same difficulty, never
+> from a known market (decision 5).
+
 ## Context
 
 The preview the seller approves is priced from constants in `plan.py` that nobody measured. One correction existed (`Store.estimate_calibration`): a single ratio for the whole run, and it left out every run that paused for review — the hosted default, so a hosted workspace's estimate never learned anything.

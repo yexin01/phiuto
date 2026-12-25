@@ -4,6 +4,12 @@
 **Decided:** 2026-12-25
 **Review trigger:** a rule that would have to hold a person or free text; a wish to switch rules on by itself; or a workspace with thirty judged companies, when the previews start to mean something and the thresholds can be checked against them.
 
+> **Update 2026-12-25:** Three rules below are narrower than written. A country rule counts only marks made in a run
+> whose goal is still on file, names only places the geo table reads, looked outside that country and did not ask for
+> a part of it alone; a swept or unreadable search proposes nothing. The preview counts "already a customer" among
+> the companies marked well. A title the seller asks for on a run is still approached on that run. A head count
+> written in thousands and a region written as a country are read as unknown, so no rule acts on them.
+
 ## Context
 
 A seller marks leads (ADR-0024), and apart from skipping the companies already known, the marks changed nothing about the next search. A seller who said "too big" three times was offered a fourth company of the same size. Changing the search behind their back would be worse: they could not tell why a result differed, or put it back.

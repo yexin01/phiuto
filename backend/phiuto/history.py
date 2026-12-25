@@ -184,13 +184,17 @@ def family(query: str) -> str:
 
 
 def _same_market(recorded: str, countries: Collection[str]) -> bool:
-    return not recorded or not countries or bool(set(recorded.split(",")) & set(countries))
+    # no country to go by (a place the geo table cannot read) is no market to compare with: it meets only its like, or
+    # one market's list pages and yields would steer a search of another
+    if not recorded or not countries:
+        return not recorded and not countries
+    return bool(set(recorded.split(",")) & set(countries))
 
 
 def source_history(store: Store | None, settings: Settings, countries: Collection[str], *, multiplier: int,
                    now: datetime | None = None) -> SourceHistory:
-    """The yields of earlier runs in (or partly in) ``countries``, each observation weighed :data:`RUN_WEIGHT` and
-    halved every :data:`HALF_LIFE_DAYS`. A company the seller has since marked a bad fit counts as a miss of the source
+    """The yields of earlier runs in (or partly in) ``countries`` — with none, of runs that had none either — each
+    observation weighed :data:`RUN_WEIGHT` and halved every :data:`HALF_LIFE_DAYS`. A company the seller has since marked a bad fit counts as a miss of the source
     that found it ("already a customer" does not: that source was right about the fit)."""
     if store is None or not remembers(settings):
         return SourceHistory()
@@ -322,7 +326,8 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
 
     ``lines`` is the meter's cost lines and ``failed`` the calls that failed, which are not units of work. ``fit`` and
     ``missed`` are the domains the run judged (``discover.judged``). A run prices later estimates only if it ran its
-    course: one a ceiling cut short never spent what its plan counted on, one that did a part of it only (``partial``:
+    course: one that assessed no company shows nothing of what one costs, one a ceiling cut short never spent what its
+    plan counted on, one that did a part of it only (``partial``:
     a continuation, a standing scout's run) neither, and one whose lead count was changed at the plan pause is left out
     as ``Store.estimate_calibration`` leaves it out. ``erased_since``: the run's
     :func:`erasure_mark`; after an erasure no list host or page address is written."""
@@ -340,7 +345,7 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
         drivers = {"assess": assessed, "people": fits, "signals": fits, "study_themes": 1, **calls}
         spent = sum(float(line.est_eur) for seam, line in lines.items() if groups[seam])
         comparable = (not partial and termination in ("goal_satisfied", "diminishing_returns") and bool(planned)
-                      and spent > 0
+                      and spent > 0 and assessed > 0
                       and (not reviewed or bool(preview and preview.same_count_at_review)))
         # the leads the goal counts: with a named person, or every fitting company in a run that names nobody
         counted = {l.company.domain: l.id for l in leads

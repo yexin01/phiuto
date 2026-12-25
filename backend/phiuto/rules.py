@@ -24,7 +24,7 @@ from typing import Any
 
 from . import marks, memory, namesafe, untrusted
 from .config import Settings
-from .geo import canonical_market, target_countries
+from .geo import canonical_market, target_countries, whole_countries
 from .models import Company, Criterion, GoalSpec, Person, Rejected, RunOptions, now_iso
 from .outcomes import POSITIVE, label
 from .redact import without_personnummer
@@ -232,10 +232,14 @@ def _job_title(lead: dict[str, Any]) -> str:
     return "" if theirs & namesafe.name_tokens(title) else title
 
 
-def _only_searched(runs: _Runs, events: Sequence[marks.MarkEvent], country: str) -> bool:
-    """Every run behind these marks searched that one country: a rule against it would empty the search."""
-    searched = [target_countries(list((runs.run(e.run_id).get("goal") or {}).get("geographies") or [])) for e in events]
-    return all(found == [country] for found in searched)
+def _says_against(runs: _Runs, run_id: str, country: str) -> bool:
+    """Whether "wrong geography", said in this run, speaks against ``country`` itself: the run's goal is still on file
+    (retention takes it long before the marks), every place in it is one the geo table reads, it looked somewhere else
+    too, and it did not ask for a part of ``country`` alone, where the words mean the wrong part."""
+    places = list((runs.run(run_id).get("goal") or {}).get("geographies") or [])
+    searched = target_countries(places)
+    return (all(target_countries([place]) for place in places) and any(code != country for code in searched)
+            and (country not in searched or country in whole_countries(places)))
 
 
 def _disqualifiers(runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
@@ -249,8 +253,10 @@ def _disqualifiers(runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_
             groups.setdefault((event.reason, value.casefold()), []).append((value, event))
     for (reason, key), members in groups.items():
         value, events = members[0][0], [event for _value, event in members]
+        if reason == "wrong_geo":
+            events = [event for event in events if _says_against(runs, event.run_id, value)]
         unbounded = (reason == "too_small" and value not in _TOO_SMALL) or (reason == "too_big" and value not in _TOO_BIG)
-        if len(events) < MIN_BAD_FIT or unbounded or (reason == "wrong_geo" and _only_searched(runs, events, value)):
+        if len(events) < MIN_BAD_FIT or unbounded:
             continue
         yield _Candidate("disqualifier", f"{reason}:{key}", {"reason": reason, "value": value},
                          [event.id for event in events])
@@ -360,10 +366,14 @@ def preview_of(kind: str, value: dict[str, str], delivered: dict[str, dict[str, 
     for key, event in marked.items():       # a marked company whose result was swept still has its facts
         cases.setdefault(key, (event.facts, ""))
     hit = [key for key, (facts, title) in cases.items() if _affects(kind, value, facts, title)]
-    judged = {key: label(dial, event.mark) for key, event in marked.items()}
+    # "already a customer" is a bad fit as a lead only: the company is the very kind the seller sells to, so a rule
+    # that turns it away costs what turning away a good mark does (``history`` reads it the same way)
+    customers = {key for key, event in marked.items() if event.reason == "already_customer"}
+    judged = {key: key in customers or label(dial, event.mark) for key, event in marked.items()}
     good = sorted(key for key in hit if judged.get(key) is True)
     return {"companies": len(cases), "affected": len(hit), "marked_good_count": len(good),
-            "marked_good": [{"company": key, "mark": marked[key].mark} for key in good[:_SHOWN]],
+            "marked_good": [{"company": key, "mark": "already_customer" if key in customers else marked[key].mark}
+                            for key in good[:_SHOWN]],
             "marked_bad_count": sum(1 for key in hit if judged.get(key) is False),
             "judged": len(judged), "too_few": len(judged) < MIN_CASES_TO_JUDGE}
 
@@ -416,6 +426,7 @@ class Applied:
     """The rules one run works under. Empty when rules are off, and for a public scout."""
 
     rules: list[Rule] = field(default_factory=list)
+    asked: list[str] = field(default_factory=list)     # the job titles the seller asked for on this run
 
     def _of(self, kind: str) -> list[Rule]:
         return [rule for rule in self.rules if rule.kind == kind]
@@ -454,10 +465,11 @@ class Applied:
         seller asked for on this run stays), and in words which rules apply and which a limit left out."""
         if not self.rules:
             return
+        self.asked = list(options.persona_titles)
         if self._of("disqualifier"):
             self._add_lines(goal)
         avoid = [rule.value["title"] for rule in self._of("persona_title")]
-        asked = {_norm(title) for title in options.persona_titles}
+        asked = {_norm(title) for title in self.asked}
         for role in goal.persona if avoid else ():
             role.titles = [t for t in role.titles if _norm(t) in asked or not any(_matches(t, p) for p in avoid)]
         tested = {c.text.casefold() for c in goal.criteria if c.id.startswith(NOT_FOR_PREFIX)}
@@ -473,6 +485,8 @@ class Applied:
                 if (rule.value["reason"] == "wrong_geo"
                         and target_countries(goal.geographies) == [rule.value["value"]]):
                     note += " This run searches nowhere else, so it will turn away what the facts place there."
+            elif rule.kind == "persona_title" and any(_matches(t, rule.value["title"]) for t in self.asked):
+                note += " You asked for that title on this run, so it is still approached."
             elif rule.kind == "lookalike_seed" and rule.id not in searching:
                 note += f" Left out of this run: only {MAX_LOOKALIKE_ANGLES} such rules add a search."
             if note not in goal.assumptions:
@@ -485,7 +499,7 @@ class Applied:
         for rule in self._of("lookalike_seed")[:MAX_LOOKALIKE_ANGLES]:
             # their country, when this run searches it; never a market the run does not
             country = rule.value.get("country", "")
-            where = (canonical_market(country) if country in target_countries(goal.geographies) else None)
+            where = (canonical_market(country) if country in whole_countries(goal.geographies) else None)
             where = where or " / ".join(goal.geographies)
             size = f", with roughly {rule.value['size_band']} employees" if rule.value.get("size_band") else ""
             out.append(f"Companies in {where}, sector {rule.value['sector']}{size}, similar to these good matches the "
@@ -521,7 +535,9 @@ class Applied:
         avoid = [rule.value["title"] for rule in self._of("persona_title")]
 
         def ruled(person: Person) -> bool:
-            return any(_matches(person.title, phrase) for phrase in avoid)
+            # a title asked for on this run stays here too, as it does among the titles searched for (``settle``)
+            return (any(_matches(person.title, phrase) for phrase in avoid)
+                    and not any(_matches(person.title, title) for title in self.asked))
 
         if owner is None or not ruled(owner):
             return owner, group, ""

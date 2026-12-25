@@ -1077,14 +1077,15 @@ class Engine:
 
     # What became of each company the run turned away, by the stage its row records — the one classification behind
     # "most of what it tried failed on our side":
-    #   judged   its site was looked at and ruled on: "website" (no usable company site, or excluded by the seller) and
-    #            "criteria" (a failed hard criterion). Every lead was judged too
+    #   judged   its site was looked at and ruled on: "website" (no usable company site, or excluded by the seller),
+    #            "criteria" (a failed hard criterion) and "rule" (a rule the seller switched on turned it away, on its
+    #            site or on the facts on file). Every lead was judged too
     #   ours     not read, through a failure of ours: "fetch_failed" (the fetch gave out) and "internal_error"
     #   theirs   "ai_preference": the site asks not to be read by AI systems — tried, no judgement, no fault of ours
     #   neither  never read or never finished, so not among what was tried: "queue", "clock", "budget", "fatal"; set
     #            aside by its name or address ("seed", "register", "plan"); one company once ("dedupe", "group")
     _OUR_FAULT_STAGES = ("fetch_failed", "internal_error")
-    _TRIED_NO_FAULT_STAGES = ("website", "criteria", "ai_preference")
+    _TRIED_NO_FAULT_STAGES = ("website", "criteria", rules.RULE_STAGE, "ai_preference")
 
     def _mostly_ours(self, ctx: Ctx, state: "_FindState") -> bool:
         """Whether most of the run's own work failed: its searches and register reads, or what it tried to read of the

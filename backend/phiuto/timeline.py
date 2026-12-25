@@ -105,9 +105,9 @@ sitemap is a gap. A page listed more than once, with different dates, is one pag
 conflict is read against recency, whichever listing comes first). Three or more pages of one file dated within a day
 of the fetch are a generation stamp (a sitemap rendered per request, ``lastModified: new Date()``) and carry no date:
 "today" is the sitemap's clock, not the page's. A site that told Phiuto to keep out (a ``robots_refused`` that
-is not transient, or ``blocked``, on a file of its own; a plain 429 is neither) is reported as refusing: the Internet Archive's facts about it are set aside (the
-question is asked at the same time as the site's robots.txt is read, so its host name has already gone to the Archive;
-only the answer is dropped).
+is not transient, or ``blocked``, on a file of its own; a plain 429 is neither) is reported as refusing: the Internet
+Archive's facts about it are set aside (the question is asked at the same time as the site's robots.txt is read, so
+its host name has already gone to the Archive; only the answer is dropped).
 
 Personal data: none is asked for and none leaves. A path is a person page when any segment is one of the
 table's person words (/team, /people, /about/leadership, /medarbetare, /author/, /profile/ …) or a handle

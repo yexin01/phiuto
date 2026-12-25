@@ -1189,6 +1189,30 @@ def test_a_public_server_refuses_to_boot_on_a_key_the_provider_rejects(settings)
             pass
 
 
+@pytest.mark.parametrize("mode", ["hosted", "public"])
+@pytest.mark.parametrize("status", [503, 429, None], ids=["server error", "rate limited", "no network"])
+def test_a_provider_that_is_down_or_throttling_does_not_keep_the_server_from_starting(settings, caplog, mode, status):
+    """Neither says anything about the key, and the links, results, deletion and sign-in call no provider."""
+    import dataclasses
+
+    import httpx
+    from starlette.testclient import TestClient
+
+    from phiuto.server import create_app
+
+    def fault(request: httpx.Request) -> httpx.Response:
+        if status is None:
+            raise httpx.ConnectError("no route", request=request)
+        return httpx.Response(status, json={"error": {"message": "try later", "code": "slow_down"}})
+
+    app = create_app(dataclasses.replace(settings, offline=False, openai_api_key=canary_key()),
+                     public_config() if mode == "public" else hosted_config())
+    app.state.key_check_client = httpx.AsyncClient(transport=httpx.MockTransport(fault))
+    with TestClient(app, base_url=BASE_URL) as client:
+        assert client.get("/healthz").status_code == 200
+    assert "startup key check could not be done" in caplog.text and canary_key() not in caplog.text
+
+
 def test_the_register_sync_of_a_public_deployment_names_itself_as_the_product(tmp_path: Path, monkeypatch):
     from phiuto.registers_se import sync_user_agent
 

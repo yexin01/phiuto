@@ -7,6 +7,10 @@ accounts, request guards, the runs supervisor, documents, the playbook, erasure,
 **Authority it answers to:** `identity/01`, `02`, `08`, `12`, `13`, `14`; `docs/adr/0009`, `0010`,
 `0011`, `0012`. Departures are listed in §12 and will be recorded in **ADR-0013**.
 
+> **Update 2026-12-25:** the start-up key check of §4.2 refuses the start only for a fault of the key or the account
+> (invalid, a missing permission, no credit, no usable model, an unsupported region), in hosted and public mode. OpenAI
+> being unreachable or rate-limiting at that moment is logged as a warning and the server starts.
+
 ## 1. The ask
 
 The founder's words, 2026-09-23: make the app *"more user friendly … straightforward"*; it *"has to

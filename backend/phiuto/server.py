@@ -77,6 +77,9 @@ from .policy import recruiting_refusal  # noqa: F401
 log = logging.getLogger("phiuto.server")
 
 SWEEP_EVERY_S = 24 * 60 * 60
+# what a start-up key check can answer that says nothing about the key or the account: the provider is down, out of
+# reach or throttling at this moment
+_PASSING_FAULTS = ("unreachable", "rate_limited")
 
 
 # ── the app ──────────────────────────────────────────────────────────────────
@@ -191,14 +194,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     if hosting.internet_facing and not settings.offline:
         # Once, as the operator: a key the provider rejects, or an account with no credit, serves
         # nobody, and finding that out on a client's first run is the wrong moment. The same
-        # fail-closed rule as every hosting check — refuse to start, say why. Offline fixtures
-        # reach no provider and skip it, exactly as they skip the terms-URL check.
+        # fail-closed rule as every hosting check — refuse to start, say why. A fault that passes
+        # is not one of those: share links, results, deletion and sign-in call no provider, and a
+        # restart during an outage must not take them down. A run meets a fault of the key itself
+        # as every run does (llm.py). Offline fixtures reach no provider and skip the check,
+        # exactly as they skip the terms-URL check.
         report = await keycheck.check_key(settings.openai_api_key, http_client=state.key_check_client,
                                           strong_models=[settings.model_strong] if settings.model_strong else None)
-        if not report.ok:
+        if report.ok:
+            log.info("startup key check: ok (%s)", report.code)
+        elif report.code in _PASSING_FAULTS:
+            log.warning("startup key check could not be done (%s); starting without it", report.code)
+        else:
             raise RuntimeError(f"OPENAI_API_KEY was refused at startup — {report.code}: {report.message}. "
                                f"{hosting.mode.capitalize()} mode cannot start on a key that does not work.")
-        log.info("startup key check: ok (%s)", report.code)
     # public mode's supervisor keeps each anonymous run's workspace and cost in the control plane
     state.runs = Runs(state.workspaces, settings, hosting, engine_factory=state.engine_factory, clock=state.clock,
                       control=state.control)

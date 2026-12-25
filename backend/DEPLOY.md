@@ -46,7 +46,9 @@ a local-mode port to anything but `127.0.0.1`; for anyone else, run hosted mode.
   sessions, invitations and the global erasure index are in `/data/control.sqlite3`.
 - **Every run uses the deployment's own `OPENAI_API_KEY`.** Clients supply no key, and none is taken
   from a browser. Hosted mode **refuses to boot without it** and checks it once at start-up
-  ([the decision](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), section 4).
+  ([the decision](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), section 4):
+  a key or account that cannot work (refused, out of credit, no access to the models) stops the start,
+  while OpenAI being down, out of reach or rate-limiting is logged as a warning and the server starts.
   Set it as a secret (`fly secrets set` / your secrets manager), never written into a committed file. Hosted mode still refuses to boot if any other
   variable the OpenAI SDK reads by itself is set (`OPENAI_BASE_URL`, `OPENAI_ADMIN_KEY`,
   `OPENAI_CUSTOM_HEADERS`, `OPENAI_WEBHOOK_SECRET`,

@@ -618,7 +618,7 @@ class _OwnPages:
         from phiuto.gateway import FetchResult
         self.fetched.append(url)
         if isolated_site(url) != self.printed:
-            return FetchResult(url=url, final_url=url, status=404, error="HTTP 404", fetched_at="2026-01-01T00:00:00+00:00")
+            return FetchResult(url=url, final_url=url, status=404, outcome="http_error", fetched_at="2026-01-01T00:00:00+00:00")
         return FetchResult(url=url, final_url=url, html="<html><body><p>Org.nr 556000-0009</p></body></html>",
                            fetched_at="2026-01-01T00:00:00+00:00")
 

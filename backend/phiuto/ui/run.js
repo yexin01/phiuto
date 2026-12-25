@@ -433,7 +433,10 @@ const PANELS = {
         h("dt", {}, "Geography"), h("dd", {}, (m.icp.geographies || []).join(", ") || "not stated on the site",
           (m.icp.seller_stated || []).includes("geographies") ? [" ", statusChip("stated")] : null),
         h("dt", {}, "Must be true"), h("dd", {}, m.qualifying_attributes.length ? m.qualifying_attributes.map(fld) : "none on file"),
-        h("dt", {}, "Not for"), h("dd", {}, m.disqualifiers.length ? m.disqualifiers.map(fld) : "none on file"))),
+        h("dt", {}, "Not for"), h("dd", {}, ((lines) => (lines.length ? lines.map(fld) : "none on file"))(
+          // every line that gates, once: the site's own, and those the playbook or you added (compile_goal reads both)
+          [...new Map([...m.disqualifiers, ...(m.playbook_not_for || [])].map((f) => [f.value.trim().toLowerCase(), f])).values()]),
+          h("div", { class: "src" }, "These rule companies out. At the review, deleting a line from the Product Model JSON drops it, in whichever list it sits.")))),
       h("div", { class: "card" }, h("h3", {}, "Who owns the problem"), m.buying_group.length ? m.buying_group.map((r) => h("p", {}, h("b", {}, r.function), ", " + rel(r.relation) + " ", statusChip(r.status), h("span", { class: "sub src" }, r.titles.join(", ")))) : h("p", { class: "src" }, "Not found.")),
       h("div", { class: "card" }, h("h3", {}, "Value propositions"), m.value_props.length ? m.value_props.map((v) => h("div", { class: "claim" }, h("b", {}, v.claim), " ", statusChip(v.status), v.proof ? h("div", { class: "src" }, "Proof: " + v.proof) : null, evidence(v.evidence))) : h("p", { class: "src" }, "None found.")),
       h("div", { class: "card" }, h("h3", {}, "Against whom, and when"), h("dl", { class: "kv" },

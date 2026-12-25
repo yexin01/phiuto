@@ -13,7 +13,9 @@ import pytest
 from phiuto import engine as engine_module
 from phiuto import offline, understand
 from phiuto.engine import Engine
-from phiuto.models import RunOptions
+from phiuto.config import BACKEND_DIR
+from phiuto.models import ProductModel, RunOptions
+from phiuto.strategy import validate_edited
 from phiuto.understand import settle_model
 from phiuto.urls import normalise_url
 from tests.conftest import PASSWORD, await_status, hosted_config, join, wait_until
@@ -325,3 +327,79 @@ def test_what_the_sweep_keeps_goes_with_the_workspace(serve):
     saved(workspaces.store_for(karin.workspace_id), "nordlys.example", "approved", 400, "newest")
     assert karin.delete("/api/workspace", json={"password": PASSWORD}).json() == {"ok": True}
     assert not directory.exists()
+
+
+# ── one "not for" list, as the seller sees it ─────────────────────────────────
+
+
+THEIRS = "Consultancies and agencies"      # the offline model's own "not for"
+
+
+def playbook_approval(store, run, change) -> ProductModel:
+    """What the approve route and the engine do with an approval that edits the playbook alone."""
+    stored = store.run_strategy(run.ctx.run_id)
+    posted = json.loads(json.dumps(stored))
+    change(posted)
+    edited = validate_edited(posted, stored=stored).model_dump()
+    version = store.save_strategy(stored["content_key"], {**edited, "seller_site": "nordlys.example"}, status="approved")
+    store.set_run_strategy(run.ctx.run_id, {**edited, "version": version})
+    return settle_model(run.ctx, run.model, {"strategy": edited})
+
+
+def says_not_for(line: str):
+    """Every segment of the playbook gets ``line`` as a disqualifier."""
+    def change(playbook: dict) -> None:
+        for segment in playbook["segments"]:
+            segment["disqualifiers"] = [{"text": line}, *segment["disqualifiers"]][:4]
+    return change
+
+
+def stops_saying(line: str):
+    def change(playbook: dict) -> None:
+        for segment in playbook["segments"]:
+            for field in ("disqualifiers", "criteria"):
+                segment[field] = [c for c in segment[field] if c["text"] != line]
+    return change
+
+
+def values(fields) -> list[str]:
+    return [f.value for f in fields]
+
+
+def gates(model: ProductModel) -> list[str]:
+    return values([*model.disqualifiers, *model.playbook_not_for])
+
+
+def without(line: str, *names: str):
+    def edit(model: ProductModel) -> None:
+        for name in names:
+            setattr(model, name, [f for f in getattr(model, name) if f.value != line])
+    return edit
+
+
+@pytest.mark.parametrize("deleted_from", ["disqualifiers", "playbook_not_for"])
+def test_a_not_for_line_deleted_from_either_list_is_gone_and_stays_gone(settings, store, deleted_from):
+    playbook_approval(store, read(settings, store, "r1"), says_not_for(THEIRS))
+    second = read(settings, store, "r2")
+    assert THEIRS in values(second.model.disqualifiers) and THEIRS in values(second.model.playbook_not_for)
+
+    assert THEIRS not in gates(approve(second, without(THEIRS, deleted_from)))
+    assert THEIRS not in gates(read(settings, store, "r3").model), "the approved playbook still says it"
+
+
+def test_a_not_for_line_moved_to_the_other_list_is_still_theirs(settings, store):
+    playbook_approval(store, read(settings, store, "r1"), says_not_for("Resellers"))
+    second = read(settings, store, "r2")
+
+    def move(model: ProductModel) -> None:
+        model.disqualifiers += [f for f in model.playbook_not_for if f.value == "Resellers"]
+        model.playbook_not_for = [f for f in model.playbook_not_for if f.value != "Resellers"]
+
+    assert "Resellers" in values(approve(second, move).disqualifiers)
+    assert "Resellers" in gates(read(settings, store, "r3").model)
+
+
+def test_the_review_shows_every_not_for_line_that_gates():
+    page = (BACKEND_DIR / "phiuto" / "ui" / "run.js").read_text(encoding="utf-8")
+    row = page.split('h("dt", {}, "Not for")', 1)[1].split('h("div", { class: "card" }', 1)[0]
+    assert "m.disqualifiers" in row and "m.playbook_not_for" in row

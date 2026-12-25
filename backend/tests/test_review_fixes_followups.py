@@ -1,5 +1,5 @@
 """A saved reason read back, what the page promises with company memory off, the funnel's count of usable websites, a
-query the free cap refused and the preview of a continued run.
+query the free cap refused, the preview of a continued run and the newsroom of a hosting platform's customer.
 
 Every company here is invented; pages and search answers come from memory or from ``tests/fixtures``.
 """
@@ -14,12 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from phiuto import continuation, plan
+from phiuto import continuation, newsroom, plan
 from phiuto import engine as engine_module
 from phiuto.models import RunOptions, RunResult
 from phiuto.searchapis import KeyedSearch
 from phiuto.websearch import RunSearch, WebResult
 from tests.conftest import CSRF, SITE, await_status
+from tests.test_consistency_pass import served
 from tests.test_continuation import LOCAL, Session, _reading, one_at_a_time  # noqa: F401  (fixture)
 from tests.test_discovery_fixes import _discovery, _goal, _plan, _Search
 
@@ -248,3 +249,17 @@ def test_a_goal_the_carried_leads_already_meet_costs_only_the_drafts_still_owed(
     assert "nothing is left to search for or read" in done.narrative
     owed = plan.preview_of_remainder(goal, carried=6, held=0, undrafted=2, candidate_multiplier=4)
     assert owed.est_cost_eur > 0 and "approaches for 2 carried leads that have none" in owed.narrative
+
+
+# ── the newsroom of a hosting platform's customer ────────────────────────────
+
+
+def test_a_platforms_customer_has_its_own_newsroom_and_never_a_neighbours():
+    head = '<link rel="alternate" type="application/rss+xml" title="Nyheter" href="https://{}/nyheter/feed.xml">'
+    mine, theirs = "acme.wixsite.com", "annan.wixsite.com"
+    own = served(f"https://{mine}/", head.format(mine), f'<a href="https://{theirs}/press">Press</a>')
+    neighbour = served(f"https://{theirs}/", head.format(theirs))
+    offered = [url for url, _kind in newsroom.rank_sources([own, neighbour], mine)]
+    assert offered == [f"https://{mine}/nyheter/feed.xml"]
+    # a platform's own name is nobody's site
+    assert newsroom.rank_sources([served("https://wixsite.com/", head.format("wixsite.com"))], "wixsite.com") == []

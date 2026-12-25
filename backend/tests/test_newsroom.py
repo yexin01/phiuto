@@ -1607,12 +1607,12 @@ def test_r2_only_the_feeds_own_title_and_date_elements_are_read():
     _needles_absent(items, "chidi", "okafor")
 
 
-# NR-P5: a company on a shared hosting suffix has no first-party scope
+# NR-P5: a company on a shared hosting suffix never has a neighbour read as itself
 @pytest.mark.parametrize("domain, sibling", [
     ("acme.github.io", "victim.github.io"), ("acme.vercel.app", "victim.vercel.app"),
     ("acme.wixsite.com", "victim.wixsite.com"), ("acme.pp.se", "victim.pp.se"),
     ("acme.blogspot.com", "victim.blogspot.com"), ("acme.netlify.app", "victim.netlify.app")])
-def test_r2_a_company_on_a_shared_suffix_has_no_first_party_scope(domain, sibling):
+def test_r2_a_company_on_a_shared_suffix_never_reads_a_neighbours_feed(domain, sibling):
     head = f'<link rel="alternate" type="application/rss+xml" href="https://{sibling}/feed.xml">'
     page = result(f"https://{domain}/", f"<html><head>{head}</head><body><main>Acme</main></body></html>")
     assert discover_feeds([page], domain) == [] and rank_sources([page], domain) == []

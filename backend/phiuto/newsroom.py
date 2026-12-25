@@ -629,10 +629,9 @@ class _Scope:
     prefix: str = ""          # mynewsdesk: the newsroom path every item link must start with ("" = not yet known)
 
 
-# A hosting platform's own suffix: ``registrable_domain("acme.github.io")`` is "github.io", so "the company's registrable
-# domain" would be every tenant of the platform (review round 2, NR-P5). A company on one of these has no first-party
-# scope here; the module reads nothing for it. A customer of any other platform, or of a name under ``co.at``, is its
-# own site (urls.isolated_site), and a neighbour there is a stranger.
+# Hosting platforms' own names. One of these is nobody's site: as a company's scope it would be every tenant of the
+# platform (NR-P5), so the module reads nothing for it. A customer whose name urls.isolated_site keeps
+# apart (``acme.github.io``) is its own site, and a neighbour there is a stranger.
 _SHARED_SUFFIXES = frozenset({
     "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "wixsite.com", "wix.com",
     "webflow.io", "myshopify.com", "blogspot.com", "blogspot.se", "blogspot.no", "blogspot.dk", "blogspot.fi",
@@ -645,14 +644,14 @@ _SHARED_SUFFIXES = frozenset({
 
 def _scope_for(url: str, company_domain: str) -> _Scope | None:
     """Where a source's items may point, or ``None`` when the source is not the company's to begin with. With no
-    ``company_domain`` the source's own registrable domain is the scope, never wider."""
+    ``company_domain`` the source's own site (urls.isolated_site) is the scope, never wider."""
     host = _host(url)
     if not host:
         return None
     if host in NEWSROOM_HOSTS:
         root = _mnd_newsroom(url)
         return _Scope("mynewsdesk", prefix=(urlsplit(root).path.casefold() + "/") if root else "")
-    if registrable_domain(host) in _SHARED_SUFFIXES \
+    if isolated_site(host) in _SHARED_SUFFIXES \
             or (company_domain and not on_company_site(host, _norm_domain(company_domain))):
         return None
     return _Scope("own_site", domain=_norm_domain(company_domain) if company_domain else isolated_site(host))
@@ -791,7 +790,7 @@ def _post_feed(feed_url: str, page_url: str) -> bool:
 
 def _ranked(pages: Iterable[FetchResult], company_domain: str) -> list[tuple[str, str]]:
     domain = _norm_domain(company_domain)
-    if not domain or registrable_domain(domain) in _SHARED_SUFFIXES:
+    if not domain or domain in _SHARED_SUFFIXES:
         return []
     needles = tuple({domain, _unicode_domain(domain).lower()})
     scored: dict[str, tuple[int, int, str]] = {}      # url → (score, first seen, kind)

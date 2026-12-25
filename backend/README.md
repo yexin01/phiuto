@@ -341,10 +341,10 @@ decided against them for the first build. Batch / Flex — half price, but laten
 Models: `gpt-6.1-sol` for planning, search, the playbook and the approach draft; `gpt-6-luna` for
 per-page extraction, PDF transcription and the buyers specialist. An account without one falls through to
 the next in `STRONG_MODELS` / `FAST_MODELS` (`phiuto/config.py`). A model that still does not answer after its
-retries (a server error, or no connection) is passed over for that one call: each later model is asked once and
-the list stays as it was. A request that never left the machine costs nothing; one that may have been received is
-booked at its worst case. The cost meter prices each call by
-the model that answered and the service tier it reports, from OpenAI's list prices, including the
+retries (a server error, or no connection) is passed over: that call asks each later model once, the run's next
+calls leave it alone for two minutes, and then a single request finds out whether it is back. A request that
+never left the machine costs nothing; one that may have been received is booked at its worst case. The cost meter
+prices each call by the model that answered and the service tier it reports, from OpenAI's list prices, including the
 long-context and cache-write surcharges; an unknown model is priced at the most expensive row, an unknown
 `-pro` model at the pro rate and an unknown tier at six times Standard, so the ceiling can run high but
 never low.

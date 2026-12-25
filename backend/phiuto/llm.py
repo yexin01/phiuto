@@ -69,6 +69,9 @@ _RETRY_AFTER_MAX_S = 120.0
 SEARCH_CONTENT_TOKENS_EST = 10_000
 UNCAPPED_SEARCHES_EST = 10        # a search request whose ``max_tool_calls`` the account rejected
 _CLEANUP_TIMEOUT_S = 10.0         # cancelling and deleting a stored response is best effort, and bounded
+# How long a run's calls go to the next model after one did not answer a whole call. Every unanswered attempt is booked at
+# its worst case, so a first model that is down for the length of a run would spend the run's money on nothing.
+MODEL_REST_S = 120.0
 # the ways a request fails before any of it leaves this machine: nobody can have run it, so nobody billed it
 NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 # what reading a 200 of the wrong shape raises inside the SDK (a body that is not JSON is a ValueError)
@@ -784,6 +787,7 @@ class OpenAILLM:
             "fast": [settings.model_fast] if settings.model_fast else list(FAST_MODELS),
         }
         self._no_reasoning: set[str] = set()
+        self._resting: dict[str, float] = {}        # model -> when to ask it again (MODEL_REST_S), monotonic
         self._search_tool = "web_search"
         self._dropped: set[str] = set()      # optional search extras this account/model rejected
         self._lock = asyncio.Lock()
@@ -989,8 +993,8 @@ class OpenAILLM:
         # (the operator's, in every mode) for this one request, until _await_background deletes it.
         store = True if background else self._store
         last_error: Exception | None = None
-        # rungs that did not answer THIS call: passed over for it and kept for the next one, or a short outage of the
-        # provider would empty the ladder for the rest of the run
+        # rungs that did not answer THIS call: passed over for it, left alone by the next ones for a while and then asked
+        # again. Never dropped: a short outage of the provider would empty the ladder for the rest of the run
         silent: set[str] = set()
         silence: Exception | None = None
         # every retry that is not the last changes something — a model dropped from the ladder or passed over, an
@@ -1000,7 +1004,11 @@ class OpenAILLM:
             left = [name for name in self._models[tier] if name not in silent]
             if not left:
                 break
-            model = left[0]
+            model = next(iter(self._awake(left)), left[0])      # all of them resting: the provider is down, so as ever
+            # whether a rested model is back is for one call to find out, with one request; the others go on without it
+            trying = model in self._resting and model in self._awake(left)
+            if trying:
+                self._rest(model)
             kwargs: dict[str, Any] = {"model": model, "instructions": system, "input": input,
                                       "store": store, **extra}
             reasons = model.startswith(("gpt-5", "gpt-6", "o")) and model not in self._no_reasoning
@@ -1049,8 +1057,10 @@ class OpenAILLM:
             worst = self._worst(seam, model, system, input, out_cap, kwargs, search_usd)
             try:
                 # a stand-in rung is asked once: every unanswered attempt may be billed
-                return await self._send(seam, tier, schema, kwargs, worst, background=background,
-                                        retries=0 if silent else RETRIES)
+                resp = await self._send(seam, tier, schema, kwargs, worst, background=background,
+                                        retries=0 if silent or trying else RETRIES)
+                self._resting.pop(model, None)
+                return resp
             except ValidationError as exc:
                 # The SDK parses the text into the schema *inside* the call, so an answer cut off at
                 # the output ceiling surfaces here as invalid JSON and the response object — usage
@@ -1075,11 +1085,13 @@ class OpenAILLM:
                 if not isinstance(exc.__cause__, NEVER_SENT):
                     raise
                 silent.add(model)
+                self._rest(model)
                 silence = exc
             except APIStatusError as exc:
                 last_error = exc
                 if exc.status_code >= 500 and not background:   # a background create that failed may have made its job
                     silent.add(model)
+                    self._rest(model)
                     silence = exc
                 elif exc.status_code == 403 and "model" in str(exc).lower() and not _missing_scope(exc):
                     if not await self._drop_model(tier, model):   # a valid key whose project lacks this model
@@ -1175,6 +1187,9 @@ class OpenAILLM:
             if background and not (isinstance(failure.__cause__, NEVER_SENT)
                                    or getattr(failure, "status_code", None) == 429):
                 delay = None
+            # another call has found this model down meanwhile, and there is one to turn to
+            if worst.model not in self._awake([worst.model]) and self._awake(self._models[tier]):
+                delay = None
             if delay is None:
                 raise failure
             await asyncio.sleep(delay)
@@ -1190,6 +1205,13 @@ class OpenAILLM:
         except OutOfTime:
             self.meter.release(ticket)
             raise
+
+    def _rest(self, model: str) -> None:
+        self._resting[model] = time.monotonic() + MODEL_REST_S
+
+    def _awake(self, models: list[str]) -> list[str]:
+        """Those of ``models`` that are not resting."""
+        return [name for name in models if self._resting.get(name, 0.0) <= time.monotonic()]
 
     async def _drop_model(self, tier: Tier, model: str) -> bool:
         """Take a model the account does not have off the ladder. True = retry is worthwhile."""

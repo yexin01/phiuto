@@ -189,20 +189,51 @@ def test_a_retry_after_of_up_to_two_minutes_is_waited_exactly_as_the_sdk_waits_i
 
 
 @pytest.mark.parametrize("fails", ["503", "connect"])
-def test_a_rung_that_does_not_answer_is_passed_over_for_that_call_only(fails: str):
-    """An overloaded first model ended every call of the run: only a MISSING model moved the ladder."""
+def test_a_rung_that_does_not_answer_is_passed_over_and_asked_again_later(monkeypatch, fails: str):
+    """An overloaded first model ended every call of the run: only a MISSING model moved the ladder. And asked in full by
+    every call, it spent the run's money on attempts nobody answered."""
+    clock, down = [1000.0], [True]
+    monkeypatch.setattr(llm_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+
     def handler(request: httpx.Request) -> httpx.Response:
         model = _body(request)["model"]
-        if model != FAST_MODELS[0]:
+        if model != FAST_MODELS[0] or not down[0]:
             return httpx.Response(200, json=_wire(model))
         if fails == "connect":
             raise httpx.ConnectError("no route", request=request)
         return _error(503, "The server is overloaded.", code="server_error")
     llm, sent = _llm(handler)
-    for _ in range(2):
+
+    def asked() -> list[str]:
+        sent.clear()
         asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
-    one_call = [FAST_MODELS[0]] * (RETRIES + 1) + [FAST_MODELS[1]]
-    assert [b["model"] for b in sent] == one_call * 2, "the next call starts at the first rung again"
+        return [b["model"] for b in sent]
+    first, second = FAST_MODELS[:2]
+    assert asked() == [first] * (RETRIES + 1) + [second]
+    assert asked() == [second], "it has just been found down"
+    clock[0] += llm_module.MODEL_REST_S
+    assert asked() == [first, second] and asked() == [second], "one request finds out whether it is back"
+    clock[0] += llm_module.MODEL_REST_S
+    down[0] = False
+    assert asked() == [first] and asked() == [first]
+
+
+def test_calls_at_once_do_not_each_find_out_that_a_model_is_down():
+    """Six companies are read at a time: each asked the dead model four times, at its worst-case price."""
+    llm, sent = _llm(lambda r: _error(503, "The server is overloaded.", code="server_error")
+                     if _body(r)["model"] == FAST_MODELS[0] else httpx.Response(200, json=_wire(_body(r)["model"])))
+
+    async def six():
+        await asyncio.gather(*(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast") for _ in range(6)))
+        sent.clear()
+        await asyncio.gather(*(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast") for _ in range(6)))
+        assert [b["model"] for b in sent] == [FAST_MODELS[1]] * 6
+        llm._resting[FAST_MODELS[0]] = 0.0          # noqa: SLF001 - its rest is over
+        sent.clear()
+        await asyncio.gather(*(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast") for _ in range(6)))
+        assert [b["model"] for b in sent].count(FAST_MODELS[0]) == 1
+    asyncio.run(six())
+    assert llm.meter.held == {}
 
 
 def test_a_provider_that_is_down_is_asked_once_per_later_rung_and_is_no_missing_model():

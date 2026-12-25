@@ -13,12 +13,15 @@ What the numbers are:
 * **Cases** are what the ratchet pairs: per labelled company, was the behaviour right? A company that fitted is right
   when delivered. One that did not fit is right only when a criterion rejected it: a company merely absent, excluded
   by name or unreadable earns no credit. A case is a hash of the seller's and the company's domains, never a name.
+  A labelled company that runs of the card turned away unjudged, as already known or as excluded by the seller, and
+  that no run of the card judged, is listed as ``unjudged``: whether the engine would have found it cannot be told.
 * **A card records the marks it was built with** (``labels``: hashes and yes/no). Marks arrive all the time, so two
   cards built on different days can differ although the runs do not; the ratchet then compares nothing that rests on
   a mark. Build both cards from the same database after the last mark.
 * **A company the workspace already knew** (delivered by an earlier run, or marked, dismissed or snoozed: docs/adr/0024)
-  is turned away before anything judges it, so it is no case of that run. A run made to be compared with an earlier
-  one of the same workspace is started with ``include_seen``, or the companies it should be judged on are not in it."""
+  is turned away before anything judges it, so it is no case of that run, and neither is one on the seller's exclusion
+  list. A run made to be compared with an earlier one of the same workspace is started with ``include_seen``, or the
+  companies it should be judged on are not in it."""
 
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..calibration import brier, ece
-from ..marks import WITHDRAWN
+from ..marks import judgements
 from ..outcomes import label
 from .liverun import _quantile
 from .stats import wilson
@@ -37,9 +40,10 @@ from .stats import wilson
 KIND, SCHEMA = "scorecard", 2          # 2: a card records the marks it was built with
 DEFAULT_K = 10
 GOOD, BAD = "good_delivered", "bad_kept_out"
-# a company the engine never judged: it ran out of goal, money or time, met it again under another domain, or turned it
-# away because the workspace already knew it
-NOT_A_JUDGEMENT = frozenset({"not_attempted", "duplicate", "already_delivered", "already_known"})
+# turned away before anything looked at whether it fits: the workspace already knew it, or the seller's list names it
+LEFT_OUT = frozenset({"already_delivered", "already_known", "excluded_by_seller"})
+# a company the engine never judged: those, one it ran out of goal, money or time for, or met again under another domain
+NOT_A_JUDGEMENT = LEFT_OUT | {"not_attempted", "duplicate"}
 
 
 @dataclass
@@ -60,19 +64,17 @@ class Labels:
 
 
 def lead_marks(rows: Iterable[tuple[str, str, str]]) -> dict[tuple[str, str], LeadMarks]:
-    """The label reader: ``(run_id, lead_id, mark)`` rows in the order they were made, folded per lead. A mark that says
-    nothing about a dial (``lost``, ``contact``) leaves what an earlier one said; an empty mark, or the history's event
-    that takes a mark back (``marks.WITHDRAWN``), takes the lead's marks back."""
+    """The label reader: ``(run_id, lead_id, mark)`` rows in the order they were made, folded per lead as the app folds
+    them (``marks.judgements``). A mark that says nothing about a dial (``lost``, ``contact``) leaves what an earlier one
+    said; an empty mark, or the history's event that takes a mark back, takes the lead's marks back."""
+    rows = list(rows)
     out: dict[tuple[str, str], LeadMarks] = {}
-    for order, (run_id, lead_id, mark) in enumerate(rows):
-        if not mark or mark == WITHDRAWN:
-            out.pop((run_id, lead_id), None)
-            continue
-        held = out.setdefault((run_id, lead_id), LeadMarks())
-        if (fit := label("company_fit", mark)) is not None:
-            held.company_fit, held.order = fit, order
-        if (person := label("person_identification", mark)) is not None:
-            held.person = person
+    for key, said in judgements((*row, order) for order, row in enumerate(rows)).items():
+        held = out[key] = LeadMarks()
+        if (at := said.get("company_fit")) is not None:
+            held.company_fit, held.order = label("company_fit", rows[at][2]), at
+        if (at := said.get("person_identification")) is not None:
+            held.person = label("person_identification", rows[at][2])
     return out
 
 
@@ -201,6 +203,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
     leads_seen = dated = bad = labelled = wrong = with_person = person_marked = marked = top_right = top_n = 0
     pairs: dict[str, list[tuple[float, bool]]] = {"company_fit": [], "person_identification": []}
     cases: dict[str, dict[str, bool]] = {GOOD: {}, BAD: {}}
+    left_out: set[str] = set()          # labelled companies some run turned away unjudged
     models: dict[str, set[str]] = {}
     sellers: set[str] = set()
 
@@ -258,6 +261,8 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
         for gone in _dicts(result.get("rejected")):
             domain, code = _domain(gone.get("domain")), str(gone.get("reason_code"))
             fitted = labels.companies.get((seller, domain))
+            if fitted is not None and code in LEFT_OUT:
+                left_out.add(case_id(seller, domain))
             if fitted and code not in NOT_A_JUDGEMENT:
                 case(GOOD, seller, domain, False)
             elif fitted is False and code == "failed_hard_criterion":
@@ -297,6 +302,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
         "models_billed": {seam: sorted(found) for seam, found in sorted(models.items())},
         "metrics": metrics,
         "cases": cases,
+        "unjudged": sorted(left_out - set(cases[GOOD]) - set(cases[BAD])),
         "labels": _marks_of(labels, sellers),
     }
 
@@ -323,7 +329,7 @@ def from_liverun(report: Mapping[str, Any]) -> dict[str, Any]:
     }
     return {"kind": KIND, "schema": SCHEMA,
             "source": {"from": "liverun", "runs": report.get("runs"), "by_status": dict(_dict(report.get("by_status")))},
-            "manifest": None, "models_billed": {}, "metrics": metrics, "cases": {GOOD: {}, BAD: {}},
+            "manifest": None, "models_billed": {}, "metrics": metrics, "cases": {GOOD: {}, BAD: {}}, "unjudged": [],
             "labels": {"companies": {}, "leads": {}}}
 
 

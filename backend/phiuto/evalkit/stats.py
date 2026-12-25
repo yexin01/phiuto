@@ -4,11 +4,9 @@ Every accuracy figure Phiuto states carries its n and an interval: 25 correct ou
 that the true rate is probably above 86.7 %, and a bare "100 %" would say far more than the sample
 does. Wilson for everyday reporting and Clopper–Pearson where a conservative bound is wanted (Brown,
 Cai & DasGupta 2001 — the Wald interval's coverage is erratic at these sample sizes). Kappa for two
-annotators agreeing. Prediction-powered inference (Angelopoulos et al. 2023) to combine a small
-human-labelled sample with many judge labels without inheriting the judge's bias. McNemar's exact
-test to decide whether a cheaper configuration got worse on the same items. Newcombe's interval for the
-difference of two rates and Welch's for the difference of two means, which is what the ratchet asks before
-it calls a change an improvement."""
+annotators agreeing. McNemar's exact test to decide whether a cheaper configuration got worse on the
+same items. Newcombe's interval for the difference of two rates and Welch's for the difference of two
+means, which is what the ratchet asks before it calls a change an improvement."""
 
 from __future__ import annotations
 
@@ -69,13 +67,6 @@ def clopper_pearson(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
     return lower, upper
 
 
-def n_required(p: float, margin: float, z: float = Z95) -> int:
-    """How many audited items give a ±margin interval at an expected rate p (normal approximation)."""
-    if not 0 < margin < 1:
-        raise ValueError("margin must be between 0 and 1")
-    return math.ceil(z * z * p * (1 - p) / (margin * margin))
-
-
 def cohen_kappa(a: Sequence[object], b: Sequence[object]) -> float:
     """Agreement between two annotators beyond what chance would give. 1 = perfect, 0 = chance."""
     if len(a) != len(b) or not a:
@@ -87,25 +78,6 @@ def cohen_kappa(a: Sequence[object], b: Sequence[object]) -> float:
     if expected >= 1.0:
         return 1.0
     return (observed - expected) / (1 - expected)
-
-
-def ppi_mean(human: Sequence[float], judge_on_human: Sequence[float], judge_on_rest: Sequence[float],
-             z: float = Z95) -> tuple[float, float, float]:
-    """A mean (e.g. precision) from a few human labels plus many judge labels, corrected for the
-    judge's bias: the judge's mean on the unlabelled items, plus the average human-minus-judge gap on
-    the labelled ones. Returns (estimate, low, high). The human sample must be a random draw from the
-    same items the judge labelled — that is what makes the correction valid."""
-    n, big = len(human), len(judge_on_rest)
-    if n != len(judge_on_human) or n < 2 or big < 2:
-        raise ValueError("need at least 2 human-labelled and 2 judge-only items, paired on the labelled ones")
-    rectifier = [h - j for h, j in zip(human, judge_on_human)]
-    mean_rest = sum(judge_on_rest) / big
-    mean_rect = sum(rectifier) / n
-    var_rest = sum((x - mean_rest) ** 2 for x in judge_on_rest) / (big - 1)
-    var_rect = sum((x - mean_rect) ** 2 for x in rectifier) / (n - 1)
-    estimate = mean_rest + mean_rect
-    half = z * math.sqrt(var_rest / big + var_rect / n)
-    return estimate, estimate - half, estimate + half
 
 
 def newcombe(k1: int, n1: int, k2: int, n2: int, z: float = Z95) -> tuple[float, float]:

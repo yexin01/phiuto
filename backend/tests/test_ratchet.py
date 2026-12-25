@@ -169,6 +169,21 @@ def test_a_case_only_one_side_has_counts_only_where_absence_is_a_loss():
     assert lost.status == "regressed" and lost.n_before == 2
 
 
+def test_a_case_a_side_never_judged_is_left_out_not_counted_as_lost():
+    gates = {"good": {**GOOD["good"], "absent_wrong": True, "min_n": 1}}
+    before = card({"good": {"a": True, "b": True, "c": False}})
+    after = {**card({"good": {"a": True}}), "unjudged": ["b", "c"]}          # turned away as known or excluded
+    result = only(ratchet(before, after, gates))
+    assert (result.status, result.n_before) == ("held", 1) and "2 left out" in result.detail
+    # the other way round: what the first run never judged is no gain either
+    assert only(ratchet(after, before, gates)).n_before == 1
+    # listed as unjudged and yet absent for no reason on the other side: still lost
+    assert only(ratchet(card({"good": {"a": True, "d": True}}), after, gates)).status == "regressed"
+    nothing = only(ratchet(card({"good": {"b": True}}), {**card({"good": {}}), "unjudged": ["b"]}, gates))
+    assert nothing.status == "missing" and ratchet(before, {**card(), "unjudged": ["a", "b", "c"]}, gates).outcome \
+        == "too_few_to_tell"
+
+
 # ── means, ratios, gates that cannot be judged ───────────────────────────────
 
 def test_a_per_run_mean_needs_enough_runs_and_a_difference_bigger_than_its_spread():

@@ -156,10 +156,12 @@ def test_the_cases_credit_only_what_the_behaviour_itself_did():
         labels = scorecard.labels_of([("m", "g", "meeting"), ("m", "b", "bad_fit")], marked)
         return scorecard.build([{"id": "n", "status": "done", "result": result([], rejected)}], labels)["cases"][wanted]
 
-    # a good company: any judgement against it is a loss, running out of goal or money is left to the pairing
-    for code in ("failed_hard_criterion", "unresolvable_entity", "excluded_by_seller"):
+    # a good company: any judgement against it is a loss; running out of goal or money, or the seller's own exclusion
+    # list, is no judgement
+    for code in ("failed_hard_criterion", "unresolvable_entity"):
         assert judged([gone("g.example", code)], scorecard.GOOD) == {case("g.example"): False}, code
     assert judged([gone("g.example", "not_attempted"), gone("g.example", "duplicate")], scorecard.GOOD) == {}
+    assert judged([gone("g.example", "excluded_by_seller")], scorecard.GOOD) == {}
     # a bad one: only a criterion's rejection is credit — never an exclusion list, never a site that was down
     assert judged([gone("b.example", "failed_hard_criterion")], scorecard.BAD) == {case("b.example"): True}
     for code in ("excluded_by_seller", "unresolvable_entity", "not_attempted"):
@@ -303,7 +305,7 @@ def test_the_mark_history_is_read_where_the_database_has_it(tmp_path):
         conn.execute("DROP TABLE mark_events")                                             # written before the history
         assert dbread.marks(conn_rows(conn)) == [("r1", "L3", "won")]
     # the history's own order, and the current mark of a lead the history holds only an older one of
-    assert rows == [("r1", "L3", "replied"), ("r1", "L1", "meeting"), ("r1", "L1", "lost"), ("r1", "L3", "won")]
+    assert rows == [("r1", "L1", "meeting"), ("r1", "L1", "lost"), ("r1", "L3", "replied"), ("r1", "L3", "won")]
     assert scorecard.lead_marks(rows)[("r1", "L1")].company_fit is True                   # "lost" kept the meeting
 
 
@@ -321,6 +323,57 @@ def test_a_mark_the_seller_took_back_is_no_label(tmp_path, settings):
     assert ("r1", "L1", marks.WITHDRAWN) in rows
     held = scorecard.lead_marks(rows)
     assert ("r1", "L1") not in held and held[("r1", "L2")].company_fit is False
+
+
+def test_the_marks_are_read_by_id_as_the_app_reads_them_when_the_clock_stepped_back(tmp_path, settings, monkeypatch):
+    from phiuto import marks
+    from phiuto import store as store_module
+    path = tmp_path / "w.sqlite3"
+    store = a_store(path, marks=[])
+    stamps = iter(["2026-12-25T12:00:05+00:00"] * 2 + ["2026-12-25T12:00:01+00:00"] * 2)
+    monkeypatch.setattr(marks, "now_iso", lambda: next(stamps))
+    monkeypatch.setattr(store_module, "now_iso", lambda: next(stamps))
+    marks.record(store, settings, "r1", "L1", "good_fit")
+    marks.record(store, settings, "r1", "L1", "bad_fit")
+    store.close()
+    with sqlite3.connect(path) as conn:
+        assert scorecard.lead_marks(dbread.marks(conn_rows(conn)))[("r1", "L1")].company_fit is False
+
+
+def test_calibration_keeps_the_judgement_a_later_contacted_said_nothing_about(tmp_path, settings, capsys, monkeypatch):
+    from dataclasses import replace
+
+    from phiuto import marks
+    store = a_store(tmp_path / settings.db_path.name, marks=[])
+    for lead_id, mark in (("L1", "meeting"), ("L1", "contact"), ("L2", "bad_fit"), ("L2", "lost"), ("L3", "good_fit")):
+        marks.record(store, settings, "r1", lead_id, mark)
+    marks.withdraw(store, settings, "r1", "L3")
+    store.close()
+    reader = dbread.ReadOnlyStore(tmp_path / settings.db_path.name)
+    assert sorted(reader.calibration_pairs("company_fit")) == [(0.7, False), (0.9, True)]
+    assert reader.calibration_pairs("person_identification") == [(0.8, True)]
+    reader.close()
+    monkeypatch.setattr("phiuto.evalkit.__main__.get_settings", lambda: replace(settings, data_dir=tmp_path))
+    assert evalkit_main(["calibration"]) == 0
+    assert json.loads(capsys.readouterr().out)["company_fit"]["n"] == 2
+
+
+def test_a_labelled_company_a_run_turned_away_unjudged_cannot_be_told():
+    good = {"id": "L1", "company": {"domain": "good.example", "name": "Good AB"}, "criteria": [], "signals": []}
+    first = {"id": "r1", "status": "done", "seller": "s.example", "result": {"leads": [good], "rejected": []}}
+    labels = scorecard.labels_of([("r1", "L1", "meeting")], [first])
+    before = scorecard.build([first], labels)
+    assert before["unjudged"] == []
+    for code in ("excluded_by_seller", "already_delivered", "already_known"):
+        later = {"id": "r2", "status": "done", "seller": "s.example", "result": result([], [gone("good.example", code)])}
+        after = scorecard.build([later], labels)
+        assert after["cases"][scorecard.GOOD] == {} and after["unjudged"] == [case("good.example", "s.example")], code
+        verdict = ratchet(before, after)
+        assert verdict.outcome != "regressed" and verdict.gates[0].status == "missing", code
+        # another run of the same card did judge it: the card has an answer
+        assert scorecard.build([first, later], labels)["unjudged"] == []
+    missed = {"id": "r3", "status": "done", "seller": "s.example", "result": result([], [])}
+    assert ratchet(before, scorecard.build([missed], labels)).outcome == "regressed"
 
 
 def test_a_company_the_workspace_already_knew_is_no_case_of_the_run_that_turned_it_away():
@@ -365,7 +418,13 @@ def test_compare_exits_by_the_verdict(tmp_path, capsys):
     assert evalkit_main(["compare", a, a, "--gates", gates]) == 3                          # nothing got better
     assert evalkit_main(["compare", a, b]) == 3                                            # default gates: too few
     capsys.readouterr()
-    for wrong in (["compare", a, written("d.json", {"x": 1})], ["compare", a, str(tmp_path / "none.json")],
+    deep = tmp_path / "deep.json"
+    deep.write_text("[" * 200_000 + "]" * 200_000)          # nested deeper than a JSON reader goes
+    # a number no float holds: whatever a file makes the comparison fail on, it is never "regressed"
+    huge = written("huge.json", {**before, "metrics": {"precision": {"kind": "rate", "value": 10 ** 400}}})
+    for wrong in (["compare", a, str(deep)], ["compare", str(deep), a], ["compare", a, b, "--gates", str(deep)],
+                  ["compare", a, huge, "--gates", gates],
+                  ["compare", a, written("d.json", {"x": 1})], ["compare", a, str(tmp_path / "none.json")],
                   ["compare", a, b, "--gates", written("g.json", {"precision": {"direction": "up"}})],
                   ["compare", a, b, "--gates", written("h.json", [])],
                   ["compare", a, written("e.json", {**before, "cases": {}, "metrics": []})]):

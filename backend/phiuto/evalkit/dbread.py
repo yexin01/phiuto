@@ -7,6 +7,7 @@ the seller's marks, the version each run was recorded with and the Jev decisions
 
 from __future__ import annotations
 
+import heapq
 import json
 import sqlite3
 import threading
@@ -16,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..store import _RUN_JSON, TERMINAL, Store
+from . import scorecard
 from .liverun import UnknownRuns
 
 
@@ -46,6 +48,24 @@ class ReadOnlyStore(Store):
             self._db.close()
             raise ValueError(f"{path} was written by an older version of Phiuto: start the server on it once, "
                              "which upgrades it")
+
+    def calibration_pairs(self, dial: str, limit: int = 100_000) -> list[tuple[float, bool]]:
+        """``Store.calibration_pairs`` with the labels every other reader of marks gives (``scorecard.lead_marks``): the
+        ``outcomes`` table it reads holds the newest mark only, and "contacted" after a meeting takes nothing back."""
+        if dial not in ("company_fit", "person_identification"):
+            raise ValueError(f"no score to calibrate for {dial!r}")
+        said = scorecard.lead_marks(marks(self._db))
+        out: list[tuple[float, bool]] = []
+        for run in runs_by_id(self._db, {run_id for run_id, _lead in said}):
+            leads = (run["result"] or {}).get("leads")
+            for lead in leads if isinstance(leads, list) else []:
+                held = said.get((run["id"], lead.get("id"))) if isinstance(lead, dict) else None
+                verdict = None if held is None else held.company_fit if dial == "company_fit" else held.person
+                confidence = lead.get("confidence") if verdict is not None else None
+                score = confidence.get(dial) if isinstance(confidence, dict) else None
+                if isinstance(score, (int, float)) and not isinstance(score, bool):
+                    out.append((float(score), verdict))
+        return out[:max(1, limit)]
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
@@ -117,20 +137,23 @@ def _runs(conn: sqlite3.Connection, ids: Sequence[str]) -> Iterator[dict[str, An
 
 def marks(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     """``(run_id, lead_id, mark)`` in the order the marks were made. ``mark_events``, the append-only history, is read
-    where the database has it; ``outcomes`` (one mark per lead, the latest) supplies every lead the history does not
-    hold, or holds only an older mark of."""
-    rows: list[tuple[str, str, str, str]] = []          # (ts, run_id, lead_id, mark)
-    latest: dict[tuple[str, str], str] = {}
+    where the database has it, by id as the app reads it (the clock may have been set back between two presses);
+    ``outcomes`` (one mark per lead, the latest) supplies every lead the history does not hold, or holds only an older
+    mark of."""
+    history: list[tuple[str, str, str, str]] = []       # (ts, run_id, lead_id, mark)
+    latest: dict[tuple[str, str], tuple[str, str]] = {}  # lead -> (ts, mark) of its newest event
     if _has_table(conn, "mark_events"):
-        for row in conn.execute("SELECT ts, run_id, lead_id, mark FROM mark_events ORDER BY ts"):
-            rows.append((str(row["ts"]), row["run_id"], row["lead_id"], str(row["mark"] or "")))
-            latest[(row["run_id"], row["lead_id"])] = str(row["ts"])
+        for row in conn.execute("SELECT ts, run_id, lead_id, mark FROM mark_events ORDER BY id"):
+            history.append((str(row["ts"]), row["run_id"], row["lead_id"], str(row["mark"] or "")))
+            latest[(row["run_id"], row["lead_id"])] = (history[-1][0], history[-1][3])
+    older: list[tuple[str, str, str, str]] = []
     if _has_table(conn, "outcomes"):
         for row in conn.execute("SELECT ts, run_id, lead_id, mark FROM outcomes ORDER BY ts"):
-            if str(row["ts"]) > latest.get((row["run_id"], row["lead_id"]), ""):
-                rows.append((str(row["ts"]), row["run_id"], row["lead_id"], str(row["mark"] or "")))
-    rows.sort(key=lambda r: r[0])                       # stable: within one instant the history's own order stands
-    return [(run_id, lead_id, mark) for _ts, run_id, lead_id, mark in rows]
+            ts, mark, held = str(row["ts"]), str(row["mark"] or ""), latest.get((row["run_id"], row["lead_id"]))
+            if held is None or (mark != held[1] and ts >= held[0]):
+                older.append((ts, row["run_id"], row["lead_id"], mark))
+    # merged by time, each list keeping its own order: the history's is never re-sorted
+    return [(run_id, lead_id, mark) for _ts, run_id, lead_id, mark in heapq.merge(history, older, key=lambda r: r[0])]
 
 
 def jev_decisions(conn: sqlite3.Connection) -> Iterator[dict[str, Any]]:

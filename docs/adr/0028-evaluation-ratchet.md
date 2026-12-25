@@ -7,6 +7,14 @@
 > **Update 2026-12-25:** a scorecard records the marks it was built with (hashes and yes/no; schema 2, an older card is refused), and `compare` judges nothing that rests on a mark unless both cards record the same ones. Before, a company marked between the two cards was a case of the second only and counted as one the newer run had won, so identical runs could pass; the shares over marked leads and the calibration errors moved the same way.
 > Cost, time, yield and grounding are still judged and still block. Otherwise the answer is *too few to tell* (exit 3), with the number of labels that differ. Pairing only the companies labelled in both was not taken: the shares are computed when a card is built and would still rest on two sets of marks. So build both cards from the same database after the last mark, while the baseline runs' results are still stored.
 
+> **Update 2026-12-25:** A company a run turned away as already known, or as on the seller's exclusion list, was not
+> judged: a card lists such a labelled company as `unjudged` when none of its runs judged it, and the paired gates leave it
+> out instead of counting it lost. Paired cases count net, so a pass does not say that no single case broke. Exit codes:
+> 0 pass, 1 regressed, 2 nothing was judged (a usage error, or a file that could not be read), 3 not passed; a gate accepts
+> 0, and a check that nothing was seen to get worse accepts 0 and 3. Marks are read in the order the app reads them (by
+> row, not by clock), and `calibration` labels a lead the same way. `evalkit/snapshot.py` and two statistics nothing used
+> (`ppi_mean`, `n_required`) are removed; where the text below names the snapshot, there is no frozen web at all now.
+
 ## Context
 
 What the scout does is decided by prompts, rules, thresholds and orderings. The tests show that the code does what it says; none of them shows that a changed prompt made the scout better. The evidence that could show it is small and already stored: finished runs, with their leads, rejections, verdicts, cost and time, and the seller's marks. At the counts a new workspace has, one company can move a share by ten points, so "the number went up" on its own means nothing.

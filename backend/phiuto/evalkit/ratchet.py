@@ -5,6 +5,10 @@ gated number got worse by more than its tolerance AND at least one got better by
 paired cases by McNemar's exact test, two rates by Newcombe's interval, two per-run means by Welch's. Where a required
 number rests on too few cases the answer is "too few to tell", which is never a pass.
 
+Paired cases count net: ten that broke beside ten that were fixed is no loss, so a pass does not say that no tested case
+got worse (the gate's detail counts both). A case one card never judged, because its runs turned the company away as
+known or excluded, is not compared at all.
+
 Two cards built with different marks are not compared on anything that rests on a mark (the paired cases, precision,
 the bad-fit and wrong-person shares, calibration): a company marked since the first card would read as one the newer run
 won. Cost, time, yield and grounding are judged as usual and can still block; the answer is otherwise "cannot tell".
@@ -222,14 +226,23 @@ def _cases(card: Mapping[str, Any], name: str) -> dict[str, bool]:
     return {str(k): v for k, v in family.items() if isinstance(v, bool)} if isinstance(family, Mapping) else {}
 
 
+def _unjudged(card: Mapping[str, Any]) -> set[str]:
+    found = card.get("unjudged")
+    return {str(key) for key in found} if isinstance(found, list) else set()
+
+
 def _judge_paired(name: str, gate: Gate, before: Mapping[str, Any], after: Mapping[str, Any]) -> GateResult:
     """Paired binary outcomes: the same case judged under both behaviours, True where the behaviour was right. A case
     that was right and is now wrong was seen to break, so a net loss beyond the tolerance blocks whatever the sample;
     only calling a net gain an improvement needs the sample and the test."""
     old, new = _cases(before, name), _cases(after, name)
-    ids = sorted(set(old) | set(new) if gate.absent_wrong else set(old) & set(new))
+    ids = set(old) | set(new) if gate.absent_wrong else set(old) & set(new)
+    # absent from a card because its runs never judged it is "cannot tell", not wrong
+    skipped = {i for i in ids if (i not in old and i in _unjudged(before)) or (i not in new and i in _unjudged(after))}
+    ids = sorted(ids - skipped)
+    aside = f"; {len(skipped)} left out, turned away as known or excluded" if skipped else ""
     if not ids:
-        return GateResult(name, "missing", gate.required, detail="no case both scorecards can be compared on")
+        return GateResult(name, "missing", gate.required, detail="no case both scorecards can be compared on" + aside)
     pairs = [(old.get(i, False), new.get(i, False)) for i in ids]
     lost = sum(1 for was, now in pairs if was and not now)
     gained = sum(1 for was, now in pairs if now and not was)
@@ -247,7 +260,8 @@ def _judge_paired(name: str, gate: Gate, before: Mapping[str, Any], after: Mappi
         status = "improved"
     else:
         status = "held"
-    detail = f"{gained} case(s) gained, {lost} lost, of {n}" + (f"; needs {gate.min_n}" if status == "too_few" else "")
+    detail = (f"{gained} case(s) gained, {lost} lost, of {n}" + (f"; needs {gate.min_n}" if status == "too_few" else "")
+              + aside)
     return GateResult(name, status, gate.required, round(rate_old, 6), round(rate_new, 6), n, n,
                       p_value=round(p_value, 6), detail=detail)
 

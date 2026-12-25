@@ -1,8 +1,9 @@
 """``python -m phiuto.evalkit`` — operator commands. They read stored runs and never change one.
 
 ``compare`` exits 0 when the change passes the ratchet, 1 when something regressed, 3 when nothing regressed but
-it did not pass (nothing improved, too few cases to tell, or two cards built with different marks) — so a gate checks
-for 0, and a check that nothing got worse checks for "not 1" (docs/adr/0028)."""
+it did not pass (nothing improved, too few cases to tell, or two cards built with different marks), and 2 when nothing
+was judged (a usage error, or a file that could not be read). A gate accepts 0 only; a check that nothing was seen to
+get worse accepts 0 and 3 (docs/adr/0028)."""
 
 from __future__ import annotations
 
@@ -79,7 +80,7 @@ def _labels(conn: sqlite3.Connection) -> scorecard.Labels:
 def _json_file(parser: argparse.ArgumentParser, path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:    # the last: nested deeper than it can be read
         parser.error(f"{path} could not be read as JSON ({type(exc).__name__})")
 
 
@@ -97,7 +98,8 @@ def _printed(card: dict[str, Any]) -> dict[str, Any]:
     """A card for the screen: its cases and its marks as counts."""
     families = {name: {"cases": len(found), "right": sum(found.values())}
                 for name, found in (card.get("cases") or {}).items()}
-    return {**card, "cases": families, "labels": {kind: len(found) for kind, found in card["labels"].items()}}
+    return {**card, "cases": families, "unjudged": len(card.get("unjudged") or []),
+            "labels": {kind: len(found) for kind, found in card["labels"].items()}}
 
 
 def _compare(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -113,9 +115,12 @@ def _compare(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         printed = {"before": _printed(before), "after": _printed(after),
                    "manifest_difference": difference(before.get("manifest"), after.get("manifest")),
                    "gates": {name: asdict(gate) for name, gate in gates.items()}, "verdict": verdict.as_dict()}
+        text = json.dumps(printed, indent=2, ensure_ascii=False)
     except (ValueError, TypeError, AttributeError) as exc:      # the last two: a card of the right kind, wrong inside
         parser.error(str(exc))
-    print(json.dumps(printed, indent=2, ensure_ascii=False))
+    except Exception as exc:    # noqa: BLE001 — whatever else a file holds: an uncaught error exits 1, "regressed"
+        parser.error(f"the scorecards could not be compared ({type(exc).__name__})")
+    print(text)
     return EXIT_CODES[verdict.outcome]
 
 

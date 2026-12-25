@@ -163,17 +163,20 @@ class HostRules(urllib.robotparser.RobotFileParser):
                                      for agent in agents]
 
     def ai_refused(self, agent: str, url: str) -> bool:
-        """Do these rules say the page at ``url`` is not to be input to an AI system? The group naming ``agent`` speaks
-        for it, else the "*" group (RFC 9309 §2.2.1). Within one kind of line the longest matching path decides, and a
-        refusal wins a tie."""
+        """Do these rules say the page at ``url`` is not to be input to an AI system? A group applies to ``agent`` as
+        its crawl rules do (``urllib.robotparser``: the group's name stands in the token, so "Phiuto" speaks to
+        "phiutodemo"); the most specific name that applies speaks, else the "*" group (RFC 9309 §2.2.1). Within one
+        kind of line the longest matching path decides, and a refusal wins a tie."""
         if not self._ai:
             return False
         parsed = urlparse(url)
         path = unquote(parsed.path or "/") + (f"?{unquote(parsed.query)}" if parsed.query else "")
-        group = agent if agent in self._named else "*"
+        named = [name for name in self._named if name not in ("", "*") and name in agent]
+        longest = max(map(len, named), default=0)
+        groups = {name for name in named if len(name) == longest} or {"*"}     # two as specific: both are heard
         best: dict[str, tuple[int, bool]] = {}
         for who, pattern, said in self._ai:
-            if who != group or not _path_matches(pattern, path):
+            if who not in groups or not _path_matches(pattern, path):
                 continue
             line, _equals, answer = said.partition("=")
             found = (len(pattern), answer == "no")

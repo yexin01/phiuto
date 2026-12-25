@@ -65,3 +65,57 @@ def test_separate_header_lines_as_the_gateway_receives_them(settings, store, lin
     gw = Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
     [result] = _fetch(gw, "https://acme.example/")
     assert result.ok and result.ai_use == ("refused" if refused else "")
+
+
+# ── which robots.txt group speaks for us ─────────────────────────────────────
+
+
+def _rules(robots: str) -> politeness.HostRules:
+    rules = politeness.HostRules()
+    rules.parse(robots.splitlines())
+    return rules
+
+
+def _group(name: str, *lines: str) -> str:
+    return "\n".join([f"User-agent: {name}", *lines]) + "\n\n"
+
+
+@pytest.mark.parametrize("name,ours", [
+    ("Phiuto", True), ("PhiutoDemo", True), ("phiutodemo", True), ("*", True),
+    ("otherbot", False), ("PhiutoDemoPro", False), ("PhiutoDemo/0.1", False),
+])
+def test_the_ai_refusal_of_a_group_applies_exactly_when_its_crawl_rules_do(name, ours):
+    assert AGENT == "phiutodemo"                               # the names above are written against it
+    rules = _rules(_group(name, "Content-Signal: ai-input=no", "Disallow: /private"))
+    assert rules.can_fetch(Settings().user_agent, "https://acme.example/private") is not ours
+    assert rules.ai_refused(AGENT, "https://acme.example/x") is ours
+
+
+SAYS_NO, SAYS_NOTHING = "Content-Usage: ai-use=n", "Allow: /"
+
+
+@pytest.mark.parametrize("groups,refused", [
+    ([("*", SAYS_NO), ("Phiuto", SAYS_NOTHING)], False),            # a group that names us speaks, not "*"
+    ([("*", SAYS_NOTHING), ("Phiuto", SAYS_NO)], True),
+    ([("Phiuto", SAYS_NO), ("PhiutoDemo", SAYS_NOTHING)], False),   # the most specific of the names that apply
+    ([("Phiuto", SAYS_NOTHING), ("PhiutoDemo", SAYS_NO)], True),
+    ([("*", SAYS_NO), ("otherbot", SAYS_NOTHING)], True),
+    ([("phiu", SAYS_NO), ("demo", SAYS_NOTHING)], True),            # two as specific: a refusal wins
+    ([("phiu", SAYS_NOTHING), ("demo", SAYS_NO)], True),
+])
+def test_of_several_groups_that_apply_the_most_specific_speaks(groups, refused):
+    for ordered in (groups, groups[::-1]):
+        rules = _rules("".join(_group(name, line) for name, line in ordered))
+        assert rules.ai_refused(AGENT, "https://acme.example/x") is refused
+
+
+def test_a_refusal_in_a_group_for_the_short_name_is_on_the_fetched_page(settings, store):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=_group("Phiuto", "Content-Signal: ai-input=no", "Allow: /"),
+                                  headers={"content-type": "text/plain"})
+        return httpx.Response(200, text=PAGE, headers={"content-type": "text/html"})
+
+    gw = Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
+    [result] = _fetch(gw, "https://acme.example/")
+    assert result.ok and result.ai_use == "refused"

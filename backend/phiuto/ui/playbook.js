@@ -91,7 +91,7 @@ function renderPlaybook(s, opts = {}) {
       skipped.length ? h("p", { class: "src" }, "Did not run: " + skipped.join(", ") + ". Their parts of the playbook are unknown, not guessed; the flags below say why.") : null,
       h("div", { class: "src legend" }, h("span", {}, chip("stated", "ok"), " verbatim in your site or documents"), h("span", {}, chip("inferred"), " concluded by Phiuto"),
         h("span", {}, chip("unknown", "warn"), " nothing found, and not assumed"),
-        h("p", {}, "No number here came from a model: segment order, tiers and the 30/60/90 targets are counted in code.")),
+        h("p", {}, "No number here came from a model: segment order, the tier rules and the 30/60/90 targets are worked out in code.")),
       opts.exportable !== false ? h("p", {}, h("a", { class: "btn ghost small", href: "/api/strategy/export.md", download: true }, "Export as Markdown"),
         opts.exportNote ? h("span", { class: "src" }, " " + opts.exportNote) : null) : null),
     (s.segments || []).length ? (s.segments || []).map(segmentCard) : h("p", { class: "empty" }, "No segment could be drawn from what was read."),

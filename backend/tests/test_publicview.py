@@ -20,7 +20,7 @@ from phiuto.models import (Approach, BuyingRole, Company, CompetitorView, Confid
                            Person, Plan, PlanPreview, ProductModel, Rejected, Routing, RunOptions, RunResult, Rung,
                            Signal, StackItem, StackSummary, ValueProp)
 from phiuto.strategy import (Alternative, Assumption, Claim, GtmStrategy, Message, OpenQuestion, PlanStep, SearchRecipe,
-                             Segment, SegmentCriterion, SegmentRole, Trigger)
+                             Segment, SegmentCriterion, SegmentRole, Trigger, _plan as playbook_plan, _tier_rule)
 
 TOKEN = "0123456789abcdef" * 2
 RUN_ID = "a1b2c3d4e5f6"                 # the engine's internal id: never in a public answer
@@ -379,6 +379,24 @@ def test_the_playbook_is_projected_field_by_field_and_screened_for_names():
     assert segment["messaging"][0]["proof"] == "" and segment["order_facts"] == []
     assert segment["alternatives"][0]["name"] == "Rival" and segment["recipes"][0]["query"] == "steel manufacturers"
     assert playbook["flags"] == []
+
+
+def test_the_sellers_not_for_lines_and_the_tier_wording_change_no_public_key():
+    """A playbook's shared "not for" lines are kept on the model and reach the goal's criteria, and the tier rule and
+    the 90-day step are worded anew: the public answer has the same keys, shows the new words, and not the new field."""
+    before = publicview.public_view(hosted_row(), token=TOKEN)
+    row = hosted_row()
+    row["model"]["playbook_not_for"] = [{"value": "Franchises", "status": "stated", "evidence": []}]
+    row["goal"]["criteria"].append(Criterion(id="C-d1", text="Is NOT this kind of company: Franchises").model_dump())
+    segment = Segment.model_validate(row["strategy"]["segments"][0])
+    row["strategy"]["segments"][0]["tier_rule"] = _tier_rule(segment)
+    row["strategy"]["plan_30_60_90"] = [step.model_dump() for step in playbook_plan([segment], 20, False)]
+    view = publicview.public_view(row, token=TOKEN)
+    assert keys(view) == keys(before) and "playbook_not_for" not in view["model"]
+    assert view["goal"]["criteria"][-1]["text"] == "Is NOT this kind of company: Franchises"
+    assert view["strategy"]["segments"][0]["tier_rule"] == _tier_rule(segment)
+    assert "your conversations showed" in view["strategy"]["plan_30_60_90"][-1]["action"]
+    assert_nothing_personal_or_money(view)
 
 
 def test_the_sellers_own_model_is_projected_without_its_buying_group_or_a_founders_name():

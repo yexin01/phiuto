@@ -1621,10 +1621,11 @@ class Store:
                    json.dumps(list(dict.fromkeys(document_ids)))))
         return model_id
 
-    def latest_seller_model(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:
+    def latest_seller_model(self, content_key: str | None = None, status: str | None = None, *,
+                            site: str | None = None) -> dict[str, Any] | None:
         """The stored model plus ``id``, ``content_key``, ``status`` and ``created_at``. None for a row
         that holds valid JSON but no object (damaged, or edited by hand): there is no model in it."""
-        row = self._latest("seller_models", "created_at DESC, rowid DESC", content_key, status)
+        row = self._latest("seller_models", "created_at DESC, rowid DESC", content_key, status, site)
         payload = _loads(row["json"]) if row else None
         if not isinstance(payload, dict):
             return None
@@ -1651,22 +1652,29 @@ class Store:
                  read_from))
         return version
 
-    def latest_strategy(self, content_key: str | None = None, status: str | None = None) -> dict[str, Any] | None:
+    def latest_strategy(self, content_key: str | None = None, status: str | None = None, *,
+                        site: str | None = None) -> dict[str, Any] | None:
         """The stored playbook; ``id``, ``version``, ``content_key``, ``status`` and ``created_at``
         come from the row, which is the authority on them. None for a row with no object in it."""
-        row = self._latest("strategies", "version DESC", content_key, status)
+        row = self._latest("strategies", "version DESC", content_key, status, site)
         payload = _loads(row["json"]) if row else None
         if not isinstance(payload, dict):
             return None
         return {**payload, "id": row["id"], "version": row["version"],
                 "content_key": row["content_key"], "status": row["status"], "created_at": row["created_at"]}
 
-    def _latest(self, table: str, order: str, content_key: str | None, status: str | None) -> sqlite3.Row | None:
+    def _latest(self, table: str, order: str, content_key: str | None, status: str | None,
+                site: str | None = None) -> sqlite3.Row | None:
+        """``site``: the seller's website as the stored JSON names it in ``seller_site`` — how a version is found
+        again once what was read has changed, and with it the content key."""
         where, args = [], []
         for column, value in (("content_key", content_key), ("status", status)):
             if value is not None:
                 where.append(f"{column}=?")
                 args.append(value)
+        if site is not None:
+            where.append("CASE WHEN json_valid(json) THEN json_extract(json, '$.seller_site') END=?")
+            args.append(site)
         clause = f" WHERE {' AND '.join(where)}" if where else ""
         return self._one(f"SELECT * FROM {table}{clause} ORDER BY {order} LIMIT 1", tuple(args))
 

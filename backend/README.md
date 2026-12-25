@@ -113,7 +113,10 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    competitors, timing signals. Every field is `stated` (with the verbatim quote), `inferred` or
    `unknown`. A "stated" claim whose quote is not actually in the site or the document is demoted
    automatically — the model does not get to vouch for itself. A model derived from the same inputs
-   before is reused, at no cost, unless the client asks for a fresh read.
+   before is reused, at no cost, unless the client asks for a fresh read. A model the client
+   **corrected** at the review is saved as approved: what they changed is marked as their statement,
+   and later runs use it, even after the site or the inputs have changed (the run says so), until
+   they ask for a fresh read and approve again.
 2. **Playbook.** A go-to-market playbook in the product's own terms — not a consulting deck. Per
    segment: who, why them, who owns the problem there (with titles in the market's language), the
    public events that make *now* the time, the alternatives they would otherwise use (including doing
@@ -124,7 +127,8 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    order, tiers and the 30/60/90 plan are computed from counted facts and the client's weekly
    capacity. Ungrounded claims about named competitors are dropped. It has its own ceiling — a
    quarter of the run budget, at most €1 — and falls back to one call, or to none, rather than fail
-   the run. Approved playbooks are versioned per workspace and reused.
+   the run. Approved playbooks are versioned per workspace and reused, on the same rule as an
+   approved model.
 3. **Plan.** Compiles a goal with measurable criteria, shows the plan as a sentence, says what it will
    *not* attempt and which personal data it collects on what basis, then runs the cheapest possible
    probe and reports what it found *before* spending the budget.

@@ -60,11 +60,12 @@ from .models import (
 )
 from .schemas import FieldOut, ProductModelOut
 from .strategy import (
-    FALLBACK_MARKET, SEGMENT_CRITERION_PREFIX, GtmStrategy, attribute_segment, choose_mode, content_key,
-    derive_strategy, enrich_model, load_strategy, market, recipe_sources, strategy_angles,
+    FALLBACK_MARKET, NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX, GtmStrategy, attribute_segment, choose_mode,
+    content_key, derive_strategy, enrich_model, load_strategy, market, recipe_sources, seller_evidence,
+    seller_written, strategy_angles,
 )
 from .untrusted import reads_as_instruction
-from .urls import normalise_url, registrable_domain
+from .urls import isolated_site, normalise_url, registrable_domain
 
 log = logging.getLogger("phiuto.understand")
 
@@ -91,8 +92,9 @@ _LOGO_CHARS = 700                           # the image names one page adds to t
 # these bounds. They are the seller's own words, so a quote from them grounds (``_Corpus``); the total keeps ten pages of
 # footers from crowding out the pages.
 _SIDE_CHARS, _SIDE_TOTAL, _DESCRIPTION_CHARS = 500, 3000, 300
-_MAX_DISQUALIFIERS = 4                       # "not for" criteria in a goal: the seller's own first, then the model's
+_MAX_DISQUALIFIERS = 4                       # "not for" in a goal: the seller's, then the playbook's, then the model's
 _DISQUALIFIER_CHARS = 200
+_HARD_ATTRIBUTES, _MAX_ATTRIBUTES = 2, 6      # qualifying criteria that filter; the most a goal tests
 _PAGE_FLOOR = 2500                          # what a page gets however many pages there are (as before documents)
 _DOCUMENT_SHARE = 0.4                       # of the corpus, for ALL documents together — a deck cannot starve the site
 _SHARED_PAGE_FLOOR, _DOCUMENT_FLOOR = 1200, 600
@@ -777,8 +779,9 @@ async def derive_product_model(ctx: Ctx, website: str, pages: list[FetchResult],
     the playbook; what is stored for reuse is the model as read.
 
     A run with no extras (the CLI, the golden run) derives the model and nothing else, as it always
-    did. Any other run reuses a stored model and playbook whose content key matches — the same site
-    text, documents, customers list, geography, brief, capacity and competitors — unless ``refresh``."""
+    did. Any other run reuses what the seller approved earlier — whatever has changed since, and says
+    so — else a stored model and playbook whose content key matches (the same site text, documents,
+    customers list, geography, brief, capacity, competitors and "not for" words), unless ``refresh``."""
     try:
         extras = _run_extras(ctx)
         if not extras and _NO_EXTRAS_MODE == "off":
@@ -790,18 +793,26 @@ async def derive_product_model(ctx: Ctx, website: str, pages: list[FetchResult],
                                           if documents.is_upload_url(p.final_url)), *listed.document_ids]))
         read_from = [doc_id for doc_id in read_from if doc_id]
         refresh = bool(extras.get("refresh"))
-        model = None if refresh else _stored_model(ctx, key, pages)
-        if model is None:
+        site = isolated_site(website)           # a tenant of a hosting platform is its own seller, not the platform
+        own = None if refresh else _stored_model(ctx, key, site, pages)
+        if own is None:
             model = await _read_model(ctx, website, pages, options, listed)
             ctx.store.save_seller_model(key, model.model_dump(), status="derived", document_ids=read_from)
+            own = SellerRead(key=key, model=model, documents=read_from,
+                             reread=refresh and _has_approved(ctx, site))
+        else:
+            own.documents = list(dict.fromkeys([*read_from, *own.documents]))
+            _add_listed_since(own.model, listed)
+        own.site = site
+        ctx.seller_read, model = own, own.model
         if ctx.s.visitor and gate(model) is not None:
             # a visitor's scout ends at the understanding gate (the engine; ledger Ruling 66(a)) before anything is
             # searched, and the playbook's specialists search the market: none is researched for a scout that ends here
             return model
         mode = str(extras.get("strategy") or (_NO_EXTRAS_MODE if not extras else "auto"))
         strategy = await _playbook(ctx, key, model, pages, options, mode=mode, customers=listed.names, refresh=refresh,
-                                   document_ids=read_from)
-        return enrich_model(model, strategy)
+                                   document_ids=read_from, site=site)
+        return _without_removed(enrich_model(model, strategy), own.removed)
     except BudgetExceeded:
         raise LLMUnavailable(BUDGET_WHILE_READING) from None
 
@@ -838,6 +849,14 @@ def _listed_customers(ctx: Ctx, extras: dict[str, Any]) -> _Listed:
     return _Listed(names=kept, withheld=withheld + len(unique) - len(kept), document_ids=ids)
 
 
+def _add_listed_since(model: ProductModel, listed: _Listed) -> None:
+    """A customers list chosen since a reused model was made still decides what is never returned."""
+    known = {name.casefold() for name in model.named_customers}
+    fresh = [name for name in listed.names if name.casefold() not in known]
+    if fresh:
+        _merge_listed_customers(model, _Listed(names=fresh))
+
+
 def _content_key(website: str, pages: list[FetchResult], options: RunOptions, listed: list[str]) -> str:
     """``strategy.content_key`` over everything that was read — and a customers list is read, though
     it never becomes a page: it decides the exclusions and the lookalike seed, so a new list is new
@@ -859,30 +878,72 @@ def _stored_row(read: Callable[[], dict[str, Any] | None], what: str) -> dict[st
         return None
 
 
-def _stored_model(ctx: Ctx, key: str, pages: list[FetchResult]) -> ProductModel | None:
-    stored = _stored_row(lambda: ctx.store.latest_seller_model(content_key=key), "Product Model")
-    if not stored:
+@dataclass
+class SellerRead:
+    """What this run built its Product Model on, before the playbook was folded in."""
+
+    key: str
+    model: ProductModel
+    site: str = ""                  # ``urls.isolated_site`` of the website: how an approval is found again
+    # what the seller took out at an earlier review, per :func:`_removable` kind: no playbook brings it back
+    removed: dict[str, list[str]] = field(default_factory=dict)
+    documents: list[str] = field(default_factory=list)      # deleting one of these deletes what is saved from it
+    reread: bool = False            # read again (``refresh``) past a version the seller had approved
+
+
+def _has_approved(ctx: Ctx, site: str) -> bool:
+    return bool(_stored_row(lambda: ctx.store.latest_seller_model(status="approved", site=site), "Product Model")
+                or _stored_row(lambda: ctx.store.latest_strategy(status="approved", site=site), "playbook"))
+
+
+def _stored_model(ctx: Ctx, key: str, site: str, pages: list[FetchResult]) -> SellerRead | None:
+    """The model to reuse: the newest one the seller approved for this website, even when what is read has changed
+    since (their corrections are not to be lost because a news page changed) — else the one derived from this very
+    content. Either way the run says which."""
+    lookups = (lambda: ctx.store.latest_seller_model(status="approved", site=site),
+               lambda: ctx.store.latest_seller_model(content_key=key, status="derived"))
+    for lookup in lookups:
+        stored = _stored_row(lookup, "Product Model")
+        if not stored:
+            continue
+        try:
+            model = ProductModel.model_validate(stored)
+        except ValidationError:
+            continue                    # a row an older version wrote: derive again
+        break
+    else:
         return None
-    try:
-        model = ProductModel.model_validate(stored)
-    except ValidationError:
-        return None                     # a row an older version wrote: derive again
     model.pages_read = [p.final_url for p in pages]
-    # a version stored before competitors were grounded carries the model's own angle: ground it now,
-    # against the very pages that were read (the same content key), for no model cost
-    model.competitors = _grounded_competitors(model.competitors, pages)
-    ctx.emit("info", f"Your site and documents read the same as on {str(stored.get('created_at', ''))[:10]}: the "
-                     "Product Model derived then is reused, at no model cost. Tick “refresh” to derive it again.",
-             reused="product_model")
-    return model
+    date = str(stored.get("created_at", ""))[:10]
+    if stored.get("status") != "approved":
+        # a version stored before competitors were grounded carries the model's own angle: ground it now,
+        # against the very pages that were read (the same content key), for no model cost
+        model.competitors = _grounded_competitors(model.competitors, pages)
+        ctx.emit("info", f"Your site and documents read the same as on {date}: the Product Model derived then is "
+                         "reused, at no model cost. Tick “refresh” to derive it again.", reused="product_model")
+        return SellerRead(key=key, model=model)
+    # not grounded again: what the seller approved stands, their own competitor angles included
+    if stored.get("content_key") == key:
+        ctx.emit("info", f"Your site and documents read the same as when you approved the Product Model on {date}: it "
+                         "is used as you left it, at no model cost. Tick “refresh” to read them again.",
+                 reused="product_model")
+    else:
+        ctx.emit("warn", f"What is read has changed since you approved the Product Model on {date} (your site, your "
+                         "documents or this run's settings): your approved version is used, as you left it. Tick "
+                         "“refresh” to read them again.", reused="product_model")
+    removed, documents_read = stored.get("removed"), stored.get("documents")
+    return SellerRead(key=key, model=model, removed=removed if isinstance(removed, dict) else {},
+                      documents=documents_read if isinstance(documents_read, list) else [])
 
 
-def _stored_playbook(ctx: Ctx, key: str, mode: str, pages: list[FetchResult]) -> tuple[GtmStrategy, str] | None:
-    """The playbook to reuse and its status. The seller's approved version always; a draft only when
-    it is whole and as deep as this run would produce — a draft cut short by an earlier run's budget
-    must not be what every later run gets."""
-    approved = load_strategy(_stored_row(lambda: ctx.store.latest_strategy(content_key=key, status="approved"),
-                                         "playbook"))
+def _stored_playbook(ctx: Ctx, key: str, site: str, mode: str,
+                     pages: list[FetchResult]) -> tuple[GtmStrategy, str] | None:
+    """The playbook to reuse and its status. The seller's approved version always — the newest for this website,
+    also when what is read has changed; a draft only when it matches this content, is whole and is as deep as this
+    run would produce — a draft cut short by an earlier run's budget must not be what every later run gets."""
+    approved = load_strategy(_stored_row(
+        lambda: (ctx.store.latest_strategy(status="approved", site=site)
+                 or ctx.store.latest_strategy(content_key=key, status="approved")), "playbook"))
     if approved is not None and approved.segments:
         return approved, "approved"
     draft = load_strategy(_stored_row(lambda: ctx.store.latest_strategy(content_key=key, status="draft"), "playbook"))
@@ -895,24 +956,30 @@ def _stored_playbook(ctx: Ctx, key: str, mode: str, pages: list[FetchResult]) ->
 
 
 async def _playbook(ctx: Ctx, key: str, model: ProductModel, pages: list[FetchResult], options: RunOptions, *,
-                    mode: str, customers: list[str], refresh: bool, document_ids: list[str] | None = None
-                    ) -> GtmStrategy | None:
+                    mode: str, customers: list[str], refresh: bool, document_ids: list[str] | None = None,
+                    site: str = "") -> GtmStrategy | None:
     """The playbook stage: reuse, else derive (which never raises for budget, provider or tool
     trouble). Either way the run row carries the playbook it works from — that is what the review
     pause shows, what the seller's approved edit replaces, and what ``deliver`` and
     :func:`playbook_angles` read later. Only a newly derived playbook becomes a new stored version."""
-    wanted = (mode or "auto").strip().lower()
-    stored = None if refresh or wanted == "off" else _stored_playbook(ctx, key, wanted, pages)
+    wanted, site = (mode or "auto").strip().lower(), site or model.seller_domain
+    stored = None if refresh or wanted == "off" else _stored_playbook(ctx, key, site, wanted, pages)
     if stored is not None:
-        strategy, status = stored
-        ctx.emit("info", "Your site and documents read the same as before: the playbook "
-                         + ("you approved" if status == "approved" else "drafted then")
-                         + " is reused, at no model cost. Tick “refresh” to research it again.", reused="playbook")
+        strategy, status = stored           # it keeps the key it is stored and found under
+        if status == "approved" and strategy.content_key != key:
+            ctx.emit("warn", "What is read has changed since you approved your playbook (your site, your documents or "
+                             "this run's settings): your approved version is used, as it is. Tick “refresh” to "
+                             "research it again.", reused="playbook")
+        else:
+            ctx.emit("info", "Your site and documents read the same as before: the playbook "
+                             + ("you approved" if status == "approved" else "drafted then")
+                             + " is reused, at no model cost. Tick “refresh” to research it again.", reused="playbook")
     else:
         strategy = await derive_strategy(ctx, model, pages, options, mode=wanted, customers=customers or None)
+        if strategy is not None:
+            strategy = strategy.model_copy(update={"content_key": key})      # the key it is stored and found under
     if strategy is None:
         return None
-    strategy = strategy.model_copy(update={"content_key": key})      # the key it is stored and found under
     if ctx.s.visitor:
         # progress Ruling 47 at the source (Q1 REVISION 5, Ruling 83 (a)): the specialists read market pages, and a
         # named testimonial or a trade-press quote must not sit in the stored playbook a public scout serves for days
@@ -920,7 +987,8 @@ async def _playbook(ctx: Ctx, key: str, model: ProductModel, pages: list[FetchRe
     dump = strategy.model_dump()
     ctx.store.set_run_strategy(ctx.run_id, dump)
     if stored is None:
-        ctx.store.save_strategy(key, dump, status="draft", document_ids=document_ids or [])
+        ctx.store.save_strategy(key, {**dump, "seller_site": site}, status="draft",
+                                document_ids=document_ids or [])
     cost = 0.0 if stored is not None else strategy.cost_eur
     ctx.emit("strategy", f"Playbook ({strategy.mode}): {len(strategy.segments)} "
                          f"segment{'s' if len(strategy.segments) != 1 else ''}"
@@ -1005,10 +1073,13 @@ def model_for_approved_playbook(ctx: Ctx, model: ProductModel) -> ProductModel:
     goal criterion, a timing signal or a title searched for. ``model`` itself (the one the draft
     enriched) when there is nothing to re-derive from; this optional step never costs the run.
 
-    The engine calls it after the ``model`` pause when the approval carried a playbook and no model
-    edit (a model edit is the seller's own final word on the model and wins)."""
+    Called by :func:`settle_model` when the approval carried a playbook and no model edit (a model edit is
+    the seller's own final word on the model and wins)."""
     try:
         strategy = load_strategy(ctx.store.run_strategy(ctx.run_id))
+        own: SellerRead | None = getattr(ctx, "seller_read", None)
+        if own is not None:                  # what THIS run built on, what the seller took out before included
+            return model if strategy is None else _without_removed(enrich_model(own.model, strategy), own.removed)
         stored = (ctx.store.latest_seller_model(content_key=strategy.content_key)
                   if strategy is not None and strategy.content_key else None)
         read = ProductModel.model_validate(stored) if stored else None
@@ -1200,6 +1271,149 @@ def _flag_gaps(model: ProductModel, *, people: bool = True) -> None:
     model.gaps_flagged = list(dict.fromkeys(flags))
 
 
+# ── what the seller corrected stays corrected ────────────────────────────────
+
+
+def settle_model(ctx: Ctx, shown: ProductModel, edits: dict[str, Any]) -> ProductModel:
+    """What the search reads once the seller answered the ``model`` pause — ``shown`` itself when nothing in it
+    changes — and what later runs start from.
+
+    An edited model is the seller's final word: what they changed is marked as their statement, and it is saved as
+    their approved model. A playbook edit alone draws the model again from the approved playbook. After a
+    ``refresh`` past an earlier approval, what they approve now takes its place."""
+    own: SellerRead | None = getattr(ctx, "seller_read", None)
+    if edits.get("model"):
+        model = _as_the_sellers(ProductModel.model_validate(edits["model"]), shown)
+        if model != shown or (own is not None and own.reread):       # posted back unchanged, it corrects nothing
+            _keep_approved(ctx, own, model, shown)
+    else:
+        model = model_for_approved_playbook(ctx, shown) if edits.get("strategy") else shown
+        if own is not None and own.reread and _still_shown(ctx, shown):
+            _keep_approved(ctx, own, model, model)
+    if own is not None and own.reread and not edits.get("strategy"):
+        _keep_playbook(ctx)
+    return model
+
+
+def _still_shown(ctx: Ctx, shown: ProductModel) -> bool:
+    """Whether the run still holds the model the seller was shown. An erasure or a deleted document rewrites that
+    copy while the run waits, and what is in memory must then not be saved back. (An EDITED model carries the review
+    token of the stored copy, so the approve route has refused a stale one.)"""
+    try:
+        return ProductModel.model_validate((ctx.store.get_run(ctx.run_id) or {}).get("model")) == shown
+    except Exception as exc:
+        log.error("the run's Product Model could not be read back: %s", type(exc).__name__)
+        return False
+
+
+def _keep_approved(ctx: Ctx, own: SellerRead | None, approved: ProductModel, shown: ProductModel) -> None:
+    """Save what the seller approved, for later runs. A run that read no extras reuses nothing, so keeps nothing."""
+    if own is None:
+        return
+    base, removed = _approved_base(own, approved, shown)
+    try:
+        saved = {**base.model_dump(), "seller_site": own.site, "removed": removed, "documents": own.documents}
+        ctx.store.save_seller_model(own.key, saved, status="approved", document_ids=own.documents)
+    except Exception as exc:            # the run goes on with what was approved
+        log.error("an approved Product Model could not be saved: %s", type(exc).__name__)
+        ctx.emit("warn", "Your Product Model could not be saved for later runs. This run uses it as you left it.")
+        return
+    ctx.emit("info", "Saved as your approved Product Model: later runs use it as you left it, until you tick "
+                     "“refresh”.")
+
+
+def _keep_playbook(ctx: Ctx) -> None:
+    """The playbook a seller approves after a ``refresh``, unedited, replaces the one they approved earlier (an
+    edited one is saved by the approve route)."""
+    try:
+        playbook = ctx.store.run_strategy(ctx.run_id)
+        if playbook and playbook.get("content_key"):
+            ctx.store.save_strategy(str(playbook["content_key"]), {**playbook, "seller_site": ctx.seller_read.site},
+                                    status="approved")
+    except Exception as exc:
+        log.error("an approved playbook could not be saved: %s", type(exc).__name__)
+        ctx.emit("warn", "Your approval of the playbook could not be saved for later runs.")
+
+
+def _as_the_sellers(posted: ProductModel, shown: ProductModel) -> ProductModel:
+    """Provenance after a review edit, as ``strategy.validate_edited`` does it for a playbook: what the seller left
+    alone keeps what the server showed beside it — never what the browser posted — and what they changed or added is
+    their statement (``seller_edit``), without the page's old quote."""
+    out = posted.model_copy(deep=True)
+
+    def mark(items: list[Any], before: list[Any], said: Callable[[Any], str]) -> None:
+        pool = list(before)
+        for item in items:
+            match = next((o for o in pool if normalise(said(o)) == normalise(said(item))), None)
+            if match is not None:
+                pool.remove(match)
+                item.status = match.status
+                evidence = list(getattr(match, "evidence", []))
+            else:
+                item.status = "stated" if said(item).strip() else "unknown"
+                evidence = [seller_evidence(said(item))] if said(item).strip() else []
+            if hasattr(item, "evidence"):
+                item.evidence = evidence
+
+    for name in ("offer", "category", "price_band"):
+        item, before = getattr(out, name), getattr(shown, name)
+        if item is not None:
+            mark([item], [before] if before is not None else [], lambda f: f.value)
+    for name in ("qualifying_attributes", "disqualifiers", "playbook_not_for", "timing_signals"):
+        mark(getattr(out, name), getattr(shown, name), lambda f: f.value)
+    mark(out.value_props, shown.value_props, lambda v: f"{v.claim} {v.proof}")
+    mark(out.competitors, shown.competitors, lambda c: f"{c.name} {c.angle}")
+    mark(out.buying_group, shown.buying_group, lambda r: f"{r.function} {r.relation} {' | '.join(r.titles)}")
+    same_icp = out.icp.model_copy(update={"status": shown.icp.status}) == shown.icp
+    out.icp.status = shown.icp.status if same_icp else "stated"
+    out.pages_read = list(shown.pages_read)
+    return out
+
+
+def _removable(model: ProductModel) -> dict[str, set[str]]:
+    """Every entry in a field ``strategy.enrich_model`` adds to, as a key a later enrichment is held against."""
+    return {"qualifying_attributes": {normalise(f.value) for f in model.qualifying_attributes},
+            "playbook_not_for": {normalise(f.value) for f in model.playbook_not_for},
+            "timing_signals": {normalise(f.value) for f in model.timing_signals},
+            "sectors": {normalise(s) for s in model.icp.sectors},
+            "roles": {normalise(r.function) for r in model.buying_group},
+            "titles": {f"{normalise(r.function)}|{normalise(t)}" for r in model.buying_group for t in r.titles}}
+
+
+def _approved_base(own: SellerRead, approved: ProductModel,
+                   shown: ProductModel) -> tuple[ProductModel, dict[str, list[str]]]:
+    """What a later run builds on. A field the seller left alone stays as read, so a newer playbook still reaches
+    it; a field they touched stays as they left it, and what they took out of it is listed, so the playbook folded
+    in again cannot bring it back."""
+    base = own.model.model_copy(deep=True)
+    for name in ProductModel.model_fields:
+        if name == "icp":
+            for part in Icp.model_fields:
+                if getattr(approved.icp, part) != getattr(shown.icp, part):
+                    setattr(base.icp, part, getattr(approved.icp, part))
+        elif getattr(approved, name) != getattr(shown, name):
+            setattr(base, name, getattr(approved, name))
+    before, after = _removable(shown), _removable(approved)
+    removed = {kind: sorted((set(own.removed.get(kind, [])) | (before[kind] - after[kind])) - after[kind])
+               for kind in before}
+    return base, removed
+
+
+def _without_removed(model: ProductModel, removed: dict[str, list[str]]) -> ProductModel:
+    """``model`` less what the seller took out at an earlier review."""
+    if not any(removed.values()):
+        return model
+    out = model.model_copy(deep=True)
+    gone = {kind: set(removed.get(kind, [])) for kind in _removable(out)}
+    for name in ("qualifying_attributes", "playbook_not_for", "timing_signals"):
+        setattr(out, name, [f for f in getattr(out, name) if normalise(f.value) not in gone[name]])
+    out.icp.sectors = [s for s in out.icp.sectors if normalise(s) not in gone["sectors"]]
+    out.buying_group = [r for r in out.buying_group if normalise(r.function) not in gone["roles"]]
+    for role in out.buying_group:
+        role.titles = [t for t in role.titles if f"{normalise(role.function)}|{normalise(t)}" not in gone["titles"]]
+    return out
+
+
 # ── the understanding gate (ledger Ruling 66(a)) ─────────────────────────────
 
 # What an operator's run says where the gate would stop a visitor's scout: a warning, and the run goes on — the operator
@@ -1260,18 +1474,33 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
     # the seller's own attributes are ANDed into the goal; a playbook segment's criterion (strategy.enrich_model
     # marks it) only says which play a company belongs to, so it is a SOFT criterion that filters nothing —
     # tested in the same company.assess call, for no model call of its own
+    # what the seller wrote at a review takes the two hard slots first; what they wrote beyond those is still
+    # tested, as a soft criterion that rejects nobody, so nothing of theirs drops out of the plan unsaid
     own = [a for a in model.qualifying_attributes if not attribute_segment(a.value)]
-    for i, attr in enumerate(own[:2], 1):
-        criteria.append(Criterion(id=f"C-q{i}", kind="hard", status=attr.status, text=attr.value,
-                                  test_hint="the company's own description of its operations"))
+    theirs = [a for a in own if seller_written(a.evidence)]
+    hard = (theirs + [a for a in own if not seller_written(a.evidence)])[:_HARD_ATTRIBUTES]
+    extra = theirs[_HARD_ATTRIBUTES:_MAX_ATTRIBUTES]
+    for i, attr in enumerate(hard + extra, 1):
+        criteria.append(Criterion(id=f"C-q{i}", kind="hard" if i <= len(hard) else "soft", status=attr.status,
+                                  text=attr.value, test_hint="the company's own description of its operations"))
+    if extra:
+        assumptions.append(f"You wrote more than {_HARD_ATTRIBUTES} qualifying criteria: the first {_HARD_ATTRIBUTES} "
+                           "filter companies, the others count toward company fit and reject nobody.")
     # the seller's own "not for" words come first and stand as stated; what the site let the model infer fills the
     # rest, up to the ceiling — every one is tested in the one company.assess call, so a criterion costs no call
+    # then what they wrote at a review, then what every playbook segment rules out
     told = [(" ".join(d.split())[:_DISQUALIFIER_CHARS], "stated") for d in options.disqualifiers if d.strip()]
-    inferred = [(d.value, d.status) for d in model.disqualifiers[:2]]     # as before: two the site only let us infer
-    wanted = {value.casefold(): (value, status) for value, status in reversed(told + inferred)}   # first spelling wins
-    ordered = [pair for pair in dict.fromkeys(told + inferred) if wanted[pair[0].casefold()] == pair]
+    told += [(d.value, d.status) for d in (*model.disqualifiers, *model.playbook_not_for) if seller_written(d.evidence)]
+    shared = [(d.value, d.status) for d in model.playbook_not_for if not seller_written(d.evidence)]
+    inferred = [(d.value, d.status) for d in model.disqualifiers if not seller_written(d.evidence)][:2]  # as before: two
+    proposed = told + shared + inferred
+    wanted = {value.casefold(): (value, status) for value, status in reversed(proposed)}   # first spelling wins
+    ordered = [pair for pair in dict.fromkeys(proposed) if wanted[pair[0].casefold()] == pair]
+    if len({value.casefold() for value, _status in told}) > _MAX_DISQUALIFIERS:
+        assumptions.append(f"Only the first {_MAX_DISQUALIFIERS} “not for” lines are tested: shorten the list to choose "
+                           "which.")
     for i, (value, status) in enumerate(ordered[:_MAX_DISQUALIFIERS], 1):
-        criteria.append(Criterion(id=f"C-d{i}", kind="hard", status=status,  # type: ignore[arg-type]
+        criteria.append(Criterion(id=f"{NOT_FOR_PREFIX}{i}", kind="hard", status=status,  # type: ignore[arg-type]
                                   text=f"Is NOT this kind of company: {value}",
                                   test_hint="pass when nothing on the site suggests it; fail only on explicit evidence"))
     if model.icp.size_min or model.icp.size_max:

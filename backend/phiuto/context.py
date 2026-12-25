@@ -223,6 +223,9 @@ class Ctx:
     # raised: an extra never costs a company or the run (X1b item 5)
     extras_failed: int = 0
     jev: JevClient | None = None
+    # what this run built its Product Model on, before the playbook (``understand.SellerRead``): what a correction
+    # at the review pause is saved against
+    seller_read: Any = None
     _held: dict[str, list[dict[str, Any]]] = field(default_factory=dict, init=False, repr=False)
     _fetch_totals: dict[str, dict[str, int]] = field(default_factory=dict, init=False, repr=False)
     _fetch_pending: bool = field(default=False, init=False, repr=False)

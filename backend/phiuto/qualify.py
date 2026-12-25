@@ -34,6 +34,7 @@ from .models import Company, Criterion, CriterionResult, Evidence, GoalSpec, Pro
 from .schemas import CompanyAssessmentOut
 from .seed import Exclusions
 from .store import assessment_key
+from .strategy import is_not_for_criterion
 from .urls import normalise_url, registrable_domain
 
 log = logging.getLogger("phiuto.qualify")
@@ -664,6 +665,10 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                         stage="criteria", reason=f"{first.text} — {first.reason}", evidence=first.evidence)
 
     hard = [r for r in results if r.kind == "hard"]
-    passed = sum(1 for r in hard if r.verdict == "pass")
-    fit = "fit" if passed == len(hard) else ("uncertain" if passed * 2 >= len(hard) else "undecidable")
+    # "not for" lines are gates (a failed one rejected above): passing them is no part of "enough criteria passed",
+    # but one that could not be tested still keeps a company from being called a fit
+    measured = [r for r in hard if not is_not_for_criterion(r.criterion_id)]
+    passed = sum(1 for r in measured if r.verdict == "pass")
+    fit = ("fit" if all(r.verdict == "pass" for r in hard)
+           else "uncertain" if passed * 2 >= len(measured) else "undecidable")
     return Assessed(company=company, criteria=results, home=home, pages=pages, smap=smap, fit=fit)

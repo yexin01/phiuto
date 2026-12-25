@@ -189,6 +189,9 @@ class ProductModel(BaseModel):
     value_props: list[ValueProp] = []
     qualifying_attributes: list[ModelField] = []
     disqualifiers: list[ModelField] = []
+    # "not for" lines the playbook gives every segment, or the seller wrote into one (``strategy.enrich_model``):
+    # each is a gate beside ``disqualifiers``. Empty in a model as it was read.
+    playbook_not_for: list[ModelField] = []
     icp: Icp = Icp()
     buying_group: list[BuyingRole] = []
     competitors: list[Competitor] = []

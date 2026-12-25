@@ -135,6 +135,7 @@ FALLBACK_MARKET = "Sweden"
 # such an attribute into a SOFT criterion with an id of this prefix; deliver leaves it out of the
 # company-fit dial and best_segment reads it first.
 SEGMENT_CRITERION_PREFIX = "C-p"
+NOT_FOR_PREFIX = "C-d"
 _SEGMENT_MARK = re.compile(r"^Playbook segment “([^”]{1,200})”: (.+)$", re.S)
 
 
@@ -600,6 +601,16 @@ def _edit_evidence(text: str) -> Evidence:
 
 def _edited(evidence: list[Evidence]) -> bool:
     return any(e.source_kind == _SELLER_EDIT for e in evidence)
+
+
+def seller_written(evidence: list[Evidence]) -> bool:
+    """Whether the seller wrote this claim at a review pause, rather than a page or a model."""
+    return _edited(evidence)
+
+
+def seller_evidence(text: str) -> Evidence:
+    """The provenance of a claim the seller wrote: their own words, read from no page."""
+    return _edit_evidence(text)
 
 
 def _quoted(text: str, evidence: list[Evidence]) -> bool:
@@ -1481,8 +1492,10 @@ def _brief(model: ProductModel, ledger: Ledger, geos: list[str], geo_stated: boo
         lines.append("SECTORS READ FROM THE SITE: " + ", ".join(model.icp.sectors))
     if model.qualifying_attributes:
         lines.append("QUALIFYING ATTRIBUTES: " + "; ".join(f"{a.value} [{a.status}]" for a in model.qualifying_attributes))
-    if model.disqualifiers:
-        lines.append("NOT FOR: " + "; ".join(f"{d.value} [{d.status}]" for d in model.disqualifiers))
+    not_for = [f"{d.value} [{d.status}]" for d in (*model.disqualifiers, *model.playbook_not_for)]
+    not_for += [f"{_clean(d, 200)} [stated]" for d in options.disqualifiers if d.strip()]   # the seller's own words
+    if not_for:
+        lines.append("NOT FOR: " + "; ".join(dict.fromkeys(not_for)))
     if model.buying_group:
         lines.append("BUYING GROUP SO FAR: " + "; ".join(f"{r.function} ({', '.join(r.titles[:6])})" for r in model.buying_group))
     rivals = _rivals(model, options)
@@ -1950,14 +1963,15 @@ def _tier_rule(segment: Segment) -> str:
     hard = sum(1 for c in segment.criteria if c.kind == "hard")
     soft = len(segment.criteria) - hard
     if not hard:
-        return ("No hard criterion survived the checks, so tiers cannot be computed yet: every company is Tier 3 "
-                "until you confirm at least one hard criterion.")
+        return ("No hard criterion survived the checks, so this rule cannot be applied yet: confirm at least one "
+                "hard criterion.")
     every = "the hard criterion passes" if hard == 1 else f"all {hard} hard criteria pass"
     tier_1 = (f"Tier 1: {every} and at least {min(2, soft)} of the {_plural(soft, 'soft criterion', 'soft criteria')} "
               f"{'passes' if min(2, soft) == 1 else 'pass'}." if soft
               else "Tier 1: not used — this segment has no soft criterion to tell a strong fit from a fit.")
     return (f"{tier_1} Tier 2: {every}. Tier 3: no hard criterion fails, but at least one cannot be tested from "
-            "public pages. Out: a hard criterion fails or a disqualifier applies.")
+            "public pages. Out: a hard criterion fails or a disqualifier applies. The tiers are yours to apply when "
+            "you review a list: no lead is sorted into them for you.")
 
 
 def _order_facts(segment: Segment, open_flags: int) -> tuple[int, list[str]]:
@@ -2002,7 +2016,8 @@ def _plan(segments: list[Segment], capacity: int, capacity_given: bool) -> list[
          f"Open “{second.name}” with what the first month showed; keep “{first.name}” running only on the triggers "
          "that actually appeared." if second else
          f"Widen “{first.name}” to its remaining recipes and drop the criteria that rejected good companies."),
-        (90, "", 12, "Decide per segment — keep, narrow or stop — from the outcomes you marked, not from this playbook."),
+        (90, "", 12, "Decide per segment — keep, narrow or stop — from what your conversations showed, not from this "
+                     "playbook."),
     ]
     return [PlanStep(day=day, segment_id=segment_id, action=action,  # type: ignore[arg-type]
                      target=target(weeks)[0], basis=target(weeks)[1])
@@ -2087,15 +2102,18 @@ def _finish(draft: _Draft, model: ProductModel, pages: list[FetchResult], option
 
 
 def content_key(website: str, pages: list[FetchResult], options: RunOptions) -> str:
-    """What an approved playbook is cached on — everything that changes what it says: the text of
-    everything read (site pages and ``upload://`` documents alike), the geography, the brief, the
-    weekly capacity (the 30/60/90 targets are arithmetic on it) and the competitors the seller
-    named (they decide which alternatives are dropped). Order-independent."""
+    """What a playbook is cached on — everything that changes what it says: the text of everything
+    read (site pages and ``upload://`` documents alike), the geography, the brief, the weekly
+    capacity (the 30/60/90 targets are arithmetic on it), the competitors the seller named (they
+    decide which alternatives are dropped) and who they say they do not sell to. Order-independent."""
     texts = sorted(hashlib.sha256(normalise(p.page.text).encode()).hexdigest() for p in pages if p.ok)
     geos = sorted(g.strip().casefold() for g in options.geographies if g.strip())
     rivals = sorted({c.strip().casefold() for c in options.competitors if c.strip()})
     parts = [registrable_domain(website), *texts, "geo:" + "|".join(geos), "brief:" + normalise(options.brief),
              f"capacity:{options.capacity_per_week or ''}", "rivals:" + "|".join(rivals)]
+    not_for = sorted({normalise(d) for d in options.disqualifiers if d.strip()})
+    if not_for:                        # only when given, so a key stored before they counted still matches
+        parts.append("not-for:" + "|".join(not_for))
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
 
 
@@ -2117,6 +2135,9 @@ def enrich_model(model: ProductModel, strategy: GtmStrategy | None) -> ProductMo
     applies, everything added is ``inferred`` unless the seller's own material grounds it, nothing
     the seller stated is removed or reordered, and a named customer is never added. The playbook's
     open questions join ``gaps_flagged``, which the review pause already puts in front of the seller.
+
+    A criterion the seller wrote goes first and is never crowded out by those limits, and a "not for" line that
+    every segment gives, or that the seller wrote, joins ``playbook_not_for``.
 
     What the playbook RESEARCHED goes where the search reads it, not after everything else: the
     goal's sector criterion reads ``icp.sectors[:6]``, its signal focus ``timing_signals[:5]`` and
@@ -2156,14 +2177,24 @@ def enrich_model(model: ProductModel, strategy: GtmStrategy | None) -> ProductMo
 
     # qualifying attributes are ANDed into one goal, a segment's hard criteria are not: only a
     # criterion EVERY segment shares may become an attribute, or segment two would filter out segment one
-    shared = [c for c in segments[0].criteria if c.kind == "hard" and not _GEO_OR_SIZE.search(c.text)
+    # (the seller's own wording is tested as they wrote it, a place or a size included)
+    def testable(crit: SegmentCriterion) -> bool:
+        return crit.kind == "hard" and (seller_written(crit.evidence) or not _GEO_OR_SIZE.search(crit.text))
+
+    shared = [c for c in segments[0].criteria if testable(c)
               and all(any(normalise(o.text) == normalise(c.text) and o.kind == "hard" for o in seg.criteria)
                       for seg in segments[1:])]
+    shared.sort(key=lambda c: not seller_written(c.evidence))           # stable: an untouched draft keeps its order
     have = [normalise(a.value) for a in enriched.qualifying_attributes]
     added = 0
     for crit in shared:
-        text = normalise(crit.text)
-        if added < 2 and len(enriched.qualifying_attributes) < 5 and not any(text in h or h in text for h in have):
+        text, theirs = normalise(crit.text), seller_written(crit.evidence)
+        if theirs and text in have:                                     # already there: it is now the seller's too
+            same = next(a for a in enriched.qualifying_attributes if normalise(a.value) == text)
+            same.status, same.evidence = "stated", list(crit.evidence)
+            continue
+        if theirs or (added < 2 and len(enriched.qualifying_attributes) < 5
+                      and not any(text in h or h in text for h in have)):
             have.append(text)
             added += 1
             enriched.qualifying_attributes.append(ModelField(value=crit.text, status=_own_status(crit),
@@ -2173,13 +2204,29 @@ def enrich_model(model: ProductModel, strategy: GtmStrategy | None) -> ProductMo
     # and it filters nothing. One segment needs no telling apart.
     if len(segments) > 1:
         marked = {a.value for a in enriched.qualifying_attributes}
+        plays = []
         for seg in segments:
-            own = next((c for c in seg.criteria if c.kind == "hard" and not _GEO_OR_SIZE.search(c.text)), None)
-            value = segment_attribute(seg.name, own.text) if own is not None else ""
-            if own is not None and value not in marked:           # enriching an enriched model adds nothing twice
+            testable_here = [c for c in seg.criteria if testable(c)]
+            theirs = [c for c in testable_here if seller_written(c.evidence)]
+            plays.append([(seg.name, c) for c in theirs or testable_here[:1]])
+        # one per segment before any segment's second: the goal tests only the first few
+        for name, own in [p[0] for p in plays if p] + [more for p in plays for more in p[1:]]:
+            value = segment_attribute(name, own.text)
+            if value not in marked:                                 # enriching an enriched model adds nothing twice
                 marked.add(value)
                 enriched.qualifying_attributes.append(ModelField(value=value, status=_own_status(own),
                                                                  evidence=list(own.evidence)))
+
+    # "not for": what EVERY segment rules out, and what the seller wrote into any of them, holds for every company
+    every = [d for d in segments[0].disqualifiers
+             if all(any(normalise(o.text) == normalise(d.text) for o in seg.disqualifiers) for seg in segments[1:])]
+    theirs = [d for seg in segments for d in seg.disqualifiers if seller_written(d.evidence)]
+    known = {normalise(f.value) for f in enriched.playbook_not_for}
+    for claim in theirs + every:
+        if normalise(claim.text) not in known:
+            known.add(normalise(claim.text))
+            enriched.playbook_not_for.append(ModelField(value=claim.text, status=_own_status(claim),
+                                                        evidence=list(claim.evidence)))
 
     # triggers → timing signals: what the model's own pages state first, then what the playbook found
     # on a page (grounded), then everything inferred — the model's before the playbook's
@@ -2225,6 +2272,12 @@ def attribute_segment(value: str) -> str:
 
 def is_segment_criterion(criterion_id: str) -> bool:
     return criterion_id.startswith(SEGMENT_CRITERION_PREFIX)
+
+
+def is_not_for_criterion(criterion_id: str) -> bool:
+    """A "not for" line as ``understand.compile_goal`` writes it: a gate. Failing it rejects a company; passing it
+    says nothing about how well the company fits, so it is counted neither in the fit nor in "enough passed"."""
+    return criterion_id.startswith(NOT_FOR_PREFIX)
 
 
 def _own_status(item: Any) -> FieldStatus:
@@ -2570,7 +2623,7 @@ def _texts(value: Any) -> list[str]:
 
 
 _CONTENT: dict[str, tuple[str, ...]] = {        # what an item SAYS — an edit to any of it is the seller's word
-    "criteria": ("text",), "disqualifiers": ("text",), "buying_group": ("function", "titles"),
+    "criteria": ("text", "kind"), "disqualifiers": ("text",), "buying_group": ("function", "titles"),
     "triggers": ("signal_type", "description", "where_observable"), "alternatives": ("name", "kind", "angle"),
     "messaging": ("pillar", "proof"),
 }
@@ -2625,6 +2678,17 @@ def _provenance_from(strategy: GtmStrategy, base: GtmStrategy) -> None:
                 else:
                     pool = [o for o in pool if o is not match]
                     item.status, item.evidence = match.status, list(match.evidence)
+        # a query the seller rewrote is their own search: it runs, whatever code had written there (``_rotation``
+        # skips a baseline one). One left alone keeps the origin the server stored.
+        recipes = {r.id: r for r in old.recipes} if old is not None else {}
+        for recipe in seg.recipes:
+            before = recipes.get(recipe.id)
+            if before is not None and normalise(before.query) == normalise(recipe.query):
+                recipe.origin = before.origin
+                continue
+            recipe.origin = "research"
+            if recipe.source_type == "lookalike":   # searched from its seed customers, never its query: theirs is
+                recipe.source_type, recipe.archetype = "open_web", _ARCHETYPE["open_web"]
 
 
 def _self_consistent(strategy: GtmStrategy) -> None:

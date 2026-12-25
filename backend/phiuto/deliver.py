@@ -58,10 +58,11 @@ from .models import (
     Rejected, Routing, RunResult, SIGNALS,
 )
 from .schemas import ApproachOut
-from .strategy import GtmStrategy, best_segment, is_segment_criterion, load_strategy, messaging_facts
+from .strategy import (GtmStrategy, best_segment, is_not_for_criterion, is_segment_criterion, load_strategy,
+                       messaging_facts)
 
 log = logging.getLogger("phiuto.deliver")
-CONFIDENCE_VERSION = "confidence-v1"
+CONFIDENCE_VERSION = "confidence-v2"
 
 
 def _plural(n: int, one: str, many: str) -> str:
@@ -107,7 +108,10 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     """``people`` False: no name was looked for, so there is no person dial to be limited by — the
     headline is the company fit, and the basis says why the dial is empty."""
     basis: list[str] = []
-    criteria = _scored(lead)
+    scored = _scored(lead)
+    # "not for" lines are gates: however many the seller wrote, passing them (or not being able to test them) moves
+    # no number. A failed one has rejected the company long before this.
+    criteria = [c for c in scored if not is_not_for_criterion(c.criterion_id)]
     hard = [c for c in criteria if c.kind == "hard"]
     soft = [c for c in criteria if c.kind == "soft"]
     weight = lambda c: 1.0 if c.verdict == "pass" else 0.4 if c.verdict == "undecidable" else 0.0  # noqa: E731
@@ -118,7 +122,7 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     if groups <= {lead.company.domain}:
         fit *= 0.9
         basis.append("Company fit rests on the company's own site alone (self-described) — capped accordingly.")
-    undecided = [c.text for c in hard if c.verdict == "undecidable"]
+    undecided = [c.text for c in scored if c.kind == "hard" and c.verdict == "undecidable"]
     if undecided:
         basis.append(f"{len(undecided)} hard criterion could not be tested from public pages.")
     fit = round(min(fit, 0.95), 2)
@@ -774,6 +778,8 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         # V4: a draft may not state a figure (or, in "full", a name) that none of the facts it cites says
         vouching = [by_id[f] for f in used] + [model.offer.value or ""]
         allowed = [model.seller_name, lead.company.name]
+        if lead.person:                  # greeting the recipient by name and title is no claim
+            allowed += [lead.person.name, lead.person.title]
         nouns = goal.language == "de"       # German capitalises every noun: only acronyms say "a name" there
         angle, cut_angle = supported_text(approach.angle, vouching, allowed, mode=mode, acronyms_only=nouns)
         opener, cut_opener = supported_text(approach.opener, vouching, allowed, mode=mode, acronyms_only=nouns)

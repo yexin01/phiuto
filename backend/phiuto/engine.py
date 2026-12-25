@@ -66,7 +66,7 @@ from .store import Store
 from .studies import run_studies
 from .studies.reddit import RedditConfig
 from .understand import (
-    GATE_WARNINGS, compile_goal, crawl_seller, derive_product_model, gate, model_for_approved_playbook,
+    GATE_WARNINGS, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
     playbook_angles, playbook_sources,
 )
 from .urls import normalise_url, registrable_domain
@@ -494,13 +494,11 @@ class Engine:
         if options.review:
             edits = await self._await_user(handle, ctx, "model",
                                            "Here is what I read from your site. I marked what I inferred. Correct me, then continue.")
-            if edits.get("model"):
-                model = ProductModel.model_validate(edits["model"])
-                await self._store_shown(ctx, model_json=model)
-            elif edits.get("strategy"):
-                # an edited playbook was approved: re-enrich from the APPROVED version, so a criterion,
-                # trigger or title the seller took out is not still searched for (docs/adr/0011 §9)
-                model = model_for_approved_playbook(ctx, model)
+            # what the seller corrected (the model, or the playbook it is drawn from) is what the search reads
+            # and what later runs start from (docs/adr/0011 §9)
+            settled = settle_model(ctx, model, edits)
+            if settled is not model:
+                model = settled
                 await self._store_shown(ctx, model_json=model)
             if edits.get("options"):
                 options = options.model_copy(update=edits["options"])

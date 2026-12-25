@@ -25,6 +25,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from phiuto import hosting as hosting_module
 from phiuto.auth import login_email_key, rate_limit
 from phiuto.hosting import HostingConfigError, load_hosting
 from tests.conftest import canary_key
@@ -218,36 +219,50 @@ def test_hosted_env_example_requires_the_key_instead_of_refusing_it():
     assert "OPENAI_API_KEY=" in required_and_after
 
 
-def _refused_value(name: str) -> str:
-    """A value that switches ``name`` on: "1" for a flag, an address for anything read as text."""
-    flags = ("PHIUTO_STEALTH", "PHIUTO_DOH", "PHIUTO_OSM_PLACES", "PHIUTO_EXTRA_")
-    return "1" if name.startswith(flags) else "https://elsewhere.example"
+def refused_when_set(base: dict[str, str]) -> set[str]:
+    """Every variable a server booted from ``base`` refuses once it is set. Read from the code — each name the package
+    mentions is set and ``load_hosting`` asked — so that a new refusal cannot be left out of a template unnoticed."""
+    source = "".join(p.read_text(encoding="utf-8") for p in Path(hosting_module.__file__).parent.rglob("*.py"))
+    named = set(re.findall(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b", source))
+    named |= {name.upper() for name in hosting_module._PROXY_ENV | hosting_module._NO_PROXY_ENV}
+    load_hosting(base)
+    refused: set[str] = set()
+    for name in sorted(named):
+        for value in ("1", "off", "https://elsewhere.example"):      # a flag, a switch turned off, anything read as text
+            try:
+                load_hosting({**base, name: value})
+            except HostingConfigError as exc:
+                if any(re.search(rf"\b{name}\b", line) and re.search("must not be set|are not available", line, re.I)
+                       for line in str(exc).splitlines()):
+                    refused.add(name)
+                    break
+    return refused
 
 
-@pytest.mark.parametrize("name", ["PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR",
-                                  "PHIUTO_DOH", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY",
-                                  "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN", "OPENAI_LOG", "NO_PROXY"])
-def test_the_hosted_env_example_lists_every_variable_hosted_mode_refuses(name: str):
-    hosted = {"PHIUTO_MODE": "hosted", **SAMPLES, **FLY_SANDBOX_DECISION}
-    assert load_hosting(hosted).mode == "hosted"
-    with pytest.raises(HostingConfigError, match=name):
-        load_hosting({**hosted, name: _refused_value(name)})               # it IS refused...
+def unnamed(refused: set[str], section: str) -> list[str]:
+    return sorted(name for name in refused if not re.search(rf"\b{name}\b", section))
+
+
+# what both modes are known to refuse: the reading above must at least see these, or it has gone blind
+KNOWN_REFUSALS = {"PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR", "PHIUTO_DOH",
+                  "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY", "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN",
+                  "OPENAI_LOG", "NO_PROXY", "HTTPS_PROXY", "OPENAI_BASE_URL", "AZURE_OPENAI_API_KEY",
+                  "GOOGLE_MAPS_API_KEY", "LINKUP_API_KEY", "MOJEEK_API_KEY"}
+
+
+def test_the_hosted_env_example_lists_every_variable_hosted_mode_refuses():
+    refused = refused_when_set({"PHIUTO_MODE": "hosted", **SAMPLES, **FLY_SANDBOX_DECISION})
+    assert KNOWN_REFUSALS <= refused
     text = HOSTED_ENV_EXAMPLE.read_text(encoding="utf-8")
-    refused = text.partition("── must NOT be set")[2].partition("── required")[0]
-    assert name in refused                                                  # ...and the template says so
+    assert unnamed(refused, text.partition("── must NOT be set")[2].partition("── required")[0]) == []
 
 
-@pytest.mark.parametrize("name", ["PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR",
-                                  "PHIUTO_DOH", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY",
-                                  "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN", "OPENAI_LOG", "NO_PROXY",
-                                  "PHIUTO_CLIENT_IP_HEADER", "PHIUTO_EXTRA_DNS", "PHIUTO_EXTRA_WAYBACK",
-                                  "PHIUTO_OSM_PLACES"])
-def test_the_public_env_example_lists_every_variable_public_mode_refuses(name: str):
-    public = {**public_env_example(), **PUBLIC_FILL, **PUBLIC_SUPPLIED_BY_COMPOSE}
-    with pytest.raises(HostingConfigError, match=name):
-        load_hosting({**public, name: _refused_value(name)})
+def test_the_public_env_example_lists_every_variable_public_mode_refuses():
+    refused = refused_when_set({**public_env_example(), **PUBLIC_FILL, **PUBLIC_SUPPLIED_BY_COMPOSE})
+    assert KNOWN_REFUSALS | {"PHIUTO_CLIENT_IP_HEADER", "PHIUTO_EXTRA_DNS", "PHIUTO_EXTRA_WAYBACK",
+                             "PHIUTO_OSM_PLACES", "PHIUTO_MODERATION"} <= refused
     text = (DEPLOY / "public.env.example").read_text(encoding="utf-8")
-    assert name in text.partition("# Must NOT be set")[2].partition("# Format:")[0]
+    assert unnamed(refused, text.partition("# Must NOT be set")[2].partition("# Format:")[0]) == []
 
 
 def test_compose_env_file_comment_requires_the_key_instead_of_refusing_it():

@@ -303,6 +303,17 @@ def test_an_unread_people_page_is_never_the_second_look(tmp_path):
     assert gateway.fetched == [] and llm.calls == []
 
 
+def test_a_page_that_refuses_ai_use_is_never_given_to_the_second_look(tmp_path):
+    home, stock = page("https://acme.se/", LINKS), page("https://acme.se/vart-lager", STOCK)
+    stock.ai_use = "refused"
+    gateway, llm = Gateway({"https://acme.se/vart-lager": stock}), LLM([])
+    ctx = looks_ctx(tmp_path, llm, gateway)
+    results = [CriterionResult(criterion_id="C-q1", text=WAREHOUSE.text, kind="hard", verdict="undecidable")]
+    out = asyncio.run(_second_look(ctx, goal([WAREHOUSE]), results, [home], site_map(home.page), "hints", {}, None))
+    assert gateway.fetched == ["https://acme.se/vart-lager"] and llm.calls == [] and out == results
+    assert (looked_again(ctx).pages, looked_again(ctx).companies) == (1, 0)
+
+
 # ── how much of the market may match ─────────────────────────────────────────
 
 

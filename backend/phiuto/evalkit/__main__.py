@@ -1,16 +1,28 @@
-"""``python -m phiuto.evalkit`` — operator commands. They read stored runs and never change one."""
+"""``python -m phiuto.evalkit`` — operator commands. They read stored runs and never change one.
+
+``compare`` exits 0 when the change passes the ratchet, 1 when something regressed, 3 when nothing regressed but
+it did not pass (nothing improved, or too few cases to tell) — so a gate checks for 0, and a check that nothing
+got worse checks for "not 1" (docs/adr/0028)."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from ..config import Settings, get_settings
 from ..store import Store
+from . import criteria, dbread, jevreport, scorecard
 from .economics import summarise
+from .ratchet import DEFAULT_GATES, EXIT_CODES, STAGES, parse_gate, ratchet
 from .stats import clopper_pearson, wilson
-from .versions import manifest
+from .versions import difference, manifest
 
 
 def _path(raw: str) -> Path:
@@ -30,6 +42,67 @@ def _settings(parser: argparse.ArgumentParser) -> Settings:
     except (OSError, RuntimeError, ValueError) as exc:
         parser.error(f"the data directory (PHIUTO_DATA_DIR) cannot be used ({type(exc).__name__}): point it at a directory "
                      "this user can create; a ~name/ prefix must name a user on this machine")
+
+
+def _from_database(parser: argparse.ArgumentParser, path: Path, read: Callable[[sqlite3.Connection], Any]) -> Any:
+    """``read`` over a workspace database opened read-only; what is wrong with the path or the file is a usage error."""
+    if not path.is_file():
+        parser.error(f"no store at {path}")
+    try:
+        with closing(dbread.open_readonly(path)) as conn:
+            return read(conn)
+    except sqlite3.Error as exc:
+        parser.error(f"{path} could not be read ({type(exc).__name__})")
+    except ValueError as exc:       # not a workspace database, or a --run-id it does not hold
+        parser.error(str(exc))
+
+
+def _labels(conn: sqlite3.Connection) -> scorecard.Labels:
+    rows = dbread.marks(conn)
+    return scorecard.labels_of(rows, dbread.runs_by_id(conn, {run_id for run_id, _lead, _mark in rows}))
+
+
+def _json_file(parser: argparse.ArgumentParser, path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        parser.error(f"{path} could not be read as JSON ({type(exc).__name__})")
+
+
+def _create(parser: argparse.ArgumentParser, path: Path, text: str) -> None:
+    """A new owner-only file: a scorecard somebody compares against is never silently replaced."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as exc:
+        parser.error(f"{path} could not be created ({type(exc).__name__}): choose a new file in an existing folder")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _printed(card: dict[str, Any]) -> dict[str, Any]:
+    """A card for the screen: its cases as counts."""
+    families = {name: {"cases": len(found), "right": sum(found.values())}
+                for name, found in (card.get("cases") or {}).items()}
+    return {**card, "cases": families}
+
+
+def _compare(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    try:
+        before, after = (scorecard.load(_json_file(parser, path)) for path in (args.before, args.after))
+        gates = DEFAULT_GATES
+        if args.gates:
+            given = _json_file(parser, args.gates)
+            if not isinstance(given, dict):
+                raise ValueError("a gates file holds one object: gate name -> gate")
+            gates = {name: parse_gate(name, gate) for name, gate in given.items()}
+        verdict = ratchet(before, after, gates, stage=args.stage)
+        printed = {"before": _printed(before), "after": _printed(after),
+                   "manifest_difference": difference(before.get("manifest"), after.get("manifest")),
+                   "gates": {name: asdict(gate) for name, gate in gates.items()}, "verdict": verdict.as_dict()}
+    except (ValueError, TypeError, AttributeError) as exc:      # the last two: a card of the right kind, wrong inside
+        parser.error(str(exc))
+    print(json.dumps(printed, indent=2, ensure_ascii=False))
+    return EXIT_CODES[verdict.outcome]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,6 +127,22 @@ def main(argv: list[str] | None = None) -> int:
     liv.add_argument("--data-dir", type=_path, default=None, help="defaults to the configured data dir")
     sco = sub.add_parser("score", help="precision per dial with intervals, kappa between labellers, the plan's gates")
     sco.add_argument("sheets", type=_path, nargs="+", help="one labelled CSV per labeller")
+    card = sub.add_parser("scorecard", help="what a set of finished runs delivered, as the file compare reads")
+    card.add_argument("db", type=_path, help="a workspace database; opened read-only")
+    card.add_argument("--run-id", action="append", default=None, help="only this run (repeatable); default every finished run")
+    card.add_argument("--k", type=int, default=scorecard.DEFAULT_K, help="precision at k (default %(default)s, the one the default gates read)")
+    card.add_argument("--manifest", type=_path, default=None,
+                      help="what `versions` printed when these runs were made; default: the code building the card")
+    card.add_argument("--out", type=_path, default=None, help="file to create (owner-only; refuses to overwrite)")
+    cmp_ = sub.add_parser("compare", help="did a change make the scout better or worse? two scorecards through the ratchet")
+    cmp_.add_argument("before", type=_path, help="a scorecard, a liverun report or a run result, as JSON")
+    cmp_.add_argument("after", type=_path, help="the same, under the changed behaviour")
+    cmp_.add_argument("--gates", type=_path, default=None, help="a JSON object of gates that replaces the default ones")
+    cmp_.add_argument("--stage", choices=STAGES[:-1], default="off", help="where the change stands now (default off)")
+    cri = sub.add_parser("criteria", help="which criteria reject, which cannot be decided, and whether confidence holds")
+    cri.add_argument("db", type=_path, help="a workspace database; opened read-only")
+    jev = sub.add_parser("jev", help="Jev's verdicts per seam and model version, from the event ledger")
+    jev.add_argument("db", type=_path, help="a workspace database; opened read-only")
     args = parser.parse_args(argv)
 
     if args.command == "economics":
@@ -67,8 +156,6 @@ def main(argv: list[str] | None = None) -> int:
         db = (args.data_dir / settings.db_path.name) if args.data_dir else settings.db_path
         if not db.exists():
             parser.error(f"no store at {db}")
-        from dataclasses import asdict
-
         from ..calibration import report
         store = Store(db)
         print(json.dumps({dial: asdict(report(store.calibration_pairs(dial), dial))
@@ -111,6 +198,30 @@ def main(argv: list[str] | None = None) -> int:
                           "clopper_pearson_95": [round(clo, 4), round(chi, 4)]}, indent=2))
     elif args.command == "versions":
         print(json.dumps(manifest(_settings(parser)), indent=2))
+    elif args.command == "scorecard":
+        if args.k < 1:
+            parser.error("--k is 1 or more")
+        # a stored run does not say which code made it, so the operator may hand over what they recorded then
+        made_by = _json_file(parser, args.manifest) if args.manifest else manifest(_settings(parser))
+        if not isinstance(made_by, dict) or not isinstance(made_by.get("prompts"), dict):
+            parser.error(f"{args.manifest} is not what `versions` prints")
+        built = _from_database(parser, args.db, lambda conn: scorecard.build(
+            dbread.finished_runs(conn, args.run_id), _labels(conn), k=args.k, manifest=made_by))
+        built["source"]["manifest"] = "recorded" if args.manifest else "of the code that built the card"
+        text = json.dumps(built, indent=2, ensure_ascii=False)
+        if args.out:
+            _create(parser, args.out, text + "\n")
+            print(f"wrote the scorecard of {built['source']['runs']} run(s) to {args.out} (owner-only)")
+        else:
+            print(text)
+    elif args.command == "compare":
+        return _compare(parser, args)
+    elif args.command == "criteria":
+        print(json.dumps(_from_database(parser, args.db, lambda conn: criteria.report(
+            dbread.finished_runs(conn), _labels(conn))), indent=2, ensure_ascii=False))
+    elif args.command == "jev":
+        print(json.dumps(_from_database(parser, args.db, lambda conn: jevreport.report(dbread.jev_decisions(conn))),
+                         indent=2, ensure_ascii=False))
     return 0
 
 

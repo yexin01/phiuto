@@ -114,7 +114,29 @@ def test_the_cli_prints_the_report_for_a_store(tmp_path, capsys, monkeypatch):
 
 
 def test_nothing_at_runtime_imports_calibration():
+    """Calibration reads outcomes and may only ever be read by a person: the offline evaluation kit imports it, and
+    no module the engine or the server runs imports either of them (so neither reaches the runtime through the other).
+    One thing of the kit is read at runtime: ``versions``, the stamp a mark is kept with (``marks._manifest``). It
+    reads no outcome, and it imports nothing else of the kit."""
+    import ast
     import pathlib
     root = pathlib.Path(__file__).parent.parent / "phiuto"
-    users = [str(p) for p in root.rglob("*.py") if "calibration import" in p.read_text() and p.name != "calibration.py"]
-    assert users == [str(root / "evalkit" / "__main__.py")]
+
+    def imported(path, *, stamp_allowed: bool = True):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                module, names = (node.module or "").split("."), [alias.name for alias in node.names]
+                if stamp_allowed and module == ["evalkit"] and names == ["versions"]:
+                    continue
+                yield from module
+                yield from names
+            elif isinstance(node, ast.Import):
+                yield from (part for alias in node.names for part in alias.name.split("."))
+
+    runtime = [p for p in root.rglob("*.py")
+               if p.relative_to(root).parts[0] != "evalkit" and p.name != "calibration.py"]
+    offenders = [str(p.relative_to(root)) for p in runtime if {"calibration", "evalkit"} & set(imported(p))]
+    assert offenders == []
+    # the stamp is no way round: it reaches neither calibration nor another module of the kit
+    kit = {p.stem for p in (root / "evalkit").glob("*.py")} | {"calibration", "evalkit"}
+    assert not kit & set(imported(root / "evalkit" / "versions.py", stamp_allowed=False))

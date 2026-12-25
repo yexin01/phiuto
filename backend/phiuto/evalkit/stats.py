@@ -6,7 +6,9 @@ does. Wilson for everyday reporting and Clopper–Pearson where a conservative b
 Cai & DasGupta 2001 — the Wald interval's coverage is erratic at these sample sizes). Kappa for two
 annotators agreeing. Prediction-powered inference (Angelopoulos et al. 2023) to combine a small
 human-labelled sample with many judge labels without inheriting the judge's bias. McNemar's exact
-test to decide whether a cheaper configuration got worse on the same items."""
+test to decide whether a cheaper configuration got worse on the same items. Newcombe's interval for the
+difference of two rates and Welch's for the difference of two means, which is what the ratchet asks before
+it calls a change an improvement."""
 
 from __future__ import annotations
 
@@ -104,6 +106,32 @@ def ppi_mean(human: Sequence[float], judge_on_human: Sequence[float], judge_on_r
     estimate = mean_rest + mean_rect
     half = z * math.sqrt(var_rest / big + var_rect / n)
     return estimate, estimate - half, estimate + half
+
+
+def newcombe(k1: int, n1: int, k2: int, n2: int, z: float = Z95) -> tuple[float, float]:
+    """The interval for ``p2 - p1`` of two independent proportions, built from their Wilson intervals (Newcombe 1998,
+    method 10). It holds up at the small counts this project has, where the Wald interval of a difference collapses to
+    a point at 0 of n or n of n."""
+    l1, u1 = wilson(k1, n1, z)          # refuses n of 0 and k outside 0..n
+    l2, u2 = wilson(k2, n2, z)
+    p1, p2 = k1 / n1, k2 / n2
+    diff = p2 - p1
+    return (diff - math.sqrt((p2 - l2) ** 2 + (u1 - p1) ** 2), diff + math.sqrt((u2 - p2) ** 2 + (p1 - l1) ** 2))
+
+
+# Student's t, two-sided 95 %, for 1 to 30 degrees of freedom. Above 30 the last value is used: a hair wider than the
+# normal 1.96, which errs towards "too close to call".
+_T95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
+
+
+def welch(mean1: float, sd1: float, n1: int, mean2: float, sd2: float, n2: int) -> tuple[float, float]:
+    """The 95 % interval for ``mean2 - mean1`` of two samples with their own spreads (Welch), taking the smaller
+    sample's degrees of freedom, which is the conservative choice."""
+    if n1 < 2 or n2 < 2:
+        raise ValueError("a spread needs at least two values on each side")
+    half = _T95[min(min(n1, n2) - 1, len(_T95)) - 1] * math.sqrt(sd1 ** 2 / n1 + sd2 ** 2 / n2)
+    return (mean2 - mean1 - half, mean2 - mean1 + half)
 
 
 def mcnemar_exact(b: int, c: int) -> float:

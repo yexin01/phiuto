@@ -294,7 +294,6 @@ class Settings:
     overture_places: bool = False
     overture_places_max: int = 400
     searxng_url: str = ""           # the operator's self-hosted SearXNG; "" = no free search tier
-    pixelrag_url: str = ""          # PixelRAG's search API (docs/adr/0014); "" = off; needs searxng_url; local mode only
     # docs/adr/0026: search providers with a key. OFF without one, local mode only, PAID (never under PHIUTO_PAID_SEARCH=never)
     linkup_api_key: str = field(default="", repr=False)
     mojeek_api_key: str = field(default="", repr=False)
@@ -427,7 +426,6 @@ def get_settings() -> Settings:
     s.overture_places = env_flag(env, "PHIUTO_OVERTURE_PLACES")
     s.overture_places_max = env_int(env, "PHIUTO_OVERTURE_PLACES_MAX", 400, low=10, high=2000)
     s.searxng_url = env.get("PHIUTO_SEARXNG_URL", "").strip()
-    s.pixelrag_url = env.get("PHIUTO_PIXELRAG_URL", "").strip()
     s.linkup_api_key = env.get("LINKUP_API_KEY", "").strip()
     s.mojeek_api_key = env.get("MOJEEK_API_KEY", "").strip()
     s.linkup_eur_per_call = env_float(env, "PHIUTO_LINKUP_EUR_PER_CALL", 0.01, low=0.0, high=1.0)

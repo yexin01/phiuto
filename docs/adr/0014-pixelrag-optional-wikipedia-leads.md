@@ -2,6 +2,10 @@
 
 **Status:** Accepted — extends ADR-0010 tier 1; does not change the ladder
 **Decided:** 2026-10-04
+
+> **Update 2026-12-25:** Withdrawn, and the adapter and `PHIUTO_PIXELRAG_URL` are removed: every result it can return is
+> on the list discovery drops, while the seller's search terms go to a third party.
+
 **Review trigger:** the first live run with it on. Whether it yields any lead the register, Wikidata and SearXNG did not is **unmeasured**.
 
 ## Context

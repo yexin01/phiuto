@@ -258,12 +258,6 @@ def test_a_jobtech_body_nested_past_the_parser_is_unavailable_not_a_crash():
         asyncio.run(go())
 
 
-def test_one_hostile_pixelrag_row_costs_that_row_only():
-    from phiuto.pixelrag import _article
-    assert _article("https://[") is None
-    assert _article("https://en.wikipedia.org/wiki/Stockholm") is not None
-
-
 def test_a_json_boolean_is_not_a_price():
     from phiuto.treg import _micro_usd
     assert _micro_usd(True) is None and _micro_usd(False) is None and _micro_usd("26") == 26.0

@@ -346,9 +346,6 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
         problems.append(f"{', '.join(leftovers)} must NOT be set in {mode} mode: the OpenAI SDK reads them from the "
                         "environment by itself, and they would re-route Phiuto's own requests without any code asking "
                         "for it.")
-    if env.get("PHIUTO_PIXELRAG_URL", "").strip():
-        problems.append(f"PHIUTO_PIXELRAG_URL must NOT be set in {mode} mode: it sends the search queries of every "
-                        "client's run to a third party, which docs/adr/0014 allows only in the local demo.")
     # TypeSafe (Jev) receives page excerpts and company text. It was allowed on by the founder (security plan D3) and is LOCAL
     # ONLY since decision D5 (2026-10-06, refused further down) until its terms are signed, so the
     # one thing the environment must not do is point the bearer key and those excerpts somewhere else.

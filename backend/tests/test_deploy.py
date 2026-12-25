@@ -244,7 +244,7 @@ def unnamed(refused: set[str], section: str) -> list[str]:
 
 
 # what both modes are known to refuse: the reading above must at least see these, or it has gone blind
-KNOWN_REFUSALS = {"PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR", "PHIUTO_DOH",
+KNOWN_REFUSALS = {"PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_CAPTURE_XHR", "PHIUTO_DOH",
                   "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY", "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN",
                   "OPENAI_LOG", "NO_PROXY", "HTTPS_PROXY", "OPENAI_BASE_URL", "AZURE_OPENAI_API_KEY",
                   "GOOGLE_MAPS_API_KEY", "LINKUP_API_KEY", "MOJEEK_API_KEY"}

@@ -302,7 +302,8 @@ class Resume:
                             if (lead.person is not None if state.people else lead.status == "company_only"))
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = len(self.leads)
-        state.market = self.market
+        # the market card is carried; its one sentence about the stopped run's own counts is not
+        state.market = {key: value for key, value in self.market.items() if key != "market_scout"}
         for lead in self.leads:
             state.claim(lead.company)
 

@@ -35,6 +35,16 @@ Where to check each claim. Line numbers drift, names do not: search the symbol. 
 | A prospect's name, e-mail, answers or booking time are never stored, logged or shown; the visitor's Calendly token is never stored or logged; the Calendly call reaches `api.calendly.com` only, follows no redirect and ignores proxy variables; every wrong token of any kind gets the same 404 (§2, ROPA row 6) | `booking.py`, `api/booking.py`, `api/deps.py`, `apiclient.py`, `redact.py` | `tests/test_booking.py`, `tests/test_booking_routes.py`, `tests/test_isolation.py`. **Open gaps** (booking review 2026-10-01): the token-not-logged assertion covers the success path only; a revoke that lost its `run_id` filter would pass every test |
 | Second layer under the app's own address checks: packets from Phiuto's compose subnets to private, link-local (cloud metadata), loopback and CGNAT space are dropped in `DOCKER-USER`; DNS to a private resolver still passes; the register-sync subnet reaches only tcp/443 and DNS (§4) | `backend/deploy/egress-firewall.sh` | `backend/deploy/prove-egress.sh` (the three proofs plus the gateway and sync-subnet checks, run for you; 9 passes on Ubuntu 24.04.4 and on Debian 13 virtual machines, 2026-10-06, each of five rule mutations caught) and `backend/deploy/firewall-flow-test.sh` (27 packet-flow checks, no server needed). **Run `prove-egress.sh` on your own server: provider kernels and resolvers differ.** |
 
+## Releases taken inside the 14-day floor
+
+- **2026-12-25, `next` 15.5.31** (published 2026-12-15 21:16 UTC; the floor would have passed 2026-12-29). Decided by the
+  owner, for the Next.js security release of 15 December, which `npm audit` did not list yet. None of it looked
+  reachable on this site. Checked before committing: the Sigstore attestations of the ten packages verify against the
+  trust root shipped with npm and name Next.js's own release workflow at tag `v15.5.31`, with digests that match
+  the files and the lockfile; no install scripts; in `next`, no added network module, `eval`, child process, environment
+  read, file write or encoded blob, and the code changes match the fixes. Two automated reviews read the change. The
+  native compiler binaries were not disassembled.
+
 ## In the code, not deployed (account mode)
 
 The founder decided on 2026-09-29 that clients never sign in. These controls exist for the dormant account mode and are **not** product claims: scrypt passwords (`auth.py`), HMAC-stored sessions with 14/90-day expiry and a `__Host-` cookie (`control.py`, `auth.py`), hashed fragment-delivered invite and reset links, three-part CSRF checks (`auth.py` `csrf_problem`), per-workspace isolation walked by `tests/test_isolation.py`, and hardened upload parsing (`documents.py`). Before account mode is ever deployed, its sign-in UI must stop asking for a client key and it needs its own review.

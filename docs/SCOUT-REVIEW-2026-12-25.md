@@ -17,9 +17,10 @@ not mean it was seen working on real companies.
   where a fix stops.
 - The second adversarial review found 19 more, 1 critical and 5 major. All are fixed, except that one is only reduced
   and one only stated on screen (section 3).
-- Two of those 9 open ones were fixed afterwards, with your approval: the safety tool's checksum list, and the advisories
-  `npm audit` listed against `next`, one of them critical. `next` has newer ones it does not list yet (section 6).
-- Still open: the engine's automatic build fails 3 tests that read files it does not copy, as it did before this work.
+- Two of those 9 open ones were fixed afterwards, with your approval: the safety tool's checksum list, and the security
+  advisories against `next`, one of them critical (section 6).
+- Still open: the automatic build on `main` is not green. Its engine job fails 3 tests that read files it does not copy,
+  as before this work, and its Python advisory check now reports problems the checksum failure had hidden (section 6).
 - The decisions waiting for you are in section 6.
 
 ## 1. How the scout runs now
@@ -90,7 +91,7 @@ English name; never tried against it.
 | The chat panel has no server behind it | Left: switched off |
 | The public scout now takes marks and company inputs; unchanged live results are still redrawn | Partly |
 | The safety tool's checksum list no longer matches one of its files (`tools/guard/allowlist.txt`) | Fixed afterwards (section 6) |
-| `npm audit` flags the pinned `next` and others. Run again today: `next` is listed as critical | Fixed afterwards for what ships; newer `next` advisories wait (section 6) |
+| `npm audit` flags the pinned `next` and others. Run again today: `next` is listed as critical | Fixed afterwards for what ships (section 6) |
 | The automatic build image for the engine lacks files that its tests read | Open: protected file |
 | Accepted-risk notes have expired or expire on 2026-12-31; the commit hooks are not switched on | Open: yours |
 | The checksum-list check compares file names, not contents; the automatic build runs none of `tools/checks/` | Open |
@@ -243,24 +244,25 @@ indexes. **[S]** below means an official page was read; **[T]** a secondary sour
 **Done with your approval (protected files)**
 
 - The safety tool's checksum list: one line, for `allowlist.txt`.
-- `next` 15.5.25 to 15.5.29, which clears all seven `next` advisories `npm audit` listed. You approved 15.5.31, but it
-  was 9 days old and the repository refuses versions younger than 14 unless an exception is written into
-  `cooldown-ack.txt`.
+- `next` 15.5.25 to 15.5.31, in two steps. 15.5.29 cleared all seven `next` advisories `npm audit` listed. 15.5.31 adds
+  the security release of 15 December, which the audit does not list yet. You had it taken before the repository's 14-day
+  rule allowed: its ten package versions are written into `cooldown-ack.txt`, and `docs/security/EVIDENCE.md` records
+  what was checked.
 - In the lockfile, `sharp` 0.35.4 to 0.35.6, `source-map-js` 1.2.1 to 1.2.2 and `semver` 7.8.5 to 7.8.6, for two more
   high advisories and a moderate one. The audit of what ships finds nothing; the audit of the development tools still
   lists findings, which the automatic build reports without failing.
-- The guard in the automatic build stops when a dependency in `package.json` changes version, so the run for that push
-  is red there. A run started by hand checks the whole tree instead.
+- The guard in the automatic build stops when a dependency in `package.json` changes version, so each upgrade push is
+  red there. The next push without such a change runs the site checks again.
 
 **Still needs your approval**
 
-- **`next` 15.5.31.** On 15 December Next.js published further advisories, fixed in 15.5.31, that `npm audit` does not
-  list yet. From secondary reports (the advisory pages are blocked here) and the site's code, none looks reachable: the
-  site has no server actions, `route.ts` handlers, middleware, `next/image` or experimental options. 15.5.31 passes the
-  14-day rule on 29 December at 21:16 UTC. Take it then, or now with that exception, which your patch plan
-  (`docs/security/PATCH-LANE.md`) keeps for code execution, sign-in bypass or data leaks in what the site runs?
-- **`react` and `react-dom`.** Their accepted-risk notes expired on 21 October, which fails the weekly audit. Bump them
-  with `next`, as your patch plan intended, or renew the notes?
+- **Python advisories in `backend/uv.lock`.** Update `certifi`, which still trusts a root certificate with compromised
+  keys under it? The four against `orjson` (it comes in through `scrapling`) have no fixed release: record them as
+  accepted risks?
+- **A socket test** in `test_security_egress.py` failed one automatic run because its own setup was too slow to take
+  hold. Fix its timing?
+- **`react` and `react-dom`.** Their accepted-risk notes expired on 21 October, which fails the weekly audit. `next` moved
+  without them, though your patch plan meant to bump all three together. Bump them, or renew the notes?
 - Let the engine's automatic build copy `PRODUCT.md`, `identity/`, `.claude/`, `AGENTS.md`, `DESIGN.md` and `README.md`,
   which its tests read; renew two Python risk notes that lapse after 31 December; switch on the commit hooks?
 

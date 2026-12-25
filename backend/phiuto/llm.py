@@ -1189,8 +1189,7 @@ class OpenAILLM:
                 if url.startswith("http"):
                     hits.setdefault(url, SearchHit(url=url, cited=False))
             opened = getattr(action, "url", None)       # open_page / find_in_page actions
-            if isinstance(opened, str) and opened.startswith("http"):
-                url = _strip_tracking(opened)
+            if isinstance(opened, str) and opened.startswith("http") and (url := _strip_tracking(opened)):
                 hits.setdefault(url, SearchHit(url=url, cited=False)).opened = True
         return list(hits.values())
 
@@ -1493,9 +1492,14 @@ def _replayable(item: Any) -> dict[str, Any]:
 
 
 def _strip_tracking(url: str) -> str:
+    """``url`` without its campaign parameters, or "" when it cannot be read as an address at all (``http://[2``):
+    every caller drops "", so one broken row in a search answer costs that row and not the whole answer."""
     from urllib.parse import parse_qsl, urlencode, urlparse
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return ""
     query = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True)
              if not k.lower().startswith("utm_")]
     return parsed._replace(query=urlencode(query)).geturl()

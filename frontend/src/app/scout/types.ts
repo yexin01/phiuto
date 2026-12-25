@@ -168,13 +168,28 @@ export type SignalType =
   | "product_launch"
   | "news_mention"
   | "competitor_footprint";
+/** What "not for" may say (`backend/phiuto/scoutbrief.py`: each code becomes a fixed sentence in the engine). */
+export type NotFor = "public_sector" | "non_profit" | "consultancies" | "resellers" | "consumer_businesses";
+export type SizeBand = "1-9" | "10-49" | "50-249" | "250+";
+export type LeadCount = 3 | 5 | 10;
 export type PublicBrief = {
   /** Up to five places, comma separated, in the engine's own names (the engine refuses any it does not know). */
   market?: string;
   offer?: string;
   personas?: string[];
   signals?: SignalType[];
+  /** Up to 20 companies to leave out, each a bare domain. */
+  exclude?: string[];
+  not_for?: NotFor[];
+  size_band?: SizeBand;
+  /** A target; the engine never aims above its operator's own count. */
+  n_leads?: LeadCount;
 };
+
+/** The owner's mark on one company of their scout (`api/bodies.PublicFeedbackBody`); "clear" takes it back. */
+export type MarkKind = "good_fit" | "bad_fit";
+export type NotFitReason = "wrong_sector" | "too_small" | "too_big" | "wrong_geo" | "competitor" | "already_customer" | "other";
+export type LeadMarkState = { mark: MarkKind; reason: NotFitReason | "" };
 export type BriefField = { value: string; status: FieldStatus };
 export type BriefReadback = {
   version: 1;
@@ -184,6 +199,11 @@ export type BriefReadback = {
   signals: BriefField[];
   unknowns: string[];
   plan_summary: string;
+  /** Present only for what the visitor chose; `n_leads` is the target the scout will really use. */
+  exclude?: string[];
+  not_for?: NotFor[];
+  size_band?: SizeBand;
+  n_leads?: number;
 };
 export type Relation = "decision_maker" | "influencer" | "blocker" | "sponsor" | "other";
 export type Route = "personal_priority" | "personal_standard" | "sequence_candidate" | "hold_for_signal" | "skip";
@@ -447,6 +467,10 @@ export type Company = {
   register_name: string;
   register_url: string;
   register_country: string;
+  /** Where an open dataset's company came from, set only beside its licence: shown wherever the company is. */
+  source_name?: string;
+  source_url?: string;
+  licence?: string;
   evidence: Evidence[];
   /** The LinkedIn company page as a search result showed it (grounded=false) — LinkedIn is never opened. */
   profiles?: Evidence[];

@@ -64,7 +64,7 @@ export function snippetBlankReason(item: SourceItem, now: number): "withheld" | 
  * Register ids across the discovery ladder (registers.py, registers_se.py, the plan's `scb_bulk`) and
  * the French company directory the registers_fr extra reads (`recherche_entreprises`, built on SIRENE).
  */
-const REGISTER_ENGINES = ["scb_se", "scb_bulk", "brreg", "prh", "bolagsverket", "cvr", "companies_house", "recherche_entreprises"];
+const REGISTER_ENGINES = ["scb_se", "scb_bulk", "brreg", "prh", "bolagsverket", "cvr", "companies_house", "recherche_entreprises", "fr"];
 
 /**
  * The publishers of official statistics the marketsize extra records rows under (marketsize.py
@@ -81,6 +81,8 @@ const ENGINE_LABEL: Record<string, string> = {
   techdetect: "a technology check of the site",
   reddit_api: "Reddit's official API",
   filings_se: "annual filings",
+  // the open places dataset is a lead list, not a register (places_overture.py)
+  overture_places: "open places data",
   ...Object.fromEntries(REGISTER_ENGINES.map((id) => [id, "company register"])),
   // the 2026-09-29 extras (backend/phiuto/{gleif,newsroom,dnsfacts,ats,timeline,marketsize}.py; X1 wires
   // them): a label is also what keeps their rows from being filed under an open web search (`mayBeResultOf`)
@@ -144,6 +146,7 @@ const RECORD_ORIGIN: Record<string, Omit<Origin, "host">> = {
   gleif: { title: "A register entry", caption: "From the global legal entity register" },
   // open company data and annual filings are records about the company, like a register's
   wikidata: { title: "A result", caption: "From open company data" },
+  overture_places: { title: "A result", caption: "From open places data" },
   filings_se: { title: "A result", caption: "From annual filings" },
   ...Object.fromEntries(STATISTICS_ENGINES.map((id) => [id, { title: "A published statistic", caption: "From official statistics" }])),
   dns_over_https: { title: "A detected technology", caption: "Found in the site's public DNS records" },

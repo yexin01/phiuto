@@ -15,6 +15,9 @@ import {
   type StartedRun,
   type PublicBrief,
   type BriefReadback,
+  type LeadMarkState,
+  type MarkKind,
+  type NotFitReason,
 } from "./types";
 
 /**
@@ -29,8 +32,8 @@ import {
  * Nothing here throws into React: every call resolves to a discriminated result, and an engine that
  * is not configured is a typed `not_configured` answer the UI says in words. Requests are CORS
  * without credentials — the API sets no cookie. The share token is the credential for reading and
- * travels only in the path, never in a query string; deleting takes a second token, which only the
- * browser that started the scout holds.
+ * travels only in the path, never in a query string; deleting, marking a company and scouting again
+ * take a second token, which only the browser that started the scout holds.
  */
 
 /**
@@ -43,7 +46,7 @@ const DEFAULT_RETRY_AFTER_S = 60;
 /** The engine's CSRF header on every state-changing request (`auth.CSRF_HEADER`). */
 const CSRF_HEADER = "X-Phiuto-Request";
 
-/** Carries the delete token on `DELETE` (listed in the engine's CORS `allow_headers`). */
+/** Carries the delete token on the owner's requests (listed in the engine's CORS `allow_headers`). */
 const DELETE_HEADER = "X-Phiuto-Delete";
 
 /**
@@ -230,14 +233,29 @@ function keyFor(id: ScoutId): string {
   return DELETE_TOKEN_KEY + tokenHash(id);
 }
 
-type StoredDeleteToken = { token: string; at: number };
+type Marks = Readonly<Record<string, LeadMarkState>>;
+
+/** `marks`: what this browser told the engine about the scout's companies, kept beside the token and gone with it. */
+type StoredDeleteToken = { token: string; at: number; marks?: Marks };
+
+const NOT_FIT: readonly string[] = ["", "wrong_sector", "too_small", "too_big", "wrong_geo", "competitor", "already_customer", "other"];
+
+function parseMarks(value: unknown): Marks {
+  if (!isRecord(value)) return {};
+  const out: Record<string, LeadMarkState> = {};
+  for (const [lead, state] of Object.entries(value)) {
+    if (!isRecord(state) || (state.mark !== "good_fit" && state.mark !== "bad_fit")) continue;
+    if (typeof state.reason === "string" && NOT_FIT.includes(state.reason)) out[lead] = { mark: state.mark, reason: state.reason as NotFitReason | "" };
+  }
+  return out;
+}
 
 function parseStored(raw: string | null): StoredDeleteToken | null {
   if (raw === null) return null;
   try {
     const value: unknown = JSON.parse(raw);
     return isRecord(value) && typeof value.token === "string" && SCOUT_ID.test(value.token) && Number.isFinite(value.at)
-      ? { token: value.token, at: value.at as number }
+      ? { token: value.token, at: value.at as number, marks: parseMarks(value.marks) }
       : null;
   } catch {
     return null;
@@ -298,6 +316,54 @@ export function forgetDeleteToken(id: ScoutId): void {
   } catch {
     // nothing to clean in a store that refuses access
   }
+  tokenChanged();
+}
+
+// the views that show what this browser holds for a scout: told when it changes here or in another tab
+const tokenListeners = new Set<() => void>();
+
+function tokenChanged(): void {
+  for (const listener of tokenListeners) listener();
+}
+
+export function subscribeToTokens(listener: () => void): () => void {
+  tokenListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    tokenListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+const NO_MARKS: Marks = {};
+let lastMarks: { raw: string; marks: Marks } | null = null;
+
+/** The same object until the stored entry changes, as `useSyncExternalStore` asks of a snapshot. */
+export function readMarks(id: ScoutId): Marks {
+  let raw: string | null;
+  try {
+    raw = storage()?.getItem(keyFor(id)) ?? null;
+  } catch {
+    return NO_MARKS;
+  }
+  if (raw === null) return NO_MARKS;
+  if (lastMarks?.raw !== raw) lastMarks = { raw, marks: parseStored(raw)?.marks ?? NO_MARKS };
+  return lastMarks.marks;
+}
+
+function rememberMark(id: ScoutId, lead: string, state: LeadMarkState | null): void {
+  try {
+    const store = storage();
+    const entry = parseStored(store?.getItem(keyFor(id)) ?? null);
+    if (!entry) return;
+    const marks: Record<string, LeadMarkState> = { ...entry.marks };
+    if (state) marks[lead] = state;
+    else delete marks[lead];
+    store?.setItem(keyFor(id), JSON.stringify({ ...entry, marks } satisfies StoredDeleteToken));
+  } catch {
+    // a full or refused store: the engine has the mark, this browser just will not show it pressed
+  }
+  tokenChanged();
 }
 
 /** This browser started the scout and can delete it: the only case a delete control is shown. */
@@ -431,11 +497,47 @@ export async function readBrief(website: string, brief: PublicBrief = {}, option
 }
 
 export async function startRun(website: string, brief: PublicBrief = {}, options: Options = {}): Promise<EngineResult<StartedRun>> {
-  const res = await call("/api/public/runs", { ...writeInit("POST", { website, ...brief }), ...options }, parseStarted);
+  return keepStarted(await call("/api/public/runs", { ...writeInit("POST", { website, ...brief }), ...options }, parseStarted));
+}
+
+function keepStarted(res: EngineResult<StartedRun>): EngineResult<StartedRun> {
   if (res.ok) {
     rememberDeleteToken(res.data.id, res.data.delete_token);
     startedHere = res.data.id;
   }
+  return res;
+}
+
+/**
+ * "Scout again": new companies for the same website. Only the website and the earlier scout's token are
+ * sent; the engine reads for itself what that scout showed, what it was told to leave out and how its
+ * companies were marked, and does so only for the holder of its delete token. Without one the call is
+ * not made (`no_delete_token`).
+ */
+export async function scoutAgain(website: string, basedOn: ScoutId, options: Options = {}): Promise<EngineResult<StartedRun>> {
+  const token = readDeleteToken(basedOn);
+  if (token === null) return failure(0, "no_delete_token");
+  const init = writeInit("POST", { website, based_on: basedOn }, { [DELETE_HEADER]: token });
+  return keepStarted(await call("/api/public/runs", { ...init, ...options }, parseStarted));
+}
+
+/**
+ * The owner's mark on one company of their scout, "clear" to take it back. Closed words only, sent with
+ * the delete token, and remembered here once the engine has it.
+ */
+export async function markLead(
+  id: ScoutId,
+  lead: string,
+  mark: MarkKind | "clear",
+  reason: NotFitReason | "" = "",
+  options: Options = {},
+): Promise<EngineResult<true>> {
+  const token = readDeleteToken(id);
+  if (token === null) return failure(0, "no_delete_token");
+  const body = mark === "bad_fit" && reason ? { mark, reason } : { mark };
+  const init = writeInit("POST", body, { [DELETE_HEADER]: token });
+  const res = await call(`${runPath(id)}/leads/${encodeURIComponent(lead)}/feedback`, { ...init, ...options }, () => true as const);
+  if (res.ok) rememberMark(id, lead, mark === "clear" ? null : { mark, reason: mark === "bad_fit" ? reason : "" });
   return res;
 }
 

@@ -1,10 +1,12 @@
 "use client";
 
+import { CompanyFields } from "./CompanyFields";
+import type { CompanyDraft } from "./companyInputs";
 import type { SignalType } from "./types";
 import { Note } from "./ui";
 
 /** The fields of the brief a refusal can be about. */
-export type BriefField = "website" | "offer" | "personas" | "market" | "signals";
+export type BriefField = "website" | "offer" | "personas" | "market" | "signals" | "exclude";
 
 /** A refusal in words and the fields it is about; it is shown under the last of them. */
 export type BriefProblem = { fields: readonly BriefField[]; message: string };
@@ -32,6 +34,9 @@ export function refusedFields(code: string, brief: { offer?: string; personas: r
     case "market_too_many":
     case "market_unknown":
       return ["market"];
+    case "exclude_too_many":
+    case "exclude_invalid":
+      return ["exclude"];
     case "brief_too_many":
       return brief.personas.length > MAX_ROLES ? ["personas"] : ["signals"];
     case "brief_too_long":
@@ -60,11 +65,13 @@ export function BriefFields({
   personas,
   market,
   signals,
+  company,
   problem,
   onOffer,
   onPersonas,
   onMarket,
   onSignals,
+  onCompany,
 }: {
   idPrefix: string;
   labels: Labels;
@@ -73,11 +80,13 @@ export function BriefFields({
   personas: string;
   market: string;
   signals: readonly SignalType[];
+  company: CompanyDraft;
   problem: BriefProblem | null;
   onOffer: (value: string) => void;
   onPersonas: (value: string) => void;
   onMarket: (value: string) => void;
   onSignals: (value: SignalType[]) => void;
+  onCompany: (value: CompanyDraft) => void;
 }) {
   const id = (field: BriefField) => `${idPrefix}-${field}`;
   const refused = (field: BriefField) => problem?.fields.includes(field) ?? false;
@@ -151,6 +160,8 @@ export function BriefFields({
         </p>
         {error("signals")}
       </div>
+
+      <CompanyFields idPrefix={idPrefix} value={company} onChange={onCompany} problem={problem && shownUnder === "exclude" ? problem.message : ""} />
     </>
   );
 }

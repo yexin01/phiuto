@@ -2,6 +2,8 @@
 
 import { useState, type Ref } from "react";
 import { GroupNote, leadExtras } from "../extras";
+import { LeadMark } from "../OwnerActions";
+import { SourceCredit } from "../SourceCredit";
 import type { GoalSpec, Lead } from "../types";
 import { DATA_FONT, buttonClass, safeHttpUrl, toneColor, type Tone } from "../ui";
 import { DispositionTagger } from "../workflow/DispositionTagger";
@@ -138,6 +140,12 @@ export function DossierHeader({
         </p>
       ) : null}
 
+      <SourceCredit
+        company={company}
+        full
+        style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", color: "var(--color-graphite)", overflowWrap: "anywhere" }}
+      />
+
       <GroupNote group={leadExtras(lead).group} />
 
       {/* Badges and Metrics */}
@@ -159,6 +167,8 @@ export function DossierHeader({
           <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-text)" }}>{routeLabel}</span>
         ) : null}
       </div>
+
+      <LeadMark lead={lead.id} company={company.name} note />
     </header>
   );
 }

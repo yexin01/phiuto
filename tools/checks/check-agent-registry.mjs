@@ -9,7 +9,7 @@
 //
 // WHAT RUNS AT FE0 (agent/registry.ts, actions.ts and anchors.ts do not exist yet):
 //   (c2) the token `requestSubmit` appears nowhere under frontend/src/app/scout/, and no
-//        `useAgentAction(` call's argument text names startRun, deleteRun, requestSubmit, onSubmit
+//        `useAgentAction(` call's argument text names startRun, scoutAgain, deleteRun, requestSubmit, onSubmit
 //        or submit(  (startRun and deleteRun are legitimate in ScoutEntry.tsx and ExportPanel.tsx,
 //        which also register handlers, so they are not banned file-wide);
 //        RESIDUAL, by design (a lexical check): a handler passed by name, a `)` inside a string, a
@@ -73,8 +73,8 @@ function fileFindings(rel, text) {
   if (rel.startsWith("agent/")) for (const m of text.matchAll(/:\/\//g)) out.push(`${rel}:${lineOf(text, m.index)}  ->  (e) a string with a scheme under agent/`);
   for (const m of text.matchAll(/\brequestSubmit\b/g)) out.push(`${rel}:${lineOf(text, m.index)}  ->  (c2) requestSubmit: the agent must never submit the entry form`);
   for (const m of text.matchAll(/\buseAgentAction\s*\(/g)) {
-    if (/startRun|deleteRun|requestSubmit|onSubmit|\bsubmit\s*\(/.test(balanced(text, m.index + m[0].length - 1))) {
-      out.push(`${rel}:${lineOf(text, m.index)}  ->  (c2) a useAgentAction handler that reaches startRun, deleteRun or a form submit`);
+    if (/startRun|scoutAgain|deleteRun|requestSubmit|onSubmit|\bsubmit\s*\(/.test(balanced(text, m.index + m[0].length - 1))) {
+      out.push(`${rel}:${lineOf(text, m.index)}  ->  (c2) a useAgentAction handler that reaches startRun, scoutAgain, deleteRun or a form submit`);
     }
   }
   return out;

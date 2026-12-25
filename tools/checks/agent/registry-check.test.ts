@@ -28,6 +28,7 @@ test("requestSubmit anywhere under app/scout fails (c2)", () => {
 test("a useAgentAction handler that reaches startRun or a form submit fails (c2); an ordinary one passes", () => {
   const handler = (arg: string) => reg({ [`${SC}Comp.tsx`]: `useAgentAction("leads.view.set", { run: () => ${arg} });\n` }).code;
   assert.equal(handler("startRun(site)"), 1);
+  assert.equal(handler("scoutAgain(site, id)"), 1);
   assert.equal(handler("onSubmit()"), 1);
   assert.equal(handler("setView(a)"), 0);
 });

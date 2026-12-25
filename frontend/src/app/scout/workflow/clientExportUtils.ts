@@ -67,6 +67,10 @@ export function exportLeadsToCsv(
     "Workflow Disposition",
     "Exported At UTC",
   ];
+  // a company from an open dataset keeps its source's name, link and licence wherever it goes; a list
+  // without one keeps the columns it always had
+  const credited = leads.some((lead) => lead.company.licence);
+  if (credited) headers.push("Found Through", "Source Link", "Licence");
 
   const now = new Date().toISOString();
 
@@ -92,6 +96,9 @@ export function exportLeadsToCsv(
       sanitizeCsvCell(phone),
       sanitizeCsvCell(disposition),
       sanitizeCsvCell(now),
+      ...(credited
+        ? [comp.licence ? comp.source_name : "", comp.licence ? comp.source_url : "", comp.licence].map((v) => sanitizeCsvCell(v ?? ""))
+        : []),
     ].join(",");
   });
 
@@ -136,6 +143,7 @@ export function exportTerritoryMarkdownBrief(
     if (call) md += `- **Reason to call (confirmed):** ${call.summary || call.type}\n`;
     else if (signal) md += `- **Signal:** ${signalWords(signal)}\n`;
     if (angle) md += `- **Drafted angle (model-written):** ${angle}\n`;
+    if (comp.licence) md += `- **Found through:** ${[comp.source_name, comp.source_url].filter(Boolean).join(", ")}. Licence: ${comp.licence}\n`;
     md += `\n`;
   }
 

@@ -6,6 +6,7 @@ import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from "
 
 import { BriefFields, MAX_SIGNALS, SIGNAL_CHOICES, refusedFields, type BriefField, type BriefProblem } from "./BriefFields";
 import { rememberBrief, takeDraft } from "./briefMemory";
+import { NO_COMPANY_INPUTS, companyBrief, companyPlanLines, hasCompanyInputs, type CompanyDraft } from "./companyInputs";
 import { probeCapacity, readBrief, startRun } from "./engineClient";
 import { PRIVACY_URL, RETENTION_DAYS } from "./live";
 import { RunStatusBanner, bannerReasonFor, isBannerReason, type BannerReason } from "./RunStatusBanner";
@@ -31,7 +32,7 @@ const NOTICE =
   `and your scout is deleted after ${plural(RETENTION_DAYS, "day")}.`;
 
 /** The engine's refusals that are about the plan's own fields, not the website. */
-const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "market_too_many", "market_unknown"];
+const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "market_too_many", "market_unknown", "exclude_too_many", "exclude_invalid"];
 
 /** What the engine calls a field it was not given, in the words of the plan's labels. */
 const UNKNOWN_LABEL: Record<string, string> = { offer: "what you sell", market: "region", personas: "roles", signals: "signals" };
@@ -91,6 +92,7 @@ export function ScoutEntry() {
   const [personas, setPersonas] = useState("");
   const [market, setMarket] = useState("");
   const [signals, setSignals] = useState<SignalType[]>([]);
+  const [company, setCompany] = useState<CompanyDraft>(NO_COMPANY_INPUTS);
   const [readback, setReadback] = useState<BriefReadback | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
   // the form was filled from a scout this tab ran or looked at ("Change the brief and scout again")
@@ -126,7 +128,8 @@ export function ScoutEntry() {
     setPersonas(draft.personas);
     setMarket(draft.market);
     setSignals(picked.slice(0, MAX_SIGNALS));
-    setContextOpen(Boolean(draft.offer || draft.personas || draft.market || picked.length));
+    setCompany(draft.company);
+    setContextOpen(Boolean(draft.offer || draft.personas || draft.market || picked.length || hasCompanyInputs(draft.company)));
     setRestored(true);
   }, []);
 
@@ -219,6 +222,7 @@ export function ScoutEntry() {
       ...(offer.trim() ? { offer: offer.trim() } : {}),
       personas: personas.split(",").map((value) => value.trim()).filter(Boolean),
       signals,
+      ...companyBrief(company),
     };
     if (!readback || stale) {
       const requestId = ++previewRequest.current;
@@ -249,7 +253,7 @@ export function ScoutEntry() {
     // the visitor has left /scout meanwhile: never pull them back to a run page
     if (!mounted.current) return;
     if (res.ok) {
-      rememberBrief(res.data.id, { website: website.trim(), offer, personas, market, signals });
+      rememberBrief(res.data.id, { website: website.trim(), offer, personas, market, signals, company });
       dispatch({ type: "STARTED", runId: res.data.id });
       router.push(scoutRunHref(res.data.id));
       return;
@@ -290,11 +294,13 @@ export function ScoutEntry() {
     personas,
     market,
     signals,
+    company,
     problem,
     onOffer: (value: string) => { setOffer(value); edited(); },
     onPersonas: (value: string) => { setPersonas(value); edited(); },
     onMarket: (value: string) => { setMarket(value); edited(); },
     onSignals: (value: SignalType[]) => { setSignals(value); edited(); },
+    onCompany: (value: CompanyDraft) => { setCompany(value); edited(); },
   });
 
   return (
@@ -422,6 +428,15 @@ export function ScoutEntry() {
               <p className="op-panel-title">Will not do</p>
               <p className="op-panel-note">Name people, read anything behind a login, or open LinkedIn or Reddit pages. A company&apos;s LinkedIn page can appear only as a search result.</p>
             </div>
+
+            {/* what the engine read of the company inputs; not shown once one is edited */}
+            {stale
+              ? null
+              : companyPlanLines(readback).map((line) => (
+                  <p key={line} className="op-panel-note" style={{ overflowWrap: "anywhere" }}>
+                    {line}
+                  </p>
+                ))}
 
             {readback.unknowns.length ? (
               <p className="op-panel-note">

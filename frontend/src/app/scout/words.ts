@@ -1,4 +1,4 @@
-import type { BuyingRole, GoalSpec, Lead, Signal } from "./types";
+import type { BuyingRole, GoalSpec, Lead, PublicRun, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -91,4 +91,24 @@ export function roleName(role: BuyingRole | null): string {
   if (!role) return "";
   const title = lines(role.titles)[0];
   return title || (typeof role.function === "string" ? role.function.trim() : "");
+}
+
+/**
+ * Why a run stopped, in the screen's own words (ledger Rulings 25 and 30): the code and the status
+ * are mapped here, and no sentence the engine wrote is shown — those were written for a key holder.
+ */
+export function stoppedSentence(run: Pick<PublicRun, "status" | "error_help" | "model" | "result"> | null): string {
+  const code = run?.error_help?.code ?? "";
+  if (code === "site_unreadable")
+    return "We couldn't read that website, so there was nothing to search from. Check the address, and that the site opens in an ordinary browser without a login. A site that refuses automated readers is reported as blocked, not worked around.";
+  // "kept below" only when there is something below: a scout stopped early has no companies to keep
+  const kept = run?.result?.leads.length || run?.result?.rejected.length ? " What it had found is kept below." : "";
+  if (code === "interrupted" || run?.status === "interrupted") return `The scout was restarted before it finished.${kept}`;
+  if (code === "time_limit") {
+    // no seller model: the time went on the seller's own website, so nothing was searched and nothing was found
+    if (!run?.model) return "This scout ran past its time limit before it had finished reading that website, so nothing was searched.";
+    return kept ? `This scout ran past its time limit and was stopped.${kept}` : "This scout ran past its time limit and was stopped before it had a company to show.";
+  }
+  if (run?.status === "cancelled") return `This scout was stopped before it finished.${kept}`;
+  return "The scout stopped on a problem on our side.";
 }

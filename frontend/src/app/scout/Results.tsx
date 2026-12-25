@@ -9,6 +9,7 @@ import { Learned, learnedLines } from "./Learned";
 import { ExecutiveSummary } from "./dashboard/ExecutiveSummary";
 import { StillProof, fits, items } from "./LeadDossier";
 import { LeadViews, type LeadViewsHandle } from "./LeadViews";
+import { OwnedScout, ScoutForNewCompanies } from "./OwnerActions";
 import { RejectedSet } from "./RejectedSet";
 import { ResultSummary } from "./ResultSummary";
 import { ScoutAgainLink } from "./ScoutAgainLink";
@@ -163,7 +164,10 @@ export function Results({ run }: { run: PublicRun }) {
           {leads.length ? (
             <>
               <ExecutiveSummary leads={leads} rejected={rejected} />
-              <LeadViews ref={views} leads={leads} goal={run.goal} live={!finished} />
+              <OwnedScout id={run.id}>
+                <LeadViews ref={views} leads={leads} goal={run.goal} live={!finished} />
+                <ScoutForNewCompanies run={run} finished={finished} />
+              </OwnedScout>
               <StackSummary rows={result?.stack_summary} headingLevel={3} />
             </>
           ) : (

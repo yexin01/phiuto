@@ -5,6 +5,7 @@ import { Mark } from "@/components/Proof";
 import { LIST, ROUTE_LABEL, ROUTE_ORDER, fitWords, percent, proofAttr, reasonToCall, routeOf, signalLabel, signalWhen, statusOf, strongestSignal } from "./LeadDossier";
 import type { Lead, Route } from "./types";
 import { Micro, buttonClass, plural, toneColor } from "./ui";
+import { SourceCredit } from "./SourceCredit";
 import { DispositionTagger } from "./workflow/DispositionTagger";
 import type { LeadDisposition } from "./workflow/workflowTypes";
 
@@ -92,6 +93,7 @@ export function LeadBoard({
                     >
                       {lead.company.name}
                     </button>
+                    <SourceCredit company={lead.company} style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", color: "var(--color-graphite)" }} />
                     {onDispositionChange && (
                       <div style={{ marginTop: 4 }}>
                         <DispositionTagger

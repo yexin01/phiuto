@@ -23,6 +23,8 @@ import { SCOUT_PATH, isScoutId, type PublicRun, type ScoutId } from "./types";
 import { DATA_FONT, VISUALLY_HIDDEN, Digits, StatusText, buttonClass, domainOf, formatDuration, plural, useInterval, type Tone } from "./ui";
 import { useScoutRun } from "./useScoutRun";
 import { heldCounts, useSources } from "./useSources";
+import { stoppedSentence } from "./words.ts";
+import { takeArrival } from "./OwnerActions";
 
 /** The process figure is drawn only after "Show the process" is pressed, so its code waits for that too. */
 const ProcessView = dynamic(() => import("./ProcessView").then((m) => m.ProcessView), {
@@ -175,21 +177,6 @@ function Gone({ deletedHere }: { deletedHere: boolean }) {
   );
 }
 
-/**
- * Why a run stopped, in the screen's own words (ledger Rulings 25 and 30): the code and the status
- * are mapped here, and no sentence the engine wrote is shown — those were written for a key holder.
- */
-function stoppedSentence(run: PublicRun | null): string {
-  const code = run?.error_help?.code ?? "";
-  if (code === "site_unreadable")
-    return "We couldn't read that website, so there was nothing to search from. Check the address, and that the site opens in an ordinary browser without a login. A site that refuses automated readers is reported as blocked, not worked around.";
-  // "kept below" only when there is something below: a scout stopped early has no companies to keep
-  const kept = run?.result?.leads.length || run?.result?.rejected.length ? " What it had found is kept below." : "";
-  if (code === "interrupted" || run?.status === "interrupted") return `The scout was restarted before it finished.${kept}`;
-  if (run?.status === "cancelled") return `This scout was stopped before it finished.${kept}`;
-  return "The scout stopped on a problem on our side.";
-}
-
 /** A ruled note: red only when the run genuinely failed; a restart or a stop is simply said. */
 function Stopped({ run }: { run: PublicRun | null }) {
   return (
@@ -255,6 +242,11 @@ function RunScreen({ id }: { id: ScoutId }) {
   const { state, forget } = useScoutRun(id);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [deletedHere, setDeletedHere] = useState(false);
+  // a scout opened by "Scout again" takes the focus: the button that had it went with the page before
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takeArrival(id)) heading.current?.focus();
+  }, [id]);
   // the visitor who just started this scout gets its link once, in full: it is the only way back
   const fresh = startedInThisTab(id);
 
@@ -300,7 +292,9 @@ function RunScreen({ id }: { id: ScoutId }) {
     {state.phase === "gone" || state.phase === "refused" ? null : <ModeStrip mode="live" />}
     <Frame>
       <header className="op-head">
-        <h1 style={H1}>{site || "Your scout"}</h1>
+        <h1 ref={heading} tabIndex={-1} style={H1}>
+          {site || "Your scout"}
+        </h1>
         {/* the tick draws when "Done" arrives; the elapsed time ticks outside the live region */}
         <div data-proof="play" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--space-2) var(--space-6)" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-2)" }}>

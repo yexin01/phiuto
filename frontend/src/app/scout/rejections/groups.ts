@@ -1,0 +1,92 @@
+import type { Rejected } from "../types";
+
+/**
+ * Why companies were set aside, in the visitor's words: one group per reason, and for "not attempted"
+ * one per cause, because the engine uses that code whether the scout ran out of room, something broke
+ * on our side, or the company's site did not let itself be read. The `stage` says which. No React, no
+ * DOM: the node checks under tools/checks load this file directly.
+ */
+
+export type GroupKey =
+  | "failed_hard_criterion"
+  | "excluded_by_seller"
+  | "unresolvable_entity"
+  | "not_checked"
+  | "our_fault"
+  | "site_not_loaded"
+  | "site_refuses_ai"
+  | "duplicate"
+  | "other";
+
+export type Group = { key: GroupKey; title: string; chip: string; meaning: string };
+
+export const GROUPS: readonly Group[] = [
+  {
+    key: "failed_hard_criterion",
+    title: "Missed a must-have",
+    chip: "Missed a must-have",
+    meaning: "Each misses at least one thing a buyer of yours must have, going by its own public pages.",
+  },
+  { key: "excluded_by_seller", title: "Left out on purpose", chip: "Excluded on purpose", meaning: "Each is on the list of companies to leave out." },
+  {
+    key: "unresolvable_entity",
+    title: "Couldn't tell which company it is",
+    chip: "Couldn't verify domain",
+    meaning: "The scout couldn't match the name to one company with a website of its own.",
+  },
+  {
+    // the goal was met, or the time or the limit ran out: true of a company never started and of one cut mid-way
+    key: "not_checked",
+    title: "Not checked in this scout",
+    chip: "Not checked",
+    meaning: "Found, but the scout stopped before it had checked them.",
+  },
+  {
+    key: "our_fault",
+    title: "Not checked because of a fault on our side",
+    chip: "Fault on our side",
+    meaning: "A fault on our side stopped the scout from checking these. It says nothing about the companies.",
+  },
+  {
+    key: "site_not_loaded",
+    title: "Website could not be loaded",
+    chip: "Website not loaded",
+    meaning: "The scout could not load these websites, so the companies were not checked. It says nothing about them.",
+  },
+  {
+    key: "site_refuses_ai",
+    title: "Website asks AI not to read it",
+    chip: "Asks AI not to read",
+    meaning: "These websites ask not to be read by AI systems, so they were not given to one and the companies were not checked.",
+  },
+  { key: "duplicate", title: "Already on the list", chip: "Already on list", meaning: "The same company, found more than once." },
+  { key: "other", title: "Set aside for another reason", chip: "Other criteria", meaning: "Set aside before the scout wrote them up." },
+];
+
+const BY_STAGE: Readonly<Record<string, GroupKey>> = {
+  internal_error: "our_fault",
+  fatal: "our_fault",
+  fetch_failed: "site_not_loaded",
+  ai_preference: "site_refuses_ai",
+};
+
+export function groupOf(rejected: { reason_code?: unknown; stage?: unknown }): GroupKey {
+  const code = rejected.reason_code;
+  if (code === "not_attempted") {
+    const stage = typeof rejected.stage === "string" ? rejected.stage : "";
+    return Object.hasOwn(BY_STAGE, stage) ? (BY_STAGE[stage] as GroupKey) : "not_checked";
+  }
+  return code === "failed_hard_criterion" || code === "excluded_by_seller" || code === "unresolvable_entity" || code === "duplicate"
+    ? code
+    : "other";
+}
+
+/** The commonest reason with words of its own for setting companies aside, and how many it covers, or null. */
+export function mainRejection(rejected: readonly Rejected[]): { title: string; n: number; total: number } | null {
+  let best: { title: string; n: number; total: number } | null = null;
+  for (const group of GROUPS) {
+    const n = group.key === "other" ? 0 : rejected.filter((r) => groupOf(r) === group.key).length;
+    if (n > 0 && (best === null || n > best.n)) best = { title: group.title, n, total: rejected.length };
+  }
+  return best;
+}

@@ -3,65 +3,31 @@
 import { useId, useState } from "react";
 
 import { LIST, SUPPORT, items, text } from "./LeadDossier";
+import { GROUPS, groupOf, mainRejection as commonestGroup, type GroupKey } from "./rejections/groups.ts";
 import { RejectionsSummary } from "./rejections/RejectionsSummary";
-import type { RejectReason, Rejected } from "./types";
+import type { Rejected } from "./types";
 import { DATA_FONT, domainOf } from "./ui";
 
 /**
  * The companies the scout set aside, grouped by why, in its own plain words: each group a line
  * with its count and a sentence saying what the reason means, opening to the companies' names and
  * domains, and nothing else about them. The engine's own `reason` sentences are not shown: they
- * are written about one company for a key holder, and a closed code map says the same thing to a
- * visitor. `person_not_publicly_identifiable` gets no words of its own: a public scout does not
- * look for people (ledger Ruling 15), so it falls into "another reason".
+ * are written about one company for a key holder, and a closed code map (rejections/groups.ts)
+ * says the same thing to a visitor. `person_not_publicly_identifiable` gets no words of its own: a
+ * public scout does not look for people (ledger Ruling 15), so it falls into "another reason".
  */
 
-type Group = { key: RejectReason | "other"; title: string; meaning: string };
-
-const GROUPS: readonly Group[] = [
-  {
-    key: "failed_hard_criterion",
-    title: "Missed a must-have",
-    meaning: "Each misses at least one thing a buyer of yours must have, going by its own public pages.",
-  },
-  { key: "excluded_by_seller", title: "Left out on purpose", meaning: "Each is on the list of companies to leave out." },
-  {
-    key: "unresolvable_entity",
-    title: "Couldn't tell which company it is",
-    meaning: "The scout couldn't match the name to one company with a website of its own.",
-  },
-  {
-    key: "not_attempted",
-    title: "Not checked in this scout",
-    meaning: "Found, but the scout reached its limit before it could check them.",
-  },
-  { key: "duplicate", title: "Already on the list", meaning: "The same company, found more than once." },
-  { key: "other", title: "Set aside for another reason", meaning: "Set aside before the scout wrote them up." },
-];
-
-function groupOf(code: unknown): Group["key"] {
-  return typeof code === "string" && code !== "other" && GROUPS.some((g) => g.key === code) ? (code as RejectReason) : "other";
-}
-
-/** The commonest reason with words of its own for setting companies aside, and how many it covers, or null. */
 export function mainRejection(rejected: Rejected[]): { title: string; n: number; total: number } | null {
-  const all = items<Rejected>(rejected);
-  let best: { title: string; n: number; total: number } | null = null;
-  for (const group of GROUPS) {
-    const n = group.key === "other" ? 0 : all.filter((r) => groupOf(r.reason_code) === group.key).length;
-    if (n > 0 && (best === null || n > best.n)) best = { title: group.title, n, total: all.length };
-  }
-  return best;
+  return commonestGroup(items<Rejected>(rejected));
 }
 
 export function RejectedSet({ rejected }: { rejected: Rejected[] }) {
-  void RejectionsSummary;
   const base = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const all = items<Rejected>(rejected);
-  const by = new Map<Group["key"], Rejected[]>();
+  const by = new Map<GroupKey, Rejected[]>();
   for (const r of all) {
-    const key = groupOf(r.reason_code);
+    const key = groupOf(r);
     by.set(key, [...(by.get(key) ?? []), r]);
   }
   const groups = GROUPS.filter((g) => by.has(g.key));

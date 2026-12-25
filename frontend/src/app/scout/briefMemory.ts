@@ -1,3 +1,4 @@
+import { companyDraftFrom, type CompanyDraft } from "./companyInputs.ts";
 import type { PublicRun } from "./types";
 
 /**
@@ -5,7 +6,7 @@ import type { PublicRun } from "./types";
  * entry page remembers what it sent when a scout starts, and a run's page hands that, or what the
  * run itself shows, back to the form. Nothing here is sent or stored anywhere else.
  */
-export type BriefDraft = { website: string; offer: string; personas: string; market: string; signals: string[] };
+export type BriefDraft = { website: string; offer: string; personas: string; market: string; signals: string[]; company: CompanyDraft };
 
 /** The brief of the last scout this tab started, with its run. */
 const LAST = "phiuto.scout.brief";
@@ -39,6 +40,7 @@ function draftFrom(value: Record<string, unknown>): BriefDraft {
     personas: word(value.personas, 2500),
     market: word(value.market, 200),
     signals: Array.isArray(value.signals) ? value.signals.filter((s): s is string => typeof s === "string") : [],
+    company: companyDraftFrom(value.company),
   };
 }
 

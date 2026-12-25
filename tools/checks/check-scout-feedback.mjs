@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+/**
+ * The pure parts of the public scout's marks, "scout again", company inputs and attribution:
+ * what the browser sends and when it sends nothing, and the words a visitor reads about companies
+ * that were set aside and scouts that stopped. The site has no test suite; this loads the modules
+ * themselves, with a stand-in for `fetch` and for the browser's storage. No network, no dependency.
+ */
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+
+// the site's modules import each other without an extension, as the bundler allows
+registerHooks({
+  resolve(specifier, context, next) {
+    return next(specifier.startsWith(".") && !/\.(ts|mjs|js)$/.test(specifier) ? `${specifier}.ts` : specifier, context);
+  },
+});
+
+process.env.NEXT_PUBLIC_ENGINE_URL = "http://localhost:8000";
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (key) => stored.get(key) ?? null,
+  setItem: (key, value) => void stored.set(key, String(value)),
+  removeItem: (key) => void stored.delete(key),
+  key: (i) => [...stored.keys()][i] ?? null,
+  get length() {
+    return stored.size;
+  },
+};
+globalThis.window = { addEventListener() {}, removeEventListener() {} };
+
+const sent = [];
+const answers = [];
+globalThis.fetch = async (url, init) => {
+  sent.push({ url, method: init.method, headers: init.headers, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+  const [status, body] = answers.shift();
+  return new Response(body === null ? null : JSON.stringify(body), { status });
+};
+
+const scout = "../../frontend/src/app/scout";
+const client = await import(`${scout}/engineClient.ts`);
+const inputs = await import(`${scout}/companyInputs.ts`);
+const { groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
+const { stoppedSentence } = await import(`${scout}/words.ts`);
+const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
+
+// ── company inputs: only what was chosen leaves the form, and a domain list stays a domain list ──
+assert.deepEqual(inputs.companyBrief(inputs.NO_COMPANY_INPUTS), {});
+assert.deepEqual(inputs.domainsOf("https://Alpha.example/about?x=1, beta.example\nalpha.example;  "), ["alpha.example", "beta.example"]);
+// an e-mail address is not turned into a domain: it goes as typed, and the engine refuses it
+assert.deepEqual(inputs.domainsOf("someone@alpha.example"), ["someone@alpha.example"]);
+assert.deepEqual(inputs.companyBrief({ exclude: "alpha.example", notFor: ["resellers"], sizeBand: "10-49", count: 3 }), {
+  exclude: ["alpha.example"],
+  not_for: ["resellers"],
+  size_band: "10-49",
+  n_leads: 3,
+});
+assert.deepEqual(inputs.companyDraftFrom({ exclude: 7, notFor: ["resellers", "a free sentence"], sizeBand: "huge", count: 4 }), {
+  exclude: "",
+  notFor: ["resellers"],
+  sizeBand: "",
+  count: null,
+});
+assert.deepEqual(inputs.companyPlanLines({ exclude: ["alpha.example"], not_for: ["public_sector"], size_band: "250+", n_leads: 5 }), [
+  "Left out of the search: alpha.example.",
+  "Not for: public sector.",
+  "Company size to look for: 250 or more employees.",
+  "Aims for 5 companies that fit.",
+]);
+assert.deepEqual(inputs.companyPlanLines({}), []);
+
+// the lists the form offers are the engine's own
+const engine = readFileSync(new URL("../../backend/phiuto/scoutbrief.py", import.meta.url), "utf8");
+for (const { value } of inputs.NOT_FOR_CHOICES) assert.match(engine, new RegExp(`"${value}":`), value);
+for (const { value } of inputs.SIZE_CHOICES) assert.ok(engine.includes(`"${value}"`), value);
+
+// ── the owner's requests: closed words, the delete token in its header, nothing without it ──
+const first = "a".repeat(32);
+const token = "b".repeat(32);
+const second = "c".repeat(32);
+
+assert.equal((await client.markLead(first, "lead-1", "good_fit")).code, "no_delete_token");
+assert.equal((await client.scoutAgain("https://seller.example", first)).code, "no_delete_token");
+assert.equal(sent.length, 0, "a browser that does not own the scout asks nothing");
+
+answers.push([201, { id: first, delete_token: token }]);
+assert.equal((await client.startRun("https://seller.example")).ok, true);
+
+answers.push([204, null]);
+assert.equal((await client.markLead(first, "lead-1", "bad_fit", "too_big")).ok, true);
+assert.equal(sent.at(-1).url, `http://localhost:8000/api/public/runs/${first}/leads/lead-1/feedback`);
+assert.equal(sent.at(-1).method, "POST");
+assert.equal(sent.at(-1).headers["X-Phiuto-Delete"], token);
+assert.equal(sent.at(-1).headers["X-Phiuto-Request"], "1");
+assert.deepEqual(sent.at(-1).body, { mark: "bad_fit", reason: "too_big" });
+assert.deepEqual(client.readMarks(first), { "lead-1": { mark: "bad_fit", reason: "too_big" } });
+assert.equal(client.readMarks(first), client.readMarks(first), "one object per stored state, as a store snapshot must be");
+
+// a reason belongs to "not a fit" only, and a refused mark is not remembered
+answers.push([204, null]);
+await client.markLead(first, "lead-2", "good_fit", "too_big");
+assert.deepEqual(sent.at(-1).body, { mark: "good_fit" });
+answers.push([429, { code: "rate_limited" }]);
+assert.equal((await client.markLead(first, "lead-3", "good_fit")).ok, false);
+assert.equal(client.readMarks(first)["lead-3"], undefined);
+answers.push([204, null]);
+await client.markLead(first, "lead-2", "clear");
+assert.deepEqual(sent.at(-1).body, { mark: "clear" });
+assert.equal(client.readMarks(first)["lead-2"], undefined);
+
+// "scout again" sends the website and the earlier scout, and nothing about its companies or marks
+answers.push([201, { id: second, delete_token: "d".repeat(32) }]);
+assert.equal((await client.scoutAgain("https://seller.example", first)).ok, true);
+assert.deepEqual(sent.at(-1).body, { website: "https://seller.example", based_on: first });
+assert.equal(sent.at(-1).url, "http://localhost:8000/api/public/runs");
+assert.equal(sent.at(-1).headers["X-Phiuto-Delete"], token);
+assert.equal(client.hasDeleteToken(second), true, "the new scout's owner is this browser too");
+
+// marks go when the scout does, and a stored mark this page did not write is dropped
+client.forgetDeleteToken(first);
+assert.deepEqual(client.readMarks(first), {});
+const [key] = [...stored.keys()];
+stored.set(key, JSON.stringify({ token, at: Date.now(), marks: { x: { mark: "bad_fit", reason: "a sentence about someone" } } }));
+assert.deepEqual(client.readMarks(second), {});
+
+// ── companies set aside: the words are true for each way one can be left unchecked ──
+const set = (stage, reason_code = "not_attempted") => ({ company_name: "Alpha", domain: "alpha.example", reason_code, stage });
+for (const stage of ["queue", "clock", "budget", "something new"]) assert.equal(groupOf(set(stage)), "not_checked", stage);
+for (const stage of ["internal_error", "fatal"]) assert.equal(groupOf(set(stage)), "our_fault", stage);
+assert.equal(groupOf(set("fetch_failed")), "site_not_loaded");
+assert.equal(groupOf(set("ai_preference")), "site_refuses_ai");
+assert.equal(groupOf(set("website", "unresolvable_entity")), "unresolvable_entity");
+assert.equal(groupOf(set("", "person_not_publicly_identifiable")), "other");
+const words = (key) => GROUPS.find((group) => group.key === key);
+for (const key of ["our_fault", "site_not_loaded", "site_refuses_ai"]) {
+  const { title, chip, meaning } = words(key);
+  assert.doesNotMatch(`${title} ${chip} ${meaning}`, /limit/i, key);
+}
+assert.doesNotMatch(words("not_checked").meaning, /limit/i, "a met goal and a fault reach this group too");
+assert.deepEqual(mainRejection([set("internal_error"), set("fatal"), set("queue")]), {
+  title: "Not checked because of a fault on our side",
+  n: 2,
+  total: 3,
+});
+
+// ── why a scout stopped: a time limit is said as one, and nothing is "kept" that was never there ──
+const run = (model, leads, status = "failed") => ({
+  status,
+  error_help: { code: "time_limit" },
+  model,
+  result: { leads, rejected: [] },
+});
+assert.equal(stoppedSentence(run(null, [])), "This scout ran past its time limit before it had finished reading that website, so nothing was searched.");
+assert.equal(stoppedSentence(run({}, [])), "This scout ran past its time limit and was stopped before it had a company to show.");
+assert.equal(stoppedSentence(run({}, [{}], "cancelled")), "This scout ran past its time limit and was stopped. What it had found is kept below.");
+
+// ── attribution: an open dataset's company keeps its source and licence in the downloads ──
+const lead = (company) => ({ id: "1", company: { name: "Alpha", ...company }, confidence: {}, signals: [] });
+const licensed = lead({ source_name: "Overture Maps", source_url: "https://docs.overturemaps.org/attribution/", licence: "CDLA-Permissive-2.0" });
+const [head, row] = exports_.exportLeadsToCsv([licensed]).split("\r\n");
+assert.match(head, /"Found Through","Source Link","Licence"$/);
+assert.match(row, /"Overture Maps","https:\/\/docs\.overturemaps\.org\/attribution\/","CDLA-Permissive-2\.0"$/);
+assert.doesNotMatch(exports_.exportLeadsToCsv([lead({ source_name: "web search (x)" })]), /Found Through|web search/);
+assert.match(exports_.exportTerritoryMarkdownBrief([licensed]), /\*\*Found through:\*\* Overture Maps, .*Licence: CDLA-Permissive-2\.0/);
+
+// every open-data source a public scout can list from has a word in the sources explorer
+const labels = readFileSync(new URL(`${scout}/HonestyLabel.tsx`, import.meta.url), "utf8");
+assert.match(labels, /REGISTER_ENGINES = \[[^\]]*"fr"\]/);
+assert.match(labels, /overture_places: "open places data"/);
+
+console.log("ok: scout feedback, company inputs, set-aside words and attribution");

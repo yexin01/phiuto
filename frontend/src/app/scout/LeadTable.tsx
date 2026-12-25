@@ -19,6 +19,8 @@ import {
   strongestSignal,
   text,
 } from "./LeadDossier";
+import { LeadMark } from "./OwnerActions";
+import { SourceCredit } from "./SourceCredit";
 import type { GoalSpec, Lead } from "./types";
 import { DATA_FONT, buttonClass, toneColor } from "./ui";
 import { DispositionTagger } from "./workflow/DispositionTagger";
@@ -28,8 +30,8 @@ import type { LeadDisposition } from "./workflow/workflowTypes";
  * The companies as a proof table: one row each, in the engine's rank order. The company's name is
  * the row's control: it opens that company's dossier. The rows rove: one row is in the tab order,
  * Up and Down move to the next or previous row, Home and End to the first or last, and Enter or
- * Space on a row opens its dossier. Tab then goes through that row's own controls (the triage
- * buttons) before it leaves the table. The one reason to get in touch now carries
+ * Space on a row opens its dossier. Tab then goes through that row's own controls (its source
+ * link, the triage buttons and, for the scout's owner, the fit marks) before it leaves the table. The one reason to get in touch now carries
  * the highlighter, at most one per row; a signal whose page could not be read is named plainly and
  * said to be unconfirmed, never highlighted. The table scrolls sideways inside its own focusable
  * region on a narrow screen, never the page.
@@ -174,6 +176,7 @@ export function LeadTable({
                     {lead.company.name}
                   </button>
                   {host ? <span style={{ ...QUIET, fontFamily: DATA_FONT }}>{host}</span> : null}
+                  <SourceCredit company={lead.company} focusable={lead.id === stopId} style={QUIET} />
                   {standing.tone !== "ink" ? <span style={{ ...QUIET, color: toneColor(standing.tone) }}>{standing.text}</span> : null}
                   {onDispositionChange && (
                     <div style={{ marginTop: 6 }}>
@@ -186,6 +189,7 @@ export function LeadTable({
                       />
                     </div>
                   )}
+                  <LeadMark lead={lead.id} company={lead.company.name} focusable={lead.id === stopId} />
                 </th>
                 {compact ? null : (
                   <td style={CELL}>{text(lead.company.description) ? <span style={CLAMP}>{text(lead.company.description)}</span> : <span style={QUIET}>Not stated</span>}</td>

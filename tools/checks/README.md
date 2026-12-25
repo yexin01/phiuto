@@ -21,9 +21,12 @@ Correctness checks about this repo's own prose and wiring. Node builtins only �
   (`verify-build-output.sh` reads hosts out of the bundle). It is a lexical check; its header lists what
   it does not see.
 - **`check-agent-registry.mjs`** — keeps the agent from starting a scout (`requestSubmit` anywhere, or a
-  `useAgentAction` handler that reaches `startRun`, `deleteRun` or a form submit) and keeps the starter
+  `useAgentAction` handler that reaches `startRun`, `scoutAgain`, `deleteRun` or a form submit) and keeps the starter
   strings in `agent/copy.ts` equal to `backend/tests/fixtures/knowledge/starters.json`, page by page. It
   prints which anchor, action and digest comparisons it does not make yet; FE2 adds them.
+- **`check-scout-feedback.mjs`** — loads the scout's pure modules: what the owner's mark and "scout again"
+  requests send (and that nothing is sent without the delete token), and the words for companies set aside,
+  stopped scouts and open-data attribution.
 - **`agent/*.test.ts`** — the pure modules of Ask Phiuto and both scripts above, run with
   `node --test "tools/checks/agent/*.test.ts"` (quote the glob: Node 25 reads a bare directory as a
   module and fails). `agent/tsconfig.json` typechecks them (and the agent sources) from the repo root:
@@ -48,6 +51,7 @@ node tools/checks/check-design-rules.mjs
 node tools/checks/check-colour-vision.mjs
 node tools/checks/check-engine-door.mjs
 node tools/checks/check-agent-registry.mjs
+node tools/checks/check-scout-feedback.mjs
 node --test "tools/checks/agent/*.test.ts"
 ```
 

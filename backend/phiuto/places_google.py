@@ -31,7 +31,7 @@ from typing import Any
 
 import httpx
 
-from . import namesafe
+from . import memory, namesafe
 from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .config import Settings
 from .geo import ISO, REGIONS
@@ -323,6 +323,9 @@ async def check(store: Store, settings: Settings, *, run_id: str, company: Mappi
     ``None`` when Google names no place. The only things written are the ID, two dates and the run."""
     query_of(company)                       # a company that must not be sent is refused before anything else
     key = company_key(company)
+    # a company that is somebody an erasure is about is looked up nowhere, and gets no new link
+    if memory.is_erased_company(store, key, str(company.get("name") or "")):
+        raise Refused(409, "maps_not_sent", "Not sent to Google: this lead has no company name and website to look up.")
     place_id = _linked(store, key)          # before the stop: old links are removed even when Google is asked nothing
     if _stopped:
         raise Refused(503, "maps_stopped", _stopped)

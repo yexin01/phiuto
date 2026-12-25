@@ -707,8 +707,9 @@ class Workspaces:
         On a PRIVATE connection, closed afterwards, not the cached one: the cached Store's lock is
         what the event loop takes for the workspace's live run and its event stream, and the scan
         holds its connection's lock for seconds on a large cache. Under WAL the cached connection's
-        readers go on meanwhile; the Store keeps nothing about erasures in memory, so both see the
-        same index the moment the scan commits it.
+        readers go on meanwhile; a Store keeps nothing about erasures to itself (what runs that are
+        going are handed is held per file, ``store._Since``), so both see the same the moment the
+        scan commits it.
 
         While the thread runs, :meth:`erasing` is true for the workspace. It is set on the event loop
         before the thread is handed the work and cleared when that work is over. The work is shielded:

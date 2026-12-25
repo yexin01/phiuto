@@ -1171,6 +1171,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     for name in public:
         setattr(store, name, recorded(name))
 
+    store.run_started("r1")
     store.create_run("r1", "https://nordlys.example", {"n_leads": 4})
     store.update_run("r1", status="running", result_json={"leads": [
         {"company": {"domain": HALLSTA}, "person": {"name": KARIN}, "buying_group": [], "why": [f"{KARIN} is named"]}]})
@@ -1194,6 +1195,12 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.erased_scrub([KARIN], HALLSTA) and store.erased_scrub(["Nobody"], HALLSTA) is None
     assert store.holds_erased([KARIN], HALLSTA) and not store.holds_erased(["Nobody"], HALLSTA)
     assert store.erase_person_report("Nobody Atall-Testperson", "nowhere.example")["runs_rewritten"] == 0
+    assert len(store.company_entries(HALLSTA)) == 2
+    handed: list[frozenset[str]] = []
+    with store.tx() as db:      # the run that was going is handed both erasures
+        store.erase_since(db, "r1", lambda _db, _scrub, domains: handed.append(domains))
+    assert handed == [frozenset({HALLSTA}), frozenset({"nowhere.example"})]
+    store.run_ended("r1")
     doc = store.add_document(name="deck.pptx", kind="customers", doc_type="pptx", size=10, sha256="a" * 64, text="Acme AB")
     assert store.list_documents() and store.get_document(doc["id"], with_text=True) and store.find_document_by_sha("a" * 64)
     assert store.documents_with_sha("a" * 64) and store.set_document_kind(doc["id"], "targets")

@@ -163,7 +163,7 @@ def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iter
         return 0
     now, day, written = now_iso(), _today().isoformat(), 0
     try:
-        with store.tx():
+        with store.tx() as db:
             for lead in leads:
                 key = company_key(lead.company.domain)
                 people = [p.name for p in (lead.person, *lead.buying_group) if p]
@@ -178,6 +178,7 @@ def remember_delivery(store: Store, settings: Settings, run_id: str, leads: Iter
                     "state=CASE WHEN state='snoozed' AND until<=? THEN 'delivered' ELSE state END, "
                     "until=CASE WHEN state='snoozed' AND until<=? THEN '' ELSE until END",
                     (key, _name(lead.company.name), run_id, run_id, now, day, day))
+            store.erase_since(db, run_id, erase)        # a name erased while the run was going, wherever it was
     except sqlite3.Error as exc:
         log.error("the delivered companies were not remembered: %s", type(exc).__name__)
         return 0

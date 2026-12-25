@@ -82,7 +82,7 @@ def _unpacked(text: str) -> Company:
 
 def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
     ts = now_iso()
-    with store.tx():
+    with store.tx() as db:
         for company in companies:
             # discovery holds its companies across waits: an erasure made meanwhile has already been through the rows,
             # and a business that trades under the erased person's name must not be written back after it
@@ -90,6 +90,7 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
                 continue
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
                         "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
+        store.erase_since(db, run_id, erase)            # a name erased while the run was going, wherever it was
 
 
 def found(store: Store, settings: Settings, run_id: str, companies: list[Company]) -> None:

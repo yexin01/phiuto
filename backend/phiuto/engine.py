@@ -384,10 +384,17 @@ class Engine:
 
     def start(self, website: str, options: RunOptions) -> str:
         run_id = uuid.uuid4().hex[:12]
-        self.store.create_run(run_id, normalise_url(website), options.model_dump())
-        handle = RunHandle(run_id=run_id)
-        self.handles[run_id] = handle
-        handle.task = asyncio.create_task(self._guarded(handle, normalise_url(website), options))
+        # before the row is made: whatever is erased from here on reaches all that this run writes (Store._Since)
+        self.store.run_started(run_id)
+        try:
+            self.store.create_run(run_id, normalise_url(website), options.model_dump())
+            handle = RunHandle(run_id=run_id)
+            self.handles[run_id] = handle
+            handle.task = asyncio.create_task(self._guarded(handle, normalise_url(website), options))
+        except BaseException:
+            self.store.run_ended(run_id)
+            raise
+        handle.task.add_done_callback(lambda _task: self.store.run_ended(run_id))
         return run_id
 
     def approve(self, run_id: str, stage: str, edits: dict[str, Any]) -> bool:
@@ -677,6 +684,9 @@ class Engine:
                 options = options.model_copy(update=edits["options"])
                 self._apply_envelope(ctx, options)
 
+        # what was erased or deleted while the site was being read is not searched for either
+        model = self._as_handed(run_id, "model_json", model)
+        options = self._as_handed(run_id, "options_json", options)
         model = scoutbrief.sized(model, options.size_band)  # a size the seller chose; model_json stays as read
         ruled = rules.active(store, s)          # what the seller switched on; nothing for a public scout
         goal = compile_goal(model, ruled.options(options), default_n=s.default_n_leads, max_n=s.max_n_leads,
@@ -713,7 +723,7 @@ class Engine:
             ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE, always_paid=bool(names)), known, rejected)
         clock_hit |= cut
         _as_listed(probe, names)
-        pool = listed + probe
+        pool = self._not_erased(listed + probe)
         continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
         homes, cut = await _in_time(ctx, together(*(ctx.gw.fetch(c.website) for c in sample)), [])
@@ -810,6 +820,8 @@ class Engine:
                            studies=studies, supply=supply, known=known, calls=handle.calls, time_hit=clock_hit,
                            ruled=ruled)
         if resume:
+            resume.leads = [lead for lead in resume.leads if not memory.is_erased_company(
+                store, memory.company_key(lead.company.domain), lead.company.name)]
             resume.seed(state)
         covered, uncovered = disc.coverage()
         state.register = {"register_count": disc.register_total, "countries": covered, "uncovered": uncovered,
@@ -877,6 +889,7 @@ class Engine:
                 # nobody new to assess, and no ceiling to blame: a scout stops here, having paid for the search alone
                 termination, state.nothing_new = "diminishing_returns", True
                 break
+            queue = self._not_erased(queue)
             handed += queue
             fit_before = state.fit_count
             try:
@@ -1008,6 +1021,24 @@ class Engine:
         ctx.emit("done", result.gap_report.narrative if result and result.gap_report else "Done.",
                  cost_eur=ctx.llm.meter.total_eur, seconds=round(ctx.elapsed))
 
+    def _as_handed(self, run_id: str, column: str, value: _T) -> _T:
+        """``value``, which the engine holds in memory and searches with, as an erasure or a deleted document since it was
+        read leaves it (``Store.as_handed``, which also does this to everything the run writes)."""
+        held = value.model_dump()
+        left = self.store.as_handed(run_id, column, held)
+        if left == held:
+            return value
+        try:
+            return type(value).model_validate(left)
+        except ValueError as exc:       # as ``as_stored``: the run goes on with what it holds, and writes without it
+            log.error("what a run holds could not be cleared: %s", type(exc).__name__)
+            return value
+
+    def _not_erased(self, companies: list[Company]) -> list[Company]:
+        """Without the companies that are somebody an erasure is about, before anything of theirs is read. Nothing is
+        said of it: a count or a line would point at the person."""
+        return [c for c in companies if not memory.is_erased_find(self.store, c.name, c.domain)]
+
     def _preview(self, ctx: Ctx, goal: GoalSpec, model: ProductModel, disc: Discovery, probed: _Probe, *,
                  candidates: int, queries: int, resume: continuation.Resume | None = None) -> PlanPreview:
         """The estimate ``goal`` implies, read off what the probe learned: no search and no model call. A run that
@@ -1055,6 +1086,8 @@ class Engine:
             _budget, clock = _CEILINGS[self.s.visitor]
             listed = {r.domain for r in rejected}
             for domain in sorted(known - before - listed - _NOT_A_COMPANY_SITE - set(DENY_HOSTS)):
+                if memory.is_erased_find(self.store, domain, domain):
+                    continue            # not even by its address (:meth:`_not_erased`)
                 rejected.append(Rejected(company_name=domain, domain=domain, reason_code="not_attempted", stage="clock",
                                          reason=f"Not attempted — {clock} was reached during the search."))
         return found, cut

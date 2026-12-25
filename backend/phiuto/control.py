@@ -810,8 +810,9 @@ class ControlPlane:
         ``workspace_id=""`` selects the operator's own; ``None`` reads across workspaces.
 
         The hashes name nobody: they are peppered, and the pepper is derived, never stored here."""
-        where, args = ("WHERE workspace_id=?", (workspace_id,)) if workspace_id is not None else ("", ())
-        rows = self._all(f"SELECT hash,created_at,workspace_id FROM erasure_global {where} "
+        where, args = ("AND workspace_id=?", (workspace_id,)) if workspace_id is not None else ("", ())
+        # "at:" entries say only where somebody was erased (``Store.company_entries``): they suppress nobody
+        rows = self._all(f"SELECT hash,created_at,workspace_id FROM erasure_global WHERE hash NOT LIKE 'at:%' {where} "
                          "ORDER BY rowid DESC LIMIT ?", (*args, max(1, limit)))
         return [{"hash": r["hash"], "created_at": r["created_at"], "workspace_id": r["workspace_id"]} for r in rows]
 

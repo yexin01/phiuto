@@ -552,6 +552,8 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
             hasher = Store(Path(scratch) / "hash.sqlite3", pepper=control.erasure_pepper())
             try:
                 control.add_erasure_hash(hasher.person_hash(name, domain))
+                for entry in hasher.company_entries(domain):    # so that a workspace opened later looks for it too
+                    control.add_erasure_hash(entry)
             finally:
                 hasher.close()
     total = {"workspaces": 0, "runs_rewritten": 0, "people_removed": 0, "payloads_purged": 0, "versions_rewritten": 0}

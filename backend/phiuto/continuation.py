@@ -13,17 +13,19 @@ import json
 import logging
 import math
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import memory
+from . import documents, memory, rules
 from .config import Settings
+from .deliver import compute_confidence, explain, raise_confidence, recommend_route
 from .gleif import GroupEntry
-from .models import Company, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
+from .models import Company, GoalSpec, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
 from .redact import without_personnummer
 from .rules import RULE_STAGE
+from .seed import Exclusions
 from .sourceyield import count_candidates
 from .store import TERMINAL, Store
 from .tables import Scrub
@@ -56,6 +58,24 @@ def _unread(rejected: dict[str, Any]) -> bool:
     if rejected.get("stage") == RULE_STAGE:
         return True
     return rejected.get("reason_code") == "not_attempted" and rejected.get("stage") not in _NEVER_AGAIN
+
+
+def _read_again(store: Store) -> Callable[[dict[str, Any]], bool]:
+    """:func:`_unread`, and also a company the stopped run passed over as known which is no longer skipped: the seller
+    has restored it since, or its snooze has run out, and a new run would read it."""
+    skipped = {row["company_key"] for row in memory.companies(store) if row["skipped"]}
+
+    def again(rejected: dict[str, Any]) -> bool:
+        if _unread(rejected):
+            return True
+        if rejected.get("stage") != "memory":
+            return False
+        key = memory.company_key(str(rejected.get("domain") or ""))
+        # an erasure takes a company out of the memory too: that is not a restore
+        return bool(key) and key not in skipped and not memory.is_erased_company(
+            store, key, str(rejected.get("company_name") or ""))
+
+    return again
 
 
 def _number(value: Any, otherwise: float) -> float:
@@ -138,15 +158,16 @@ def unfinished(store: Store, run: dict[str, Any]) -> list[Company]:
     returned from discovery (the clock cut the search) is read from that entry."""
     result = run.get("result") or {}
     rejected = result.get("rejected") or []
+    again = _read_again(store)
     judged = {lead["company"]["domain"] for lead in result.get("leads") or []}
-    judged |= {r.get("domain") for r in rejected if not _unread(r)}
+    judged |= {r.get("domain") for r in rejected if not again(r)}
     out: dict[str, Company] = {}
     for row in store.rows("SELECT domain,company_json FROM run_candidates WHERE run_id=? ORDER BY rowid", (run["id"],)):
         if row["domain"] not in judged:
             out[row["domain"]] = _unpacked(row["company_json"])
     for entry in rejected:
         domain = entry.get("domain")
-        if domain and _unread(entry) and domain not in judged and domain not in out:
+        if domain and again(entry) and domain not in judged and domain not in out:
             out[domain] = Company(id=short_id(domain), name=entry.get("company_name") or domain, domain=domain,
                                   website=f"https://{domain}/")
     return list(out.values())
@@ -257,10 +278,10 @@ def remainder(run: dict[str, Any], settings: Settings, ledger_eur: float | None)
 
 
 def options_for(run: dict[str, Any], settings: Settings, *, ledger_eur: float | None, budget_eur: float | None,
-                max_minutes: float | None, review: bool) -> RunOptions:
+                max_minutes: float | None, review: bool, excluded: Sequence[str] = ()) -> RunOptions:
     """The stopped run's options with the ceilings the seller approves now — by default what it is known to have left
-    unspent. The thorough search is not run again: the stopped run either ran it or was stopped before it, and it is
-    the dearest."""
+    unspent — and with ``excluded``, what they exclude today. The thorough search is not run again: the stopped run
+    either ran it or was stopped before it, and it is the dearest."""
     money, minutes = remainder(run, settings, ledger_eur)
     budget = money if budget_eur is None else budget_eur
     clock = minutes if max_minutes is None else max_minutes
@@ -271,7 +292,26 @@ def options_for(run: dict[str, Any], settings: Settings, *, ledger_eur: float | 
         raise NotContinuable("The stopped run used all its time, or how long it ran is not known. State max_minutes, "
                              "the new ceiling, to continue it.")
     old = RunOptions.model_validate(run.get("options") or {})
-    return old.model_copy(update={"budget_eur": budget, "max_minutes": clock, "review": review, "thorough": False})
+    # today's first: the start of a run caps the list
+    exclusions = list(dict.fromkeys(entry for entry in (*excluded, *old.exclusions) if entry.strip()))
+    return old.model_copy(update={"budget_eur": budget, "max_minutes": clock, "review": review, "thorough": False,
+                                  "exclusions": exclusions})
+
+
+# ── what the seller has chosen since the run stopped ─────────────────────────
+
+
+def lists_now(store: Store) -> tuple[list[str], list[str], list[str]]:
+    """``(do-not-contact entries, customers, document ids)`` of the exclusions and customers lists the workspace holds
+    today. They only narrow a search, so a continuation reads them as a new run does, not as the stopped run did."""
+    held: dict[str, list[str]] = {"exclusions": [], "customers": []}
+    read: list[str] = []
+    for doc in store.list_documents():
+        if doc["status"] == "ready" and doc["kind"] in held:
+            text = (store.get_document(doc["id"], with_text=True) or {}).get("text") or ""
+            held[doc["kind"]] += documents.stored_companies(text)
+            read.append(doc["id"])
+    return held["exclusions"], held["customers"], read
 
 
 def _set_aside(store: Store, settings: Settings, options: RunOptions, domains: Iterable[str]) -> dict[str, Rejected]:
@@ -284,7 +324,45 @@ def _set_aside(store: Store, settings: Settings, options: RunOptions, domains: I
             if r.domain in met and r.reason_code != "already_delivered"}
 
 
-def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: float | None) -> dict[str, Any] | None:
+def _left_out(store: Store, settings: Settings, options: RunOptions, leads: list[Lead], excl: Exclusions,
+              ruled: rules.Applied) -> dict[str, Rejected]:
+    """Of the carried ``leads``, those a new run would not deliver today, by domain, as entries of the rejected set:
+    marked or snoozed, on an exclusion or customers list, or turned away by a rule that is on."""
+    out = _set_aside(store, settings, options, [lead.company.domain for lead in leads])
+    for lead in leads:
+        company = lead.company
+        if company.domain in out:
+            continue
+        reason = excl.hit(company.name, company.domain, orgnr=company.orgnr)
+        if reason:
+            out[company.domain] = Rejected(company_name=company.name, domain=company.domain, carried=True,
+                                           reason_code="excluded_by_seller", stage="plan", reason=reason)
+        elif turned := ruled.check(company):    # its criteria: a later continuation reads it again, and counts it once
+            out[company.domain] = turned.model_copy(update={"carried": True, "criteria": lead.criteria})
+    return out
+
+
+def _contact_now(lead: Lead, settings: Settings, ruled: rules.Applied) -> Lead:
+    """``lead`` with the contact today's job-title rules choose among the people its pages named, as a new run chooses
+    one. Another contact takes dials, reasons and a route of their own, and no draft written to the first."""
+    owner, group, said = ruled.prefer_owner(lead.person, lead.buying_group)
+    if not said:
+        return lead
+    if owner is None or owner is lead.person:       # nobody else suited: the contact stays, and the lead says why
+        lead.why_not = list(dict.fromkeys([*lead.why_not, said]))
+        return lead
+    lead.person, lead.buying_group, lead.approach = owner, group, None
+    lead.status = "qualifying" if owner.contact_route else "unreachable"
+    lead.confidence = compute_confidence(lead, owner.corroborated, False)
+    explain(lead, [said])
+    lead.raise_confidence = raise_confidence(lead)
+    lead.gaps = ["contact_route_not_published"] if lead.status == "unreachable" else []
+    lead.routing = recommend_route(lead, settings)
+    return lead
+
+
+def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: float | None,
+          saved_exclusions: Sequence[str] = ()) -> dict[str, Any] | None:
     """What the UI shows beside an ended run: what a continuation would carry and the ceilings it would get by default;
     ``{"continued_by": id}`` for a run already continued; ``None`` when there is nothing to offer."""
     if settings.visitor:
@@ -298,26 +376,36 @@ def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: flo
         return None
     result = run.get("result") or {}
     money, minutes = remainder(run, settings, ledger_eur)
-    delivered = [lead["company"]["domain"] for lead in result.get("leads") or []]
-    aside = _set_aside(store, settings, RunOptions.model_validate(run.get("options") or {}), delivered)
+    delivered = [Lead.model_validate(lead) for lead in result.get("leads") or []]
+    do_not_contact, customers, _read = lists_now(store)
+    excl = Exclusions(GoalSpec.model_construct(
+        exclusions=[*(run["goal"].get("exclusions") or []), *saved_exclusions, *do_not_contact, *customers]))
+    aside = _left_out(store, settings, RunOptions.model_validate(run.get("options") or {}), delivered, excl,
+                      rules.active(store, settings))
+    again = _read_again(store)
     return {"budget_eur": money, "max_minutes": minutes, "leads": len(delivered) - len(aside),
-            "rejected": sum(1 for r in result.get("rejected") or [] if not _unread(r)) + len(aside),
-            "candidates": len(unfinished(store, run))}
+            "rejected": sum(1 for r in result.get("rejected") or [] if not again(r)) + len(aside),
+            "candidates": sum(1 for c in unfinished(store, run) if not excl.hit(c.name, c.domain, orgnr=c.orgnr))}
 
 
-def carry(store: Store, old_id: str, new_id: str) -> None:
+def carry(store: Store, old_id: str, new_id: str, customers: Sequence[str] = ()) -> None:
     """Write into the new run everything it starts from, before its first step, so that the new run stands on its own:
-    it can be continued in turn, and it does not depend on the old one staying. Last, the old run's pointer."""
+    it can be continued in turn, and it does not depend on the old one staying. Last, the old run's pointer.
+    ``customers``: those of the customers lists held today, which the model carried over may not have read."""
     old = store.get_run(old_id)
     if old is None:
         raise NotContinuable("There is no such run.")
     result = old.get("result") or {}
     leads = [{**lead, "id": short_id(new_id, lead["company"]["domain"]), "carried": True, "cost_eur": 0.0}
              for lead in result.get("leads") or []]
-    rejected = [{**r, "carried": True} for r in result.get("rejected") or [] if not _unread(r)]
+    again = _read_again(store)
+    rejected = [{**r, "carried": True} for r in result.get("rejected") or [] if not again(r)]
     kept = {key: result[key] for key in ("people", "studies", "market") if key in result}
     kept["sites_read"] = _sites_read(result)
-    store.update_run(new_id, model_json=old["model"], goal_json=old["goal"], plan_json=old["plan"],
+    model = old["model"]
+    if customers:   # the seller's site is not read again, so what a new run would fold into the model is folded in here
+        model = {**model, "named_customers": list(dict.fromkeys([*(model.get("named_customers") or []), *customers]))}
+    store.update_run(new_id, model_json=model, goal_json=old["goal"], plan_json=old["plan"],
                      strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
     _keep(store, new_id, unfinished(store, old))
     # the open registers' count, which a continuation asks for again only if it searches: kept beside the run, where no
@@ -383,22 +471,39 @@ class Resume:
         known.update(company.domain for company in pool)
         return pool
 
-    def reread(self, store: Store, run_id: str, pool: list[Company], settings: Settings,
-               options: RunOptions) -> list[Company]:
+    def as_chosen_now(self, store: Store, settings: Settings, options: RunOptions, goal: GoalSpec,
+                      ruled: rules.Applied, pool: list[Company], rejected: list[Rejected]) -> list[Company]:
+        """What the seller has chosen since the run stopped, applied to what this one takes over as a new run would
+        apply it: a carried lead they have since marked, snoozed, excluded or ruled out is listed instead of delivered,
+        a contact a rule names gives way, and an excluded candidate is listed in ``rejected`` and never read."""
+        excl = Exclusions(goal)
+        left = _left_out(store, settings, options, self.leads, excl, ruled)
+        self.leads = [_contact_now(lead, settings, ruled) for lead in self.leads if lead.company.domain not in left]
+        self.rejected += left.values()
+        kept = []
+        for company in pool:
+            reason = excl.hit(company.name, company.domain, orgnr=company.orgnr)
+            if reason:
+                rejected.append(Rejected(company_name=company.name, domain=company.domain,
+                                         reason_code="excluded_by_seller", stage="plan", reason=reason))
+            else:
+                kept.append(company)
+        return kept
+
+    def reread(self, store: Store, run_id: str, pool: list[Company], settings: Settings, options: RunOptions,
+               goal: GoalSpec, ruled: rules.Applied, rejected: list[Rejected]) -> list[Company]:
         """What is carried, read again once the plan pause and the probe are over: an erasure made meanwhile went
-        through the stored rows, so the copy read before those waits must not be what is written, and a lead the seller
-        has marked or snoozed by now is not delivered again. Answers ``pool`` with each carried company as it is stored
+        through the stored rows, so the copy read before those waits must not be what is written, and what the seller
+        has chosen by now applies (:meth:`as_chosen_now`). Answers ``pool`` with each carried company as it is stored
         now, and without those no longer there."""
         now = load(store, run_id)
         assert now is not None
         self.leads, self.rejected, self.studies, self.market = now.leads, now.rejected, now.studies, now.market
-        aside = _set_aside(store, settings, options, [lead.company.domain for lead in self.leads])
-        self.leads = [lead for lead in self.leads if lead.company.domain not in aside]
-        self.rejected += aside.values()
         carried = {company.domain for company in self.candidates}
         stored = {company.domain: company for company in now.candidates}
-        return [stored[c.domain] if c.domain in carried else c
+        pool = [stored[c.domain] if c.domain in carried else c
                 for c in pool if c.domain not in carried or c.domain in stored]
+        return self.as_chosen_now(store, settings, options, goal, ruled, pool, rejected)
 
     def counted(self, people: bool) -> int:
         """How many of the carried leads count towards the goal."""

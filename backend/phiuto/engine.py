@@ -701,6 +701,8 @@ class Engine:
         # before anything is asked of ``known``: what the stopped run judged is not "already delivered" to the run that
         # carries it; what it found and never read is this run's to read first
         held_over = resume.take_up(known) if resume else []
+        if resume:      # what the seller has chosen since that run: exclusions, lists, rules and marks
+            held_over = resume.as_chosen_now(store, ctx.s, options, goal, ruled, held_over, rejected)
         await self._store_shown(ctx, goal_json=goal)
         store.update_run(run_id, stage="plan")
         ctx.emit("stage", "Planning — and probing cheaply before committing", stage="plan")
@@ -812,7 +814,7 @@ class Engine:
             pool = pool + found_deep
             continuation.found(store, ctx.s, run_id, found_deep)
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
-            pool = resume.reread(store, run_id, pool, ctx.s, options)
+            pool = resume.reread(store, run_id, pool, ctx.s, options, goal, ruled, rejected)
             studies = dict(resume.studies)
         # what earlier runs of this workspace's sources yielded (docs/adr/0029); empty changes nothing
         past = history.source_history(store, ctx.s, target_countries(goal.geographies),
@@ -1451,7 +1453,7 @@ class Engine:
         """The company's signals — or ``None`` when it was not admitted to the expensive stage (the goal was met while
         it waited). Without a gate (switched off), exactly what the engine always did. With one: the owner-independent
         part first (cheap), then a place in the gate, then the news study and the owner's corroboration."""
-        goal, model, gate = state.goal, state.model, state.gate
+        goal, model, gate = state.ruled.rivals(state.goal, assessed.company), state.model, state.gate
         if gate is None:
             if held.background is not None:
                 return await finish_signals(ctx, goal, model, assessed, owner, await held.background.result())
@@ -1515,6 +1517,7 @@ class Engine:
         if twin:
             return Rejected(company_name=assessed.company.name, domain=company.domain, reason_code="duplicate",
                             stage="dedupe", reason=twin)
+        goal = state.ruled.rivals(goal, assessed.company)       # nobody "uses" itself
         if self.s.visitor:
             # progress Ruling 47: the names a card grid on its pages lists — a colleague the scout will never quote
             # can still stand in a press URL's path

@@ -28,6 +28,7 @@ from .geo import canonical_market, target_countries, whole_countries
 from .models import Company, Criterion, GoalSpec, Person, Rejected, RunOptions, now_iso
 from .outcomes import POSITIVE, label
 from .redact import without_personnummer
+from .seed import Exclusions
 from .store import Store
 from .strategy import NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX
 from .tables import Scrub
@@ -72,6 +73,9 @@ _STAND_IN = {"decision_maker": 0, "influencer": 1, "sponsor": 2}
 _PHRASE = re.compile(r"[\w&/(),.' -]{2,60}")
 _PHRASE_WORDS = 8                   # as long as a sector label the mark history keeps
 _AT_A_COMPANY = re.compile(r"(?<!\w)(at|på|hos|bei|chez)(?!\w)|@", re.IGNORECASE)
+# how ``understand.compile_goal`` words what a run asks of a company's sector and size
+_SECTORS_ASKED = "Operates in one of these sectors: "
+_SIZE_ASKED = re.compile(r"Has roughly (\d+)(?:–(\d+)|\+) employees")
 
 
 class UnknownRule(LookupError):
@@ -242,6 +246,31 @@ def _says_against(runs: _Runs, run_id: str, country: str) -> bool:
             and (country not in searched or country in whole_countries(places)))
 
 
+def _takes_away(criteria: Iterable[dict[str, Any]], reason: str, value: str) -> bool:
+    """Whether a disqualifier turns away what these goal criteria ask for: a sector asked for, or every size asked
+    for. Countries are ``_says_against``."""
+    for criterion in criteria:
+        text = str(criterion.get("text") or "")
+        if reason == "wrong_sector" and criterion.get("id") == "C-sector":
+            listed = text.removeprefix(_SECTORS_ASKED).casefold()
+            return f", {value.casefold()}, " in f", {listed}, "
+        if reason in ("too_small", "too_big") and criterion.get("id") == "C-size":
+            asked = _SIZE_ASKED.fullmatch(text)
+            if asked and reason == "too_small":
+                return asked[2] is not None and int(asked[2]) < _TOO_SMALL[value]
+            return bool(asked) and int(asked[1]) >= _TOO_BIG[value]
+    return False
+
+
+def _can_filter(runs: _Runs, run_id: str, reason: str, value: str) -> bool:
+    """Whether "wrong sector" or "too small" or "too big", said in this run, can become a rule: the run's goal is still
+    on file, as for a country, and did not ask for what the rule would take away. A size the run only read off the
+    seller's site may be corrected: that is what the mark is for."""
+    goal = runs.run(run_id).get("goal")
+    asked = [c for c in (goal or {}).get("criteria") or [] if c.get("id") != "C-size" or c.get("status") == "stated"]
+    return bool(goal) and not _takes_away(asked, reason, value)
+
+
 def _disqualifiers(runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_Candidate]:
     groups: dict[tuple[str, str], list[tuple[str, marks.MarkEvent]]] = {}
     for event in latest:
@@ -253,10 +282,13 @@ def _disqualifiers(runs: _Runs, latest: Sequence[marks.MarkEvent]) -> Iterable[_
             groups.setdefault((event.reason, value.casefold()), []).append((value, event))
     for (reason, key), members in groups.items():
         value, events = members[0][0], [event for _value, event in members]
+        if (reason == "too_small" and value not in _TOO_SMALL) or (reason == "too_big" and value not in _TOO_BIG):
+            continue                                    # the band gives no bound
         if reason == "wrong_geo":
             events = [event for event in events if _says_against(runs, event.run_id, value)]
-        unbounded = (reason == "too_small" and value not in _TOO_SMALL) or (reason == "too_big" and value not in _TOO_BIG)
-        if len(events) < MIN_BAD_FIT or unbounded:
+        else:
+            events = [event for event in events if _can_filter(runs, event.run_id, reason, value)]
+        if len(events) < MIN_BAD_FIT:
             continue
         yield _Candidate("disqualifier", f"{reason}:{key}", {"reason": reason, "value": value},
                          [event.id for event in events])
@@ -439,6 +471,15 @@ class Applied:
         return options.model_copy(update={
             "competitors": [*options.competitors, *(rule.value["name"] for rule in self._of("competitor"))]})
 
+    def rivals(self, goal: GoalSpec, company: Company) -> GoalSpec:
+        """``goal`` as ``company`` is looked at: without the competitors that are that company itself, by its name or
+        domain, or for one a rule put there, by the address the rule holds. Nobody is found "using" itself."""
+        own = {rule.value["name"] for rule in self._of("competitor")
+               if rule.value["domain"] == memory.company_key(company.domain)}
+        others = [name for name in goal.competitors if name not in own
+                  and not Exclusions(GoalSpec.model_construct(exclusions=[name])).hit(company.name, company.domain)]
+        return goal if len(others) == len(goal.competitors) else goal.model_copy(update={"competitors": others})
+
     def _add_lines(self, goal: GoalSpec) -> None:
         """Puts each disqualifier into the goal as a "not for" line, after the ones it already has, so that a company
         those turn away anyway is still counted as theirs and not the rule's. With every line taken, a rule takes the
@@ -491,6 +532,19 @@ class Applied:
                 note += f" Left out of this run: only {MAX_LOOKALIKE_ANGLES} such rules add a search."
             if note not in goal.assumptions:
                 goal.assumptions.append(note)
+            self._say_what_it_takes_away(goal, rule)
+
+    @staticmethod
+    def _say_what_it_takes_away(goal: GoalSpec, rule: Rule) -> None:
+        """A rule switched on stands, also against what this run asks for: the plan then says so."""
+        if rule.kind != "disqualifier":
+            return
+        reason = rule.value["reason"]
+        if _takes_away([c.model_dump() for c in goal.criteria], reason, rule.value["value"]):
+            what = "a sector" if reason == "wrong_sector" else "every company size"
+            said = f"“{rule.sentence}” is on and takes away {what} this run asks for."
+            if said not in goal.assumptions:
+                goal.assumptions.append(said)
 
     def angles(self, goal: GoalSpec) -> list[str]:
         """The search angles the lookalike rules add to the first wave. The words "similar to these good matches" are

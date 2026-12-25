@@ -930,9 +930,11 @@ class Runs:
                             then=lambda run_id: self._reserve_workspace(store, run_id, budget))
 
     def continue_run(self, principal_workspace_id: str, old_run_id: str, *, budget_eur: float | None = None,
-                     max_minutes: float | None = None, review: bool = False, user_id: str = "") -> str:
+                     max_minutes: float | None = None, review: bool = False, user_id: str = "",
+                     saved_exclusions: Sequence[str] = ()) -> str:
         """A new run that takes up a stopped one (``continuation``): admitted, budgeted and recorded as any other run.
-        :class:`~phiuto.continuation.NotContinuable` says why a run is not taken up."""
+        What the seller excludes today holds for it: ``saved_exclusions``, their saved defaults, and the exclusions and
+        customers lists held now. :class:`~phiuto.continuation.NotContinuable` says why a run is not taken up."""
         if self.hosting.public:
             raise continuation.NotContinuable("A public scout cannot be continued. Start a new one.")
         asyncio.get_running_loop()      # as start(): no row without a task behind it
@@ -948,32 +950,37 @@ class Runs:
         run = store.get_run(old_run_id)
         continuation.check(store, run, now=self._clock())
         assert run is not None
+        do_not_contact, customers, lists = continuation.lists_now(store)
         options = continuation.options_for(
             run, run_settings(self.base, self.hosting, ws_dir), ledger_eur=workspace_run_cost(store, old_run_id),
-            budget_eur=budget_eur, max_minutes=max_minutes, review=review)
+            budget_eur=budget_eur, max_minutes=max_minutes, review=review,
+            excluded=[*saved_exclusions, *do_not_contact])
         budget = self._budget_of(ws_dir, options)
         self._admit(ws_id, store, budget)
         old = run.get("extras") or {}
-        extras = _plain_json({"continues": old_run_id, "document_ids": old.get("document_ids") or [],
+        # the lists read now are among its documents: deleting one takes its names out of this run too
+        read = list(dict.fromkeys([*lists, *(old.get("document_ids") or [])]))
+        extras = _plain_json({"continues": old_run_id, "document_ids": read,
                               "strategy": old.get("strategy", "auto"), "refresh": False, "user_id": user_id,
                               "workspace_id": ws_id})
         safety_id = safety_identifier(ws_id, user_id) if self.hosting.hosted and user_id else ""
 
         def take_up(run_id: str) -> None:       # before the new run's first step
             self._reserve_workspace(store, run_id, budget)
-            continuation.carry(store, old_run_id, run_id)
+            continuation.carry(store, old_run_id, run_id, customers)
 
         return self._launch(ws_id, ws_dir, store, run["website"], options, safety_id=safety_id, extras=extras,
                             then=take_up)
 
-    def continuation_offer(self, ws_id: str, run: dict[str, Any]) -> dict[str, Any] | None:
+    def continuation_offer(self, ws_id: str, run: dict[str, Any],
+                           saved_exclusions: Sequence[str] = ()) -> dict[str, Any] | None:
         """What a continuation of ``run`` would carry and get, for the run's page; ``None`` when there is none."""
         if self.hosting.public or run["id"] in self._live:
             return None
         ws_id = _workspace_id(ws_id)
         store = self.workspaces.store_for(ws_id)
         settings = run_settings(self.base, self.hosting, self.workspaces.dir_for(ws_id))
-        return continuation.offer(store, run, settings, workspace_run_cost(store, run["id"]))
+        return continuation.offer(store, run, settings, workspace_run_cost(store, run["id"]), saved_exclusions)
 
     def spend(self, ws_id: str) -> dict[str, float]:
         """What this workspace's runs have spent or hold reserved today and this month (UTC), and its ceilings

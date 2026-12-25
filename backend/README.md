@@ -350,10 +350,16 @@ playbook and plan, carries its leads and rejections (marked `carried`), and firs
 found and not read. Left out, the ceilings are what the stopped run is known not to have spent. After a kill or a crash
 nothing says how long it ran, and its reservation in the spend ledger counts whole, so nothing is offered and you state
 both. A run can be continued once (continue the continuation next), within 30 days of the first run of the chain, never
-in public mode, and not before its plan was approved. The studies and the market card are carried, not made again; the company-page list also takes what the new
-run looks up, and the count of the open registers is the stopped run's while the market is the same. A lead you have
-marked or snoozed since is listed among the known companies instead of being delivered again, and a company one of your
-rules turned away is read again, so a rule you have switched off since no longer holds.
+in public mode, and not before its plan was approved. The studies and the market card are carried, not made again; the
+company-page list also takes what the new run looks up, and the count of the open registers is the stopped run's while
+the market is the same.
+
+What you have chosen since the run stopped holds as it would for a new run, for what is carried as for what is still to
+be read: your saved exclusions, the exclusion and customers lists in the workspace now, your marks and snoozes, and the
+rules that are on. A carried lead they leave out is listed instead of delivered. Where a job-title rule puts a colleague
+first, the draft written to the first contact is not kept. A company one of your rules turned away, or one you have
+restored since it was passed over as known, is read again. The rest (market, titles, target list, your "not for" lines)
+stays as the stopped run had it.
 
 Inside a run, a company whose reading failed for a passing reason (a timeout, a lost connection, a rate limit, a server
 error) is read **once more** after the others, while the goal is short and the budget and clock allow. A refusal

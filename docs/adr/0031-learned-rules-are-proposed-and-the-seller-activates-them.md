@@ -10,6 +10,12 @@
 > the companies marked well. A title the seller asks for on a run is still approached on that run. A head count
 > written in thousands and a region written as a country are read as unknown, so no rule acts on them.
 
+> **Update 2026-12-25:** A sector or size rule, like a country rule, counts only marks made in a run whose goal is still
+> on file, and does not take away what that run asked for: no rule skips a sector the run searched for, and no size rule
+> takes every size of a band the seller chose or their site states (a band the run only inferred can be corrected by
+> marks). A rule that is already on still applies to a run that asks for it, and the plan says so. A company is never
+> counted as its own competitor. A continuation puts the rules that are on to the leads it carries, as a new run would.
+
 ## Context
 
 A seller marks leads (ADR-0024), and apart from skipping the companies already known, the marks changed nothing about the next search. A seller who said "too big" three times was offered a fourth company of the same size. Changing the search behind their back would be worse: they could not tell why a result differed, or put it back.

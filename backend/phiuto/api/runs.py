@@ -161,6 +161,11 @@ class ContinueBody(BaseModel):
     review: bool = False        # stop at the plan again before anything is searched
 
 
+def _saved_exclusions(request: Request, principal: Principal) -> list[str]:
+    """The workspace's saved default exclusions as they are now: a continuation keeps them, as a new run would."""
+    return tenancy.with_saved_defaults(workspace_view(request, principal)["profile"], RunOptions()).exclusions
+
+
 @routes.post("/api/runs/{run_id}/continue")
 async def continue_run(request: Request, run_id: str, body: ContinueBody | None = None,
                        principal: Principal = Depends(require_principal)) -> Response:
@@ -170,7 +175,8 @@ async def continue_run(request: Request, run_id: str, body: ContinueBody | None 
     body = body or ContinueBody()
     try:
         new_id = state.runs.continue_run(principal, run_id, budget_eur=body.budget_eur, max_minutes=body.max_minutes,
-                                         review=body.review, user_id=principal.user_id)
+                                         review=body.review, user_id=principal.user_id,
+                                         saved_exclusions=_saved_exclusions(request, principal))
     except NotContinuable as exc:
         raise Problem(409, exc.message, code="not_continuable") from None
     except RunRefused as exc:
@@ -207,7 +213,8 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     run["documents"] = [doc for doc in (store.get_document(i) for i in wanted) if doc]
     help_ = keycheck.explain_error_text(run.get("error"))
     run["error_help"] = {"code": help_[0], "message": help_[1]} if help_ else None
-    run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run)
+    run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run,
+                                                                    _saved_exclusions(request, principal))
     run["outcome_reasons"] = marks.reasons(store, run_id)        # beside ``outcomes``: why, where the seller said
     if (run["status"], run.get("stage")) == ("awaiting_user", "model") and run.get("model"):
         run["questions"] = review_questions(ProductModel.model_validate(run["model"]),

@@ -17,16 +17,19 @@ import pytest
 from phiuto import places_osm, registers_se
 from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.context import Ctx
+from phiuto.deliver import gap_report, to_csv
 from phiuto.discover import Discovery, Sources
-from phiuto.models import BuyingRole, GoalSpec, Icp, ModelField, ProductModel
+from phiuto.models import BuyingRole, Company, Confidence, GoalSpec, Icp, Lead, ModelField, ProductModel
 from phiuto.places_osm import BANDS, OVERPASS_HOST, OsmPlaces, Sector, overpass_query, rows_from
 from phiuto.querypacks import pack, places_in
 from phiuto.registers import Brreg, CompanyRecord, Prh, RegisterHit, RegisterPage, RegisterQuery
 from phiuto.registers_customers import MAX_NAMES, lookup_names, match_customers
 from phiuto.registers_se import SwedenRegister
 from phiuto.searchapis import KeyedSearch
+from phiuto.seed import companies_from_target_list, deep_seed, seed_wave
+from phiuto.sourceyield import LIST_SOURCE, PAID_SOURCE, source_label
 from phiuto.websearch import RunSearch, WebResult
-from tests.test_discover import LadderLLM
+from tests.test_discover import PLAN, REGISTER, SITES, FakeRegister, LadderLLM, _hit, run_ladder  # noqa: F401
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -519,3 +522,82 @@ def test_the_map_turns_with_the_week_and_stays_whole_where_it_never_fills_the_ca
     for _ in range(2):
         asyncio.run(OsmPlaces(short.api(), store, max_rows=3).enumerate(q))
     assert [_asked_band(query) for query in short.queries] == ["whole"]
+
+
+# ── what each source produced ────────────────────────────────────────────────
+
+
+def _lead(source: str, status: str, *, named: bool = False, origin: str = "search") -> Lead:
+    company = Company(id=source + status, name="Firma AB", domain="firma.example", website="https://firma.example",
+                      origin=origin, source_name=source)
+    return Lead.model_construct(company=company, status=status, gaps=[], signals=[], company_route=None,
+                                confidence=Confidence(), person=object() if named else None)
+
+
+def _report(leads: list[Lead], candidates: dict[str, int], **over: Any) -> list[tuple[str, int, str]]:
+    report = gap_report(_goal(), leads, [], "goal_satisfied", 0, 0, source_candidates=candidates, **over)
+    return [(row.label, row.count, row.note) for row in report.source_yield]
+
+
+def test_the_report_counts_candidates_fits_and_leads_for_every_source():
+    leads = [_lead("Register fx", "qualifying", named=True, origin="register"), _lead("Register fx", "undecidable"),
+             _lead(PAID_SOURCE, "company_only")]
+    candidates = {"Register fx": 14, "forbundet.example": 3, PAID_SOURCE: 5}
+    assert _report(leads, candidates) == [
+        ("Register fx", 2, "14 candidates · 1 fit · 1 with a named person"),
+        ("forbundet.example", 0, "3 candidates · 0 fit · 0 with a named person"),
+        (PAID_SOURCE, 1, "5 candidates · 1 fit · 0 with a named person")]
+    assert _report(leads, candidates, people=False)[0] == ("Register fx", 2, "14 candidates · 1 fit")
+
+
+def test_a_run_without_a_free_or_keyed_source_reports_as_before_and_so_does_a_visitors():
+    leads = [_lead(PAID_SOURCE, "company_only"), _lead(LIST_SOURCE, "qualifying", named=True, origin="seller_list")]
+    plain = [("search", 1, "0 with a named person"), ("seller list", 1, "1 with a named person")]
+    assert _report(leads, {PAID_SOURCE: 4, LIST_SOURCE: 1}) == plain
+    assert _report(leads, {PAID_SOURCE: 4, "forbundet.example": 9}, visitor=True) == plain
+
+
+def test_the_paid_search_and_the_sellers_list_say_they_are_the_source(settings, store):
+    goal = _goal()
+    goal.target_list = ["mal.example"]
+    listed, _names = companies_from_target_list(goal, set())
+    assert [source_label(c) for c in listed] == [LIST_SOURCE] == [c.source_name for c in listed]
+
+    class _Seeder(LadderLLM):
+        async def search(self, seam, system, user, schema, *, options=None):
+            return schema.model_validate({"candidates": [
+                {"name": "Betald AB", "website": "https://betald.example", "why_candidate": "x", "source_url": ""}]}), []
+
+    store.create_run("paid", "nordlys.example", {})
+    ctx = Ctx(run_id="paid", s=settings, store=store, gw=None, llm=_Seeder(settings, 4.0, {}))  # type: ignore[arg-type]
+    paid = asyncio.run(seed_wave(ctx, _goal(), _model(), ["angle"], set(), [], 1))
+    assert [c.source_name for c in paid] == [PAID_SOURCE]
+    deep = asyncio.run(deep_seed(_Deep(ctx), _goal(), _model(), set(), []))
+    assert [c.source_name for c in deep] == [PAID_SOURCE]
+
+
+class _Deep:
+    """``ctx`` whose model answers the thorough search."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self.llm, self.emit = self, ctx.emit
+
+    async def deep_search(self, seam, system, user, schema, **_kw):
+        return schema.model_validate({"candidates": [
+            {"name": "Djup AB", "website": "https://djup.example", "why_candidate": "x", "source_url": ""}]}), []
+
+
+def test_a_run_counts_every_candidate_under_its_source(run_ladder):
+    register = FakeRegister([_hit(*s) for s in SITES], counts={"2562": 7})
+    run, result, _llm = run_ladder(Sources(registers=[register], paid_search="never"), {"plan.discovery": PLAN}, n_leads=4)
+    (row,) = result.gap_report.source_yield
+    assert row.label == REGISTER and row.count == len(result.leads)
+    assert int(row.note.split(" candidates")[0]) >= len(result.leads)
+
+
+def test_an_export_gains_source_columns_only_for_a_source_with_a_page_or_a_licence(run_ladder):
+    run, result, _llm = run_ladder(Sources(), {}, n_leads=2)
+    assert {l.company.source_name for l in result.leads} == {PAID_SOURCE}
+    assert "source_link" not in to_csv(result).splitlines()[0]
+    result.leads[0].company.source_url = "https://register.example/1"
+    assert "source_link" in to_csv(result).splitlines()[0]

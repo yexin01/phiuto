@@ -21,6 +21,7 @@ from .llm import SearchOptions, soft
 from .models import Company, GoalSpec, ProductModel, Rejected, short_id
 from .priors import consensus_prior
 from .schemas import CandidatesOut
+from .sourceyield import LIST_SOURCE, PAID_SOURCE
 from .urls import isolated_site, normalise_url, registrable_domain
 
 # hosts that are never a company's own site — aggregators, registers, review and news sites
@@ -137,6 +138,7 @@ async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[
         companies += _accept(goal, batch, origin, known_domains, rejected)
     for company in companies:
         company._prior = consensus_prior(votes.get(company.domain, 0.0), len(batches), _RRF_K)
+        company.source_name = PAID_SOURCE
     companies.sort(key=lambda c: -votes.get(c.domain, 0.0))      # stable: ties keep the angles' order
     ctx.emit("info", f"Wave {wave}: {len(companies)} new candidate companies from {len(angles)} search angles",
              wave=wave, candidates=len(companies))
@@ -165,6 +167,8 @@ async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains
     batch = [(c.name.strip(), c.website.strip(), c.why_candidate.strip(), c.source_url.strip())
              for c in out.candidates if c.name.strip() and c.website.strip()]
     companies = _accept(goal, batch, "search", known_domains, rejected)
+    for company in companies:
+        company.source_name = PAID_SOURCE
     ctx.emit("info", f"Thorough search: {len(companies)} candidate companies in one pass", candidates=len(companies))
     return companies
 
@@ -246,7 +250,7 @@ def companies_from_target_list(goal: GoalSpec, known_domains: set[str]) -> tuple
                 known_domains.add(domain)
                 companies.append(Company(id=short_id(domain), name=domain, domain=domain,
                                          website=normalise_url(item), origin="seller_list",
-                                         origin_note="From your own target list"))
+                                         origin_note="From your own target list", source_name=LIST_SOURCE))
         else:
             names.append(item.strip())
     return companies, names

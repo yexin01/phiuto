@@ -65,6 +65,7 @@ from .qualify import assess_company, screen_fit
 from .redact import without_personnummer
 from .research import linkedin_company_page
 from .seed import _NOT_A_COMPANY_SITE, Exclusions, angle_origin, companies_from_target_list, deep_seed
+from .sourceyield import count_candidates
 from .signals import find_company_signals, find_signals, finish_signals
 from .store import Store
 from .studies import run_studies
@@ -1021,6 +1022,7 @@ class Engine:
             state.prior_asked += asked
         queue = sorted(queue, key=(lambda c: queue_key(c, _ORIGIN_PRIORITY)) if self.s.candidate_prior
                        else (lambda c: _ORIGIN_PRIORITY[c.origin]))
+        count_candidates(state.source_candidates, queue)
         sem = asyncio.Semaphore(self.s.company_concurrency)
         priors = [prior_of(c) for c in queue]
         # admission follows the candidates' rank, so which of them are researched does not depend on who finished first
@@ -1431,7 +1433,8 @@ class Engine:
                                   people=ctx.s.people, visitor=ctx.s.visitor, skipped_known=len(skipped),
                                   cost=(cost_note(ctx.llm.meter.total_eur, state.counted, state.goal.n_leads, state.stop_note)
                                         if ctx.s.gap_cost_note and not ctx.s.visitor else ""),
-                                  source_failures=_source_failures(ctx, state.calls)) if final else None,
+                                  source_failures=_source_failures(ctx, state.calls),
+                                  source_candidates=state.source_candidates) if final else None,
             **_totals(ctx), people=ctx.s.people, studies=_studies(state, leads), stack_summary=_stack_summary(leads),
             market=state.market)
         state.result = result
@@ -1623,6 +1626,7 @@ class _FindState:
     assessed: int = 0
     origin_assessed: dict[str, int] = field(default_factory=dict)
     origin_counted: dict[str, int] = field(default_factory=dict)
+    source_candidates: dict[str, int] = field(default_factory=dict)    # by ``Company.source_name`` (``sourceyield``)
     budget_hit: bool = False
     time_hit: bool = False          # a model call was refused by a visitor's clock (llm.OutOfTime), not by money
     result: RunResult | None = None

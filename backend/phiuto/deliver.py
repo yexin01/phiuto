@@ -59,6 +59,7 @@ from .models import (
 )
 from .politeness import model_may_use_words_of
 from .schemas import ApproachOut
+from .sourceyield import yield_by_source
 from .strategy import (GtmStrategy, best_segment, is_not_for_criterion, is_segment_criterion, load_strategy,
                        messaging_facts)
 
@@ -902,7 +903,8 @@ def cost_note(spent_eur: float, counted: int, wanted: int, early_stop: str = "")
 def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], termination: str,
                candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
                cost: str = "", skipped_known: int = 0,
-               source_failures: dict[str, int] | None = None) -> GapReport:
+               source_failures: dict[str, int] | None = None,
+               source_candidates: dict[str, int] | None = None) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more. ``source_failures``: the searches and checks that failed on our side, by
@@ -1000,6 +1002,10 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
         bucket[1] += 1 if lead.person else 0
     source_yield = [FunnelStep(label=k.replace("_", " "), count=v[0], note=f"{v[1]} with a named person" if people else "")
                     for k, v in origins.items()]
+    # where free or keyed sources took part, per source instead. Never for a visitor: the public page knows the origin
+    # labels only, and a list's host is not theirs to be shown
+    if not visitor:
+        source_yield = yield_by_source(leads, source_candidates or {}, people=people) or source_yield
     return GapReport(requested=goal.n_leads, qualifying=q, unreachable=u, company_only=co,
                      disqualified=by_reason.get("failed_hard_criterion", 0), undecidable=und,
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
@@ -1093,7 +1099,9 @@ _SOURCE_HEADERS = ("source", "source_link", "licence")
 
 
 def _has_sources(result: RunResult) -> bool:
-    return any(l.company.source_name or l.company.licence for l in result.leads)
+    """Whether any lead has a page or a licence to say where it came from; the export then carries the columns. A source
+    that is only a name (the metered search, your own list) adds none."""
+    return any(l.company.source_url or l.company.licence for l in result.leads)
 
 
 def _source_cells(company: Company) -> list[str]:

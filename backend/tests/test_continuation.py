@@ -497,7 +497,8 @@ def test_nothing_is_read_again_once_the_goal_is_met(run_engine, one_at_a_time, m
     ({"outcome": "timeout"}, 2),
     ({"outcome": "http_error", "status": 500}, 2),
     ({"outcome": "http_error", "status": 503, "transient": True}, 1),     # the gateway has already asked twice
-    ({"outcome": "robots_refused", "transient": True}, 1),
+    ({"outcome": "robots_refused", "transient": True}, 2),                # robots.txt gave out: nobody has refused
+    ({"outcome": "robots_refused"}, 1),                                   # what robots.txt says is a refusal
     ({"outcome": "blocked"}, 1),
     ({"outcome": "http_error", "status": 404}, 1),
     ({"outcome": "error", "detail": "could not resolve (DNS)"}, 1),

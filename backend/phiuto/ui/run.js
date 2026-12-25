@@ -366,7 +366,10 @@ function reviewQuestions(questions) {
   return {
     el: h("div", { class: "questions" }, h("h3", {}, "Before I search: what I would otherwise guess"),
       h("p", { class: "src" }, "Answer what you know and leave the rest empty. An answer is kept as your own statement."), rows),
-    valid: () => Object.values(inputs).every((i) => i.reportValidity()),
+    valid: () => {
+      if (inputs.max) inputs.max.setCustomValidity(value("max") && Number(value("min")) > Number(value("max")) ? "The upper figure is below the lower one." : "");
+      return Object.values(inputs).every((i) => i.reportValidity());
+    },
     apply: (model) => {
       const icp = model.icp || (model.icp = {});
       const split = (text, by) => text.split(by).map((x) => x.trim()).filter(Boolean);

@@ -14,7 +14,6 @@ or chained into an exception.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
@@ -39,7 +38,6 @@ _MOJEEK_URL = f"https://{MOJEEK_HOST}/search"
 _MAX_ANSWER = 2_000_000
 _SNIPPET_CHARS = 500
 _DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
-_RETRY_AFTER_S = 1.0
 _FAILURES_CLOSE = 3
 # Mojeek boosts a language and a region: the region its language is mostly written in
 _MOJEEK_REGION = {"sv": "SE", "nb": "NO", "nn": "NO", "no": "NO", "fi": "FI", "da": "DK", "de": "DE", "fr": "FR",
@@ -134,10 +132,9 @@ class Linkup:
             body["excludeDomains"] = excluded
         if time_range in _DAYS:
             body["fromDate"] = (date.today() - timedelta(days=_DAYS[time_range])).isoformat()
-        for attempt in (1, 2):
-            status, data = await self._api.answer("POST", _LINKUP_URL, json=body, headers=self._headers)
-            if status == 200:
-                break
+        # one request, never a second: the caller counted and booked one (``KeyedSearch``)
+        status, data = await self._api.answer("POST", _LINKUP_URL, json=body, headers=self._headers)
+        if status != 200:
             error = data.get("error") if isinstance(data, dict) else None
             code = str(error.get("code") or "") if isinstance(error, dict) else ""
             if status == 400 and code == "SEARCH_QUERY_NO_RESULT":
@@ -146,9 +143,6 @@ class Linkup:
                 raise ProviderClosed(f"{LINKUP_HOST}: the key was refused (HTTP {status})", status=status)
             if code == "INSUFFICIENT_FUNDS_CREDITS":
                 raise ProviderClosed(f"{LINKUP_HOST}: out of credit", status=status)
-            if attempt == 1 and (status == 429 or status == 504):     # too many requests, or its own deadline: once more
-                await asyncio.sleep(_RETRY_AFTER_S)
-                continue
             raise ApiUnavailable(f"{LINKUP_HOST}: HTTP {status}", status=status)
         with expected_shape("Linkup"):
             rows = [(str(r.get("url") or ""), str(r.get("name") or ""), str(r.get("content") or ""),

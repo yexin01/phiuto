@@ -346,8 +346,11 @@ def test_an_id_google_no_longer_knows_is_removed(db, on):
 
 def test_an_erasure_runs_over_the_tables_and_finds_nobody(db, on):
     check(db, on, Google())
+    db.write("INSERT INTO place_links(company,place_id,run_id,linked_at) "
+             "SELECT 'other.example', place_id, run_id, linked_at FROM place_links")
     db.erase_person("Karin Lindqvist-Testperson", "hallsta-verkstad.example")
-    assert [r["place_id"] for r in db.rows("SELECT place_id FROM place_links")] == [PLACE]
+    # the link of the erased person's company goes, and only that one
+    assert [r["company"] for r in db.rows("SELECT company FROM place_links")] == ["other.example"]
 
 
 def test_one_workspaces_link_and_counts_are_not_anothers(db, on, tmp_path):

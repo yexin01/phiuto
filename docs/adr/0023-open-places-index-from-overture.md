@@ -5,6 +5,14 @@
 > **Update 2026-12-25:** discovery now calls `websites_for` (point 7; first bullet of "Not built"): for a register row with no website on file, the sites the index states are tried before the guessed domains and before any search, each under the same confirmation as a guess.
 **Review trigger:** the first real import. Before it is relied on: run the documented query as written, check the report's counts (how much the confidence threshold, the missing websites and the personal filter leave out), look at what `region`, `datasets` and `licences` really hold, and read a sample of the rows for people's own businesses. Also: a change of Overture's `places` schema, taxonomy or per-source licences; a legal review (`identity/08` E6) reaching this source.
 
+> **Update 2026-12-25:** the pipeline does pass an area to this index, unlike what *Not built* says below. For a goal that
+> names a Swedish county or town, and not Sweden as a whole, discovery narrows each Swedish query to the postal towns it
+> knows for that area (`geo.swedish_areas`). Why: the list was made for the company register, which is filed by postal
+> town, and `Discovery._query` hands the same list to every source. This adapter then keeps only places whose locality is
+> one of those towns. **Left out:** places whose locality is blank, or is a village or district that is not on the list,
+> even where their region code puts them in the county. The region code does not help, because the list holds town names
+> and the adapter reads it only for an area written as a code.
+
 ## Context
 
 The company registers list limited companies by industry class, and only some hold a website. Wikidata lists the well known. OpenStreetMap (`places_osm.py`) reaches local businesses, through a public service whose usage policy is not written for commercial bulk use, and only as far as volunteers have mapped. The obvious other source, Google's Places API, is paid and its terms restrict keeping what it returns, so it cannot feed a stored lead list.

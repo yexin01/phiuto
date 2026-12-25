@@ -424,6 +424,15 @@ class Wikidata(_Cached):
     licence = "CC0"
     countries: frozenset[str] = frozenset()
     filters_size = False
+    _told_to_wait = False       # it answered 429: nothing more is asked of it by this instance, which lasts one run
+
+    async def enumerate(self, q: RegisterQuery) -> RegisterPage:
+        try:
+            return await super().enumerate(q)
+        except ApiUnavailable as exc:
+            # every country of the goal asks the same service, one after another: the next must not be asked either
+            self._told_to_wait = self._told_to_wait or exc.status == 429
+            raise
 
     def describe(self, uncovered: str) -> str:
         """This source's line in the plan. ``uncovered``: the goal's countries no national register reaches, as words."""
@@ -459,6 +468,8 @@ class Wikidata(_Cached):
         cached = self._cache_get(key)
         if cached:
             return cached
+        if self._told_to_wait:
+            raise ApiUnavailable("query.wikidata.org: asked us to slow down earlier in this run", status=429)
         ids = await self._industry_ids(q.industry_terms)
         country = await self._country_id(q.country)
         if not ids or not country:
@@ -468,7 +479,9 @@ class Wikidata(_Cached):
             data = await self._ask(self._sparql(ids, country, q.country, window, q.page, subclasses=True))
         except ApiBudgetSpent:
             raise
-        except ApiUnavailable:
+        except ApiUnavailable as exc:
+            if exc.status == 429:       # "too many requests" is not answered with another one
+                raise
             # walking the subclasses is the dearer question, and this service answers in seconds or not at all: the
             # plain one still finds the companies filed under the class itself
             data = await self._ask(self._sparql(ids, country, q.country, window, q.page, subclasses=False))

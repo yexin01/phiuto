@@ -97,6 +97,11 @@ def _erase_memory(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str])
     return memory.erase(db, scrub, domains)
 
 
+def _erase_place_links(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    from . import places_google         # at call time, as above
+    return places_google.erase(db, scrub, domains)
+
+
 def _forget_hosts(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """Everything the fetcher remembers about hosts goes on any erasure: a robots.txt path can spell a name in ways no
     text match is sure to find, and all of it can be read again."""
@@ -128,7 +133,7 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
         name="place_links", owner="places_google", retention="days", keep_days=365, ts_column="linked_at",
         holds="Google's place ID for one company a person checked: the site's name, the ID, two dates and the run",
         # not in the download: the ID is Google's, and nothing of Google's leaves in an export
-        exported=False, erase_note="keyed by a company's website; holds no words anybody typed or a page printed",
+        exported=False, erase=_erase_place_links,      # a sole trader's site is their name
         ddl="CREATE TABLE IF NOT EXISTS place_links (company TEXT PRIMARY KEY, place_id TEXT NOT NULL, "
             "run_id TEXT NOT NULL, linked_at TEXT NOT NULL, checked_at TEXT NOT NULL DEFAULT '')"),
     FeatureTable(

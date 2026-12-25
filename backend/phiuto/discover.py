@@ -60,7 +60,7 @@ from .registers_se import MAX_AGE_DAYS, STALE_AFTER_DAYS, SwedenRegister
 from .schemas import CandidatesOut, DiscoveryPlanOut, FollowupOut, SearchQueryOut
 from .seed import _NOT_A_COMPANY_SITE, _accept, _brief, seed_wave
 from .sources import PaidSearch, Sources, make_sources  # noqa: F401 — moved to phiuto.sources; the old names stay until 2026-10-13
-from .urls import host_key, isolated_site, normalise_url, on_company_site, page_key, registrable_domain
+from .urls import host_key, hostname, isolated_site, normalise_url, on_company_site, page_key, registrable_domain
 from .websearch import RunSearch, WebResult
 
 log = logging.getLogger("phiuto.discover")
@@ -172,11 +172,13 @@ def _named_in(name: str, town: str, text: str) -> bool:
 
 def _front_page(url: str) -> str:
     """Where a company found at ``url`` is read from: its site's root — but the address as given for a customer of a
-    hosting platform, where the root is often the platform's page and not theirs (``name.wixsite.com/their-site``)."""
-    domain = isolated_site(url)
-    if domain != registrable_domain(url) and registrable_domain(url) not in ("co.at", "or.at"):
+    hosting platform, where the root is often the platform's page and not theirs (``name.wixsite.com/their-site``).
+    The scheme and the host are the address's own, never rebuilt from the key the company is known by: a site may answer
+    on ``www.`` and nowhere else."""
+    if isolated_site(url) != registrable_domain(url):
         return url
-    return f"https://{domain}/"
+    address = normalise_url(url)
+    return f"{urlparse(address).scheme}://{hostname(address)}/"
 
 
 # a page a company writes about itself: who it is, what it sells, how to reach it — never a news item or a list
@@ -228,26 +230,37 @@ def _no_company(result: WebResult) -> bool:
     return bool({result.domain, registrable_domain(result.url)} & (_NOT_A_COMPANY_SITE | DENY_HOSTS))
 
 
+def _listing(url: str) -> str:
+    """A list's address without its page number, as one page key — "" when what is left is no address: cutting
+    "/page/2" out of "http://page/2/[x" leaves "http://[x"."""
+    try:
+        return page_key(_PAGE_NUMBER.sub("", url)).rstrip("?&/")
+    except ValueError:
+        return ""
+
+
 def _next_page(fetched: Any, seen: set[str]) -> str:
     """The next page of a list on the same host — what the page marks as next, a "next" link, or the link carrying the
     next number of this same listing — or ""."""
     here = fetched.final_url
     parser = _RelNext()
+    found: list[str] = []
     try:
         parser.feed((getattr(fetched, "html", "") or "")[:_HTML_CHARS])
+        if parser.href:
+            found.append(urljoin(here, parser.href))      # "http://[2": no address, and it raises
     except Exception as exc:       # a page's markup is a stranger's: a parser that trips on it finds no next page
         log.info("a list page's markup could not be read for its next page: %s", type(exc).__name__)
-    found = [urljoin(here, parser.href)] if parser.href else []
     for link in fetched.page.links:
         text = " ".join(link.text.split()).casefold()
         if text in _NEXT_MARKS or text.strip(" ›»→>") in _NEXT_WORDS:
             found.append(link.url)
     number = _PAGE_NUMBER.search(here)
     after = (int(number.group(1)) if number else 1) + 1
-    listing = page_key(_PAGE_NUMBER.sub("", here)).rstrip("?&/")
+    listing = _listing(here)
     for link in fetched.page.links:
         match = _PAGE_NUMBER.search(link.url)
-        if match and int(match.group(1)) == after and page_key(_PAGE_NUMBER.sub("", link.url)).rstrip("?&/") == listing:
+        if match and int(match.group(1)) == after and listing and _listing(link.url) == listing:
             found.append(link.url)
     host = host_key(here)
     return next((url for url in found if url.startswith(("http://", "https://")) and host_key(url) == host
@@ -1376,12 +1389,20 @@ class Discovery:
         out: list[Company] = []
         if keyed is None or not self.sources.paid_allowed or not self.plan or need <= 0 or not keyed.available:
             return out
-        queries = self._asked or [q for q, page in self._slate()[0] if page == 1]
+        # each with where the cursor stands once it is sent. Looking ahead moves nothing: the loop stops as soon as the
+        # wave is full or nobody answers, and a plan query no request carried is still to be asked
+        dead = self.ledger.list_is_dead()
+        queries = [(self._query_cursor, q) for q in self._asked] or [
+            (i + 1, q) for i, q in enumerate(self.plan.queries)
+            if i >= self._query_cursor and not (dead and q.kind == "list")][:_QUERIES_PER_WAVE]
         pages: list[tuple[WebResult, str, str]] = []
-        for q in queries:
+        for after, q in queries:
             if len(out) >= need:
                 break
+            sent = keyed.used
             provider, results = await keyed.search(q.query, meter=self.ctx.llm.meter, language=self.plan.language)
+            if keyed.used > sent:
+                self._query_cursor = max(self._query_cursor, after)
             if results is None:
                 break
             self.ctx.record_keyed_search(provider, q.query, results, "discover.keyed")

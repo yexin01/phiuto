@@ -398,7 +398,8 @@ asked for and not accepted):
   country as a region code. Never a person, an e-mail address, your name or your brief; a name that reads as a person's
   is not sent.
 - **Kept:** Google's place ID for the company, two dates, and request counts. Nothing else Google returns is stored,
-  logged, exported or given to a model. A place ID is dropped after 365 days, or when you remove the link.
+  logged, exported or given to a model. A place ID is dropped after 365 days (at the next press of the button, on any
+  lead, or by `python -m phiuto admin sweep`), or when you remove the link.
 - **Which terms:** a Google Cloud account billed in the EEA (Sweden is) is under Google's EEA terms, which allow Places
   content only for listed *Permitted Uses*. This relies on no. 3, "enable Customers to visualize and manage Places content
   related to a sales team's customers or opportunities". **That is our reading; Google has not confirmed it.** You switch

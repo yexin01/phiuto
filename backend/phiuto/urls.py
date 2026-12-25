@@ -10,8 +10,8 @@ cycle). Each of these used to be written two to four times in different modules 
 * :func:`host_key` — the host two places are COMPARED by: ASCII (punycode), lower case, no port, no ``www.``;
 * :func:`registrable_domain` — a cheap eTLD+1, what the deny list and "one registered name" are read from
   (moved from ``models``; it used to slice the string, and read the ``?d=`` case above as ``acme.example``);
-* :func:`isolated_site` / :func:`on_company_site` — the same, except that a customer of a hosting platform, or a firm
-  under "co.at", is its own: what one company is known by, and whether an address is its;
+* :func:`isolated_site` / :func:`on_company_site` — the same, except that a customer of a hosting platform is its
+  own: what one company is known by, and whether an address is its;
 * :func:`page_key` — one page however it is spelled: scheme, host case, ``www.``, a fragment and a trailing slash do
   not make a different page, a query does;
 * :func:`same_site` / :func:`is_or_under` — two URLs on one registrable domain, and ``js.hs.com`` under ``hs.com``
@@ -48,6 +48,16 @@ _TWO_LABEL_SUFFIXES = frozenset({
     "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr", "gen.tr", "biz.tr", "web.tr",
     "com.mx", "com.ar", "com.sg", "com.hk", "com.tw", "co.kr", "co.il", "co.th", "com.my", "com.ph", "com.pk",
     "com.ng", "com.eg", "com.sa", "com.ua", "com.pl", "com.es", "com.pt",
+    # the EU and EEA countries a scout can be pointed at (``geo.ISO``), checked against the list's ICANN section. Not
+    # every zone of a registry: "asso.fr", "pp.se" or "gv.at" are refused elsewhere (``dnsfacts``) and stay out, and so
+    # does "gouv.fr", which the French register screens out as one site of the state's
+    "com.gr", "net.gr", "org.gr", "edu.gr", "gov.gr", "com.cy", "net.cy", "org.cy", "ac.cy", "gov.cy", "ltd.cy",
+    "biz.cy", "com.mt", "net.mt", "org.mt", "edu.mt", "com.ro", "org.ro", "firm.ro", "store.ro", "info.ro", "nom.ro",
+    "nt.ro", "tm.ro", "com.hr", "co.hu", "org.hu", "info.hu", "priv.hu", "shop.hu", "tm.hu", "co.at", "or.at",
+    "ac.at", "com.lv", "net.lv", "org.lv", "edu.lv", "gov.lv", "com.ee", "org.ee", "edu.ee", "gov.ee", "med.ee",
+    "pri.ee", "fie.ee", "net.pl", "org.pl", "biz.pl", "edu.pl", "gov.pl", "org.es", "nom.es", "edu.es", "gob.es",
+    "net.pt", "org.pt", "edu.pt", "gov.pt", "com.fr", "org.se", "org.sk", "ac.be", "gov.cz", "gov.ie",
+    "gov.lt",
 })
 _TWO_LETTER_SECOND_LEVEL = frozenset({"uk", "au", "nz", "za", "in", "jp", "br", "cn", "tr"})
 _HAS_SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*://")

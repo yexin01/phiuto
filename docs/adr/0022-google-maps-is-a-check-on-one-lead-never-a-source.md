@@ -7,6 +7,11 @@ rests on our own reading of Google's terms, which Google has not confirmed.
 with what `phiuto/places_google.py` assumes); any change to the Google terms or price list named below; a written answer
 from Google about prospecting; any wish to show the check to a client or a visitor.
 
+> **Update 2026-12-25:** "a link is dropped after 365 days" needs the when. The retention sweeper runs only on an
+> internet-facing server, where this check is off. So the check removes every link past that age when the button is next
+> pressed, on any lead, and `python -m phiuto admin sweep` removes them too; until one of the two happens an old link is
+> still in the file, unused. An erasure also removes the links of the erased person's company domains.
+
 ## Context
 
 A seller looking at a lead may want to know whether the business is still where and what its site says. Google Maps knows.

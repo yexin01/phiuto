@@ -38,11 +38,6 @@ MOJEEK_OK = {"response": {"status": "OK", "head": {"results": 1}, "results": [
     {"url": "https://bergmetall.example/om-oss", "title": "Om oss", "desc": "Vi svetsar.", "pdate": "2026-01-05"}]}}
 
 
-@pytest.fixture(autouse=True)
-def _no_waiting(monkeypatch):
-    monkeypatch.setattr(searchapis, "_RETRY_AFTER_S", 0.0)
-
-
 def _mock(*answers: Any) -> tuple[httpx.MockTransport, list[httpx.Request]]:
     """Answers in turn, the last one repeated: a ``(status, body)`` pair, or an exception to raise."""
     seen: list[httpx.Request] = []
@@ -99,14 +94,11 @@ def test_linkup_out_of_credit_or_refusing_the_key_is_closed_and_not_retried(stat
     assert len(seen) == 1 and KEY not in str(refused.value)
 
 
-def test_linkup_too_many_requests_is_tried_once_more():
-    busy = (429, {"error": {"code": "TOO_MANY_REQUESTS"}})
-    linkup, seen = _linkup(busy, (200, LINKUP_OK))
-    assert len(asyncio.run(linkup.search("q"))) == 1 and len(seen) == 2
-    linkup, seen = _linkup(busy)
+def test_linkup_too_many_requests_is_not_asked_again():
+    linkup, seen = _linkup((429, {"error": {"code": "TOO_MANY_REQUESTS"}}), (200, LINKUP_OK))
     with pytest.raises(ApiUnavailable, match="HTTP 429"):
         asyncio.run(linkup.search("q"))
-    assert len(seen) == 2
+    assert len(seen) == 1                                       # a second request would be one nobody booked
 
 
 def test_an_answer_of_another_shape_is_unavailable_not_a_crash():

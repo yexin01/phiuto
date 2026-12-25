@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -37,7 +38,8 @@ from .geo import ISO, REGIONS
 from .models import now_iso
 from .redact import PERSONNUMMER_MASK, find_personnummer
 from .store import Store
-from .urls import isolated_site
+from .tables import Scrub
+from .urls import isolated_site, registrable_domain
 
 log = logging.getLogger("phiuto.places_google")
 
@@ -287,9 +289,13 @@ def _web_address(value: Any) -> str:
 
 
 def _linked(store: Store, key: str) -> str:
-    """The stored place ID, or "" — one older than LINK_DAYS is not used: the sweep removes it, and local mode sweeps
-    only when asked to."""
+    """The stored place ID, or "". Every link older than LINK_DAYS is removed here first: the retention sweeper runs
+    only on an internet-facing server, where this check is off."""
     oldest = (datetime.now(timezone.utc) - timedelta(days=LINK_DAYS)).isoformat(timespec="seconds")
+    try:
+        store.write("DELETE FROM place_links WHERE linked_at<?", (oldest,))
+    except sqlite3.Error as exc:        # housekeeping never fails a check, and the read below still skips an old one
+        log.warning("old place IDs could not be removed: %s", type(exc).__name__)
     row = store.row("SELECT place_id FROM place_links WHERE company=? AND linked_at>=?", (key, oldest))
     return row["place_id"] if row else ""
 
@@ -300,17 +306,28 @@ def unlink(store: Store, company: Mapping[str, Any]) -> bool:
     return bool(key) and store.write("DELETE FROM place_links WHERE company=?", (key,)) > 0
 
 
+def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
+    """``place_links``'s erasure hook (``tables``): every link of a company on the erased person's domains goes. A sole
+    trader's site is the person whether or not its address spells the name, and the row is only an ID that a later check
+    looks up again, so there is nothing to keep by looking closer."""
+    # ``domains`` are registrable domains: a platform's customer is under the platform's, as in ``memory.erase``
+    gone = [(row["company"],) for row in db.execute("SELECT company FROM place_links").fetchall()
+            if registrable_domain(row["company"]) in domains]
+    db.executemany("DELETE FROM place_links WHERE company=?", gone)
+    return len(gone)
+
+
 async def check(store: Store, settings: Settings, *, run_id: str, company: Mapping[str, Any],
                 transport: httpx.AsyncBaseTransport | None = None) -> Listing | None:
     """The press of the button: link the company to a place ID if it has none, then fetch that place's facts, live.
     ``None`` when Google names no place. The only things written are the ID, two dates and the run."""
     query_of(company)                       # a company that must not be sent is refused before anything else
+    key = company_key(company)
+    place_id = _linked(store, key)          # before the stop: old links are removed even when Google is asked nothing
     if _stopped:
         raise Refused(503, "maps_stopped", _stopped)
-    key = company_key(company)
     places = Places(store, settings, run_id, transport=transport)
     try:
-        place_id = _linked(store, key)
         if not place_id:
             place_id = await places.link(company)
             if not place_id:

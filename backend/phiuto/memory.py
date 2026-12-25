@@ -113,7 +113,8 @@ class KnownDomains(set):
 
     def __init__(self, seller_domain: str, remembered: Mapping[str, Mapping[str, Any]] | None = None) -> None:
         super().__init__((seller_domain,))
-        self._remembered = dict(remembered or {})
+        # read as discovery writes a domain today: a key stored in punycode is the same company
+        self._remembered = {isolated_site(key) or key: row for key, row in (remembered or {}).items()}
         self._met: dict[str, Mapping[str, Any]] = {}       # in the order the run met them
 
     def __contains__(self, domain: object) -> bool:

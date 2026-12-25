@@ -206,7 +206,8 @@ def _other_doors(url: str) -> list[str]:
     if parsed.scheme not in ("http", "https") or not host or parsed.port is not None:
         return []
     bare = host.removeprefix("www.")
-    hosts = [host] if registrable_domain(bare) != bare else [host, bare if host != bare else f"www.{bare}"]
+    own = ascii_host(registrable_domain(bare)) == ascii_host(bare)
+    hosts = [host, bare if host != bare else f"www.{bare}"] if own else [host]
     return [parsed._replace(scheme=scheme, netloc=name).geturl()
             for scheme in ("https", "http") for name in hosts if (scheme, name) != (parsed.scheme, host)]
 

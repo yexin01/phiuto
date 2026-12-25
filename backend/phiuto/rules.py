@@ -606,7 +606,7 @@ class Applied:
         """``goal`` as ``company`` is looked at: without the competitors that are that company itself, by its name or
         domain, or for one a rule put there, by the address the rule holds. Nobody is found "using" itself."""
         own = {rule.value["name"] for rule in self._of("competitor")
-               if rule.value["domain"] == memory.company_key(company.domain)}
+               if memory.company_key(rule.value["domain"]) == memory.company_key(company.domain)}
         others = [name for name in goal.competitors if name not in own
                   and not Exclusions(GoalSpec.model_construct(exclusions=[name])).hit(company.name, company.domain)]
         return goal if len(others) == len(goal.competitors) else goal.model_copy(update={"competitors": others})

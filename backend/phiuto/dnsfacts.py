@@ -127,7 +127,7 @@ from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .extras_types import SourceRow, contact_shaped, name_shaped, screen_text
 from .llm import BudgetExceeded
 from .models import CompetitorView, Evidence, now_iso, registrable_domain
-from .urls import isolated_site
+from .urls import ascii_host, isolated_site
 
 log = logging.getLogger("phiuto.dnsfacts")
 
@@ -406,7 +406,7 @@ def company_domain(domain: Any, website: Any = "") -> str:
             or _platform_customer(domain):
         return ""
     name = query_name(registrable_domain(domain.strip()), "MX")
-    if not name or registrable_domain(name) != name:
+    if not name or ascii_host(registrable_domain(name)) != name:      # the queried name is punycode
         return ""
     site = website.strip() if isinstance(website, str) else ""
     if site:
@@ -585,7 +585,7 @@ def _prepare(name: Any, rtype: Any) -> tuple[str, str, str] | None:
     if rtype not in RTYPES:
         return None
     qname = query_name(name, rtype)
-    if not qname or (rtype == "MX" and registrable_domain(qname) != qname):
+    if not qname or (rtype == "MX" and ascii_host(registrable_domain(qname)) != qname):
         return None
     return qname, rtype, doh_url(qname, rtype)
 
@@ -836,7 +836,7 @@ async def resolve(api: ApiClient, name: str, rtype: str, *, apex: str | None = N
     rules = rules or load_rules()
     root = query_name(name if apex is None else apex, "MX")
     prepared = _prepare(name, rtype)
-    if not root or registrable_domain(root) != root or company_domain(root) != root or prepared is None:
+    if not root or ascii_host(registrable_domain(root)) != root or company_domain(root) != root or prepared is None:
         return []
     qname, rtype, url = prepared
     if qname != root and not (rtype == "TXT" and _own_subrecord(qname, root, rules)):

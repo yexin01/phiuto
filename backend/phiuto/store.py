@@ -80,7 +80,7 @@ from .lanes import LANE_POLICY
 from .models import now_iso
 from .outcomes import MARKS
 from .redact import mask_personnummer, scrub, without_personnummer
-from .urls import registrable_domain
+from .urls import ascii_host, registrable_domain
 
 # A lead's booking page (K1; K1g LOW g — one time of change, no column nobody reads): ``invitees`` is a JSON list of
 # the Calendly invitee URIs reports named, at most booking.MAX_REPORTED_INVITEES of them (K1g M1.3). One statement, so
@@ -327,12 +327,15 @@ def _legacy_domain(domain: str) -> str:
     """The registrable domain as ``models.registrable_domain`` read it until 2026-09-29, before it knew the common
     public suffixes and before it read the host alone: "acme.co.in" was "co.in". An erasure indexed then was hashed
     with that reading and must still hold, so ``is_erased`` asks this form too; a result stored then names the lead's
-    company by that reading, so an erasure made now tombstones it under both. Nothing is written with it."""
+    company by that reading, so an erasure made now tombstones it under both. Nothing is written with it.
+
+    It is also the punycode spelling ("xn--keri-poa.se"): until 2026-12-25 that was a company of its own beside
+    "åkeri.se", and what was hashed or filed under it must still be found."""
     host = re.sub(r"^[a-z]+://", "", domain.strip().lower()).split("/")[0].split("@")[-1]
     labels = [p for p in host.split(":")[0].removeprefix("www.").split(".") if p]
     if len(labels) > 2:
         labels = labels[-3:] if ".".join(labels[-2:]) in _LEGACY_TWO_LABEL else labels[-2:]
-    return ".".join(labels).casefold()
+    return ascii_host(".".join(labels))
 
 
 def _index_hash(pepper: str, folded_name: str, company: str) -> str:
@@ -344,7 +347,7 @@ def _index_hash(pepper: str, folded_name: str, company: str) -> str:
 def _company_marks(pepper: str, domain: str) -> frozenset[str]:
     """The entries that would say somebody was erased at ``domain``, under either reading of it. Cached: every event and
     provenance row of a run asks about each company the run has written about."""
-    return frozenset(_index_hash(pepper, _SOMEBODY, _norm_domain(d)) for d in (domain, _legacy_domain(domain)))
+    return frozenset(_index_hash(pepper, _SOMEBODY, d) for d in (_norm_domain(domain), _legacy_domain(domain)))
 
 
 def fingerprint_keys(company_domain: str) -> tuple[str, str]:
@@ -1712,7 +1715,7 @@ class Store:
         forms = _name_forms(name)
         # likewise the company's domain as it was read before the public-suffix table (_legacy_domain)
         domains = dict.fromkeys((_norm_domain(company_domain), _legacy_domain(company_domain)))
-        hashes = [self._digest(pepper, form, domain)
+        hashes = [_index_hash(pepper, form, domain)
                   for pepper in (self._pepper, *self._older_peppers) for form in forms for domain in domains]
         marks = ",".join("?" * len(hashes))
         if self._one(f"SELECT 1 FROM erasure_index WHERE hash IN ({marks})", tuple(hashes)):
@@ -1815,7 +1818,7 @@ class Store:
         as read once, since what a company's pages say spells names by the thousand. ``elsewhere``: the shared index is
         asked as well, about many names at once. ``hits`` is given the names as they were offered, ``folded`` keeps each
         name's foldings for the next company."""
-        companies = dict.fromkeys(_norm_domain(d) for d in (domain, _legacy_domain(domain)))
+        companies = dict.fromkeys((_norm_domain(domain), _legacy_domain(domain)))      # both as they are hashed
         peppers = (self._pepper, *self._older_peppers)
         folded = {} if folded is None else folded
         found: set[str] = set()

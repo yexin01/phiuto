@@ -145,6 +145,14 @@ def test_the_target_list_does_not_bring_back_a_remembered_company(run_engine, st
     assert "hallsta-verkstad.example" in _skipped(result)
 
 
+def test_a_company_remembered_by_its_punycode_spelling_is_still_known():
+    """Discovery asks with the domain in its own script; a key written before that was so is the same company."""
+    row = {"company_key": "xn--keri-poa.example", "name": "Åkeri AB", "state": "delivered", "until": ""}
+    known = memory.KnownDomains("nordlys.example", {row["company_key"]: row})
+    assert "åkeri.example" in known and "akeri.example" not in known
+    assert [r.domain for r in known.skipped()] == ["åkeri.example"]
+
+
 def test_a_public_scout_neither_reads_nor_writes_the_memory(settings, store):
     _remember(store, settings, "hallsta-verkstad.example", "Hallsta Verkstad AB", "bad_fit")
     before = memory.companies(store)

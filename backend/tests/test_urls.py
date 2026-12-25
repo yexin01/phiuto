@@ -93,7 +93,7 @@ def test_a_deny_listed_host_is_refused_under_every_spelling_the_resolver_reads_a
 
 
 @pytest.mark.parametrize("url, domain", [
-    ("https://www.acme.se/x", "acme.se"), ("https://xn--re-xia.se/", "xn--re-xia.se"), ("https://ÅRE.se/", "åre.se"),
+    ("https://www.acme.se/x", "acme.se"), ("https://xn--re-xia.se/", "åre.se"), ("https://ÅRE.se/", "åre.se"),
     ("https://straße.de/", "straße.de"),         # an IDNA 2003/2008 deviation stays as written: dnsfacts and timeline refuse it
     ("https://linkedın.com/", "linkedın.com"),   # a dotless ı is another name (xn--linkedn-wfb.com), not a spelling of this one
 ])
@@ -135,6 +135,35 @@ def test_one_page_however_it_is_spelled():
 ])
 def test_normalise_url_is_the_url_the_gateway_fetches(raw, want):
     assert normalise_url(raw) == want
+
+
+@pytest.mark.parametrize("raw", [
+    "[company website]", "https://[company website]", "www.acme.example]", "[acme.example]", "acme.example[1]",
+    "[acme.example](https://acme.example)", "http://[bad", "http://acme.example:abc/", "http://acme.example:99999999/",
+    "acme .example", "https://", "\u2100.example",
+])
+def test_what_is_no_address_is_empty_and_never_raises(raw):
+    assert normalise_url(raw) == "" and page_key(raw) == ""
+
+
+@pytest.mark.parametrize("written", ["åkeri.example", "müller-bau.example", "strøm.example", "shop.åkeri.example"])
+def test_the_punycode_and_the_unicode_spelling_of_a_domain_are_one_company(written):
+    punycode = urls.ascii_host(written)
+    assert punycode != written and punycode.isascii()
+    for read in (registrable_domain, urls.isolated_site):
+        assert read(f"https://{punycode}/om") == read(written) and not read(punycode).startswith("xn--")
+    # a key stored in either spelling knows both addresses as the company's own
+    for key in (punycode, written):
+        domain = urls.isolated_site(written)
+        assert urls.on_company_site(f"https://{key}/", domain) and urls.on_company_site(written, urls.isolated_site(key))
+
+
+@pytest.mark.parametrize("label", [
+    "xn--strae-oqa.de",       # "straße": IDNA 2003 writes it back as "strasse", another name
+    "xn--a.example", "xn--.example", "xn--ls8h.example",     # no punycode, nothing to read, a symbol
+])
+def test_a_punycode_label_that_does_not_write_back_to_itself_stays_as_it_is(label):
+    assert registrable_domain(label) == label
 
 
 # ── where the names live ─────────────────────────────────────────────────────

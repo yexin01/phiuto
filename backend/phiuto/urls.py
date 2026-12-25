@@ -79,14 +79,22 @@ _HAS_SCHEME = re.compile(r"^[a-z][a-z0-9+.\-]*://")
 
 
 def normalise_url(raw: str) -> str:
+    """The address a fetch of ``raw`` would use, or ``""`` for what is no address. Never raises: it is handed the text of
+    registers, search providers, models and pages."""
     raw = raw.strip()
     if not raw:
         return ""
     if "://" not in raw:
         raw = "https://" + raw
-    parsed = urlparse(raw)
-    path = parsed.path or "/"
-    return parsed._replace(fragment="", path=path, netloc=parsed.netloc.lower()).geturl()
+    try:
+        parsed = urlparse(raw)
+        parsed.port                     # "acme.se:abc", a port past 65535: urlparse leaves that to whoever asks
+    except ValueError:                  # "[company website]", "www.acme.se]": a bracket that holds no IP address
+        return ""
+    netloc = parsed.netloc.lower()
+    if not netloc or any(c.isspace() for c in netloc):
+        return ""
+    return parsed._replace(fragment="", path=parsed.path or "/", netloc=netloc).geturl()
 
 
 def hostname(url_or_host: str) -> str:
@@ -129,6 +137,26 @@ def host_key(url_or_host: str) -> str:
     return ascii_host(hostname(text)).removeprefix("www.")
 
 
+def _read_label(label: str) -> str:
+    """One ``xn--`` label as it is written in its own script, or as it stands. Only a label that writes back to exactly
+    the same punycode is read, so no two names become one: "ß", a compatibility form or a symbol stays as it was."""
+    if not label.startswith("xn--") or len(label) > _LABEL_MAX:
+        return label
+    try:
+        text = label[4:].encode("ascii").decode("punycode")
+    except (ValueError, IndexError, OverflowError):
+        return label
+    plain = (not text.isascii() and text == unicodedata.normalize("NFKC", text).lower()
+             and all(c == "-" or unicodedata.category(c)[0] in "LMN" for c in text))
+    return text if plain and ascii_host(text) == label else label
+
+
+def _in_unicode(host: str) -> str:
+    """``host`` with its punycode labels read: "xn--kerihuset-42a.se" and "åkerihuset.se" are one company, written the
+    second way, which is what the stored keys and a seller's lists hold."""
+    return ".".join(map(_read_label, host.split("."))) if "xn--" in host else host
+
+
 def _host(host_or_url: str) -> str:
     """The HOST of a URL, a bare host or an e-mail address — read by ``urlsplit``, so a query or a fragment that holds
     an "@" (``https://company.se?x=@third.example``) or credentials (``user:pw@company.se``) never stands in for it."""
@@ -140,15 +168,15 @@ def _host(host_or_url: str) -> str:
     except ValueError:                      # an address urlsplit cannot read ("[" never closed): the part before any
         rest = re.split(r"[/?#]", raw.split("//", 1)[-1])[0]    # path, query or fragment, after any credentials
         host = rest.rpartition("@")[2].split(":")[0]
-    return _as_resolved(host).rstrip(".").removeprefix("www.")
+    return _in_unicode(_as_resolved(host).rstrip(".").removeprefix("www."))
 
 
 def _as_resolved(host: str) -> str:
     """``host`` with what every IDNA resolver maps before it looks a name up: the code points it deletes (RFC 3454 table
     B.1 — a soft hyphen, a zero-width space), compatibility forms (full-width ``ｌｉｎｋｅｄｉｎ``) and the ideographic
     full stops — so "linkedin。com", which the fetch reaches as linkedin.com, is not another site to the deny list.
-    Unlike :func:`ascii_host`, no punycode and no case-folding: an internationalised name stays as written (it is shown,
-    and kept as a key), and the IDNA 2003/2008 deviations — ß, ς and the two zero-width joiners, two different names
+    Unlike :func:`ascii_host`, no punycode and no case-folding: an internationalised name stays in its own script (it is
+    shown, and kept as a key), and the IDNA 2003/2008 deviations — ß, ς and the two zero-width joiners, two different names
     under the two standards — are left for the modules that refuse them (dnsfacts, timeline; the gateway's own check
     reads them as the resolver does). No punycode also means no codec work on a label a stranger made long."""
     if host.isascii():
@@ -161,7 +189,8 @@ def registrable_domain(host_or_url: str) -> str:
     """A cheap eTLD+1: good enough to group sources by independence and to dedupe companies, and — through
     ``gateway.check_url_shape`` and the same-site tests — part of the deny list and of what counts as one site. Not a
     public-suffix implementation: the two-label suffixes above are known, the rest fall back to the last two labels.
-    An IP literal or a single-label host is its own answer."""
+    An IP literal or a single-label host is its own answer. A punycode name is answered in its own script
+    (:func:`_in_unicode`)."""
     host = _host(host_or_url)
     try:
         ipaddress.ip_address(host)
@@ -239,6 +268,7 @@ def on_company_site(url_or_host: str, domain: str) -> bool:
     their own name is, never a neighbour's."""
     if not domain:
         return False
+    domain = _in_unicode(domain)            # a key stored in its punycode spelling names the same site
     if isolated_site(domain) != registrable_domain(domain):
         return isolated_site(url_or_host) == domain
     return registrable_domain(url_or_host) == domain

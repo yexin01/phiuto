@@ -174,6 +174,7 @@ from .extras_types import SourceRow, contact_shaped, name_shaped, screen_text, s
 from .gateway import DENY_HOSTS
 from .llm import BudgetExceeded
 from .models import Evidence, Signal, SignalType, registrable_domain
+from .urls import ascii_host
 
 log = logging.getLogger("phiuto.timeline")
 
@@ -708,7 +709,7 @@ def _site(domain: str, website: str, known: frozenset[str] | set[str] = frozense
             or any(bare.endswith(f".{p}") for p in rules.path_hosts) or host_reads_personal(bare, known, allow)):
         return None
     tenant = any(bare.endswith(f".{s}") for s in rules.shared_suffixes)
-    if not tenant and registrable_domain(bare) == bare:
+    if not tenant and ascii_host(registrable_domain(bare)) == ascii_host(bare):
         return _Site(bare, frozenset({bare, f"www.{bare}"}), f"{scheme}://{host}")
     return _Site(host, frozenset({host}), f"{scheme}://{host}")
 

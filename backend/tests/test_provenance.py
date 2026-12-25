@@ -1115,6 +1115,18 @@ def test_an_erasure_made_before_the_suffix_table_still_holds(store):
     assert not store.is_erased("Karin Lindqvist", "acme.se")
 
 
+def test_an_erasure_filed_under_a_punycode_domain_still_holds(store):
+    """Until 2026-12-25 a punycode address and its Unicode spelling were two companies, and an erasure was hashed with
+    the one it was filed under."""
+    from phiuto.store import _index_hash
+
+    old = _index_hash(store._pepper, "karin lindqvist", "xn--keri-poa.example")
+    store._run("INSERT INTO erasure_index(hash,created_at) VALUES(?,?)", (old, "2026-09-01T00:00:00+00:00"))
+    for domain in ("https://www.åkeri.example/om", "xn--keri-poa.example"):
+        assert store.is_erased("Karin Lindqvist", domain), domain
+    assert not store.is_erased("Karin Lindqvist", "akeri.example")
+
+
 def test_an_erasure_made_now_reaches_a_result_stored_before_the_suffix_table(store):
     """Review B3 M-2: a result stored before the table names acme.co.in's company "co.in"; an erasure made now for
     (the person, acme.co.in) takes her out of it — the person record and what the result says about the company —

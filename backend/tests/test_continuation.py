@@ -16,6 +16,7 @@ from openai import APIStatusError, BadRequestError, RateLimitError
 
 import phiuto.config as config
 import phiuto.engine as engine_module
+import phiuto.gateway as gateway_module
 from phiuto import continuation, memory
 from phiuto.control import over_ceiling, reserve_workspace_spend, spend_window
 from phiuto.deliver import to_csv
@@ -522,10 +523,11 @@ def test_a_site_the_gateway_has_put_to_rest_is_not_asked_again(settings, store):
     gateway = Gateway(settings, store)
     url = "https://rest.example/"
     gateway._keep(url, FetchResult(url=url, outcome="timeout"))
-    gateway._rest["rest.example"] = 10**12
+    gateway_module._SITE_REST["rest.example"] = 10**12
     assert not gateway.forget_passing_failure(url) and url in gateway._run_cache
-    gateway._rest.clear()
+    gateway_module._SITE_REST.clear()
     assert gateway.forget_passing_failure(url) and url not in gateway._run_cache
+    assert gateway._run_cache_bytes == 0, "the cache's count goes down by what it went up by"
     assert not gateway.forget_passing_failure(url), "nothing kept, nothing to forget"
 
 

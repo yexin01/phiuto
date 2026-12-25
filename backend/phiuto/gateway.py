@@ -51,7 +51,7 @@ import httpx
 
 from . import politeness
 from .config import Settings
-from .htmltext import MIN_READABLE_CHARS, Page, extract
+from .htmltext import MIN_READABLE_CHARS, Link, Page, extract
 from .resolve import Resolver
 from .scraping import (
     READ_HEADERS, Fetched, Scraper, ScrapingUnavailable, connect_refused, is_public_address, is_public_network_target,
@@ -87,7 +87,8 @@ _HTML_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "application/
 _REPORTED_OUTCOME = {"http_error": "error"}
 _DOCUMENT_TYPES = ("", "text/html", "application/xhtml+xml")    # the only answers a browser can make anything more of
 _VALIDATOR = re.compile(r"[ -~]{1,200}\Z")       # an ETag or a date we will store and send back: printable, and short
-_RUN_CACHE_BYTES = 64 * 1024 * 1024              # page bodies one run holds in memory; older ones come from the store
+_RUN_CACHE_BYTES = 64 * 1024 * 1024              # pages one run holds in memory, parsed; older ones come from the store
+_LINK_BYTES = 96            # a parsed ``Link`` without its two strings, as CPython 3.13 holds it (``getsizeof`` says 48)
 
 
 def _validator(value: str) -> str:
@@ -147,6 +148,7 @@ class FetchResult:
     etag: str = ""        # the validators this answer can be asked about again with (honest HTTP tier only)
     last_modified: str = ""
     revalidated: bool = False     # the body is the copy we held: the server answered 304 Not Modified
+    _held: int = field(default=0, repr=False, compare=False)        # see :meth:`held_bytes`
 
     @property
     def ok(self) -> bool:
@@ -157,6 +159,19 @@ class FetchResult:
         if self._page is None:
             self._page = extract(self.html, self.final_url or self.url)
         return self._page
+
+    def held_bytes(self) -> int:
+        """About what remembering this answer costs: the body and what was parsed from it, which stays on this object
+        and is often several times the body. Worked out once, so what is taken off a count is what was put on."""
+        if not self._held:
+            size = sys.getsizeof(self.html)
+            for value in vars(self._page).values() if self._page is not None else ():
+                size += sys.getsizeof(value)
+                if isinstance(value, list):
+                    size += sum(_LINK_BYTES + sys.getsizeof(item.url) + sys.getsizeof(item.text)
+                                if isinstance(item, Link) else sys.getsizeof(item) for item in value)
+            self._held = size
+        return self._held
 
 
 async def parse_off_loop(result: FetchResult) -> FetchResult:
@@ -722,11 +737,12 @@ class Gateway:
                 if row.get("ai_use", "") != "refused" and _conditions(row):
                     held = row
         result = await parse_off_loop(await self._fetch_within_deadline(url, held))
-        if not _is_busy(result):            # a busy verdict is of this moment, not of the run
-            self._keep(url, result)
         if result.ok:
             self.store.put_payload(url, result.final_url, result.status, result.content_type, result.html,
                                    etag=result.etag, last_modified=result.last_modified, ai_use=result.ai_use)
+        # counted after it is stored: the database leaves a UTF-8 copy on a body that is not ASCII
+        if not _is_busy(result):            # a busy verdict is of this moment, not of the run
+            self._keep(url, result)
         if result.revalidated:
             self.cache_hits += 1
             return result, "revalidated"
@@ -742,13 +758,13 @@ class Gateway:
         except (ValueError, UnicodeError):
             return False
         kept = self._run_cache.get(url)
-        if kept is None or self._rest.get(isolated_site(url), 0.0) > _now():
+        if kept is None or _SITE_REST.get(isolated_site(url), 0.0) > _now():
             return False
         passing = (kept.outcome == "timeout" or (kept.outcome == "error" and "(DNS)" not in kept.detail)
                    or (kept.outcome == "http_error" and kept.status >= 500
                        and kept.status not in politeness.RETRY_STATUSES))
         if passing:
-            self._run_cache_bytes -= sys.getsizeof(self._run_cache.pop(url).html)
+            self._run_cache_bytes -= self._run_cache.pop(url).held_bytes()
         return passing
 
     def _keep(self, url: str, result: FetchResult) -> None:
@@ -764,17 +780,17 @@ class Gateway:
             self._remember(final, replace(result, url=final))
 
     def _remember(self, url: str, result: FetchResult) -> None:
-        """The page bodies held are bounded (a long run reads hundreds of megabytes): the oldest go first, and are
-        read back from the payload cache if asked for again. Verdicts without a body are kept."""
+        """The pages held, body and parsed, are bounded (a long run reads hundreds of megabytes): the oldest go first,
+        and are read back from the payload cache if asked for again. Verdicts without a body are kept."""
         replaced = self._run_cache.pop(url, None)          # the same page, kept under this address a moment ago
         if replaced is not None:
-            self._run_cache_bytes -= sys.getsizeof(replaced.html)
+            self._run_cache_bytes -= replaced.held_bytes()
         self._run_cache[url] = result
-        self._run_cache_bytes += sys.getsizeof(result.html)
+        self._run_cache_bytes += result.held_bytes()
         if self._run_cache_bytes <= _RUN_CACHE_BYTES:
             return
         for key in [k for k, kept in self._run_cache.items() if kept.html and k != url]:
-            self._run_cache_bytes -= sys.getsizeof(self._run_cache.pop(key).html)
+            self._run_cache_bytes -= self._run_cache.pop(key).held_bytes()
             if self._run_cache_bytes <= _RUN_CACHE_BYTES:
                 return
 

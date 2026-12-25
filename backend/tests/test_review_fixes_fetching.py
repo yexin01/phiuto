@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import gc
+import tracemalloc
 
 import httpx
 import pytest
@@ -263,3 +265,47 @@ def test_a_site_that_asked_us_to_wait_is_not_opened_in_a_browser_either(settings
     gw._robots_allows = allowed                                 # type: ignore[method-assign]
     [result] = _fetch(gw, "https://busy.example/")
     assert result.ok and result.tier == "http" and scraper.rendered == 0
+
+
+# ── the run's page cache holds what its cap says ─────────────────────────────
+
+_SHAPES = {
+    "links": "".join(f'<ul><li><a href="/p{i}">Produkt {i} med en längre beskrivning av pumpar</a></li></ul>\n'
+                     for i in range(300)),
+    "prose": "".join(f"<p>{'Vi tillverkar pumpar och ventiler för industrin. ' * 8}{i}</p>\n" for i in range(75)),
+    # mostly scripts, one word that is not ASCII: the database keeps a UTF-8 copy on the string it is given
+    "scripts": f"<script>var settings = '{'y' * 30_000}';</script><p>Välkommen till Acme</p>",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_the_pages_a_run_holds_stay_within_the_cap_parsed_copies_included(settings, store, monkeypatch, shape):
+    """Only the body was counted; the parsed page kept on the same object is several times its size."""
+    cap = 1024 * 1024
+    monkeypatch.setattr(gateway_module, "_RUN_CACHE_BYTES", cap)
+    body = f"<html><body><main>{_SHAPES[shape]}</main></body></html>"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path.startswith("/old"):                  # held under both addresses
+            return httpx.Response(301, headers={"location": request.url.path.replace("old", "new")})
+        return httpx.Response(200, text=body, headers={"content-type": "text/html"})
+
+    gw = Gateway(settings, store, transport=httpx.MockTransport(handler), trust_transport=True)
+
+    async def read() -> None:                   # keeps no result: what stays in memory is what the gateway holds
+        for n in range(40):
+            assert (await gw.fetch(f"https://acme.example/{'old' if n % 9 == 0 else 'page'}{n}")).ok
+
+    tracemalloc.start()
+    try:
+        asyncio.run(read())
+        gc.collect()
+        before = tracemalloc.get_traced_memory()[0]
+        gw._run_cache.clear()
+        gc.collect()
+        held = before - tracemalloc.get_traced_memory()[0]
+    finally:
+        tracemalloc.stop()
+    assert cap / 3 < held <= cap * 1.25, f"{held / cap:.2f} times the cap"

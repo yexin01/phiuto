@@ -2,25 +2,26 @@
 
 ``identity/13`` §5: *"Deterministic extraction first, LLM only on flagged people/press pages."*
 A team page is usually a grid of identical cards, and a grid is something a parser can read
-without a model. Three Scrapling features do the work:
+without a model. Two Scrapling features do the work:
 
 * ``find_by_regex`` finds one element that carries a job title;
 * ``find_similar`` returns the elements built like its card — the *other* people — and, because
   it matches on structure, it leaves out the customer testimonial three sections down that also
-  happens to say "VD";
-* ``css(..., auto_save=True)`` / ``css(..., adaptive=True)`` remember the *grid's* fingerprint and
-  re-find it after the site is redesigned, so a re-check next month does not start from zero.
+  happens to say "VD".
+
+Every reading starts from the page as it is today: nothing about a page's layout is kept between runs (a grid
+remembered from one reading once hid the other grids of the same page on the next).
 
 What comes out is still only a *proposal*: every name and title goes through the same grounding
 gate as a model's output. The one thing structure buys over prose is the contact route — a
 ``mailto:`` **inside a person's own card** is tied to that person by the employer's markup, not
 by a guess about address patterns.
 
-A grid of "name, title" cards is not always the company's own people: a testimonial or customer
-grid looks the same. So the page is also read for WHOSE VOICE a piece of it is
+A grid of "name, title" cards is not always the company's own people: a testimonial, customer, partner or
+former-staff grid looks the same. So the page is also read for WHOSE VOICE a piece of it is
 (:func:`page_voices`): containers a site marks as testimonials, quotes, reviews, customers or
-references — by element, class, id, microdata or the heading over them — and each card says
-whether it stands in one. Which cards are believed is ``people``'s decision.
+references — by element, class, id, microdata or the heading over them — and blocks under a heading for
+another party or for people who have left, and each card says whether it stands in one. Which cards are believed is ``people``'s decision.
 
 Nor is such a grid always people at all: products, services, partners and offices are built the same way. The
 caller says which headings give a sign of a person's name, and a box of cards that mostly gives none is left to the
@@ -34,11 +35,9 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import islice
-from pathlib import Path
 from typing import Any, Pattern
 
 from lxml import etree
@@ -58,16 +57,9 @@ _MAX_CARD_TEXT = 4_000
 # page has one grid, two or three with a board and a testimonial strip; the model path reads the rest.
 _MAX_TITLE_HITS = 40
 _MAX_GRID_SCANS = 4
-# Relocation compares the saved fingerprint with every element, and each comparison lists that element's siblings:
-# quadratic in a page a stranger wrote (a minute at 29,000 siblings), and the caller's time limit stops only the
-# waiting, not the thread. A page with more elements than this is read afresh instead.
-_MAX_RELOCATE_ELEMENTS = 4_000
 _NAME =re.compile(r"^[^\W\d_a-zåäöæøü][^\W\d_]*(?:[-'’][^\W\d_]+)*"
                    r"(?:\s+(?:[a-zåäöæøü]{2,3}\s+)?[^\W\d_a-zåäöæøü][^\W\d_]*(?:[-'’][^\W\d_]+)*){1,3}$")
 _NOT_A_NAME = re.compile(r"\b(ab|aktiebolag|as|oy|gmbh|ltd|inc|kontakt|contact|team|ledning|om oss|about)\b", re.I)
-# Scrapling's adaptive store is one SQLite file opened by a new connection per page, and pages are parsed in worker
-# threads (``people``): its connections are opened, read and written one at a time. Parsing and matching are not held.
-_STORAGE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -157,21 +149,6 @@ def _undeclared(markup: str) -> str:
     return re.sub(r"^\s*<\?xml[^>]*\?>", "", markup, count=1)
 
 
-def _selector(html: str, url: str, storage_file: Path | None) -> Selector:
-    html = _undeclared(html)
-    if storage_file is None:
-        return Selector(html, url=url)
-    storage_file.parent.mkdir(parents=True, exist_ok=True)
-    with _STORAGE_LOCK:                 # the constructor opens the store and creates its table
-        return Selector(html, url=url, adaptive=True, storage_args={"storage_file": str(storage_file), "url": url})
-
-
-def _grid_cards(grid: Any, title_re: Pattern[str], voices: dict[Any, str] | None = None,
-                nodes: dict[str, Any] | None = None) -> list[Card]:
-    cards = _collect(grid.children, title_re, voices, nodes)
-    return cards if len(cards) >= 2 else []
-
-
 def _of_people(cards: list[Card], nodes: dict[str, Any],
                person: Callable[[Card], bool]) -> tuple[list[Card], list[Card]]:
     """``cards`` split into those that stand among people and the rest. A grid of products, services, partners or
@@ -194,9 +171,9 @@ def _of_people(cards: list[Card], nodes: dict[str, Any],
     return [c for c in cards if id(c) in people], [c for c in cards if id(c) not in people]
 
 
-def people_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: Path | None = None,
-                 identifier: str = "", keep: Callable[[Card], bool] | None = None,
-                 person: Callable[[Card], bool] | None = None, passed_over: list[Card] | None = None) -> list[Card]:
+def people_cards(html: str, url: str, title_re: Pattern[str], *, keep: Callable[[Card], bool] | None = None,
+                 person: Callable[[Card], bool] | None = None, passed_over: list[Card] | None = None,
+                 elsewhere: Callable[[str], bool] | None = None) -> list[Card]:
     """People from a card grid (``[]`` if the page has none). A lone card is not trusted — one name
     beside one title is as likely a testimonial or a byline, and telling those apart is the model
     path's job.
@@ -206,11 +183,11 @@ def people_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: P
     it. Without ``keep`` every card of the largest grid is returned (the name filter wants them all).
 
     ``person`` says whether a card's heading reads as a person's name; only cards that stand among such headings are
-    returned (:func:`_of_people`), and the wanted ones left out for lack of them are added to ``passed_over``."""
-    page = _selector(html, url, storage_file)
-    voices = None if keep is None else _voice_containers(page._root)
+    returned (:func:`_of_people`), and the wanted ones left out for lack of them are added to ``passed_over``.
+    ``elsewhere`` as in :func:`page_voices`."""
+    page = Selector(_undeclared(html), url=url)
+    voices = None if keep is None else _voice_containers(page._root, elsewhere)
     best: list[Card] = []
-    best_card: Any = None
     covered: set[Any] = set()      # nodes already read as part of a grid an earlier title led to
     scans = 0
     for hit in list(page.find_by_regex(title_re, first_match=False) or [])[:_MAX_TITLE_HITS]:
@@ -235,56 +212,8 @@ def people_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: P
             if passed_over is not None:
                 passed_over.extend(rest)
         if len(wanted) > len(best):
-            best, best_card = wanted, card
-    if best_card is None:
-        return []
-    # Fingerprint the GRID, never a card. Scrapling's adaptive storage keeps an element's own
-    # text: for a card that is "Karin Lindqvist — Hållbarhetschef" — a person's data in a second
-    # SQLite file the erasure primitive does not know about. A grid container's fingerprint is
-    # structure only (tag, classes, child tags) — except that it also stores the PARENT's own text
-    # (``parent_text``, scrapling.core.utils._StorageTools.element_to_dict), which on a team page is
-    # "Kontakta vår VD Olle Parentsson direkt." as often as not. A grid with text of its own, or
-    # under a parent with text of its own, is not saved.
-    grid = best_card.parent
-    if storage_file is not None and identifier and grid is not None and not _has_own_text(grid) \
-            and (grid.parent is None or not _has_own_text(grid.parent)):
-        with _STORAGE_LOCK:
-            page.save(grid._root, identifier)
+            best = wanted
     return best
-
-
-def _has_own_text(element: Any) -> bool:
-    """The text an element holds directly (before its first child) — what adaptive storage keeps."""
-    return bool(str(element.text or "").strip())
-
-
-def relocate_cards(html: str, url: str, title_re: Pattern[str], *, storage_file: Path, identifier: str,
-                   keep: Callable[[Card], bool] | None = None, person: Callable[[Card], bool] | None = None,
-                   passed_over: list[Card] | None = None) -> list[Card]:
-    """Adaptive re-find: the grid fingerprinted on an earlier run, located in today's markup even
-    after a redesign. Relocation is a similarity match, so its answer is *validated* — the element
-    (or one just inside it, when a wrapper was added) must really be a grid of people — and an
-    unconvincing match returns ``[]`` so the caller detects the grid afresh. ``keep``, ``person`` and
-    ``passed_over`` as in :func:`people_cards`: a match with no wanted card among people is no match."""
-    page = _selector(html, url, storage_file)
-    with _STORAGE_LOCK:
-        fingerprint = page.retrieve(identifier)
-    if not fingerprint or next(islice(page._root.iter(etree.Element), _MAX_RELOCATE_ELEMENTS, None), None) is not None:
-        return []
-    voices = None if keep is None else _voice_containers(page._root)
-    for candidate in list(page.relocate(fingerprint, selector_type=True) or [])[:3]:
-        for grid in [candidate, *candidate.children]:
-            nodes: dict[str, Any] = {}
-            cards = _grid_cards(grid, title_re, voices, nodes)
-            wanted = cards if keep is None else [c for c in cards if keep(c)]
-            rest: list[Card] = []
-            if person is not None:
-                wanted, rest = _of_people(wanted, nodes, person)
-            if wanted:
-                if passed_over is not None:
-                    passed_over.extend(rest)
-                return wanted
-    return []
 
 
 # ── whose voice a piece of a page is ─────────────────────────────────────────
@@ -325,6 +254,38 @@ _VOICE_HEADING = re.compile(
 _STAFF_HEADING = re.compile(
     r"\b(?:team\w{0,4}|medarbetare|personal\w{0,3}|staff|ledning\w{0,8}|management|kontakt\w{0,8}|contact|people|"
     r"anställda|employees|ansatte|medarbejdere|mitarbeiter\w{0,3}|henkilöstö|tiimi)\b", re.I)
+# A block of people who have left, or are remembered. It often says "medarbetare" or "staff" too.
+_GONE_HEADING = re.compile(
+    r"\b(?:tidigare|former|previous|tidligere|forhenværende|ehemalige\w?|entiset)\b[^.!?]{0,30}?"
+    r"\b(?:medarbetare|anställda|kollegor|vd\b|chefer|ledning|staff|employees|colleagues|team|members|ceos?\b|leaders|"
+    r"ansatte|medarbejdere|medarbeidere|mitarbeiter|työntekijät)|"
+    r"\balumni\b|\btill? minne\b|\btil minde\b|\bin memoriam\b|\bin memory\b|\bvi minns\b|\bminnesord\b", re.I)
+# A block of another party's people: a partner's, a reseller's, a supplier's, a customer's, an event's speakers. A bare
+# "Partners" is how a firm heads its own partners, and a heading about the staff who look after them is about the staff
+_OTHER_PARTY_HEADING = re.compile(
+    r"(?:\b|samarbets|samarbeids|samarbejds|affärs)partner(?:s|e|ne|na|ar|arna|erne)?\b|\bpartnerföretag|"
+    r"\båterförsäljare(?:n|na)?\b|\bforhandler(?:e|ne)\b|\bresellers?\b|\bdistributors?\b|"
+    r"\bdistributör(?:er|erna)?\b|\bdistributør(?:er|erne)?\b|\bleverantörer(?:na)?\b|\bleverandør(?:er|erne)\b|"
+    r"\bsuppliers?\b|\blieferanten\b|\bhändler\b|\bspeakers\b|\btalare(?:na)?\b|\bföreläsare(?:n|na)?\b|"
+    r"\bforedragsholdere?\b|^\W{0,3}(?:kunder|kunderna|kunden|customers|clients)\W{0,3}$", re.I)
+_BARE_PARTNERS = re.compile(r"\W*partners?\W*", re.I)
+_OWN_TEAM_HEADING = re.compile(
+    r"\b(?:team\w{0,4}|medarbetare|personal\w{0,3}|staff|ledning\w{0,8}|management|anställda|employees|ansatte|"
+    r"medarbejdere|mitarbeiter\w{0,3}|henkilöstö|tiimi|ansvarig\w{0,3}|manager\w?|säljare)\b|"
+    r"\b(?:kontakt\w{0,8}|contacts?)\W+(?:för|til|for)\b", re.I)
+# The words that say a post is held no more, for a title the word stands before ("Tidigare platschefen", "fd VD",
+# "Ex-Head of Production"), and for a person who has gone ("lämnade sin roll", "går i pension"). One list each, for the
+# parsers and for the model's answers (``people``). "fd" in lower case only: "FD" is a finance director
+FORMER = re.compile(
+    r"(?<![^\W_])(?:tidigare|före detta|former|formerly|previous|previously|tidligere|forhenværende|entinen|"
+    r"ehemalige\w?|frühere\w?|pensionerade?|pensionert|pensioneret|retired|emeritus|emerita|the late|past president)"
+    r"(?![^\W_])|(?<![^\W_.])(?-i:[Ff]\.\s?d\.|[Ff]d(?![^\W_]))|(?<![^\W_.])ex-(?=[^\W\d_])", re.I)
+LEFT = re.compile(
+    r"(?<![^\W_])(?:lämnade|lämnat|lämnar (?:sin|sitt|som|bolaget|företaget)|slutade|slutat|slutar (?:som|på)|avgick|"
+    r"avgått|gick i pension|gått i pension|går i pension|gick bort|gått bort|avlidit|avled|till minne|vi minns|"
+    r"has left|left (?:the|his|her|their)|stepped down|steps down|passed away|retired|retires|in memoriam|"
+    r"in memory of|sluttet|gikk av|gikk bort|fratrådte?|forlod|forlot|eläkkeelle|ausgeschieden|verließ)(?![^\W_])",
+    re.I)
 _QUOTE_MARKS = frozenset("\"'“”„«»‘’")
 _MAX_VOICE_HEADINGS = 20            # each walks the blocks after it: a page of a thousand such headings stays linear
 _MAX_HEADING_TEXT = 200
@@ -408,8 +369,25 @@ def _under_heading(heading: Any) -> Iterator[Any]:
         yield sibling
 
 
-def _voice_containers(root: Any) -> dict[Any, str]:
-    """The containers of a parsed page that hold somebody else's words: node -> "marked" or "quote"."""
+def is_former(text: str) -> bool:
+    """Do these words say the post is held no more, or its holder has gone?"""
+    return bool(FORMER.search(text) or LEFT.search(text))
+
+
+def _not_their_staff(heading: str) -> bool:
+    """Does this heading say the block under it is not the company's present staff: what others say, people who have
+    left, or another party's people?"""
+    if _GONE_HEADING.search(heading):
+        return True
+    if _VOICE_HEADING.search(heading):
+        return not _STAFF_HEADING.search(heading)
+    return bool(_OTHER_PARTY_HEADING.search(heading) and not _OWN_TEAM_HEADING.search(heading)
+                and not _BARE_PARTNERS.fullmatch(heading))
+
+
+def _voice_containers(root: Any, elsewhere: Callable[[str], bool] | None = None) -> dict[Any, str]:
+    """The containers of a parsed page that hold somebody else's words, or people who are not the company's present
+    staff (:func:`_not_their_staff`; ``elsewhere`` says a heading names another firm): node -> "marked" or "quote"."""
     out: dict[Any, str] = {}
     headings: list[Any] = []
     bare: list[Any] = []
@@ -417,7 +395,7 @@ def _voice_containers(root: Any) -> dict[Any, str]:
         tag = element.tag
         if tag in _HEADINGS and len(headings) < _MAX_VOICE_HEADINGS:
             text = _heading_text(element)
-            if _VOICE_HEADING.search(text) and not _STAFF_HEADING.search(text):
+            if _not_their_staff(text) or (elsewhere is not None and elsewhere(text)):
                 headings.append(element)
         if tag in _PAGE_LEVEL:
             continue
@@ -447,11 +425,12 @@ def _voice_containers(root: Any) -> dict[Any, str]:
     return out
 
 
-def page_voices(html: str, url: str) -> Voices:
-    """The page's text split by voice (:class:`Voices`), in one pass over its own parse."""
+def page_voices(html: str, url: str, elsewhere: Callable[[str], bool] | None = None) -> Voices:
+    """The page's text split by voice (:class:`Voices`), in one pass over its own parse. ``elsewhere`` says whether
+    a heading names another firm, whose people the block under it then holds."""
     root = Selector(_undeclared(html), url=url)._root
     etree.strip_elements(root, "script", "style", "noscript", "template", "svg", with_tail=False)
-    containers = _voice_containers(root)
+    containers = _voice_containers(root, elsewhere)
     said: dict[str, list[str]] = {"": [], "quote": [], "marked": []}
     inside = [""]                       # the voice of every open element: a testimonial stays one all the way down
     for event, element in etree.iterwalk(root, events=("start", "end"), tag=etree.Element):

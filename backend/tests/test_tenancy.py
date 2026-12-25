@@ -123,8 +123,8 @@ def test_two_workspaces_get_two_directories_and_cannot_see_each_others_runs(sett
         assert dir_a == settings.data_dir / "ws" / WS_A and dir_a != dir_b
         for path in (settings.data_dir / "ws", dir_a, dir_b):
             assert stat.S_IMODE(path.stat().st_mode) == 0o700
-        for folder in (dir_a, dir_b):                     # the database AND Scrapling's fingerprints are per workspace
-            assert (folder / "phiuto.sqlite3").is_file() and (folder / "adaptive.sqlite3").is_file()
+        for folder in (dir_a, dir_b):                     # the database is per workspace
+            assert (folder / "phiuto.sqlite3").is_file()
         assert not settings.db_path.exists()              # nothing of a hosted run lands in the shared data dir
 
         store_a, store_b = ws.store_for(WS_A), ws.store_for(WS_B)

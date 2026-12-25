@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from phiuto import dom, people
+from phiuto import people
 from tests.test_people_extraction import ACME, DOMAIN, GOAL, Model, card, context, grid, page, read, routes, said
 
 PRODUCTS = [card("Smart Flow", "Energy Controller"), card("Power Grid", "Pump Controller"),
@@ -62,7 +62,7 @@ def test_a_grid_that_shows_no_names_is_not_read_as_people(settings, cards, kind)
     # names the lists do not know at all, each with its owner's mailbox
     [card("Ngozi Adeyemi", "VD", f"ngozi.adeyemi@{DOMAIN}"), card("Chen Wei", "Platschef", f"cwei@{DOMAIN}")],
     # a board is people like any other
-    [card("Anna Exempelsson", "Director"), card("Per Holm", "Partner"), card("Sara Ek", "VD")],
+    [card("Anna Exempelsson", "Director"), card("Per Holm", "Partner"), card("Sara Ek", "Platschef")],
     # given names the name list leaves out because they read as other words
     [card("Åsa Exempel", "VD"), card("Dan Exempel", "Platschef"), card("Pär Exempel", "Controller")],
     # one unusual name among known ones
@@ -129,28 +129,15 @@ def test_a_card_passed_over_still_shows_that_its_title_is_a_label(settings):
     assert names(read(ctx, about, "about")) == ["Ngozi Adeyemi"]
 
 
-# ── a grid remembered from an earlier run ────────────────────────────────────
+# ── a page read again ────────────────────────────────────────────────────────
 
 
-def test_a_remembered_grid_of_products_is_not_read_as_people(settings):
-    """A fingerprint saved while such a grid was still taken for people is relocated on the next run."""
-    result = page("team", grid(*PRODUCTS))
-    storage, identifier = settings.data_dir / "adaptive.sqlite3", f"{DOMAIN}:/team:people"
-    pattern = people.title_pattern(GOAL)
-    assert dom.people_cards(result.html, result.url, pattern, storage_file=storage, identifier=identifier)
-    again = dom.relocate_cards(result.html, result.url, pattern, storage_file=storage, identifier=identifier)
-    assert [c.name for c in again] == ["Smart Flow", "Power Grid", "Flex Pump"]     # positive control: it is found
+def test_a_second_reading_finds_every_grid_again(settings):
+    """A grid remembered from the first reading once hid the page's other grid on the next one."""
+    managers = grid(card("Siv Exempelsson", "VD"), card("Lars Exempelsson", "Ekonomichef"),
+                    card("Ida Exempelsson", "Säljchef"))
+    result = page("team", "<section>" + managers + "</section><section>" + STAFF + "</section>")
     ctx, _ = context(settings, Model())
-    assert read(ctx, result, "team") == []
-
-
-def test_a_remembered_staff_grid_is_found_again(settings):
-    storage, identifier = settings.data_dir / "adaptive.sqlite3", f"{DOMAIN}:/team:people"
-    pattern = people.title_pattern(GOAL)
-    person = lambda c: people._heads_a_person(c, ACME)                              # noqa: E731
-    url = f"https://{DOMAIN}/team"
-    assert dom.people_cards(page("team", STAFF).html, url, pattern, storage_file=storage, identifier=identifier,
-                            person=person)
-    moved = page("team", "<div><section>" + STAFF + "</section></div>")
-    again = dom.relocate_cards(moved.html, url, pattern, storage_file=storage, identifier=identifier, person=person)
-    assert [c.name for c in again] == ["Karin Lindqvist", "Olle Persson"]
+    first = names(read(ctx, result, "team"))
+    assert "Karin Lindqvist" in first and names(read(ctx, result, "team")) == first
+    assert not (settings.data_dir / "adaptive.sqlite3").exists()           # nothing about a page's layout is kept

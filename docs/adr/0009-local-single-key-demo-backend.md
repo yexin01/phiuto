@@ -12,6 +12,10 @@ decision 5 is costing more than it protects.
 > **Update 2026-12-25:** the seller-site spider named in the Scrapling note below is removed: every mode reads a site
 > through the gateway ([ADR-0027](0027-polite-fetching-and-ai-use-preferences.md), third review).
 
+> **Update 2026-12-25:** no page layout is fingerprinted any more. A grid remembered from one reading hid the page's other
+> grids on the next, so every run now reads a page as it is that day, and no `adaptive.sqlite3` is written. Erasure still
+> clears the file an earlier version left behind.
+
 > **Update 2026-09-21 — the review trigger fired; [ADR-0011](0011-hosted-bring-your-own-key-product.md) is the successor decision.**
 > The founder asked for a product external clients can use. Decisions 1, 2 and 6 are answered there:
 > SQLite stays, but as **one file per client workspace** beside a control-plane database; OpenAI

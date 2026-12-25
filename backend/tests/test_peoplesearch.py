@@ -17,6 +17,7 @@ from phiuto.config import Settings
 from phiuto.context import Ctx
 from phiuto.deliver import compute_confidence
 from phiuto.engine import Engine
+from phiuto.llm import Meter
 from phiuto.models import BuyingRole, Company, Evidence, GoalSpec, Lead, Person, RunOptions, RunResult
 from phiuto.people import BROKER_NOTE, PeopleResult, _profile_link, find_via_broker
 from phiuto.peoplesearch import PeopleSearch, PersonHit, RunPeople
@@ -62,7 +63,11 @@ def _ctx(settings: Settings, provider: PeopleSearch | None, *, erased=lambda n, 
     booked: list[tuple] = []
     meter = SimpleNamespace(exhausted=exhausted, note_free=lambda *a, **k: None,
                             refused=lambda gate, n=1: counts.__setitem__(gate, counts.get(gate, 0) + n),
-                            note_spend=lambda *a, **k: booked.append((a, k)))
+                            note_spend=lambda *a, **k: booked.append((a, k)), release=lambda ticket: None)
+
+    async def admit(eur: float) -> int:
+        return 1
+    meter.admit = admit
     s = Settings(offline=True, data_dir=settings.data_dir, people=people, visitor=visitor, linkedin_lookup=linkedin_lookup)
     run_people = RunPeople(provider, cap=cap, eur_per_hit=eur_per_hit) if provider is not None else None
     ctx = Ctx(run_id="r1", s=s, gw=None, llm=SimpleNamespace(meter=meter),  # type: ignore[arg-type]
@@ -414,3 +419,49 @@ def test_a_lookup_that_found_nobody_is_still_booked_when_the_provider_charged_fo
     free, _c, none_booked = _ctx(settings, FakeProvider([], charged=0.0), eur_per_hit=0.0083)
     _find(free)
     assert none_booked == []                          # a miss that was free books nothing
+
+
+# ── the run's ceiling holds before a lookup is sent ──────────────────────────
+
+
+def test_a_lookup_holds_its_price_before_it_is_sent_and_books_it_after(settings):
+    """Companies work side by side: each must see what another's lookup may still cost. One that fails books nothing
+    more; one cancelled on the way may have been billed, and is booked at the most it could cost."""
+    s = Settings(offline=True, data_dir=settings.data_dir, people=True)
+    meter = Meter(budget_eur=0.50, settings=s)
+    meter.note_spend("x", 0, 0, 0.45, model="m")                    # room for one more lookup, not for six
+
+    class Slow(FakeProvider):
+        async def find(self, *args, **kwargs):
+            await asyncio.sleep(0.01)
+            return await super().find(*args, **kwargs)
+
+    def context(provider: FakeProvider) -> Ctx:
+        return Ctx(run_id="r1", s=s, gw=None, llm=SimpleNamespace(meter=meter),  # type: ignore[arg-type]
+                   store=SimpleNamespace(add_event=lambda *a, **k: None, is_erased=lambda n, d: False),  # type: ignore[arg-type]
+                   sources=Sources(people=RunPeople(provider, eur_per_hit=0.01)))
+
+    provider = Slow(charged=0.092)
+    ctx = context(provider)
+
+    async def six() -> None:
+        await asyncio.gather(*(find_via_broker(ctx, GOAL, Assessed(
+            company=COMPANY.model_copy(update={"domain": f"c{i}.example"}), criteria=[], home=None, pages=[]))  # type: ignore[arg-type]
+            for i in range(6)))
+
+    asyncio.run(six())
+    assert len(provider.calls) == 1 and meter.total_eur == pytest.approx(0.542) and not meter.held
+
+    meter.budget_eur = 5.0
+    asyncio.run(find_via_broker(context(FakeProvider(boom=RuntimeError("down"))), GOAL, _assessed()))
+    assert meter.total_eur == pytest.approx(0.542) and not meter.held
+
+    async def cancelled() -> None:
+        task = asyncio.create_task(find_via_broker(context(Slow()), GOAL, _assessed()))
+        await asyncio.sleep(0.001)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancelled())
+    assert meter.total_eur == pytest.approx(0.542 + 0.10 * 0.92) and not meter.held

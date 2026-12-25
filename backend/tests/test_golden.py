@@ -253,13 +253,10 @@ def test_card_grids_are_read_by_the_parser_and_the_model_is_not_called_for_them(
     assert run["_llm"].meter.lines["page.find_people"].calls == 2
 
 
-def test_no_persons_data_reaches_scraplings_adaptive_store(run_engine, settings):
+def test_a_run_keeps_nothing_about_a_pages_layout(run_engine, settings):
+    """A grid remembered from an earlier reading hid a page's other grids on the next one: every run reads afresh."""
     run_engine(n_leads=4)
-    from tests.conftest import adaptive_rows
-    raw = "\n".join(adaptive_rows(settings.data_dir / "adaptive.sqlite3"))
-    assert "hallsta-verkstad.example" in raw and "ostgota-gjuteri.example" in raw   # both grids WERE fingerprinted
-    for name in INVENTED_PEOPLE:
-        assert name.split()[0] not in raw and name.split()[-1] not in raw
+    assert not (settings.data_dir / "adaptive.sqlite3").exists()
 
 
 def test_a_people_page_linked_from_nowhere_is_found_through_the_sitemap(run_engine):
@@ -271,17 +268,6 @@ def test_a_people_page_linked_from_nowhere_is_found_through_the_sitemap(run_engi
     assert lead.status == "unreachable"                       # named, but the employer printed no address
     assert any(e["message"].startswith("A people page was found through the site's own sitemap") for e in run["events"])
     assert not any("Gotland" in e["message"] and "exploring" in e["message"] for e in run["events"])   # no model loop needed
-
-
-def test_erasure_also_clears_scraplings_fingerprints_for_that_company(run_engine, store, settings):
-    from tests.conftest import adaptive_rows
-    run_engine(n_leads=4)
-    path = settings.data_dir / "adaptive.sqlite3"
-    assert any("hallsta-verkstad.example" in r for r in adaptive_rows(path))
-    store.erase_person("Karin Lindqvist-Testperson", "hallsta-verkstad.example")
-    rows = adaptive_rows(path)
-    assert not any("hallsta-verkstad.example" in r for r in rows)          # that company's fingerprints are gone
-    assert any("ostgota-gjuteri.example" in r for r in rows)               # nobody else's are touched
 
 
 # ── the gates, one at a time ─────────────────────────────────────────────────

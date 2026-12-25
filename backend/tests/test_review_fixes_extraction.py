@@ -6,11 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 from datetime import date
 
 import pytest
-from scrapling.parser import Selector
 
 from phiuto import ats, dom, people, research, signals, understand
 from phiuto.gateway import FetchResult
@@ -251,41 +249,6 @@ def test_a_related_articles_date_or_a_late_touch_is_not_the_pages(block):
 ])
 def test_the_main_objects_date_is_still_the_pages(block):
     assert signals._date_on_page("2026-12-22", _dated(block).page)
-
-
-# ── relocation is bounded before it starts ───────────────────────────────────
-
-
-@pytest.fixture
-def relocations(monkeypatch) -> list[int]:
-    calls: list[int] = []
-    real = Selector.relocate
-
-    def counting(self: Selector, *args: object, **kwargs: object) -> object:
-        calls.append(1)
-        return real(self, *args, **kwargs)
-
-    monkeypatch.setattr(Selector, "relocate", counting)
-    return calls
-
-
-def test_an_ordinary_team_page_is_still_relocated(settings, relocations):
-    ctx, _ = context(settings, Model())
-    for _visit in range(2):                                 # the second visit has a saved grid to find
-        assert [p.name for p in read(ctx, page("team", STAFF), "team")] == ["Anna Testperson", "Bo Testperson"]
-    assert relocations == [1]
-
-
-def test_a_huge_page_is_read_afresh_and_leaves_the_card_workers_free(settings, relocations):
-    ctx, _ = context(settings, Model())
-    read(ctx, page("team", STAFF), "team")                  # saves the grid's fingerprint
-    huge = page("team", "<div class='g'></div>" * 8_000 + STAFF)
-    assert [p.name for p in read(ctx, huge, "team")] == ["Anna Testperson", "Bo Testperson"]
-    assert relocations == []
-    free = threading.Barrier(3)                             # both workers take a job at once
-    jobs = [people._PEOPLE_POOL.submit(free.wait, 2) for _ in range(2)]
-    free.wait(2)
-    assert all(job.result(2) is not None for job in jobs)
 
 
 # ── a "banner" that holds the page is not one ────────────────────────────────

@@ -248,6 +248,12 @@ def role_terms(titles: list[str], function: str) -> list[re.Pattern[str]]:
     return _stem_terms(titles, function) + _literal_terms(titles, function)
 
 
+def names_role(text: str, titles: list[str], function: str) -> bool:
+    """Does ``text`` name the persona's role? The one rule for a person's title and for a job ad (:func:`role_terms`)."""
+    said = normalise(text)
+    return any(term.search(said) for term in role_terms(titles, function))
+
+
 def _from_vendor(src: str, token: str) -> bool:
     """Is the script ``src`` served from the vendor's own domain — the host is, or is under, ``<token>.<suffix>`` for
     the host's own public suffix (``munchkin.marketo.net`` for "Marketo")? Letters inside another host's name are not
@@ -489,7 +495,6 @@ async def _job_ad_signal(ctx: Ctx, goal: GoalSpec, company: Company) -> Signal |
     if jobs is None or not company.orgnr or not goal.persona:
         return None
     role = goal.persona[0]
-    terms = role_terms(role.titles, role.function)
     about = role.titles[0] if role.titles else role.function
     try:
         ads = await jobs.for_employer(company.orgnr, about=about)
@@ -498,7 +503,7 @@ async def _job_ad_signal(ctx: Ctx, goal: GoalSpec, company: Company) -> Signal |
         return None
     record_job_ads(ctx, about, ads, company=company.domain, whose=company.name)
     ad = next((a for a in sorted(ads, key=lambda a: a.published, reverse=True)
-               if a.url and any(t.search(normalise(f"{a.headline} {a.occupation}")) for t in terms)), None)
+               if a.url and names_role(f"{a.headline} {a.occupation}", role.titles, role.function)), None)
     if ad is None:
         return None
     ctx.llm.meter.note_free("jobs.search", 1)

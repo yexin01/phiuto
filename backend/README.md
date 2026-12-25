@@ -300,8 +300,8 @@ read. Documents are data, never instructions.
 | Why this lead | Each criterion met, with the verbatim quote and a link to the page; the playbook segment it matches. |
 | Why not / uncertain | Never empty, never hidden. A preference the company does not meet is said here; when it is a size band the seller chose and a register gives the figure, the lead also ranks after those inside the band. |
 | Recommended approach | Channel, angle, an opener draft, why it could work, **why it might not**, what to avoid. The model sees only numbered, verified facts and must cite the ones it uses. |
-| Timing | Dated signals with strength and decay; unverifiable ones are kept but flagged and weighted down. |
-| Competitive position | Which of the client's competitors show up in their public footprint, with the evidence. |
+| Timing | Dated signals with strength and decay; unverifiable ones are kept but flagged and weighted down. A source off the company's own site must name the company. An undated article is as old as its page states. A careers page counts only where a job title stands by the hiring word. A bankruptcy, reconstruction, lay-off, closure or lost contract is said under *Why not*, and neither it nor a headline of no known kind moves timing or route. |
+| Competitive position | Which of the client's competitors show up in their public footprint, with the evidence. A name only in the company's own words is shown as that, at low confidence: only a script, a DNS record or a stated relation counts as use. |
 | What would raise confidence | The priced next step for this lead. |
 | Provenance | Every claim → source page → retrieval time. |
 
@@ -390,9 +390,8 @@ multicast and NAT64-wrapped forms of them.
 | `AsyncFetcher` (curl_cffi) | Every live HTTP fetch. Configured **honest**: `impersonate=None`, `stealthy_headers=False`, our own User-Agent. Redirects are walked by the gateway, one policy-checked hop at a time. |
 | `AsyncDynamicSession` (Playwright Chromium) | **JavaScript rendering** of pages that answer as an empty shell. Capped per run. Chromium's renderer sandbox is turned on (`PHIUTO_CHROMIUM_SANDBOX=1`) where the host supplies the seccomp profile it needs — see `DEPLOY.md`. |
 | `page_setup` hook | A **route guard** before navigation: the browser engine has no SSRF protection of its own. |
-| `find_by_regex` + `find_similar()` | **Deterministic people extraction** from card grids, off the event loop. A testimonial or another organisation's card is not staff, and a grid whose headings give no sign of being people's names (products, partners, offices) is left to the model. A team page whose cards name the role needs no model call. |
-| `mailto:` links inside a card | The contact route: an address belongs to a person only through *their own card*, and only when it names them. A role mailbox is nobody's own. |
-| `save` / `retrieve` / `relocate` (adaptive) | The people **grid** is fingerprinted and re-found after a redesign. Only the grid: Scrapling stores an element's own text. |
+| `find_by_regex` + `find_similar()` | **Deterministic people extraction** from card grids, off the event loop. A testimonial, another organisation's card, a partner's or a former holder's is not staff, and a grid whose headings give no sign of being people's names (products, partners, offices) is left to the model. A team page whose cards name the role you sell to needs no model call. Nothing about a page's layout is kept between runs. |
+| `mailto:` links inside a card | The contact route: an address belongs to a person only through *their own card*, and only when it names them. A role mailbox is nobody's own, and an address printed elsewhere that spells only an initial is given to nobody when the page names a second person it fits. |
 | `xpath` on XML | **Sitemap discovery.** |
 | `AsyncStealthySession` + `solve_cloudflare`, `impersonate`, `stealthy_headers`, `google_search`, `ProxyRotator` | **The evasion tiers — wired, OFF by default, and unreachable in hosted mode.** |
 
@@ -620,7 +619,7 @@ phiuto/
   htmltext.py    HTML → visible text; the grounding check
   gateway.py     the only egress: SSRF rules, deny-list, robots, politeness, caps — policy in front of…
   scraping.py    …Scrapling's fetch tiers (honest http · render · stealth, off by default) + the route guard
-  dom.py         Scrapling's parser: card grids, adaptive re-find, sitemaps
+  dom.py         Scrapling's parser: card grids, whose voice a block is, sitemaps
   llm.py         the provider seam; metering; the hard budget ceiling
   documents.py   upload sniffing, Office/CSV/text extraction, list reduction, PDF transcription
   understand.py  site + documents → Product Model → goal         strategy.py  the go-to-market playbook

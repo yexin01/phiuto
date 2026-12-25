@@ -238,23 +238,22 @@ def test_no_page_is_parsed_on_the_event_loop(settings, monkeypatch):
 
         monkeypatch.setattr(dom, name, noting)
 
-    for name in ("people_cards", "relocate_cards", "page_voices", "schema_people"):
+    for name in ("people_cards", "page_voices", "schema_people"):
         spy(name)
     ctx, _ = context(settings, Model())
     read(ctx, page("team", STAFF))                              # asyncio.run: the loop is this, the main, thread
-    assert seen == {name: {False} for name in ("people_cards", "relocate_cards", "page_voices", "schema_people")}
+    assert seen == {name: {False} for name in ("people_cards", "page_voices", "schema_people")}
 
 
 def test_the_card_parser_is_given_a_bounded_page(settings, monkeypatch):
     sizes: list[int] = []
-    for name in ("people_cards", "relocate_cards"):
-        real = getattr(dom, name)
+    real = dom.people_cards
 
-        def noting(html: str, *args: Any, _real: Any = real, **kwargs: Any) -> Any:
-            sizes.append(len(html))
-            return _real(html, *args, **kwargs)
+    def noting(html: str, *args: Any, **kwargs: Any) -> Any:
+        sizes.append(len(html))
+        return real(html, *args, **kwargs)
 
-        monkeypatch.setattr(dom, name, noting)
+    monkeypatch.setattr(dom, "people_cards", noting)
     monkeypatch.setattr(people, "_PEOPLE_HTML_MAX", 500)
     ctx, _ = context(settings, Model())
     read(ctx, page("team", STAFF + "<p>x</p>" * 5_000))
@@ -610,3 +609,111 @@ def test_the_exploration_cannot_bring_back_a_customer(settings):
     assert found is None and "people.other_organisation" in refused
     found, _refused = _explore(settings, "<p>Anna Testperson är vår Platschef.</p>", "Anna Testperson", "Platschef")
     assert found is not None and found.name == "Anna Testperson"
+
+
+def test_the_exploration_cannot_name_somebody_in_another_role(settings):
+    found, _refused = _explore(settings, "<p>Marcus Testperson, marknadskoordinator, hälsar välkommen.</p>",
+                               "Marcus Testperson", "marknadskoordinator")
+    assert found is None
+    found, _refused = _explore(settings, "<p>Siv Testperson, VD, hälsar välkommen.</p>", "Siv Testperson", "VD")
+    assert found is not None and found.relation == "sponsor"          # who runs the company: a fallback, said as one
+
+
+# ── whose role a title names, and who runs the company ───────────────────────
+
+
+@pytest.mark.parametrize(("function", "titles", "title", "wanted"), [
+    ("Technology", ["CTO", "IT Director"], "Sales Director", False),
+    ("Technology", ["CTO", "IT Director"], "Factory Manager", False),
+    ("Technology", ["CTO", "IT Director"], "CTO & Co-founder", True),
+    ("Operations", ["COO"], "Marketing Coordinator", False),
+    ("Sales", ["Försäljningschef"], "Försäljningschef Norden", True),
+    ("Production", ["Produktionsleiter"], "Produktionsleiterin", True),
+    ("Sales", ["Myyntijohtaja"], "Myyntijohtaja", True),
+    ("Production", ["Produksjonsleder"], "Produksjonssjef", True),
+    ("Sales", ["Salgschef"], "Salgschef Danmark", True),
+    ("Management", ["VD", "CEO"], "VD och grundare", True),
+    ("Management", ["VD", "CEO"], "VD-assistent", False),
+    ("Management", ["VD", "CEO"], "Assistant to the CEO", False),
+    ("Product", ["Product Manager"], "Product Owner", True),
+])
+def test_a_title_names_a_role_by_whole_words_and_compounds(function, titles, title, wanted):
+    role = BuyingRole(function=function, titles=titles)
+    assert (people._role_for(title, "", [role]) is not None) is wanted
+
+
+def test_a_persons_name_is_no_title_for_holding_a_short_one():
+    goal = GoalSpec(statement="", persona=[BuyingRole(function="Technology", titles=["CTO", "CIO"])])
+    pattern = people.title_pattern(goal)
+    assert dom.is_name("Victoria Testperson", pattern) and dom.is_name("Marcio Testperson", pattern)
+
+
+@pytest.mark.parametrize("title", ["Product Owner", "Process Owner", "VD-assistent", "VD:s assistent", "Vice VD",
+                                   "Assistant to the CEO", "Executive Assistant to the CEO", "Tidigare VD",
+                                   "Former CEO", "Founder's Associate"])
+def test_a_title_that_only_mentions_the_boss_is_no_fallback_owner(title):
+    assert not people._runs_the_company(title)
+
+
+@pytest.mark.parametrize("title", ["VD", "Verkställande direktör", "Owner", "Ägare och VD", "Adm. direktør",
+                                   "Geschäftsführerin", "Toimitusjohtaja", "Co-founder & CEO", "Group FD & CEO"])
+def test_whoever_runs_the_company_is_the_fallback_owner(title):
+    assert people._runs_the_company(title)
+
+
+def test_a_ceo_card_does_not_end_the_search_for_the_wanted_role(settings):
+    team = page("team", grid(card("Siv Exempelsson", "VD"), card("Lars Exempelsson", "Ekonomichef"))
+                + "<p>Karin Testperson är vår Platschef.</p>")
+    model = Model({team.url: [said("Karin Testperson", "Platschef")]})
+    ctx, _ = context(settings, model)
+    assert "Karin Testperson" in [p.name for p in read(ctx, team, "team")] and model.asked == [team.url]
+
+
+# ── people who have left ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("sentence", [
+    "Tidigare platschefen Per Uppdiktad går i pension.",
+    "Per Uppdiktad lämnade sin roll som platschef 2023.",
+    "Per Uppdiktad, fd platschef, är nu rådgivare.",
+    "Our former Platschef Per Uppdiktad now runs his own firm.",
+    "Per Uppdiktad, platschef, gick bort 2024.",
+])
+def test_a_former_holder_is_not_read_as_the_current_one(settings, sentence):
+    team = page("team", f"<p>{sentence}</p>")
+    model = Model({team.url: [said("Per Uppdiktad", "Platschef")]})
+    ctx, _ = context(settings, model)
+    assert read(ctx, team, "team") == [] and model.refused == ["people.former"]
+
+
+@pytest.mark.parametrize("sentence", [
+    "Anna Testperson, tidigare säljchef, är nu Platschef.",
+    "Platschef Anna Testperson har tidigare arbetat på ett gjuteri.",
+    "Tidigare VD Bo Gammalsson har slutat. Anna Testperson, Platschef, tar över.",
+])
+def test_what_somebody_did_before_does_not_hide_what_they_do_now(settings, sentence):
+    team = page("team", f"<p>{sentence}</p>")
+    model = Model({team.url: [said("Anna Testperson", "Platschef")]})
+    ctx, _ = context(settings, model)
+    assert [p.name for p in read(ctx, team, "team")] == ["Anna Testperson"]
+
+
+@pytest.mark.parametrize("former", [card("Per Uppdiktad", "Tidigare platschef"),
+                                    card("Per Uppdiktad", "Platschef", extra="<p>Slutade 2024</p>")])
+def test_a_former_holders_card_is_passed_by(settings, former):
+    team = page("team", grid(card("Siv Exempelsson", "VD"), former, card("Lars Exempelsson", "Ekonomichef")))
+    ctx, _ = context(settings, Model({team.url: []}))
+    assert [p.name for p in read(ctx, team, "team")] == ["Siv Exempelsson", "Lars Exempelsson"]
+
+
+# ── an address that spells only an initial ───────────────────────────────────
+
+
+@pytest.mark.parametrize(("text", "given"), [
+    ("Anders Testperson, VD, a.testperson@acme.example. Anna Testperson, Platschef.", ""),
+    ("Anna Testperson, Platschef, a.testperson@acme.example. Skriven av A. Testperson.", "a.testperson@acme.example"),
+    ("Anders Testperson, VD. Anna Testperson, Platschef, anna.testperson@acme.example.", "anna.testperson@acme.example"),
+])
+def test_an_initial_is_one_persons_only_when_nobody_else_on_the_page_fits(text, given):
+    route = people._observed_email_for("Anna Testperson", page("team", f"<p>{text}</p>"), DOMAIN)
+    assert (route.value if route else "") == given

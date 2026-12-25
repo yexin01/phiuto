@@ -1,8 +1,10 @@
-"""Scrapling's parser features, on realistic markup: card grids, testimonials, a redesign."""
+"""Scrapling's parser features, on realistic markup: card grids, testimonials, other parties' and former staff's."""
 
 import re
 
-from phiuto.dom import page_voices, people_cards, relocate_cards, sitemap_urls
+import pytest
+
+from phiuto.dom import page_voices, people_cards, sitemap_urls
 
 TITLE = re.compile(r"\b(hållbarhet\w*|vd|cfo|ceo|\w*chef|head of|manager|director|platschef)\b", re.I)
 
@@ -51,29 +53,7 @@ def test_company_names_and_headings_are_never_mistaken_for_people():
     assert people_cards(html, "https://acme.example/", TITLE) == []
 
 
-REDESIGNED = (GRID.replace('<main><h1>Ledning</h1>', '<main><section class="hero"><div><div><h1>Ledning</h1></div></div></section><section><div class="wrap">')
-                  .replace("</main>", "</div></section></main>")
-                  .replace('class="team-grid"', 'class="grid-x9"').replace('class="member"', 'class="person-card q2"'))
 EVERYONE = ["Karin Lindqvist-Testperson", "Olle Provsson", "Maja von Exempel"]
-
-
-def test_adaptive_relocation_survives_a_redesign(tmp_path):
-    """Every class renamed, a hero section added, the grid pushed two wrappers deeper. The grid is
-    re-found from its fingerprint — and the result is validated, so the testimonial that now sits
-    beside it inside the same wrapper is still not a person."""
-    storage, ident, url = tmp_path / "adaptive.sqlite3", "acme.example:/team:people", "https://acme.example/team"
-    assert [c.name for c in people_cards(GRID, url, TITLE, storage_file=storage, identifier=ident)] == EVERYONE
-    again = relocate_cards(REDESIGNED, url, TITLE, storage_file=storage, identifier=ident)
-    assert [c.name for c in again] == EVERYONE
-    assert again[0].email == "karin.lindqvist@acme.example"
-
-
-def test_relocation_without_a_saved_fingerprint_or_onto_a_page_with_no_grid_returns_nothing(tmp_path):
-    storage, url = tmp_path / "adaptive.sqlite3", "https://acme.example/team"
-    assert relocate_cards(GRID, url, TITLE, storage_file=storage, identifier="never:saved") == []
-    people_cards(GRID, url, TITLE, storage_file=storage, identifier="acme.example:/team:people")
-    gone = "<html><body><main><h1>Ledning</h1><p>Sidan har flyttat.</p><div><div>x</div><div>y</div></div></main></body></html>"
-    assert relocate_cards(gone, url, TITLE, storage_file=storage, identifier="acme.example:/team:people") == []
 
 
 def test_a_grid_is_never_mistaken_for_one_persons_card():
@@ -81,36 +61,6 @@ def test_a_grid_is_never_mistaken_for_one_persons_card():
     from phiuto.dom import _parse
     grid = Selector(GRID).css(".team-grid")[0]
     assert _parse(grid, TITLE) is None and _parse(grid.children[0], TITLE).name == "Karin Lindqvist-Testperson"
-
-
-def test_the_adaptive_store_never_holds_a_persons_data(tmp_path):
-    """Scrapling keeps a saved element's own text. So the GRID is fingerprinted, never a card."""
-    storage = tmp_path / "adaptive.sqlite3"
-    for html in (GRID, LIST):
-        assert len(people_cards(html, "https://acme.example/team", TITLE, storage_file=storage, identifier="acme.example:/team")) >= 2
-    from tests.conftest import adaptive_rows
-    rows = adaptive_rows(storage)
-    assert rows, "positive control: a fingerprint must actually have been stored"
-    raw = "\n".join(rows)
-    for fragment in ("Karin", "Lindqvist", "Provsson", "Exempel", "Hållbarhetschef", "karin@", "olle@"):
-        assert fragment not in raw, f"{fragment!r} leaked into the adaptive store"
-
-
-def test_a_grid_under_a_parent_with_text_of_its_own_is_never_fingerprinted(tmp_path):
-    """Scrapling stores the saved element's PARENT's own text beside the element (``parent_text``). On a
-    team page that is "Kontakta vår VD Olle Parentsson direkt." as often as not."""
-    storage = tmp_path / "adaptive.sqlite3"
-    html = GRID.replace('<div class="team-grid">',
-                        '<div class="wrap">Kontakta vår VD Olle Parentsson direkt.<div class="team-grid">', 1)
-    html = html.replace('<div class="quote">', '</div><div class="quote">', 1)
-    cards = people_cards(html, "https://acme.example/team", TITLE, storage_file=storage, identifier="acme.example:/team")
-    assert [c.name for c in cards] == EVERYONE                          # the people are still read
-    from tests.conftest import adaptive_rows
-    rows = adaptive_rows(storage) if storage.exists() else []
-    assert not any("Parentsson" in row for row in rows)
-    # the control: the same grid under a parent without text of its own IS fingerprinted
-    people_cards(GRID, "https://acme.example/team", TITLE, storage_file=storage, identifier="acme.example:/team")
-    assert adaptive_rows(storage)
 
 
 def test_sitemap_locs_are_read_from_a_urlset_and_from_an_index():
@@ -139,16 +89,33 @@ def _own(card) -> bool:
     return not card.quoted
 
 
-def test_a_larger_testimonial_grid_cannot_hide_the_staff_below_it(tmp_path):
+def test_a_larger_testimonial_grid_cannot_hide_the_staff_below_it():
     html = GRID.replace("<main><h1>Ledning</h1>", "<main><h1>Ledning</h1>" + _quotes(5))
-    url, storage = "https://acme.example/", tmp_path / "adaptive.sqlite3"
+    url = "https://acme.example/"
     everyone = people_cards(html, url, TITLE)
     assert len(everyone) == 5                                   # without ``keep``, the largest grid: the name filter's
-    for _round in range(2):
-        kept = people_cards(html, url, TITLE, storage_file=storage, identifier="acme.example:/:people", keep=_own)
-        assert [c.name for c in kept] == EVERYONE
-    again = relocate_cards(html, url, TITLE, storage_file=storage, identifier="acme.example:/:people", keep=_own)
-    assert [c.name for c in again] == EVERYONE
+    assert [c.name for c in people_cards(html, url, TITLE, keep=_own)] == EVERYONE
+
+
+@pytest.mark.parametrize("heading", [
+    "Våra partners", "Samarbetspartners", "Våra återförsäljare", "Forhandlere", "Våra leverantörer", "Distributörer",
+    "Our customers", "Kunder", "Talare", "Tidigare medarbetare", "Former staff", "Till minne", "In memoriam",
+])
+def test_a_grid_of_another_party_or_of_former_staff_is_not_the_staff(heading):
+    """Larger than the staff grid above it and built the same way: the heading over it says whose people they are."""
+    html = GRID.replace("</main>", f"<section><h2>{heading}</h2>{_quotes(5, '{}')}</section></main>")
+    cards = people_cards(html, "https://acme.example/team", TITLE, keep=_own)
+    assert [c.name for c in cards] == EVERYONE
+
+
+@pytest.mark.parametrize("heading", [
+    "Partners", "Vårt partnerteam", "Kontaktpersoner för återförsäljare", "Customer success", "Våra säljare",
+    "Tidigare projekt", "Styrelsen", "Vi som tar hand om leverantörsfrågor",
+])
+def test_a_heading_about_the_companys_own_staff_marks_nothing(heading):
+    html = f"<html><body><main><section><h2>{heading}</h2>{_quotes(2, '{}')}</section></main></body></html>"
+    cards = people_cards(html, "https://acme.example/team", TITLE, keep=lambda card: True)
+    assert [c.quoted for c in cards] == [False, False]
 
 
 def test_a_card_says_whether_it_is_somebody_elses_voice():

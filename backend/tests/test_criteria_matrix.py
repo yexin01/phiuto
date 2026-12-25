@@ -10,6 +10,7 @@ import pytest
 from phiuto import config, matrix, qualify
 from phiuto.context import site_map
 from phiuto.deliver import gap_report, rerank_stored, scrub_rejected
+from phiuto.discover import Discovery
 from phiuto.evalkit import criteria as criteria_report
 from phiuto.evalkit import scorecard
 from phiuto.models import (
@@ -299,3 +300,82 @@ def test_an_unread_people_page_is_never_the_second_look(tmp_path):
     asyncio.run(_second_look(looks_ctx(tmp_path, llm, gateway), goal([WAREHOUSE]), results, [home, about],
                              site_map(home.page), "hints", {}, None))
     assert gateway.fetched == [] and llm.calls == []
+
+
+# ── how much of the market may match ─────────────────────────────────────────
+
+
+def judged(fit: int, out: int) -> tuple[list[Lead], list[Rejected]]:
+    """``fit`` companies that passed and ``out`` that failed a hard criterion."""
+    return ([lead(f"l{i}", sector="pass", q1="pass", d1="pass") for i in range(fit)],
+            [turned_away(f"r{i}", "q1", sector="pass", q1="fail", d1="pass") for i in range(out)])
+
+
+def test_the_interval_is_wilsons():
+    assert matrix.wilson(5, 10) == pytest.approx((0.236593, 0.763407), abs=1e-6)
+    assert matrix.wilson(0, 10) == pytest.approx((0.0, 0.277533), abs=1e-6)
+    assert matrix.wilson(10, 10) == pytest.approx((0.722467, 1.0), abs=1e-6)
+    assert matrix.wilson(0, 0) == (0.0, 1.0)
+
+
+def test_the_estimate_is_the_register_count_times_the_interval_rounded_outward():
+    found = matrix.market_estimate(1000, *judged(5, 5), countries=["SE"], uncovered=["DE"], narrowed=True)
+    assert (found.assessed, found.matched, found.low, found.high) == (10, 5, 230, 770)      # 236.6 and 763.4
+    assert found.summary.startswith("Estimate: about 230–770 companies in this market may match. The open registers "
+                                    "count 1000 companies in the plan's industry classes and countries (SE); 5 of the "
+                                    "10 companies assessed fit")
+    assert "not a count" in found.caveat and "not a random sample" in found.caveat
+    assert "Companies in DE are not in the register count." in found.caveat and "postal towns" in found.caveat
+
+
+def test_nobody_fitting_still_leaves_room_above_nothing():
+    found = matrix.market_estimate(40, *judged(0, 10))
+    assert (found.low, found.high) == (0, 12) and "up to about 12 companies" in found.summary
+
+
+@pytest.mark.parametrize("count", [None, 0])
+def test_without_a_register_count_there_is_no_estimate(count):
+    assert matrix.market_estimate(count, *judged(10, 10)) is None
+
+
+def test_fewer_than_ten_assessed_is_too_few_to_tell():
+    found = matrix.market_estimate(1000, *judged(5, 4))
+    assert (found.low, found.high, found.assessed) == (None, None, 9)
+    assert found.summary.startswith("Too few to tell how many of them match: 9 companies were assessed and 10")
+    assert "about" not in found.summary
+
+
+def test_a_company_that_mostly_could_not_be_tested_does_not_count_as_a_match():
+    leads = [lead(f"u{i}", status="undecidable", sector="undecidable", q1="undecidable", d1="pass") for i in range(5)]
+    leads += [lead(f"h{i}", sector="pass", q1="undecidable", d1="pass") for i in range(5)]
+    assert matrix.market_estimate(100, leads, []).matched == 5
+
+
+def test_the_estimate_survives_an_erasure_recount():
+    leads, rejected = judged(5, 5)
+    found = matrix.market_estimate(1000, leads, rejected)
+    stored = RunResult(leads=leads, rejected=rejected,
+                       gap_report=gap_report(goal(), leads, rejected, "goal_satisfied", 10, 10, market_estimate=found))
+    again = rerank_stored(stored.model_dump())["gap_report"]["market_estimate"]
+    assert again == found.model_dump()
+
+
+def test_a_run_with_no_register_count_says_nothing_about_the_market(run_engine):
+    _run, result = run_engine(n_leads=4)
+    assert result.gap_report.market_estimate is None and "market_estimate" not in result.gap_report.model_dump()
+
+
+def test_the_engine_hands_the_register_count_to_the_estimate(run_engine, monkeypatch):
+    monkeypatch.setattr(Discovery, "coverage", lambda self: (["SE"], ["NO"]))
+    real = Discovery.prepare
+
+    async def counted(self, *args, **kwargs):
+        done = await real(self, *args, **kwargs)
+        self.register_total = 500
+        return done
+
+    monkeypatch.setattr(Discovery, "prepare", counted)
+    _run, result = run_engine(n_leads=4)
+    found = result.gap_report.market_estimate
+    assert found.register_count == 500 and found.countries == ["SE"] and found.assessed > 0
+    assert "500 companies" in found.summary

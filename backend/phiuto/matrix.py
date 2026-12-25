@@ -1,5 +1,5 @@
-"""What a run's stored verdicts add up to: which criterion turns companies away, and every company's verdicts side
-by side.
+"""What a run's stored verdicts add up to: which criterion turns companies away, every company's verdicts side by
+side, and how much of the market an open register counted may match.
 
 Pure functions over the leads and rejections a run keeps. No model is asked anything here, and nothing counted is a
 score of a company. Only companies whose criteria were judged are counted: one left out as already known, merged as a
@@ -8,10 +8,26 @@ duplicate before it was read, or never read at all carries no verdict.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import math
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from .models import Criterion, CriterionResult, CriterionStep, Lead, Rejected
+from .models import Criterion, CriterionResult, CriterionStep, Lead, MarketEstimate, Rejected
+from .strategy import is_not_for_criterion
+
+MIN_ASSESSED = 10               # fewer companies judged than this tell nothing about a share
+_Z95 = 1.959963984540054
+
+
+def fit_of(results: Sequence[CriterionResult]) -> str:
+    """What a company that failed no hard criterion amounts to: ``"fit"``, ``"uncertain"``, or ``"undecidable"`` when
+    fewer than half of its measured hard criteria passed. "Not for" lines are gates (a failed one rejects): passing
+    them is no part of "enough criteria passed", but one that could not be tested keeps a company from a fit."""
+    hard = [r for r in results if r.kind == "hard"]
+    measured = [r for r in hard if not is_not_for_criterion(r.criterion_id)]
+    passed = sum(1 for r in measured if r.verdict == "pass")
+    return ("fit" if all(r.verdict == "pass" for r in hard)
+            else "uncertain" if passed * 2 >= len(measured) else "undecidable")
 
 
 def assessed_verdicts(leads: Iterable[Lead], rejected: Iterable[Rejected]) -> list[list[CriterionResult]]:
@@ -48,6 +64,59 @@ def most_rejecting(funnel: Iterable[CriterionStep]) -> str:
         return ""
     return (f"The criterion that turned away the most: “{top.label}” — {top.failed} of the {judged} companies "
             "assessed failed it.")
+
+
+def wilson(passed: int, of: int) -> tuple[float, float]:
+    """The 95 % Wilson score interval on a share: honest about a small sample, and never outside 0 to 1."""
+    if of <= 0:
+        return 0.0, 1.0
+    share, z2 = passed / of, _Z95 * _Z95
+    centre = share + z2 / (2 * of)
+    half = _Z95 * math.sqrt(share * (1 - share) / of + z2 / (4 * of * of))
+    return max(0.0, (centre - half) / (1 + z2 / of)), min(1.0, (centre + half) / (1 + z2 / of))
+
+
+def _about(value: float, *, up: bool) -> int:
+    """Two significant figures, rounded outward, so the figure never looks more exact than it is."""
+    step = 10 ** max(0, len(str(int(value))) - 2)
+    return (math.ceil(value / step) if up else math.floor(value / step)) * step
+
+
+def market_estimate(register_count: int | None, leads: Iterable[Lead], rejected: Iterable[Rejected], *,
+                    countries: Sequence[str] = (), uncovered: Sequence[str] = (),
+                    narrowed: bool = False) -> MarketEstimate | None:
+    """How many of the companies the open registers count may match: that count times the share of assessed companies
+    that fit, as a range. None without a register count; a count with no range while fewer than
+    :data:`MIN_ASSESSED` companies were judged. ``uncovered``: countries of the goal no register counted;
+    ``narrowed``: Sweden's count was held to the postal towns of the seller's area."""
+    if not register_count:
+        return None
+    judged = assessed_verdicts(leads, rejected)
+    matched = sum(1 for results in judged
+                  if not any(r.kind == "hard" and r.verdict == "fail" for r in results)
+                  and fit_of(results) != "undecidable")
+    found = MarketEstimate(register_count=register_count, countries=list(countries), assessed=len(judged),
+                           matched=matched)
+    where = f" ({', '.join(countries)})" if countries else ""
+    counted = f"The open registers count {register_count} companies in the plan's industry classes and countries{where}"
+    if len(judged) < MIN_ASSESSED:
+        found.summary = (f"Too few to tell how many of them match: {len(judged)} companies were assessed and "
+                         f"{MIN_ASSESSED} are needed. {counted}.")
+        return found
+    share_low, share_high = wilson(matched, len(judged))
+    found.low = _about(share_low * register_count, up=False)
+    found.high = _about(share_high * register_count, up=True)
+    span = f"up to about {found.high}" if not found.low else f"about {found.low}–{found.high}"
+    found.summary = (f"Estimate: {span} companies in this market may match. {counted}; {matched} of the "
+                     f"{len(judged)} companies assessed fit the criteria, and the range is the 95 % interval on that "
+                     "share.")
+    found.caveat = ("This is an inference, not a count. The companies assessed are not a random sample of those the "
+                    "registers list, so the share that fits among the rest may differ by more than the range shows.")
+    if uncovered:
+        found.caveat += f" Companies in {', '.join(uncovered)} are not in the register count."
+    if narrowed:
+        found.caveat += " The Swedish count holds only postal towns in your area."
+    return found
 
 
 def grid(result: Mapping[str, Any] | None, goal: Mapping[str, Any] | None) -> dict[str, Any] | None:

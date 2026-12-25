@@ -147,6 +147,7 @@ from .gateway import DENY_HOSTS, FetchResult
 from .htmltext import distinctive_words, names_company, normalise
 from .models import Evidence, Signal, now_iso, registrable_domain
 from .untrusted import instructs
+from .urls import isolated_site
 
 log = logging.getLogger("phiuto.ats")
 
@@ -399,6 +400,8 @@ def _site_key(company_domain: str) -> str:
     reg = _registrable(host) if host else ""
     if reg in _SHARED_HOSTING:
         return "" if host == reg else host
+    if reg and isolated_site(host).endswith("." + reg):
+        return isolated_site(host)          # one customer's name on a platform the list above does not know
     return reg
 
 

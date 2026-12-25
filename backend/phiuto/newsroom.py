@@ -91,6 +91,7 @@ from .htmltext import names_company, normalise
 from .llm import BudgetExceeded
 from .models import Evidence, Signal, SignalType, now_iso, registrable_domain
 from .untrusted import instructs
+from .urls import isolated_site, on_company_site
 
 # NOT ``from .signals import score_signal`` here: signals.py imports this module (integration note §1), so the
 # scorer is imported where it is used, in :func:`_events`.
@@ -321,13 +322,14 @@ def _norm_host(host: str) -> str:
 
 
 def _norm_domain(domain_or_url: str) -> str:
-    """The registrable domain of a host, a domain or a URL, compared in its ASCII (IDNA) spelling."""
+    """Whose site a host, a domain or a URL is (:func:`urls.isolated_site`: the registrable domain, or one customer's
+    name on a hosting platform), compared in its ASCII (IDNA) spelling."""
     raw = (domain_or_url or "").strip()
     try:
         host = urlsplit(raw).hostname if "://" in raw else raw.split("/")[0].split(":")[0]
     except ValueError:
         return ""
-    return registrable_domain(_norm_host(host or ""))
+    return isolated_site(_norm_host(host or ""))
 
 
 def _unseen(ch: str) -> bool:
@@ -622,13 +624,14 @@ def _mnd_fetchable(url: str) -> bool:
 @dataclass(frozen=True)
 class _Scope:
     kind: Literal["own_site", "mynewsdesk"]
-    domain: str = ""          # own_site: the registrable domain every item link must be on
+    domain: str = ""          # own_site: the company's site every item link must be on (urls.on_company_site)
     prefix: str = ""          # mynewsdesk: the newsroom path every item link must start with ("" = not yet known)
 
 
 # A hosting platform's own suffix: ``registrable_domain("acme.github.io")`` is "github.io", so "the company's registrable
-# domain" would be every tenant of the platform (review round 2, NR-P5). A company on one has no first-party scope
-# here; the module reads nothing for it rather than read a stranger's site as the company's.
+# domain" would be every tenant of the platform (review round 2, NR-P5). A company on one of these has no first-party
+# scope here; the module reads nothing for it. A customer of any other platform, or of a name under ``co.at``, is its
+# own site (urls.isolated_site), and a neighbour there is a stranger.
 _SHARED_SUFFIXES = frozenset({
     "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "wixsite.com", "wix.com",
     "webflow.io", "myshopify.com", "blogspot.com", "blogspot.se", "blogspot.no", "blogspot.dk", "blogspot.fi",
@@ -648,10 +651,10 @@ def _scope_for(url: str, company_domain: str) -> _Scope | None:
     if host in NEWSROOM_HOSTS:
         root = _mnd_newsroom(url)
         return _Scope("mynewsdesk", prefix=(urlsplit(root).path.casefold() + "/") if root else "")
-    domain = registrable_domain(host)
-    if domain in _SHARED_SUFFIXES or (company_domain and domain != _norm_domain(company_domain)):
+    if registrable_domain(host) in _SHARED_SUFFIXES \
+            or (company_domain and not on_company_site(host, _norm_domain(company_domain))):
         return None
-    return _Scope("own_site", domain=domain)
+    return _Scope("own_site", domain=_norm_domain(company_domain) if company_domain else isolated_site(host))
 
 
 def _in_scope(url: str, scope: _Scope) -> bool:
@@ -660,7 +663,7 @@ def _in_scope(url: str, scope: _Scope) -> bool:
     host = _host(url)
     if scope.kind == "mynewsdesk":
         return host in NEWSROOM_HOSTS and (not scope.prefix or urlsplit(url).path.casefold().startswith(scope.prefix))
-    return host not in NEWSROOM_HOSTS and registrable_domain(host) == scope.domain
+    return host not in NEWSROOM_HOSTS and on_company_site(host, scope.domain)
 
 
 def _same_source(scope: _Scope, final: str, company_domain: str) -> bool:
@@ -787,7 +790,7 @@ def _post_feed(feed_url: str, page_url: str) -> bool:
 
 def _ranked(pages: Iterable[FetchResult], company_domain: str) -> list[tuple[str, str]]:
     domain = _norm_domain(company_domain)
-    if not domain or domain in _SHARED_SUFFIXES:
+    if not domain or registrable_domain(domain) in _SHARED_SUFFIXES:
         return []
     needles = tuple({domain, _unicode_domain(domain).lower()})
     scored: dict[str, tuple[int, int, str]] = {}      # url → (score, first seen, kind)
@@ -801,7 +804,7 @@ def _ranked(pages: Iterable[FetchResult], company_domain: str) -> list[tuple[str
             return
         if _host(url) in NEWSROOM_HOSTS and not _mnd_fetchable(url):
             return
-        if _host(url) not in NEWSROOM_HOSTS and registrable_domain(_host(url)) != domain:
+        if _host(url) not in NEWSROOM_HOSTS and not on_company_site(_host(url), domain):
             return
         order += 1
         if url not in scored or scored[url][0] < score:
@@ -809,7 +812,7 @@ def _ranked(pages: Iterable[FetchResult], company_domain: str) -> list[tuple[str
 
     for fetched in islice(pages, MAX_PAGES_SCANNED):
         page_url = fetched.final_url or fetched.url
-        if not fetched.ok or registrable_domain(_host(page_url)) != domain:
+        if not fetched.ok or not on_company_site(_host(page_url), domain):
             continue
         base, feeds = _head_feeds(fetched.html)
         base_url = _clean_url(base, page_url) or page_url
@@ -849,7 +852,7 @@ def _ranked(pages: Iterable[FetchResult], company_domain: str) -> list[tuple[str
                 continue                             # another company's room (a partner's, a customer's) is a
                                                      # citation, never this company's newsroom (review round 2)
             segments = _segments(url)
-            if not segments or registrable_domain(_host(url)) != domain:
+            if not segments or not on_company_site(_host(url), domain):
                 continue
             last = segments[-1]
             if (last in _FEED_LAST or last.endswith((".rss", ".atom"))) and not _COMMENTS.search(url):
@@ -1723,7 +1726,7 @@ async def _read(gw: _Fetches, url: str, *, company_domain: str, max_items: int, 
 
 def _own_domain_of(url: str) -> str:
     host = _host(url)
-    return "" if not host or host in NEWSROOM_HOSTS else registrable_domain(host)
+    return "" if not host or host in NEWSROOM_HOSTS else isolated_site(host)
 
 
 async def read_feed(gw: _Fetches, url: str, max_items: int = MAX_ITEMS, max_bytes: int = MAX_BYTES, *,

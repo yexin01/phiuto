@@ -14,7 +14,10 @@ from typing import Any
 import httpx
 import pytest
 
-from phiuto import deliver, people, qualify, research, signals, strategy, understand
+from phiuto import (
+    ats, crawl, deliver, dnsfacts, documents, engine, newsroom, people, places_osm, qualify, registers_fr, research,
+    signals, sitefacts, strategy, treg, understand,
+)
 from phiuto.context import Ctx, site_map
 from phiuto.discover import Discovery
 from phiuto.gateway import FetchResult, Gateway
@@ -26,6 +29,7 @@ from phiuto.offline import OfflineLLM
 from phiuto.politeness import may_be_read_by_a_model, model_may_use_words_of
 from phiuto.qualify import Assessed
 from phiuto.schemas import CandidatesOut
+from phiuto.shown import ShownUrls
 from phiuto.websearch import WebResult
 
 MARK = "Kvarnhjul"          # a word only the page that refuses (or its person) prints
@@ -401,3 +405,152 @@ def test_a_company_brief_is_not_told_an_address_read_off_a_refused_page(settings
     sent = ctx.llm.received[-1][1]
     assert (MARK.lower() in sent.lower()) is not honoured
     assert "No company contact route is published" not in sent               # it is published, and only withheld
+
+
+# ── one company identity: a neighbour on a platform is never the company ─────
+
+# ``co.at`` and a site builder's name are one registrable domain to ``registrable_domain``; each is many companies.
+TENANTS = [("acme.co.at", "annan.co.at"), ("acme.jimdosite.com", "annan.jimdosite.com"),
+           ("acme.webnode.page", "annan.webnode.page")]
+
+
+@pytest.mark.parametrize(("mine", "theirs"), TENANTS)
+def test_the_newsroom_never_takes_a_neighbours_feed_for_the_companys(mine, theirs):
+    head = '<link rel="alternate" type="application/rss+xml" title="Nyheter" href="https://{}/nyheter/feed.xml">'
+    own = served(f"https://{mine}/", head.format(mine), f'<a href="https://{theirs}/press">Press</a>')
+    neighbour = served(f"https://{theirs}/", head.format(theirs))
+    offered = [url for url, _kind in newsroom.rank_sources([own, neighbour], mine)]
+    assert offered == [f"https://{mine}/nyheter/feed.xml"]
+
+
+@pytest.mark.parametrize(("mine", "theirs"), TENANTS)
+def test_a_feed_that_redirects_to_a_neighbour_is_off_the_companys_site(mine, theirs):
+    feed = f"https://{mine}/feed.xml"
+    home = served(f"https://{mine}/", f'<link rel="alternate" type="application/rss+xml" href="{feed}">')
+
+    class Moved:
+        async def fetch(self, url: str) -> FetchResult:
+            return FetchResult(url=url, final_url=f"https://{theirs}/feed.xml", status=200, content_type="text/xml",
+                               html="<rss><channel><title>x</title></channel></rss>", fetched_at=NOW)
+
+    result = asyncio.run(newsroom.newsroom_study(Moved(), [home], mine, visitor=False))
+    assert [row.outcome for row in result.sources] == ["off_site"] and not result.signals
+
+
+def served(url: str, head: str = "", body: str = "") -> FetchResult:
+    html = f"<html><head>{head}</head><body>{body}</body></html>"
+    return FetchResult(url=url, final_url=url, status=200, html=html, content_type="text/html", fetched_at=NOW)
+
+
+@pytest.mark.parametrize("platform", ["webnode.page", "se.net", "square.site"])
+def test_a_platforms_customer_has_no_dns_of_its_own_to_ask_about(platform):
+    # asking about "webnode.page" would credit the platform's own mail and records to its customer
+    assert dnsfacts.company_domain(f"acme.{platform}") == ""
+    assert dnsfacts.company_domain("acme.example.se", f"https://acme.{platform}/") == ""
+    assert dnsfacts.company_domain("acme.se", "https://www.acme.se/") == "acme.se"
+
+
+@pytest.mark.parametrize("platform", ["webnode.page", "se.net", "square.site"])
+def test_a_job_board_link_is_read_as_the_companys_only_from_its_own_name_on_a_platform(platform):
+    own = f"https://acme.{platform}/"
+    theirs = served(f"https://annan.{platform}/", body='<a href="https://jobs.lever.co/annan">Lediga jobb</a>')
+    mine = served(own, body='<a href="https://jobs.lever.co/acme">Lediga jobb</a>')
+    boards = ats.detect_boards([theirs, mine], own)
+    assert [(b.vendor, b.token, b.site_domain) for b in boards] == [("lever", "acme", f"acme.{platform}")]
+
+
+def test_a_neighbour_named_like_the_company_is_not_its_other_country_site():
+    # "square.se" and every customer of "square.site" share a label; none of them is the company's sibling domain
+    head = '<link rel="alternate" hreflang="nl-NL" href="https://annan.square.site/nl/">'
+    facts = sitefacts.extract([served("https://square.se/", head)], "square.se")
+    assert [market.code for market in facts.markets] == []
+
+
+def test_the_visitor_check_reads_only_the_companys_own_legal_pages():
+    home = served("https://acme.wixsite.com/", body=(
+        '<a href="https://annan.wixsite.com/integritetspolicy">Integritetspolicy</a>'
+        '<a href="https://acme.wixsite.com/villkor">Villkor</a>'))
+    assert engine._own_legal_pages(home.page) == ["https://acme.wixsite.com/villkor"]
+
+
+def test_a_sitemap_on_a_platform_names_no_neighbours_page(settings, store):
+    home = served("https://acme.wixsite.com/")
+    sitemap = FetchResult(url="https://acme.wixsite.com/sitemap.xml", final_url="https://acme.wixsite.com/sitemap.xml",
+                          status=200, content_type="text/xml",
+                          html="<urlset><url><loc>https://annan.wixsite.com/team</loc></url>"
+                               "<url><loc>https://acme.wixsite.com/om-oss</loc></url></urlset>")
+    ctx = _ctx(settings, store, home, sitemap)
+    found = asyncio.run(understand._sitemap_kinds(ctx, home))
+    assert [url for urls in found.values() for url in urls] == ["https://acme.wixsite.com/om-oss"]
+
+
+@pytest.mark.parametrize(("website", "confined_to"), [("https://acme.wixsite.com/", "acme.wixsite.com"),
+                                                      ("https://www.nordlys.example/", "nordlys.example")])
+def test_the_sellers_crawl_stays_on_the_sellers_own_name(monkeypatch, settings, store, website, confined_to):
+    asked: list[str] = []
+
+    async def crawl_site(_start: str, domain: str, **_kw: Any) -> list[dict[str, Any]]:
+        asked.append(domain)
+        return []
+
+    async def proxy() -> str:
+        return ""
+
+    monkeypatch.setattr(crawl, "crawl_site", crawl_site)
+    ctx = _ctx(settings, store)
+    ctx.gw.scraper, ctx.gw.permits = SimpleNamespace(egress_proxy_url=proxy), None    # type: ignore[attr-defined]
+    asyncio.run(understand._spider_crawl(ctx, served(website)))
+    assert asked == [confined_to]
+
+
+def test_the_exploration_may_open_the_companys_own_pages_on_a_platform_and_no_neighbours():
+    shown = ShownUrls(own_sites=["acme.wixsite.com"], subject="this company's site")
+    assert shown.refusal("https://acme.wixsite.com/om-oss") == ""
+    assert shown.refusal("https://annan.wixsite.com/om-oss").startswith("ERROR")
+    assert ShownUrls(own_sites=["acme.se"]).refusal("https://jobb.acme.se/") == ""
+
+
+def test_the_exploration_does_not_list_a_neighbours_link_as_the_companys(settings, store):
+    home = _page("https://acme.wixsite.com/", "Acme.", links=[("Team", "https://acme.wixsite.com/team")])
+    team = _page("https://acme.wixsite.com/team", "Vårt lag.", links=[
+        ("Om oss", "https://acme.wixsite.com/om"), ("Grannen", "https://annan.wixsite.com/om")])
+    llm = _Explorer(settings, [team.url])
+    ctx = _ctx(settings, store, home, team, llm=llm)
+    assessed = _assessed(home)
+    assessed.company.domain, assessed.company.website = "acme.wixsite.com", home.url
+    asyncio.run(people.explore_for_person(ctx, GOAL, assessed))
+    assert "https://acme.wixsite.com/om" in llm.answers[0] and "annan.wixsite.com" not in llm.answers[0]
+
+
+def test_a_customer_list_names_the_customer_and_not_its_platform():
+    assert documents._domains("acme.wixsite.com") == ["acme.wixsite.com"]
+    assert documents._domains("kontakt@annan.co.at") == ["annan.co.at"]
+    assert documents._domains("anna@blog.acme.se") == ["acme.se"]
+
+
+def test_a_providers_row_about_a_neighbour_is_not_about_the_company():
+    def row(domain: str) -> dict[str, str]:
+        return {"name": "Tove Testsson", "title": "Hållbarhetschef", "company_domain": domain}
+
+    for mine, theirs in TENANTS:
+        kept = treg.hits_from_rows([row(mine)], mine, 5, require_company=True)
+        assert [hit.name for hit in kept] == ["Tove Testsson"], mine
+        assert treg.hits_from_rows([row(theirs)], mine, 5) == [], theirs
+
+
+def test_two_shops_on_one_platform_are_two_rows_of_the_map():
+    answer = {"elements": [{"type": "node", "id": n, "tags": {"name": name, "website": site}} for n, name, site in (
+        (1, "Nordlys Juridik AB", "https://nordlysjuridik.wixsite.com/"),
+        (2, "Fjord Advokater AB", "https://fjordadvokater.wixsite.com/"))]}
+    sector = places_osm.Sector("law firm", ("law",), (("office", "lawyer"),), needs_form=True)
+    rows = places_osm.rows_from(answer, "SE", [sector])
+    assert [r.name for r in rows] == ["Nordlys Juridik AB", "Fjord Advokater AB"]
+
+
+def test_two_sites_under_one_public_suffix_are_not_one_companys_website():
+    def binding(site: str) -> dict[str, Any]:
+        return {"siren": {"value": "900100001"}, "item": {"value": "http://www.wikidata.org/entity/Q1"},
+                "site": {"value": site}}
+
+    data = {"results": {"bindings": [binding("https://acme.co.at/"), binding("https://annan.co.at/")]}}
+    assert registers_fr._parse_sites(data, {"900100001"}) == ({}, False)

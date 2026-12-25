@@ -127,6 +127,7 @@ from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .extras_types import SourceRow, contact_shaped, name_shaped, screen_text
 from .llm import BudgetExceeded
 from .models import CompetitorView, Evidence, now_iso, registrable_domain
+from .urls import isolated_site
 
 log = logging.getLogger("phiuto.dnsfacts")
 
@@ -388,6 +389,12 @@ def on_shared_host(text: Any) -> bool:
     return labels[0] in (_SECOND_LEVEL if bare != reg else _SECOND_LEVEL_GENERIC)
 
 
+def _platform_customer(url_or_host: str) -> bool:
+    """One customer's name on a hosting platform :mod:`phiuto.urls` knows and the list above may not: the records at
+    the registrable domain are the platform's own."""
+    return isolated_site(url_or_host) != registrable_domain(url_or_host)
+
+
 def company_domain(domain: Any, website: Any = "") -> str:
     """The registrable domain this module asks about for a company (``https://www.x.example/a`` → ``x.example``),
     or ``""`` when it may not: the input is not a usable domain; it or the company's ``website`` (when given) is a
@@ -395,7 +402,8 @@ def company_domain(domain: Any, website: Any = "") -> str:
     the domain IS a platform's (``squarespace.com``) and nothing shows the platform's own site — a tenant's website
     (``acme.squarespace.com``) collapses to that same registrable domain, so only a ``website`` (or a ``domain``
     given as a URL or ``www.`` host) that is the platform's own site settles it."""
-    if not isinstance(domain, str) or not domain.strip() or len(domain) > MAX_NAME_INPUT or on_shared_host(domain):
+    if not isinstance(domain, str) or not domain.strip() or len(domain) > MAX_NAME_INPUT or on_shared_host(domain) \
+            or _platform_customer(domain):
         return ""
     name = query_name(registrable_domain(domain.strip()), "MX")
     if not name or registrable_domain(name) != name:
@@ -403,7 +411,7 @@ def company_domain(domain: Any, website: Any = "") -> str:
     site = website.strip() if isinstance(website, str) else ""
     if site:
         host = _host(site)
-        if host is None or not query_name(host, "MX") or on_shared_host(site):
+        if host is None or not query_name(host, "MX") or on_shared_host(site) or _platform_customer(site):
             return ""
     if name in SHARED_HOSTING_SUFFIXES:
         given = domain.strip().lower()

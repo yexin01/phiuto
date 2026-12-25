@@ -63,7 +63,7 @@ from .gateway import FetchResult
 from .htmltext import extract as extract_html
 from .models import now_iso
 from .untrusted import reads_as_instruction
-from .urls import registrable_domain
+from .urls import isolated_site
 
 if TYPE_CHECKING:
     from .llm import LLM
@@ -1110,9 +1110,9 @@ def _domains(cell: str) -> list[str]:
     first ``_MAX_CELL_CHARS`` of a cell are looked at — see the cap."""
     cell = cell[:_MAX_CELL_CHARS]
     if "@" in cell:
-        found = [registrable_domain(match.group(1)) for match in _EMAIL.finditer(cell)]
+        found = [isolated_site(match.group(1)) for match in _EMAIL.finditer(cell)]
     else:
-        found = [registrable_domain(cell)] if _DOMAINISH.fullmatch(cell) else []
+        found = [isolated_site(cell)] if _DOMAINISH.fullmatch(cell) else []
     return [domain for domain in found
             if "." in domain and len(domain) <= _MAX_DOMAIN_CHARS and not _is_freemail(domain)]
 

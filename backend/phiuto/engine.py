@@ -73,7 +73,7 @@ from .understand import (
     GATE_WARNINGS, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
     playbook_angles, playbook_sources,
 )
-from .urls import normalise_url, registrable_domain
+from .urls import isolated_site, normalise_url, on_company_site
 from .yields import SourceBandit, YieldEstimator
 
 log = logging.getLogger("phiuto.engine")
@@ -247,9 +247,9 @@ def _source_failures(ctx: Ctx, calls: _Calls) -> dict[str, int]:
 
 def _own_legal_pages(page: Page) -> list[str]:
     """The about, contact and legal page a home page links to on its own site — at most one of each."""
-    own = registrable_domain(page.url)
+    own = isolated_site(page.url)
     legal = [link.url for link in page.links
-             if registrable_domain(link.url) == own and _LEGAL_PAGE.search(f"{urlparse(link.url).path} {link.text}")]
+             if on_company_site(link.url, own) and _LEGAL_PAGE.search(f"{urlparse(link.url).path} {link.text}")]
     smap = site_map(page)
     urls = smap.get("about", [])[:1] + smap.get("contact", [])[:1] + legal[:1]
     return [u for u in dict.fromkeys(urls) if u.rstrip("/") != page.url.rstrip("/")]

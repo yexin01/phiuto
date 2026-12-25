@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from urllib.parse import urlparse
 
-from .urls import host_key, normalise_url, page_key, registrable_domain
+from .urls import host_key, normalise_url, on_company_site, page_key
 
 PLAIN_PATH_MAX = 120
 
@@ -49,7 +49,8 @@ class ShownUrls:
                  subject: str = "the seller's own site",
                  hint: str = "open a page you were shown, or an address from a search result.") -> None:
         # ``own_hosts``: exactly these hosts (the strict form: a shared suffix — a site builder — makes every tenant
-        # one registrable domain). ``own_sites``: every host under these registrable domains (a company's own domain).
+        # one registrable domain). ``own_sites``: a company's own site as ``Company.domain`` names it
+        # (:func:`urls.on_company_site`): every host under its domain, or on a hosting platform its own name alone.
         self._own = {host for host in map(host_of, own_hosts) if host}
         self._sites = {site for site in own_sites if site}
         self._hint = hint
@@ -69,7 +70,7 @@ class ShownUrls:
             return "ERROR: that address is not one this tool can open."
         if host_of(url) in self._own or address_key(url) in self._shown:
             return ""
-        if self._sites and registrable_domain(url) in self._sites:
+        if any(on_company_site(url, site) for site in self._sites):
             return ""
         if not self._provider_search:
             return (f"ERROR: that address is not on {self._subject}, and no page or search result you were given "

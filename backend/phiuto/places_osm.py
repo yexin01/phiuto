@@ -50,7 +50,7 @@ from . import namesafe
 from .apiclient import ApiClient, ApiUnavailable
 from .registers import RegisterHit, RegisterPage, RegisterQuery, _Cached, _site
 from .store import Store
-from .urls import registrable_domain
+from .urls import isolated_site
 
 log = logging.getLogger("phiuto.places_osm")
 
@@ -255,7 +255,7 @@ def rows_from(data: dict, country: str, sectors: list[Sector]) -> list[RegisterH
             continue
         name = " ".join(str(tags.get("name") or "").split())
         site = _site(str(tags.get("website") or tags.get("contact:website") or tags.get("url") or ""))
-        domain = registrable_domain(site) if site else ""
+        domain = isolated_site(site) if site else ""        # one row per company: not one per hosting platform
         if not name or not domain or domain in seen or namesafe.looks_personal(name, domain):
             continue
         sector = _sector_of(tags, sectors)

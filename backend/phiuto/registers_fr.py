@@ -147,6 +147,7 @@ from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .extras_types import SourceRow, contact_shaped, name_shaped, screen_text
 from .llm import BudgetExceeded
 from .models import registrable_domain
+from .urls import isolated_site
 from .registers import RegisterHit, RegisterPage, RegisterQuery, _Cached, nace_class
 from .store import Store
 
@@ -866,7 +867,7 @@ def _parse_sites(data: Any, wanted: set[str]) -> tuple[dict[str, str], bool]:
             sites.setdefault(siren, set()).add(site)
     out: dict[str, str] = {}
     for siren, found in sites.items():
-        if len(items[siren]) == 1 and len({registrable_domain(urlsplit(u).hostname or "") for u in found}) == 1:
+        if len(items[siren]) == 1 and len({isolated_site(urlsplit(u).hostname or "") for u in found}) == 1:
             out[siren] = min(found, key=lambda u: (not u.startswith("https://"), len(u), u))
     return out, False
 

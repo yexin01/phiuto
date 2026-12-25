@@ -1145,7 +1145,8 @@ async def explore_for_person(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> Pe
             return "ERROR: this site asks not to be read by AI systems, so this page is not given to you."
         opened[page.final_url] = page
         shown.add(l.url for l in page.page.links)
-        on_site = (l for l in page.page.links if same_site(l.url, page.final_url))
+        on_site = (l for l in page.page.links        # the same site: not a neighbour's on a hosting platform
+                   if same_site(l.url, page.final_url) and isolated_site(l.url) == isolated_site(page.final_url))
         links = "\n".join(islice(_link_lines(ctx, on_site), 40))
         return (f"URL: {page.final_url}\nTITLE: {ctx.untrusted.line(page.page.title, 200)}\n\n"
                 f"TEXT:\n{ctx.untrusted.text(clip(page.page.main_text, 5000))}\n\nLINKS:\n{links}")

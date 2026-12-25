@@ -65,7 +65,7 @@ from .strategy import (
     seller_written, strategy_angles,
 )
 from .untrusted import reads_as_instruction
-from .urls import isolated_site, normalise_url, registrable_domain
+from .urls import isolated_site, normalise_url, on_company_site, registrable_domain
 
 log = logging.getLogger("phiuto.understand")
 
@@ -159,7 +159,7 @@ async def _spider_crawl(ctx: Ctx, home: FetchResult) -> list[FetchResult]:
     assert ctx.gw.scraper is not None       # the caller checked: the spider is a live tier
     proxy = await ctx.gw.scraper.egress_proxy_url()      # the spider connects through the same pinning proxy as every tier
     items = await asyncio.wait_for(
-        crawl_site(home.final_url, registrable_domain(home.final_url), user_agent=ctx.s.user_agent,
+        crawl_site(home.final_url, isolated_site(home.final_url), user_agent=ctx.s.user_agent,
                    max_pages=ctx.s.seller_crawl_pages, max_depth=2, timeout_s=ctx.s.fetch_timeout_s, proxy=proxy,
                    allows=ctx.gw.permits),
         timeout=ctx.s.seller_crawl_seconds)
@@ -267,19 +267,19 @@ def _www_variant(website: str) -> str:
 
 async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:
     """``site.map`` from the seller's own sitemap — robots.txt's ``Sitemap:`` lines first, then ``/sitemap.xml`` — for the
-    kinds of page the crawl asks for, same registrable domain only. Every file goes through the gateway (robots, caps,
+    kinds of page the crawl asks for, same site only. Every file goes through the gateway (robots, caps,
     politeness); one level of sitemap index is followed, the ``pages`` files of it first. A candidate's sitemap is read
     by this too (``qualify._add_from_sitemap``)."""
     from urllib.parse import urljoin
-    domain = registrable_domain(home.final_url)
+    domain = isolated_site(home.final_url)          # on a hosting platform, this customer's name and no neighbour's
     listed = getattr(ctx.gw, "robots_sitemaps", lambda _url: [])          # a stand-in may only fetch
-    roots = [u for u in listed(home.final_url) if registrable_domain(u) == domain]
+    roots = [u for u in listed(home.final_url) if on_company_site(u, domain)]
     roots = list(dict.fromkeys([*roots, urljoin(home.final_url, "/sitemap.xml")]))[:_SITEMAP_FILES]
     urls: list[str] = []
     for fetched in await asyncio.gather(*(ctx.gw.fetch(u) for u in roots)):
         if fetched.ok:
             urls += dom.sitemap_urls(fetched.html)
-    nested = [u for u in dict.fromkeys(urls) if u.lower().split("?")[0].endswith(".xml") and registrable_domain(u) == domain]
+    nested = [u for u in dict.fromkeys(urls) if u.lower().split("?")[0].endswith(".xml") and on_company_site(u, domain)]
     nested.sort(key=lambda u: 0 if "page" in u.lower() else 1)            # a WordPress index: page-sitemap before post-sitemap
     for child in await asyncio.gather(*(ctx.gw.fetch(u) for u in nested[:_SITEMAP_FILES])):
         if child.ok:

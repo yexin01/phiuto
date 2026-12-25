@@ -35,7 +35,7 @@ from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .config import USD_TO_EUR
 from .gateway import DENY_HOSTS
 from .peoplesearch import Found, PersonHit
-from .urls import registrable_domain
+from .urls import isolated_site, registrable_domain
 
 TREG_HOST = "treg.to"
 SEARCH_URL = f"https://{TREG_HOST}/call/treg.people.search"
@@ -84,9 +84,9 @@ def hits_from_rows(rows: Any, domain: str, limit: int, *, require_company: bool 
         title = _first(row, _TITLE)
         if not name or not title:
             continue
-        stated = registrable_domain(_first(row, _COMPANY_DOMAIN) if "//" in _first(row, _COMPANY_DOMAIN)
-                                    else f"https://{_first(row, _COMPANY_DOMAIN)}")
-        if stated and stated not in DENY_HOSTS and stated != domain:      # a LinkedIn company page is no company website
+        stated = isolated_site(_first(row, _COMPANY_DOMAIN) if "//" in _first(row, _COMPANY_DOMAIN)
+                               else f"https://{_first(row, _COMPANY_DOMAIN)}")
+        if stated and registrable_domain(stated) not in DENY_HOSTS and stated != domain:   # LinkedIn is no company site
             continue
         if require_company and stated != domain:
             continue

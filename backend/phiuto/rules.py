@@ -44,6 +44,7 @@ NOT_FOR_TEXT = "Is NOT this kind of company: "
 _NOT_FOR_LINES = 4
 _NOT_FOR_HINT = "pass when nothing on the site suggests it; fail only on explicit evidence"
 _SKIPPED = "Skipped because of your rule."
+_NOTE = "Your rule: "               # how a goal says a rule applied, and how an erasure finds the goals a rule wrote into
 
 # How many separate companies must have been marked the same way before it is a pattern: two can be the accident of one
 # search.
@@ -290,7 +291,8 @@ def _competitors(store: Store, runs: _Runs, latest: Sequence[marks.MarkEvent]) -
     remembered = {c["company_key"]: c["name"] for c in memory.companies(store)} if named else {}
     for event in named:
         lead = runs.lead(event.run_id, event.lead_id) or {}
-        name = str((lead.get("company") or {}).get("name") or remembered.get(event.company_key) or "")
+        # the workspace's own record of the name first: an erasure cleans that before it reaches the stored runs
+        name = str(remembered.get(event.company_key) or (lead.get("company") or {}).get("name") or "")
         name = " ".join(name.split())
         # a sole trader trading under their own name is a person, and a rule names none
         if not namesafe.looks_personal(name, event.company_key) and _screened(name):
@@ -372,28 +374,30 @@ def propose(store: Store, settings: Settings) -> list[Rule]:
     or switched off is not offered again. Returns the pending proposals."""
     if not enabled(settings):
         return []
-    runs = _Runs(store)
-    events = marks.current(store)
-    latest = _latest(events, "company_fit")
-    found = {(c.kind, c.ident): c for c in (*_disqualifiers(runs, latest), *_personas(runs, events),
-                                           *_lookalikes(latest), *_competitors(store, runs, latest))}
-    known = {(rule.kind, rule.ident): rule for rule in listed(store)}
-    pending = [c for key, c in found.items() if key not in known or known[key].state == PROPOSED]
-    delivered = _delivered(store) if pending else {}
-    rows = [(c.kind, c.ident, json.dumps(c.value, ensure_ascii=False, sort_keys=True), PROPOSED,
-             json.dumps(c.mark_ids), now_iso(),
-             json.dumps(preview_of(c.kind, c.value, delivered, events), ensure_ascii=False, sort_keys=True))
-            for c in pending]
-    stale = [rule.id for key, rule in known.items() if rule.state == PROPOSED and key not in found]
-    if stale or rows:               # nothing to say takes no write lock: this runs at the end of every run
-        with store.tx() as db:
-            for rule_id in stale:
-                db.execute("DELETE FROM rules WHERE id=? AND state=?", (rule_id, PROPOSED))
-            for row in rows:
-                db.execute("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
-                           "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,ident) DO UPDATE SET value_json=excluded.value_json, "
-                           "source_mark_ids=excluded.source_mark_ids, preview_json=excluded.preview_json "
-                           "WHERE rules.state='proposed'", row)
+    # nothing to say takes no write lock: this runs at the end of every run
+    if not marks.current(store) and not any(rule.state == PROPOSED for rule in listed(store)):
+        return []
+    # read and written in one transaction: an erasure rewrites these same tables, and a proposal worked out from what
+    # it has since taken a name out of must not be written back over it
+    with store.tx() as db:
+        runs = _Runs(store)
+        events = marks.current(store)
+        latest = _latest(events, "company_fit")
+        found = {(c.kind, c.ident): c for c in (*_disqualifiers(runs, latest), *_personas(runs, events),
+                                               *_lookalikes(latest), *_competitors(store, runs, latest))}
+        known = {(rule.kind, rule.ident): rule for rule in listed(store)}
+        pending = [c for key, c in found.items() if key not in known or known[key].state == PROPOSED]
+        delivered = _delivered(store) if pending else {}
+        for key, rule in known.items():
+            if rule.state == PROPOSED and key not in found:
+                db.execute("DELETE FROM rules WHERE id=?", (rule.id,))
+        for c in pending:
+            preview = preview_of(c.kind, c.value, delivered, events)
+            db.execute("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                       "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,ident) DO UPDATE SET value_json=excluded.value_json, "
+                       "source_mark_ids=excluded.source_mark_ids, preview_json=excluded.preview_json",
+                       (c.kind, c.ident, json.dumps(c.value, ensure_ascii=False, sort_keys=True), PROPOSED,
+                        json.dumps(c.mark_ids), now_iso(), json.dumps(preview, ensure_ascii=False, sort_keys=True)))
     return [rule for rule in listed(store) if rule.state == PROPOSED]
 
 
@@ -459,7 +463,9 @@ class Applied:
         tested = {c.text.casefold() for c in goal.criteria if c.id.startswith(NOT_FOR_PREFIX)}
         searching = {rule.id for rule in self._of("lookalike_seed")[:MAX_LOOKALIKE_ANGLES]}
         for rule in self.rules:
-            note = f"Your rule: {rule.sentence}"
+            # a competitor is not named here: the note is also said in the run's events, which an erasure does not rewrite
+            said = "A company you marked as a competitor is counted as one." if rule.kind == "competitor" else rule.sentence
+            note = f"{_NOTE}{said}"
             if rule.kind == "disqualifier":
                 if (NOT_FOR_TEXT + rule.phrase).casefold() not in tested:
                     note += (" It did not fit among the “not for” lines put to the model, so only the facts on file are "
@@ -469,7 +475,8 @@ class Applied:
                     note += " This run searches nowhere else, so it will turn away what the facts place there."
             elif rule.kind == "lookalike_seed" and rule.id not in searching:
                 note += f" Left out of this run: only {MAX_LOOKALIKE_ANGLES} such rules add a search."
-            goal.assumptions.append(note)
+            if note not in goal.assumptions:
+                goal.assumptions.append(note)
 
     def angles(self, goal: GoalSpec) -> list[str]:
         """The search angles the lookalike rules add to the first wave. The words "similar to these good matches" are
@@ -575,7 +582,9 @@ def lessons(store: Store, run: dict[str, Any]) -> dict[str, Any]:
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """``rules``'s erasure hook (``tables``). A rule that would name the erased person, or whose company IS that person
-    (their own domain, named after them: a sole trader), goes; a preview loses such a company from its list."""
+    (their own domain, named after them: a sole trader), goes; a preview loses such a company from its list. A goal a
+    rule wrote into (a competitor's name, among its competitors) loses the name too: the pass over the stored runs does
+    not rewrite goals."""
 
     def theirs(domain: str) -> bool:
         return registrable_domain(domain) in domains and memory.spells_name(domain, scrub)
@@ -595,5 +604,14 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
         if cleaned != preview:
             db.execute("UPDATE rules SET preview_json=? WHERE id=?",
                        (json.dumps(cleaned, ensure_ascii=False, sort_keys=True), row["id"]))
+            changed += 1
+    for row in db.execute("SELECT id, goal_json FROM runs WHERE instr(goal_json, ?) > 0", (_NOTE,)).fetchall():
+        try:
+            goal = json.loads(row["goal_json"])
+        except ValueError:
+            continue
+        cleaned = scrub(goal)
+        if cleaned != goal:
+            db.execute("UPDATE runs SET goal_json=? WHERE id=?", (json.dumps(cleaned), row["id"]))
             changed += 1
     return changed

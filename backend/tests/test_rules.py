@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -513,6 +514,97 @@ def test_an_erasure_removes_a_rule_about_a_company_that_is_the_person(store, set
 
     (kept,) = rules.listed(store)
     assert kept.kind == "disqualifier" and kept.preview["marked_good"] == [{"company": "acme.example", "mark": "won"}]
+
+
+# ── an erasure that arrives while a rule is being read or written ────────────
+
+ERASED = "Zyanya Quorra"          # an invented name no list of given names knows, so it passes as a company's
+RIVAL = f"{ERASED} Software AB"
+
+
+def _rival(store, settings) -> None:
+    _marked(store, settings, "seen", [_lead(1, domain="rapportera.example", name=RIVAL)], "bad_fit", "competitor")
+    assert _only(store).value["name"] == RIVAL
+
+
+def test_a_proposal_is_never_written_back_over_an_erasure(store, settings, monkeypatch):
+    _too_big(store, settings)
+    _marked(store, settings, "theirs", [_lead(9, domain="karin-lindqvist.example", name="Karin Lindqvist Konsult")],
+            "won")
+    erasing = threading.Thread(target=store.erase_person, args=("Karin Lindqvist", "karin-lindqvist.example"))
+    real = rules.preview_of
+
+    def meanwhile(*args):
+        out = real(*args)           # the proposal has now read the marks the erasure is about to rewrite
+        if erasing.ident is None:
+            erasing.start()
+            erasing.join(1.0)       # held off until the proposal is written; without that it finishes here
+        return out
+
+    monkeypatch.setattr(rules, "preview_of", meanwhile)
+    rules.propose(store, settings)
+    erasing.join()
+
+    assert "karin" not in json.dumps([rule.preview for rule in rules.listed(store)])
+
+
+def test_a_proposal_made_between_an_erasures_passes_does_not_bring_a_name_back(store, settings, monkeypatch):
+    _rival(store, settings)
+    real = store._erase_from_run
+
+    def meanwhile(*args):
+        rules.propose(store, settings)          # a mark, or a run finishing: the stored runs are not yet rewritten
+        return real(*args)
+
+    monkeypatch.setattr(store, "_erase_from_run", meanwhile)
+    store.erase_person(ERASED, "quorra.example")
+
+    assert "Quorra" not in json.dumps([rule.value for rule in rules.listed(store)])
+
+
+def test_an_erasure_takes_a_name_out_of_what_a_rule_wrote_into_a_run(run_engine, store, settings):
+    _rival(store, settings)
+    _activate_all(store)
+    run, _result = run_engine(n_leads=3, include_seen=True)
+    assert RIVAL in run["goal"]["competitors"]
+
+    store.erase_person(ERASED, "rapportera.example")
+
+    assert "Quorra" not in json.dumps(store.get_run(run["id"])["goal"])
+    assert "Quorra" not in json.dumps([event["message"] for event in store.events_after(run["id"], 0)])
+    assert "Quorra" not in json.dumps([rule.value for rule in rules.listed(store)])
+
+
+def _paused_run(store, settings, meanwhile) -> dict:
+    """A reviewed run whose plan the seller edits, with ``meanwhile`` happening while it waits for them."""
+
+    async def go() -> dict:
+        eng = engine.Engine(settings, store)
+        run_id = eng.start("nordlys.example", RunOptions(n_leads=4, review=True, include_seen=True))
+        for stage, edits in (("model", {}), ("plan", {"options": {"n_leads": 3}})):
+            for _ in range(2000):
+                run = store.get_run(run_id)
+                if run["status"] == "awaiting_user" and run["stage"] == stage:
+                    break
+                await asyncio.sleep(0.01)
+            if stage == "plan":
+                meanwhile()
+            assert eng.approve(run_id, stage, edits)
+        await eng.handles[run_id].task
+        return store.get_run(run_id)
+
+    run = asyncio.run(go())
+    assert run["status"] == "done", run["error"]
+    return run
+
+
+def test_an_erasure_during_the_plan_pause_is_not_undone_by_the_edited_plan(store, settings):
+    _rival(store, settings)
+    _activate_all(store)
+
+    run = _paused_run(store, settings, lambda: store.erase_person(ERASED, "rapportera.example"))
+
+    assert "Quorra" not in json.dumps(run["goal"])
 
 
 # ── the API ──────────────────────────────────────────────────────────────────

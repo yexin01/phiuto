@@ -35,6 +35,13 @@ A seller marks leads (ADR-0024), and apart from skipping the companies already k
 
 The `rules` table holds closed fields: reason codes, size bands, country codes, a screened sector label or job title, a company's domain and name, mark ids and counts. A title that carries a name, a company's name or "at …" is not proposed, nor a competitor that reads as a person trading under their own name. The table is kept until the workspace goes (`standing`), is in the owner's download, and an erasure removes a rule that would name the person or is about a company that is the person.
 
+An erasure is followed through everything a rule wrote:
+
+- A proposal is read and written in one transaction, so one worked out before an erasure cannot be written back after it. A competitor's name is taken from the company memory, which an erasure cleans before it reaches the stored runs.
+- A competitor's name joins the goal of each run it applies to, and the pass over stored runs does not rewrite goals. The `rules` hook takes the name out of every goal a rule wrote into.
+- The run's events are not rewritten by any erasure, so the goal's note about a competitor rule does not name the company.
+- Rules are read again after the plan pause, which can last hours, before an edited plan is compiled. An erasure in the instant between reading the rules and storing the goal is the gap left.
+
 ## Limits
 
 - A sector rule matches the label exactly. A register's label is stable; a model's reading of a page can word the same sector two ways, and the second slips through.

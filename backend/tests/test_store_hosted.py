@@ -25,6 +25,7 @@ from phiuto.config import Settings
 from phiuto.engine import Engine
 from phiuto.models import RunOptions
 from phiuto.store import INTERRUPTED_MESSAGE, TERMINAL, WORKSPACE_LEDGER, Store
+from phiuto.tables import registered
 
 KARIN, HALLSTA = "Karin Lindqvist-Testperson", "hallsta-verkstad.example"
 ASA = "Åsa Öberg-Testperson"                              # composed (NFC), as a request form submits it
@@ -485,7 +486,9 @@ def test_the_export_is_everything_that_is_the_workspaces_and_nothing_that_is_not
     store.erase_person(KARIN, HALLSTA)
 
     out = store.export_all()
-    assert set(out) == {"exported_at", "runs", "documents", "seller_models", "strategies", "outcomes"}
+    # the store's own tables, and a feature's that says its rows are the owner's to download (tables.py)
+    assert set(out) == {"exported_at", "runs", "documents", "seller_models", "strategies", "outcomes"} | {
+        table.name for table in registered() if table.exported}
     assert out["runs"][0]["id"] == "r1" and out["runs"][0]["result"]["leads"] and out["runs"][0]["events"]
     assert out["documents"][0]["text"] == "Our ICP." and out["documents"][0]["name"] == "icp.md"
     assert out["seller_models"][0]["json"] == {"seller_name": "Nordlys"} and out["seller_models"][0]["content_key"] == "key-a"

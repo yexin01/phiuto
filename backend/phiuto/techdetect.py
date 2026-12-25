@@ -38,7 +38,7 @@ from .gateway import FetchResult
 from .models import StackItem, StackKind
 from .provenance import say_study
 from .signals import held_pages
-from .urls import registrable_domain
+from .urls import isolated_site
 
 if TYPE_CHECKING:
     from .qualify import Assessed
@@ -157,10 +157,10 @@ def company_stack(ctx: Ctx, assessed: Assessed) -> list[StackItem]:
     C2): a defect here costs the company its stack, never its lead — logged by type and frames, never by message."""
     domain, home = assessed.company.domain, assessed.home
     try:
-        own = {domain, registrable_domain(home.final_url or home.url)}
+        own = {domain, isolated_site(home.final_url or home.url)}         # as ``Company.domain`` is keyed
         held = held_pages(ctx, assessed, ("team", "contact", "careers"))
         found = detect(page for page in [*assessed.pages, *held]
-                       if registrable_domain(page.final_url or page.url) in own)
+                       if isolated_site(page.final_url or page.url) in own)
         stack = [StackItem(vendor=d.vendor, category=d.category, kind=d.kind, basis=d.basis, url=d.url,
                            seen_at=d.seen_at) for d in found]
     except Exception as exc:

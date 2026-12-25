@@ -190,6 +190,16 @@ def test_the_words_of_an_expired_posting_are_not_an_opening(settings):
     assert other is not None and other.evidence[0].quote == "Hållbarhetsstrateg"
 
 
+def test_a_careers_page_without_postings_is_not_handed_to_a_worker(settings, monkeypatch):
+    # a thread hop for every careers page reorders which company's spend is reserved first, so two equal runs differ
+    def read(*_args, **_kwargs):
+        raise AssertionError("there is no posting to read")
+
+    monkeypatch.setattr(ats, "declared_hiring", read)
+    found = careers(settings, "<ul><li>Hållbarhetschef</li></ul>")
+    assert found is not None and found.evidence[0].quote == "Hållbarhetschef"
+
+
 def test_postings_on_a_careers_page_that_is_not_their_own_site_are_not_read(settings):
     found = careers(settings, posting(posted=ago(5)), url="https://jobbtavlan.example/acme")
     assert found is None
@@ -379,6 +389,27 @@ def test_tech_detection_reads_the_team_contact_and_careers_pages_already_fetched
     ctx.record_source = lambda *a, **k: None                                 # type: ignore[method-assign]
     ctx.emit = lambda *a, **k: None                                          # type: ignore[method-assign]
     assert [item.vendor for item in techdetect.company_stack(ctx, assessed)] == ["Intercom"]
+
+
+def test_a_neighbour_on_the_same_hosting_platform_is_not_the_companys_own_page(settings):
+    # a hosting platform's customer is keyed on its own name there (``urls.isolated_site``): another customer's page is
+    # no more theirs than a stranger's, though both end in the platform's name
+    home = page("https://acme.wixsite.com/", "Acme Pumpverk tillverkar pumpar.")
+    company = Company(id="c", name="Acme Pumpverk AB", domain="acme.wixsite.com", website=home.url)
+    mine = served("https://acme.wixsite.com/team", '<script src="https://widget.intercom.io/w.js"></script><p>Team</p>')
+    theirs = served("https://annan.wixsite.com/team", '<script src="https://js.hs-scripts.com/1.js"></script><p>Team</p>')
+    jobs = served("https://annan.wixsite.com/jobb", "<main><h1>Jobb</h1>" + posting(posted=ago(5)) + "</main>")
+    assessed = Assessed(company=company, criteria=[], home=home, pages=[home],
+                        smap={"team": [theirs.url, mine.url], "careers": [jobs.url]})
+    held = {fetched.url: fetched for fetched in (mine, theirs, jobs)}
+    ctx = _ctx(settings, pages=held)
+    ctx.gw._run_cache = dict(held)
+    assert [p.url for p in signals.held_pages(ctx, assessed, ("team", "careers"))] == [mine.url]
+    ctx.record_source = lambda *a, **k: None                                 # type: ignore[method-assign]
+    ctx.emit = lambda *a, **k: None                                          # type: ignore[method-assign]
+    assert [item.vendor for item in techdetect.company_stack(ctx, assessed)] == ["Intercom"]
+    goal = GoalSpec(statement="", persona=[BuyingRole(function="Sustainability", titles=["Hållbarhetschef"])])
+    assert asyncio.run(signals._careers_signal(ctx, goal, assessed)) is None
 
 
 def test_a_tool_the_careers_page_asks_for_is_a_footprint(settings):

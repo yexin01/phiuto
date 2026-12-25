@@ -3,7 +3,7 @@
 import { CompanyFields } from "./CompanyFields";
 import type { CompanyDraft } from "./companyInputs";
 import type { SignalType } from "./types";
-import { Note } from "./ui";
+import { Note, VISUALLY_HIDDEN } from "./ui";
 
 /** The fields of the brief a refusal can be about. */
 export type BriefField = "website" | "offer" | "personas" | "market" | "signals" | "exclude";
@@ -92,12 +92,16 @@ export function BriefFields({
   const refused = (field: BriefField) => problem?.fields.includes(field) ?? false;
   const shownUnder = problem?.fields.at(-1);
   const described = (field: BriefField) => (refused(field) && shownUnder ? `${id(field)}-note ${id(shownUnder)}-error` : `${id(field)}-note`);
-  const error = (field: BriefField) =>
-    problem && shownUnder === field ? (
-      <Note id={`${id(field)}-error`} tone="cut">
-        {problem.message}
+  // there with no words too: a refusal can arrive while the focus is already in the field, and only a
+  // live region that was on the page before its words is announced
+  const error = (field: BriefField) => {
+    const message = problem && shownUnder === field ? problem.message : "";
+    return (
+      <Note id={`${id(field)}-error`} tone="cut" live="polite" style={message ? {} : VISUALLY_HIDDEN}>
+        {message}
       </Note>
-    ) : null;
+    );
+  };
   const input = (field: "offer" | "personas" | "market", value: string, set: (v: string) => void, placeholder: string, max: number) => (
     <input
       id={id(field)}

@@ -41,7 +41,8 @@ globalThis.fetch = async (url, init) => {
 const scout = "../../frontend/src/app/scout";
 const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
-const { groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
+const { emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
+const memory = await import(`${scout}/briefMemory.ts`);
 const { stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
 
@@ -144,6 +145,51 @@ assert.deepEqual(mainRejection([set("internal_error"), set("fatal"), set("queue"
   total: 3,
 });
 
+// ── a scout that kept nothing says why, and is no finding about the market when nothing was assessed ──
+const smaller = "unattainable_within_constraints";
+const refused = [set("ai_preference"), set("ai_preference")];
+assert.match(emptyScout(smaller, refused, 0).why, /asks not to be read by AI systems, so none was checked/);
+assert.equal(emptyScout(smaller, refused, 0).unassessed, true);
+assert.equal(emptyScout("budget_ceiling", refused, 0).unassessed, false, "a limit is why it stopped, whatever was set aside");
+for (const stage of ["internal_error", "fetch_failed", "queue"]) assert.equal(emptyScout("diminishing_returns", [set(stage)], 0).unassessed, true, stage);
+// causes mixed, none judged, some refused: the engine's own rule (deliver.py, "unjudged")
+assert.match(emptyScout(smaller, [...refused, set("fetch_failed")], 0).why, /^2 sites ask not to be read by AI systems/);
+assert.equal(emptyScout(smaller, [...refused, set("criteria", "failed_hard_criterion")], 0), null, "one was judged");
+assert.equal(emptyScout(smaller, refused, 1), null, "a company is on the list");
+assert.equal(emptyScout(smaller, [], 0), null);
+assert.equal(emptyScout(smaller, [set("criteria", "failed_hard_criterion")], 0), null, "the report counts those itself");
+assert.equal(emptyScout(smaller, [set("website", "unresolvable_entity")], 0).unassessed, false);
+
+// ── "Change the brief and scout again": what this tab sent, else what the scout itself shows ──
+const session = new Map();
+globalThis.window.sessionStorage = {
+  getItem: (key) => session.get(key) ?? null,
+  setItem: (key, value) => void session.set(key, String(value)),
+  removeItem: (key) => void session.delete(key),
+};
+const scouted = {
+  id: first,
+  website: "https://seller.example/",
+  market: ["Sweden"],
+  options: { brief: "Offer: Machine monitoring Signals: funding, expansion", persona_titles: ["Head of Operations", "Plant Manager"] },
+};
+memory.prepareDraft(scouted);
+const reopened = memory.takeDraft();
+assert.deepEqual(
+  [reopened.website, reopened.offer, reopened.personas, reopened.market, reopened.signals, reopened.partial],
+  ["https://seller.example/", "Machine monitoring", "Head of Operations, Plant Manager", "Sweden", ["funding", "expansion"], true],
+);
+assert.equal(memory.takeDraft(), null, "read once");
+for (const [brief, offer, signals] of [["Signals: funding", "", ["funding"]], ["Offer: Signals: off the line", "Signals: off the line", []], ["", "", []]]) {
+  memory.prepareDraft({ ...scouted, options: { brief } });
+  const draft = memory.takeDraft();
+  assert.deepEqual([draft.offer, draft.signals], [offer, signals], brief);
+}
+memory.rememberBrief(first, { website: "seller.example", offer: "As typed", personas: "", market: "", signals: [], company: inputs.NO_COMPANY_INPUTS });
+memory.prepareDraft(scouted);
+const own = memory.takeDraft();
+assert.deepEqual([own.offer, own.partial], ["As typed", false], "this tab's own brief wins, whole");
+
 // ── why a scout stopped: a time limit is said as one, and nothing is "kept" that was never there ──
 const run = (model, leads, status = "failed") => ({
   status,
@@ -169,4 +215,4 @@ const labels = readFileSync(new URL(`${scout}/HonestyLabel.tsx`, import.meta.url
 assert.match(labels, /REGISTER_ENGINES = \[[^\]]*"fr"\]/);
 assert.match(labels, /overture_places: "open places data"/);
 
-console.log("ok: scout feedback, company inputs, set-aside words and attribution");
+console.log("ok: scout feedback, company inputs, set-aside words, scout again and attribution");

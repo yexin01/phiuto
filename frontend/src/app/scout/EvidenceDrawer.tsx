@@ -379,14 +379,14 @@ function ResultDetails({ entry, now }: { entry: DrawerEntry; now: number }) {
 function PageDetails({ entry, now }: { entry: DrawerEntry; now: number }) {
   const { item } = entry;
   const host = hostOf(item.url);
-  const outcome = fetchOutcome(item.outcome);
+  const outcome = fetchOutcome(item.outcome, item.meta.seam);
   const redirect = redirectOf(item.url, item.meta.final_url ?? "");
   const how = outcome.bucket === "read" ? readHowLabel(item.tier) : "";
   return (
     <>
       {/* a refused page says so in the contract's own words, through its HonestyLabel */}
       {outcome.bucket === "refused" ? (
-        <HonestyLabel label={{ kind: "outcome", outcome: item.outcome }} lead={`${outcome.words}.`} />
+        <HonestyLabel label={{ kind: "outcome", outcome: item.outcome, seam: item.meta.seam }} lead={`${outcome.words}.`} />
       ) : (
         <p className="hint" style={{ margin: 0, display: "flex", alignItems: "baseline", gap: "var(--space-2)", color: toneColor(bucketTone(outcome.bucket)) }}>
           <span style={{ display: "inline-flex", alignSelf: "center" }}>

@@ -6,7 +6,16 @@ import type { PublicRun } from "./types";
  * entry page remembers what it sent when a scout starts, and a run's page hands that, or what the
  * run itself shows, back to the form. Nothing here is sent or stored anywhere else.
  */
-export type BriefDraft = { website: string; offer: string; personas: string; market: string; signals: string[]; company: CompanyDraft };
+export type BriefDraft = {
+  website: string;
+  offer: string;
+  personas: string;
+  market: string;
+  signals: string[];
+  company: CompanyDraft;
+  /** Read back from what a scout shows, which leaves out the choices about which companies to include. */
+  partial?: boolean;
+};
 
 /** The brief of the last scout this tab started, with its run. */
 const LAST = "phiuto.scout.brief";
@@ -41,6 +50,7 @@ function draftFrom(value: Record<string, unknown>): BriefDraft {
     market: word(value.market, 200),
     signals: Array.isArray(value.signals) ? value.signals.filter((s): s is string => typeof s === "string") : [],
     company: companyDraftFrom(value.company),
+    partial: value.partial === true,
   };
 }
 
@@ -48,10 +58,28 @@ export function rememberBrief(run: string, draft: BriefDraft): void {
   write(LAST, { run, ...draft });
 }
 
-/** Lines up the brief for `run`: what this tab sent for it, else the website and places the run shows. */
+/**
+ * What a scout itself shows of its brief. The engine keeps the offer and the signals on one line
+ * (`tenancy.start_public`: "Offer: … Signals: a, b") and shows no choice of companies.
+ */
+function shownBrief(run: PublicRun): Record<string, unknown> {
+  const brief = run.options?.brief ?? "";
+  const signals = /(?:^| )Signals: ([a-z_]+(?:, [a-z_]+)*)$/.exec(brief);
+  const head = signals ? brief.slice(0, signals.index) : brief;
+  return {
+    website: run.website,
+    offer: head.startsWith("Offer: ") ? head.slice("Offer: ".length) : "",
+    personas: (run.options?.persona_titles ?? []).join(", "),
+    market: (run.market ?? []).join(", "),
+    signals: signals?.[1]?.split(", ") ?? [],
+    partial: true,
+  };
+}
+
+/** Lines up the brief for `run`: what this tab sent for it, else what the run shows. */
 export function prepareDraft(run: PublicRun): void {
   const last = read(LAST);
-  write(DRAFT, last && last.run === run.id ? draftFrom(last) : draftFrom({ website: run.website, market: (run.market ?? []).join(", ") }));
+  write(DRAFT, draftFrom(last && last.run === run.id ? last : shownBrief(run)));
 }
 
 /** The waiting brief, once: a later visit to the entry page starts empty. */

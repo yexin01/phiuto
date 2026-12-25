@@ -55,7 +55,7 @@ function Card({ lead, onOpen }: { lead: Lead; onOpen: (id: string, from: HTMLEle
       type="button"
       className="op-start-card"
       aria-labelledby={`${id}-name ${id}-go`}
-      aria-describedby={`${id}-why`}
+      aria-describedby={`${id}-why ${id}-count`}
       onClick={(e) => onOpen(lead.id, e.currentTarget)}
     >
       <strong id={`${id}-name`}>{lead.company.name || lead.company.domain}</strong>
@@ -63,7 +63,7 @@ function Card({ lead, onOpen }: { lead: Lead; onOpen: (id: string, from: HTMLEle
         {reading.from ? <span className="op-start-from">{reading.from}</span> : null}
         <span>{reading.words}</span>
       </span>
-      <span className="op-start-count">{plural(sourceCount(lead), "source")} behind this result</span>
+      <span id={`${id}-count`} className="op-start-count">{plural(sourceCount(lead), "source")} behind this result</span>
       <span id={`${id}-go`} className="op-start-go">
         Open the evidence and gaps
       </span>

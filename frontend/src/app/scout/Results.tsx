@@ -128,7 +128,8 @@ export function Results({ run }: { run: PublicRun }) {
       {gate ? (
         <Sheet title="We stopped before searching" disclose={false} lede={GATE_STOP_WORDS[gate]}>
           <p style={LEDE}>
-            No company was looked for. If the scout read your site wrongly, say what you sell and who buys it in the brief.
+            No company was looked for. If the scout read your site wrongly, say under “What do you sell?” what it is and which
+            kind of business buys it.
           </p>
           {heldBack}
           <div>
@@ -232,7 +233,7 @@ export function Results({ run }: { run: PublicRun }) {
 
       {finished && result?.gap_report ? (
         <Sheet title="How the search went" disclose={first === "gap"}>
-          <GapReport report={result.gap_report} />
+          <GapReport report={result.gap_report} rejected={rejected} kept={leads.length} />
         </Sheet>
       ) : null}
     </div>

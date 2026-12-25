@@ -3,12 +3,14 @@ import type { CSSProperties } from "react";
 import { Tick } from "@/components/Proof";
 
 import { LABEL, LIST, SUPPORT, items, text } from "./LeadDossier";
-import type { FunnelStep, GapReport as GapReportData, Termination } from "./types";
+import { emptyScout } from "./rejections/groups.ts";
+import type { FunnelStep, GapReport as GapReportData, Rejected, Termination } from "./types";
 import { plural } from "./ui";
 
 /**
  * How the search went, in the scout's own words, composed from structured fields only: why it
- * stopped (from the termination CODE), how many companies it was asked for and how many fit, the
+ * stopped (from the termination CODE, and for a scout that kept no company from why each was set
+ * aside: `emptyScout`), how many companies it was asked for and how many fit, the
  * funnel as proportional bars with their counts, the gaps it could not close, and where the fitting
  * companies came from. The engine's `narrative`, `next_steps` and funnel `note`s are never shown:
  * they were written for a key holder ("Stopped at the budget ceiling you authorised.", ledger
@@ -56,12 +58,16 @@ function whole(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-export function GapReport({ report }: { report: GapReportData }) {
+/** `rejected` and `kept`: the companies set aside, and how many are on the list. */
+export function GapReport({ report, rejected, kept }: { report: GapReportData; rejected: readonly Rejected[]; kept: number }) {
   const requested = whole(report.requested);
   const fit = whole(report.qualifying) + whole(report.unreachable) + whole(report.company_only);
   const undecidable = whole(report.undecidable);
   const disqualified = whole(report.disqualified);
-  const stopped = Object.hasOwn(STOPPED, report.termination) ? STOPPED[report.termination] : "The scout has finished.";
+  const empty = emptyScout(report.termination, rejected, kept);
+  const stopped = empty?.unassessed
+    ? "Stopped without assessing any company."
+    : Object.hasOwn(STOPPED, report.termination) ? STOPPED[report.termination] : "The scout has finished.";
   const funnel = items<FunnelStep>(report.funnel).filter((s) => text(s.label));
   const widest = Math.max(1, ...funnel.map((s) => whole(s.count)));
   const yieldBy = items<FunnelStep>(report.source_yield).filter((s) => whole(s.count) > 0);
@@ -75,7 +81,9 @@ export function GapReport({ report }: { report: GapReportData }) {
       <div style={{ display: "grid", gap: "var(--space-2)" }}>
         <p style={HEADLINE}>{stopped}</p>
         <p style={{ ...SUPPORT, fontSize: "var(--text-ui)", color: "var(--color-ink-2)" }}>
-          {requested ? `It was asked for ${requested}; ${fit === 0 ? "none" : fit} fit.` : `${plural(fit, "company", "companies")} fit.`}
+          {empty
+            ? `${requested ? `It was asked for ${requested}. ` : ""}${empty.why}`
+            : requested ? `It was asked for ${requested}; ${fit === 0 ? "none" : fit} fit.` : `${plural(fit, "company", "companies")} fit.`}
           {disqualified ? ` ${plural(disqualified, "company", "companies")} checked and set aside for missing a must-have.` : ""}
         </p>
       </div>

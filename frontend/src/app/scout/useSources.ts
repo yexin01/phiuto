@@ -145,6 +145,7 @@ function metaOf(value: unknown): SourceMeta {
   if (value.redacted === true) meta.redacted = true;
   if (value.cited === true) meta.cited = true;
   if (text(value.final_url)) meta.final_url = text(value.final_url);
+  if (text(value.seam)) meta.seam = text(value.seam);
   if (text(value.published)) meta.published = text(value.published);
   if (text(value.subreddit)) meta.subreddit = text(value.subreddit);
   const score = typeof value.score === "number" && Number.isFinite(value.score) ? value.score : undefined;

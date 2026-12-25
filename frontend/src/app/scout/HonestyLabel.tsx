@@ -23,7 +23,8 @@ export const HONESTY = {
   hackernews: "From Hacker News's public search — Hacker News itself is never opened.",
   unused: "Not used in this scout.",
   robotsRefused: "The site asked robots not to read this page, so we didn't.",
-  gatewayRefused: "Not a page we read (private, social or blocked address).",
+  gatewayRefused: "Not a page we read (a private, social, blocked or broken address, or one that kept redirecting).",
+  keptFromAi: "The site asks not to be read by AI systems, so this page's text was not given to one.",
   blocked: "The site refused automated readers; we don't get around that.",
   redacted: "A search about a named person — the wording is not kept.",
   /** Only for a row the retention sweep blanked: its title and snippet are kept for two days. */
@@ -242,8 +243,13 @@ const FETCH_OUTCOME: Record<string, OutcomeCopy> = {
 
 const UNKNOWN_FETCH: OutcomeCopy = { bucket: "failed", words: "Not read", explanation: "The scout couldn't read this page." };
 
-/** A page row's outcome in words, its bucket and its plain explanation. */
-export function fetchOutcome(outcome: SourceOutcome): OutcomeCopy {
+// a page the scout read and then kept from a model, because its site refuses AI use of it: the one
+// refused page that names the step it was kept from (`politeness._kept_back`)
+const KEPT_FROM_AI: OutcomeCopy = { bucket: "refused", words: "Kept from AI", explanation: HONESTY.keptFromAi };
+
+/** A page row's outcome in words, its bucket and its plain explanation. `seam`: the row's `meta.seam`. */
+export function fetchOutcome(outcome: SourceOutcome, seam?: string): OutcomeCopy {
+  if (outcome === "gateway_refused" && seam) return KEPT_FROM_AI;
   return Object.hasOwn(FETCH_OUTCOME, outcome) ? FETCH_OUTCOME[outcome] : UNKNOWN_FETCH;
 }
 
@@ -315,7 +321,7 @@ export function SourceMark({ kind, size = 14, delay }: { kind: SourceMarkKind; s
 
 export type HonestyKind =
   | { kind: "lane"; lane: Lane; redditSource?: "api" | "search" }
-  | { kind: "outcome"; outcome: SourceOutcome }
+  | { kind: "outcome"; outcome: SourceOutcome; seam?: string | undefined }
   | { kind: "redacted" }
   | { kind: "withheld" }
   | { kind: "expired" }
@@ -333,7 +339,7 @@ function resolve(label: HonestyKind): Resolved | null {
         return { text: HONESTY.redditSearch, mark: "failed", tone: "graphite" };
       return null;
     case "outcome": {
-      const copy = fetchOutcome(label.outcome);
+      const copy = fetchOutcome(label.outcome, label.seam);
       return copy.bucket === "refused" ? { text: copy.explanation, mark: "refused", tone: "cut" } : null;
     }
     case "redacted":

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { COUNT_CHOICES, NOT_FOR_CHOICES, SIZE_CHOICES, type CompanyDraft } from "./companyInputs";
-import { Note } from "./ui";
+import { Note, VISUALLY_HIDDEN } from "./ui";
 
 /**
  * The brief's company inputs: a short list of websites to leave out, and choices from fixed lists.
@@ -44,11 +44,10 @@ export function CompanyFields({
       <p id={`${id}-note`} className="hint" style={{ margin: 0 }}>
         Up to 20 websites, separated by commas. No e-mail addresses. Kept with this scout and deleted with it.
       </p>
-      {problem ? (
-        <Note id={`${id}-error`} tone="cut">
-          {problem}
-        </Note>
-      ) : null}
+      {/* always there, so that its words are announced (BriefFields) */}
+      <Note id={`${id}-error`} tone="cut" live="polite" style={problem ? {} : VISUALLY_HIDDEN}>
+        {problem}
+      </Note>
 
       <Choices label="Not for" hint="Kinds of company you do not sell to.">
         {NOT_FOR_CHOICES.map((choice) => {

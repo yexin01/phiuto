@@ -90,3 +90,39 @@ export function mainRejection(rejected: readonly Rejected[]): { title: string; n
   }
   return best;
 }
+
+/** Endings the page words as a finding about the market. With no company assessed they are none. */
+const MARKET_ENDINGS: ReadonlySet<string> = new Set(["diminishing_returns", "unattainable_within_constraints"]);
+
+const NO_FINDING = "That says nothing about how large the market is.";
+
+/** One cause for every company set aside. A missed must-have is already counted in the report's own words. */
+const ONE_CAUSE: Readonly<Partial<Record<GroupKey, string>>> = {
+  excluded_by_seller: "Every company it came to is on the list of companies to leave out.",
+  unresolvable_entity: "For every company it came to, it found no website it could read as that company's own.",
+  not_checked: "It stopped before it had checked any of the companies it found.",
+  our_fault: `A fault on our side stopped it from checking any company it came to. ${NO_FINDING}`,
+  site_not_loaded: `It could not load the website of any company it came to, so none was checked. ${NO_FINDING}`,
+  site_refuses_ai: `Every company it came to has a website that asks not to be read by AI systems, so none was checked. ${NO_FINDING}`,
+};
+
+/**
+ * Why a scout that kept no company kept none, where the ending's own words would not say it: one cause
+ * for every company set aside, or sites that ask not to be read by AI among companies none of which was
+ * judged (the engine's own rule, `deliver.py`). `unassessed`: the ending must not be worded as a finding.
+ */
+export function emptyScout(
+  termination: string,
+  rejected: readonly Rejected[],
+  kept: number,
+): { why: string; unassessed: boolean } | null {
+  const [first, ...rest] = rejected.map(groupOf);
+  if (kept || first === undefined) return null;
+  const judged = rejected.some((r) => r.stage === "website" || r.stage === "criteria");
+  const refused = rejected.filter((r) => groupOf(r) === "site_refuses_ai").length;
+  let why = rest.every((key) => key === first) ? ONE_CAUSE[first] : undefined;
+  if (!why && refused && !judged) {
+    why = `${refused} ${refused === 1 ? "site asks" : "sites ask"} not to be read by AI systems. ${NO_FINDING}`;
+  }
+  return why ? { why, unassessed: !judged && MARKET_ENDINGS.has(termination) } : null;
+}

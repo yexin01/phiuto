@@ -784,6 +784,8 @@ export type SourceOutcome = FetchOutcome | "capped" | "";
 /** What the public view keeps of a source row's meta (Ruling 22); the provider is never named. */
 export type SourceMeta = {
   redacted?: boolean;
+  /** The step a page was kept from, on a page its site asks AI systems not to read. */
+  seam?: string;
   final_url?: string;
   cited?: boolean;
   published?: string;

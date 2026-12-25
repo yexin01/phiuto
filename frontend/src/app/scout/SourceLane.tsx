@@ -384,7 +384,7 @@ export const SourceLane = memo(function SourceLane({
               </li>
             );
           }
-          const outcome = fetchOutcome(row.item.outcome);
+          const outcome = fetchOutcome(row.item.outcome, row.item.meta.seam);
           const host = hostOf(row.item.url);
           return (
             <li key={row.key} style={ROW}>

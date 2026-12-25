@@ -95,8 +95,9 @@ export function ScoutEntry() {
   const [company, setCompany] = useState<CompanyDraft>(NO_COMPANY_INPUTS);
   const [readback, setReadback] = useState<BriefReadback | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
-  // the form was filled from a scout this tab ran or looked at ("Change the brief and scout again")
-  const [restored, setRestored] = useState(false);
+  // the form was filled from a scout this tab ran or looked at ("Change the brief and scout again"):
+  // "all" it sent, or the part a scout "shows"
+  const [restored, setRestored] = useState<false | "all" | "shown">(false);
   // a refused field to focus once it is on screen (the context block may first have to open)
   const toFocus = useRef<BriefField | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -130,7 +131,7 @@ export function ScoutEntry() {
     setSignals(picked.slice(0, MAX_SIGNALS));
     setCompany(draft.company);
     setContextOpen(Boolean(draft.offer || draft.personas || draft.market || picked.length || hasCompanyInputs(draft.company)));
-    setRestored(true);
+    setRestored(draft.partial ? "shown" : "all");
   }, []);
 
   useEffect(() => {
@@ -400,7 +401,7 @@ export function ScoutEntry() {
             (busy && shown
               ? `Starting your scout for ${shown}…`
               : restored && !readback
-                ? "Filled in from that scout. Change what you like, then review the brief. No account and no email."
+                ? `Filled in from that scout${restored === "shown" ? ", except companies to leave out, size and number: set those again if you used them" : ""}. Change what you like, then review the brief. No account and no email.`
                 : "No account and no email. You get a link, and that link is the only way back to your scout.")}
         </Note>
         {readback ? (

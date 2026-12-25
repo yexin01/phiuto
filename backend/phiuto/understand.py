@@ -268,9 +268,8 @@ def _www_variant(website: str) -> str:
 async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:
     """``site.map`` from the seller's own sitemap — robots.txt's ``Sitemap:`` lines first, then ``/sitemap.xml`` — for the
     kinds of page the crawl asks for, on the company's own site only (a hosting platform's other customers are other
-    sites). Every file goes through the gateway (robots, caps,
-    politeness); one level of sitemap index is followed, the ``pages`` files of it first. A candidate's sitemap is read
-    by this too (``qualify._add_from_sitemap``)."""
+    sites). Every file goes through the gateway (robots, caps, politeness); one level of sitemap index is followed, the
+    ``pages`` files of it first. A candidate's sitemap is read by this too (``qualify._add_from_sitemap``)."""
     from urllib.parse import urljoin
     from .urls import on_company_site
     domain = isolated_site(home.final_url)                                # as ``Company.domain`` is keyed

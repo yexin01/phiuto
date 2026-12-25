@@ -306,7 +306,7 @@ def _department_or_place(org: str) -> bool:
 # After these a single word is as often a department or a site of one's own ("Ansvarig på Service", "Platschef på
 # Södermalm"); "hos", "chez" and "@" name whose it is.
 _SITE_PREPOSITIONS = frozenset({"på", "at", "ved", "bei"})
-_ORG_WORD = re.compile(r"\w*(?:bolag|bolaget|bolagen|företaget|kommun|kommunen|kommune|holding|corp)$", re.I)
+_ORG_WORD = re.compile(r"(?:bolag|bolaget|bolagen|företaget|kommun|kommunen|kommune|holding|corp)$", re.I)
 _SENTENCE_END = re.compile(r"(?<=\w{4})\.(?=\s)")          # not "St. Eriks"
 
 
@@ -318,7 +318,7 @@ def _elsewhere_at(preposition: str, org: str, title: str, company: Company, own_
     if _department_or_place(org) or _own_org(org, company):
         return False
     return (not own_page or preposition.casefold() not in _SITE_PREPOSITIONS or len(org.split()) > 1
-            or bool(_ORG_WORD.match(org) or _EXECUTIVE.search(title) or _FALLBACK_OWNER.search(title)))
+            or bool(_ORG_WORD.search(org) or _EXECUTIVE.search(title) or _FALLBACK_OWNER.search(title)))
 
 
 def _names_other_org(title: str, company: Company, own_page: bool = False) -> bool:
@@ -778,7 +778,10 @@ async def find_people(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> PeopleRes
     have = {p.final_url.rstrip("/") for p in assessed.pages}
     # whoever wrote the address into the site map, another site's page is never read for this company's people
     own = {company.domain, isolated_site(assessed.home.final_url)} - {""}       # as ``signals.held_pages``
-    theirs = lambda url: any(on_company_site(url, domain) for domain in own)     # noqa: E731
+
+    def theirs(url: str) -> bool:
+        return any(on_company_site(url, domain) for domain in own)
+
     fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in urls if u.rstrip("/") not in have and theirs(u)))
     pages = assessed.pages + [p for p in fetched if p.ok and theirs(p.final_url)]
     result = PeopleResult(pages_checked=len(pages))

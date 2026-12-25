@@ -566,9 +566,11 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
                   "strategy": "auto" if fresh["strategy_id"] else "off"}
         run_id = start(fresh["website"], _options(store, settings, fresh, document_ids), extras)
     except RunRefused as exc:
-        if exc.code in {"workspace_busy", "at_capacity"}:       # nothing ran: the slot is given back
+        if exc.code in {"workspace_busy", "at_capacity", "spend_ceiling"}:
+            # nothing ran and nothing is wrong with the scout: the slot is given back, due again when there is room. A
+            # full day or month (PHIUTO_DAY_EUR, PHIUTO_MONTH_EUR) counted as a failure paused the scout after three
             _give_back(store, watch_id, slot, token)
-            return Tick(watch_id, "busy")
+            return Tick(watch_id, "spend_ceiling" if exc.code == "spend_ceiling" else "busy")
         log.warning("standing scout %s was refused a run: %s", watch_id, exc.code)
         _close(store, watch_id, slot, token, outcome="not_started", cost=0.0, failed=True)
         return Tick(watch_id, "failed")
@@ -724,8 +726,9 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     company memory forgets it. A row that no longer parses is deleted: nothing can run it, and it cannot be shown to
     hold nobody."""
     def is_the_person(entry: Any) -> bool:
-        host = registrable_domain(str(entry))
-        return host in domains and memory.spells_name(host, scrub)
+        # the hook is handed registrable domains; whose name the site spells is read off the company's own key, which
+        # for a customer of a hosting platform is not the platform's
+        return registrable_domain(str(entry)) in domains and memory.spells_name(memory.company_key(str(entry)), scrub)
 
     changed = 0
     for row in db.execute("SELECT id, options_json FROM watches").fetchall():

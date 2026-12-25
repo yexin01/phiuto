@@ -356,6 +356,20 @@ def test_a_busy_workspace_gives_the_slot_back(store, settings):
     assert tick(store, settings, starter, NOW + WEEK) == ["started"]
 
 
+def test_a_full_spend_ceiling_gives_the_slot_back_and_is_not_a_failure(store, settings):
+    watch_id = scout(store, settings)
+    due = row(store, watch_id)["next_due_at"]
+
+    def over(*_args):
+        raise RunRefused("spend_ceiling", "today is full")
+
+    for day in range(3):
+        assert [t.outcome for t in watch.run_due(store, settings, over, now=NOW + WEEK + timedelta(days=day))] == [
+            "spend_ceiling"]
+    assert slots(store) == [] and row(store, watch_id)["next_due_at"] == due
+    assert (row(store, watch_id)["state"], row(store, watch_id)["failures"]) == ("active", 0)
+
+
 def test_without_a_key_nothing_is_claimed(store, settings):
     watch_id = scout(store, settings)
     assert watch.run_due(store, replace(settings, offline=False, openai_api_key=""), Starter(store),
@@ -531,6 +545,13 @@ def test_an_erasure_reaches_a_sole_trader_listed_by_their_own_domain(store, sett
     stored = row(store, watch_id)["options_json"]
     assert "indqvist" not in stored and json.loads(stored)["target_list"] == ["acme.example"]
     assert json.loads(stored)["exclusions"][0] == "Acme"
+
+
+def test_an_erasure_reaches_a_sole_trader_whose_site_is_on_a_hosting_platform(store, settings):
+    watch_id = scout(store, settings, options=RunOptions(target_list=["https://karin-lindqvist.wixsite.com/hem",
+                                                                      "https://acme.wixsite.com/"]))
+    store.erase_person(NAMED, "karin-lindqvist.wixsite.com")
+    assert json.loads(row(store, watch_id)["options_json"])["target_list"] == ["https://acme.wixsite.com/"]
 
 
 def test_a_run_is_copied_into_the_approved_versions_as_an_erasure_left_it(store, settings, monkeypatch):

@@ -172,6 +172,16 @@ class Icp(BaseModel):
     geographies: list[str] = []
     company_types: list[str] = []
     status: FieldStatus = "inferred"
+    # the parts ("geographies", "size") the seller stated at a review while the rest stayed as read: ``status`` is one
+    # for the whole block, and a size the seller gave must not make the sectors they never touched "stated"
+    seller_stated: list[str] = []
+
+    @model_serializer(mode="wrap")
+    def _leave_out_nothing_stated(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if not data.get("seller_stated"):
+            data.pop("seller_stated", None)
+        return data
 
 
 class ProductModel(BaseModel):
@@ -477,16 +487,49 @@ class Rejected(BaseModel):
     stage: str = ""
     evidence: list[Evidence] = []
     carried: bool = False       # turned away by the stopped run this one continues (continuation.py)
+    # the hard criterion that turned the company away, where one did; "" otherwise
+    criterion_id: str = ""
+    # the verdicts of a company whose criteria were judged, so the funnel and the grid can count it; empty for one
+    # turned away before that
+    criteria: list[CriterionResult] = []
 
     @model_serializer(mode="wrap")
-    def _leave_out_carried(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        return _only_when_carried(handler(self))
+    def _leave_out_what_was_not_judged(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = _only_when_carried(handler(self))
+        for name in ("criterion_id", "criteria"):
+            if not data.get(name):
+                data.pop(name, None)
+        return data
 
 
 class FunnelStep(BaseModel):
     label: str
     count: int
     note: str = ""
+
+
+class CriterionStep(FunnelStep):
+    """One criterion of the goal over the companies assessed: ``label`` is its text as the goal words it, ``count`` how
+    many failed it."""
+
+    criterion_id: str
+    kind: Literal["hard", "soft"] = "hard"
+    passed: int = 0
+    failed: int = 0
+    untestable: int = 0
+
+
+class MarketEstimate(BaseModel):
+    """How many companies of the market the open register counted may match: an inference, never a count."""
+
+    register_count: int
+    countries: list[str] = []
+    assessed: int = 0
+    matched: int = 0
+    low: int | None = None          # None with ``high``: too few assessed to tell
+    high: int | None = None
+    summary: str = ""
+    caveat: str = ""
 
 
 class GapReport(BaseModel):
@@ -510,11 +553,17 @@ class GapReport(BaseModel):
     # when none was. The public view never carries them
     retried: int = 0
     recovered: int = 0
+    # per criterion, what the assessed companies came to (``matrix.criteria_funnel``)
+    criteria_funnel: list[CriterionStep] = []
+    market_estimate: MarketEstimate | None = None
+    looked_again: int = 0           # companies read one or two pages further for an undecided hard criterion
+    criteria_settled: int = 0       # hard criteria those pages decided
 
     @model_serializer(mode="wrap")
     def _leave_out_a_clean_record(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
-        for name in ("source_failures", "retried", "recovered"):
+        for name in ("source_failures", "retried", "recovered", "criteria_funnel", "market_estimate", "looked_again",
+                     "criteria_settled"):
             if not data.get(name):
                 data.pop(name, None)
         return data

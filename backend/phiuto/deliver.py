@@ -53,9 +53,10 @@ from .context import Ctx, UntrustedText
 from .htmltext import valid_orgnr
 from .jev import note as jev_note
 from .llm import cost_scope, count_refusal, soft
+from .matrix import most_rejecting
 from .models import (
-    Approach, Company, CompetitorView, Confidence, CriterionResult, Evidence, FunnelStep, GapReport, GoalSpec, Lead, ProductModel,
-    Rejected, Routing, RunResult, SIGNALS,
+    Approach, Company, CompetitorView, Confidence, CriterionResult, CriterionStep, Evidence, FunnelStep, GapReport,
+    GoalSpec, Lead, MarketEstimate, ProductModel, Rejected, Routing, RunResult, SIGNALS,
 )
 from .politeness import model_may_use_words_of
 from .schemas import ApproachOut
@@ -354,6 +355,7 @@ def scrub_rejected(rejected: list[Rejected], model: ProductModel, goal: GoalSpec
     into a stronger lead (``Engine._roll_up_groups``) — whose name vouches too, so "merged into Atlas Glas" keeps the
     useful text rather than falling back to the engine's words (INTEGRATION-extras §8)."""
     for r in rejected:
+        r.criteria = []             # a visitor is shown why a company was left out, never the verdicts behind it
         allow = _allow(model, goal, r.company_name, *([vouch[r.domain]] if vouch and r.domain in vouch else []))
         text = _screen(allow, known)
         r.reason = text(r.reason) or _REJECTED_FALLBACK.get(r.reason_code, "Not taken further.")
@@ -505,7 +507,9 @@ def rerank_stored(result: dict[str, Any]) -> dict[str, Any]:
                             cost=stored.cost_note, skipped_known=stored.skipped_known,
                             source_failures=stored.source_failures,
                             source_candidates=candidates_in(stored.source_yield),
-                            retried=stored.retried, recovered=stored.recovered)
+                            retried=stored.retried, recovered=stored.recovered,
+                            criteria_funnel=stored.criteria_funnel, looked_again=stored.looked_again,
+                            criteria_settled=stored.criteria_settled, market_estimate=stored.market_estimate)
         out["gap_report"] = report.model_dump()
     return out
 
@@ -906,7 +910,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                candidates: int, fetched_ok: int, *, people: bool = True, visitor: bool = False,
                cost: str = "", skipped_known: int = 0,
                source_failures: dict[str, int] | None = None,
-               source_candidates: dict[str, int] | None = None, retried: int = 0, recovered: int = 0) -> GapReport:
+               source_candidates: dict[str, int] | None = None, retried: int = 0, recovered: int = 0,
+               criteria_funnel: list[CriterionStep] | None = None, looked_again: int = 0,
+               criteria_settled: int = 0, market_estimate: MarketEstimate | None = None) -> GapReport:
     """``people`` False (no names collected): the report counts companies that fit, and the funnel has
     no person step. ``visitor`` (an anonymous reader): a stop is this scout's limit, never a budget,
     and no next step suggests spending more. ``source_failures``: the searches and checks that failed on our side, by
@@ -947,6 +953,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if failed:
         parts.append(f"{failed} {'was' if failed == 1 else 'were'} rejected for failing a hard criterion — open the "
                      "rejected set to check your criteria are right.")
+    named_criterion = most_rejecting(criteria_funnel or [])
+    if named_criterion:
+        parts.append(named_criterion)
     if skipped_known:
         parts.append(f"Skipped {_plural(skipped_known, 'company', 'companies')} you already know (delivered, marked or "
                      "snoozed before); the rejected set lists each with why.")
@@ -1026,7 +1035,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                      termination=termination, narrative=" ".join(parts) + " " + why,  # type: ignore[arg-type]
                      next_steps=steps, funnel=funnel, source_yield=source_yield, cost_note="" if visitor else cost,
                      skipped_known=skipped_known, source_failures=dict(source_failures or {}),
-                     retried=retried, recovered=recovered)
+                     retried=retried, recovered=recovered,
+                     criteria_funnel=list(criteria_funnel or []), market_estimate=market_estimate,
+                     looked_again=looked_again, criteria_settled=criteria_settled)
 
 
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")

@@ -426,12 +426,24 @@ const PANELS = {
       h("div", { class: "card" }, h("h3", {}, "Gap report"), h("p", {}, g.narrative), chip("ended: " + g.termination.replace(/_/g, " "), g.termination === "goal_satisfied" ? "ok" : "warn"),
         g.next_steps.length ? [h("h3", { style: { marginTop: "14px" } }, "What it would take"), list(g.next_steps)] : null),
       h("div", { class: "card funnel" }, h("h3", {}, "Funnel"), g.funnel.map((f) => h("div", {}, h("span", {}, f.label), h("span", { class: "track" }, h("i", { style: { width: (f.count / max * 100) + "%" } })), h("b", {}, f.count)))),
+      criteriaCard(g),
       h("div", { class: "card" }, h("h3", {}, "Where the leads came from"), g.source_yield.map((s) => h("p", {}, h("b", {}, s.label), ": " + s.count + " leads — " + s.note))),
       h("div", { class: "card tablewrap" }, h("h3", {}, "Cost by model seam, estimated from token counts at OpenAI list prices"), h("table", {}, h("thead", {}, h("tr", {}, ["Seam", "Model", "Calls", "Tokens in", "of which cached", "Tokens out", "Searches", "≈ €"].map((t) => h("th", { scope: "col" }, t)))),
         h("tbody", {}, result.costs.map((c) => h("tr", {}, h("td", {}, h("code", {}, c.seam)), h("td", {}, c.model || "—"), h("td", {}, c.calls), h("td", {}, c.input_tokens), h("td", {}, c.cached_tokens || 0), h("td", {}, c.output_tokens), h("td", {}, c.searches), h("td", {}, c.est_eur.toFixed(3))))))),
       eraseCard());
   },
 };
+
+/* Which criterion turns companies away: counts of the stored verdicts (matrix.criteria_funnel), never a score. */
+function criteriaCard(g) {
+  const steps = g.criteria_funnel || [];
+  if (!steps.length) return null;
+  return h("div", { class: "card tablewrap" }, h("h3", {}, "Which criterion turns companies away"),
+    h("p", { class: "src" }, "Counted over the companies whose criteria were judged. One company can fail more than one."),
+    h("table", {}, h("thead", {}, h("tr", {}, ["Criterion", "Passed", "Failed", "Could not be tested"].map((t) => h("th", {}, t)))),
+      h("tbody", {}, steps.map((c) => h("tr", {}, h("td", {}, chip(c.kind, c.kind === "hard" ? "ink" : ""), " ", c.label),
+        h("td", {}, c.passed), h("td", {}, c.failed), h("td", {}, c.untestable))))));
+}
 
 /* The same search again: same website, options, documents and ceilings. What earlier runs delivered is skipped. */
 async function findMore(run, button) {

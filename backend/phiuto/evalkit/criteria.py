@@ -6,7 +6,8 @@ nothing: loosening a criterion is the seller's decision, moving a threshold goes
 
 The output is counts and closed codes. A criterion's text is the seller's or a model's words and can name a company, so
 a criterion is shown as its id, its family and a fingerprint of its wording (two runs that word ``C-q1`` differently are
-two rows). Verdicts of companies that were rejected are not stored: only the criterion that rejected each is known."""
+two rows). Verdicts are counted over delivered leads only; for a rejected company, only the criterion that rejected
+it is."""
 
 from __future__ import annotations
 
@@ -78,9 +79,13 @@ def report(runs: Iterable[Mapping[str, Any]], labels: Labels) -> dict[str, Any]:
             reasons[code] = reasons.get(code, 0) + 1
             if code != "failed_hard_criterion":
                 continue
-            # ``qualify.assess_company`` words the reason "<criterion> — <why>": the criterion is read off its start
-            reason = str(gone.get("reason"))
-            decided = next((c for c in goal if reason.startswith(c["text"] + " — ")), None)
+            decided = next((c for c in goal if c.get("id") == gone.get("criterion_id")), None) \
+                if gone.get("criterion_id") else None
+            if decided is None:
+                # a result stored before rejections carried the id: ``qualify.assess_company`` words the reason
+                # "<criterion> — <why>", so the criterion is read off its start
+                reason = str(gone.get("reason"))
+                decided = next((c for c in goal if reason.startswith(c["text"] + " — ")), None)
             if decided is None:
                 unattributed += 1
             else:
@@ -118,5 +123,4 @@ def report(runs: Iterable[Mapping[str, Any]], labels: Labels) -> dict[str, Any]:
             "rejections_by_reason": dict(sorted(reasons.items())), "rejections_not_attributed": unattributed,
             "criteria": criteria, "confidence": {dial: _bands(points) for dial, points in pairs.items()},
             "marked_leads_without_a_stored_result": labels.unplaced, "min_n": INDICATIVE,
-            "note": "decided_rejections counts rejected companies; the verdict counts are over delivered leads only, "
-                    "because a rejected company's other verdicts are not stored"}
+            "note": "decided_rejections counts rejected companies; the verdict counts are over delivered leads only"}

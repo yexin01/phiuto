@@ -58,12 +58,13 @@ from .people import (
 )
 from .websearch import PROFILE_HOST
 from .jevprior import icp_fit_priors
+from .matrix import criteria_funnel, market_estimate
 from .priors import deep_priority, prior_of, queue_key
 from .angles import propose_angles
 from .replan import bucket_counts, dedupe_angles, merge_avoid, plan_next, rejection_digest
 from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, seed_angles
 from .publicview import PUBLIC_VOCAB
-from .qualify import assess_company, screen_fit
+from .qualify import assess_company, looked_again, page_allowance, page_shares, screen_fit
 from .redact import without_personnummer
 from .research import linkedin_company_page
 from .seed import _NOT_A_COMPANY_SITE, Exclusions, angle_origin, companies_from_target_list, deep_seed
@@ -765,6 +766,9 @@ class Engine:
                            known=known, calls=handle.calls, time_hit=clock_hit)
         if resume:
             resume.seed(state)
+        covered, uncovered = disc.coverage()
+        state.register = {"register_count": disc.register_total, "countries": covered, "uncovered": uncovered,
+                          "narrowed": bool(disc.areas) and "SE" in covered}
         excl = Exclusions(goal)
         termination = "goal_satisfied"
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked]
@@ -1106,8 +1110,12 @@ class Engine:
         again: dict[str, bool] = {}
         untouched = {} if retrying else {c.domain: c.model_copy(deep=True) for c in queue}
 
+        # shared out before any company starts, by rank, so who gets a second look does not depend on who finished first
+        shares = page_shares(self.s.second_look_max - looked_again(ctx).pages, len(queue))
+
         async def one(order: int, company: Company) -> None:
             held = _Held(gate=gate, sem=sem, order=order, prior=priors[order])
+            page_allowance.set(shares[order])
             token = _CURRENT_HELD.set(held)
             await sem.acquire()
             held.sem_held = True
@@ -1427,7 +1435,8 @@ class Engine:
             if research is None:        # not admitted to the expensive stage: the goal was met while it waited
                 held.assessed = False   # a company the run chose not to research says nothing about its yield
                 return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
-                                stage="queue", reason=f"Not researched further — {self._why_not(ctx, state)}.")
+                                stage="queue", reason=f"Not researched further — {self._why_not(ctx, state)}.",
+                                criteria=assessed.criteria)     # they were judged, so the funnel counts it
             lead.signals, lead.competitor_view = research.signals, research.competitor_view
             # INTEGRATION-extras §2.2: the facts are stored as the facade screened them (scrub_lead screens them
             # again), and the group result waits for the deliver-time roll-up, keyed by company.id as it joins
@@ -1544,7 +1553,15 @@ class Engine:
                                         if ctx.s.gap_cost_note and not ctx.s.visitor else ""),
                                   source_failures=_source_failures(ctx, state.calls),
                                   source_candidates=state.source_candidates, retried=state.retried,
-                                  recovered=state.recovered) if final else None,
+                                  recovered=state.recovered,
+                                  # a visitor keeps no verdicts of a rejected company, and is told no count of them
+                                  criteria_funnel=None if ctx.s.visitor else
+                                      criteria_funnel(state.goal.criteria, leads, state.rejected),
+                                  market_estimate=None if ctx.s.visitor or not state.register else
+                                      market_estimate(leads=leads, rejected=state.rejected, **state.register),
+                                  looked_again=0 if ctx.s.visitor else looked_again(ctx).companies,
+                                  criteria_settled=0 if ctx.s.visitor else looked_again(ctx).settled)
+                        if final else None,
             **_totals(ctx), people=ctx.s.people, studies=_studies(state, leads), stack_summary=_stack_summary(leads),
             market=state.market)
         state.result = result
@@ -1596,7 +1613,7 @@ class Engine:
                 continue
             state.rejected.append(Rejected(company_name=lead.company.name, domain=lead.company.domain,
                                            reason_code=m.get("reason_code") or "duplicate",
-                                           reason=str(m.get("reason", "")), stage="group"))
+                                           reason=str(m.get("reason", "")), stage="group", criteria=lead.criteria))
             into = by_id.get(str(m.get("into_company_id", "")))
             if into is not None:                # the reason names the kept company: its name vouches (deliver §8)
                 state.group_vouch[lead.company.domain] = into.company.name
@@ -1764,6 +1781,8 @@ class _FindState:
     groups: dict[str, Any] = field(default_factory=dict)
     # the run's taken-up domains, which also hold which remembered companies it turned away (docs/adr/0024)
     known: memory.KnownDomains | None = None
+    # what the open registers counted for this goal (``matrix.market_estimate``'s arguments); empty: no register asked
+    register: dict[str, Any] = field(default_factory=dict)
     # the deliver-time roll-up's inputs: the seller's customers' and its own group keys (``extras.customer_group_keys``;
     # empty while no customers document reaches a public scout) — and its output for the rejected set's name net: the
     # kept company's name by the domain of each company merged into it, which its reason names (deliver §8)

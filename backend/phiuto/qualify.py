@@ -669,7 +669,8 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
     if failed:
         first = failed[0]
         return Rejected(company_name=company.name, domain=company.domain, reason_code="failed_hard_criterion",
-                        stage="criteria", reason=f"{first.text} — {first.reason}", evidence=first.evidence)
+                        stage="criteria", reason=f"{first.text} — {first.reason}", evidence=first.evidence,
+                        criterion_id=first.criterion_id, criteria=results)
 
     hard = [r for r in results if r.kind == "hard"]
     # "not for" lines are gates (a failed one rejected above): passing them is no part of "enough criteria passed",

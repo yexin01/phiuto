@@ -217,6 +217,12 @@ class KeyedSearch:
     def available(self) -> bool:
         return self.used < self.cap and any(name not in self.closed for name in self.names)
 
+    @property
+    def most_eur(self) -> float:
+        """The most one run's requests can be booked at, for the estimate to say: the dearest open provider, up to the
+        cap."""
+        return self.cap * max((eur for backend, eur in self.providers if backend.name not in self.closed), default=0.0)
+
     async def search(self, query: str, *, meter: Meter, language: str = "") -> tuple[str, list[WebResult] | None]:
         """``(provider, results)``, or ``("", None)`` when nothing could be asked or nobody answered."""
         for backend, eur in self.providers:

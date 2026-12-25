@@ -1107,8 +1107,9 @@ def settle_workspace_spend(store: Store, run_id: str, cost_eur: float) -> bool:
 
 
 def workspace_run_cost(store: Store, run_id: str) -> float | None:
-    """What the ledger settled a run at; ``None`` for a run it does not hold or has not settled."""
-    row = store.row("SELECT cost_eur FROM workspace_spend WHERE run_id=? AND settled=1", (run_id,))
+    """What the ledger counts a run at: what it was settled at, or its whole reservation while it has not been (a run
+    that died may have spent all of it). ``None`` for a run it does not hold."""
+    row = store.row("SELECT cost_eur FROM workspace_spend WHERE run_id=?", (run_id,))
     return float(row["cost_eur"]) if row is not None else None
 
 

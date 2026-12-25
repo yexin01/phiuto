@@ -347,9 +347,10 @@ A run that was cancelled, ran out of budget or time, was cut by a restart, or lo
 (*Continue this run*, or `POST /api/runs/{id}/continue` with `budget_eur`, `max_minutes` and `review`, all optional).
 The continuation is a new run with its own budget, clock and record. It uses the stopped run's approved Product Model,
 playbook and plan, carries its leads and rejections (marked `carried`), and first reads the companies that run had
-found and not read. Left out, the ceilings are what the stopped run did not spend. A run can be continued once (continue
-the continuation next), within 30 days of the first run of the chain, never in public mode, and not before its plan was
-approved. The studies and the market card are carried, not made again; the company-page list also takes what the new
+found and not read. Left out, the ceilings are what the stopped run is known not to have spent. After a kill or a crash
+nothing says how long it ran, and its reservation in the spend ledger counts whole, so nothing is offered and you state
+both. A run can be continued once (continue the continuation next), within 30 days of the first run of the chain, never
+in public mode, and not before its plan was approved. The studies and the market card are carried, not made again; the company-page list also takes what the new
 run looks up, and the count of the open registers is the stopped run's while the market is the same. A lead you have
 marked or snoozed since is listed among the known companies instead of being delivered again, and a company one of your
 rules turned away is read again, so a rule you have switched off since no longer holds.
@@ -439,7 +440,7 @@ always win.
 | `PHIUTO_SEARXNG_URL` | — | Tier 1: the operator's SearXNG. Unset = no free search tier |
 | `PHIUTO_PIXELRAG_URL` | — | Local demo only: adds Wikipedia article leads from [PixelRAG](https://github.com/StarTrail-org/PixelRAG)'s search API (`https://api.pixelrag.ai`) to the free search tier. Needs `PHIUTO_SEARXNG_URL`; queries leave the machine, except person and news queries (ADR-0014). Refused in hosted/public mode |
 | `PHIUTO_SEARCH_QUERY_CAP` | `60` | Free-search queries one run may spend; also the most requests one run makes to the keyed providers |
-| `LINKUP_API_KEY`, `MOJEEK_API_KEY` | — | Local demo only: paid search providers behind the search seam (ADR-0026), asked only for what the free tiers could not supply. A run's discovery queries go to the provider. Never used when `PHIUTO_PAID_SEARCH=never`; refused in hosted/public mode. Confirm each provider's terms on storing results before setting a key. Neither has been run live |
+| `LINKUP_API_KEY`, `MOJEEK_API_KEY` | — | Local demo only: paid search providers behind the search seam (ADR-0026), asked only for what the free tiers could not supply; the plan's preview says the most they can add to its estimate. A run's discovery queries go to the provider. Never used when `PHIUTO_PAID_SEARCH=never`; refused in hosted/public mode. Confirm each provider's terms on storing results before setting a key. Neither has been run live |
 | `PHIUTO_LINKUP_EUR_PER_CALL`, `PHIUTO_MOJEEK_EUR_PER_CALL` | `0.01` | What one request is booked at against the run's budget, in EUR (set above list price) |
 | `PHIUTO_PAID_SEARCH` | `fallback` | `fallback` · `always` · `never` — when OpenAI's metered search runs |
 | `PHIUTO_LINKEDIN_LOOKUP` | `1` | Read a found person's public profile *link* from a search result. LinkedIn is never fetched. `0` = collect no profile links |

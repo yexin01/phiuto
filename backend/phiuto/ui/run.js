@@ -640,7 +640,7 @@ function continueCard(run) {
       `A continuation is a new run that carries over ${plural(c.leads, "lead", "leads")} and ${c.rejected} rejected`
       + (c.candidates ? `, and first reads the ${plural(c.candidates, "company", "companies")} found and not yet read` : "")
       + ". Your own site is not read or planned again."),
-    h("p", { class: "src" }, `Left of this run's ceilings: ${eur(c.budget_eur)} and ${c.max_minutes} minutes. Change them to set new ones.`),
+    h("p", { class: "src" }, `Known to be left of this run's ceilings: ${eur(c.budget_eur)} and ${c.max_minutes} minutes. Change them to set new ones.`),
     h("p", {}, h("label", { for: "cont-budget" }, "Budget, € "), money, " ", h("label", { for: "cont-minutes" }, "Minutes "), minutes),
     h("label", { class: "check", for: "cont-review" }, review, h("span", {}, "Show me the plan again before searching")),
     button);

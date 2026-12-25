@@ -62,7 +62,7 @@ from .matrix import criteria_funnel, market_estimate
 from .priors import deep_priority, prior_of, queue_key
 from .angles import propose_angles
 from .replan import bucket_counts, dedupe_angles, merge_avoid, plan_next, rejection_digest
-from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, preview_of_remainder, seed_angles
+from .plan import _EST as _PLAN_EST, build_plan, preview_from_probe, preview_of_remainder, seed_angles, unpriced_search
 from .publicview import PUBLIC_VOCAB
 from .qualify import Assessed, assess_company, looked_again, page_allowance, page_shares, screen_fit
 from .redact import without_personnummer
@@ -523,6 +523,9 @@ class Engine:
             self.store.add_event(handle.run_id, "error",
                                  f"The run stopped on an internal error ({kind}). What was found so far is kept.", {})
         finally:
+            # what a run cut short had used, for a continuation of it (continuation.py)
+            continuation.ended(self.store, self.s, handle.run_id, ctx.elapsed if ctx else 0.0,
+                               ctx.llm.meter.total_eur if ctx else 0.0)
             # a standing scout's run settles what it reserved, at what the meter counted (watch.py)
             watch.run_ended(self.store, handle.run_id, ctx.llm.meter.total_eur if ctx else 0.0)
             if ctx:
@@ -733,7 +736,7 @@ class Engine:
                         usable=[h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS])
         paid_ok = ctx.sources.paid_allowed if ctx.sources is not None else True
         plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
-                                     queries=len(angles), resume=resume)
+                                     queries=len(angles), thorough=options.thorough, resume=resume)
         await self._store_shown(ctx, plan_json=plan)
         ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
 
@@ -770,7 +773,7 @@ class Engine:
                     asked.add(_named_angle(names))      # resolved by the probe or just now
                 # the estimate the seller's edit implies, from what the probe already learned
                 plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
-                                             queries=len(angles), resume=resume)
+                                             queries=len(angles), thorough=options.thorough, resume=resume)
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
                 ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
             if goal.n_leads == shown_leads and plan.preview is not None:
@@ -1040,7 +1043,8 @@ class Engine:
         return [c for c in companies if not memory.is_erased_find(self.store, c.name, c.domain)]
 
     def _preview(self, ctx: Ctx, goal: GoalSpec, model: ProductModel, disc: Discovery, probed: _Probe, *,
-                 candidates: int, queries: int, resume: continuation.Resume | None = None) -> PlanPreview:
+                 candidates: int, queries: int, thorough: bool = False,
+                 resume: continuation.Resume | None = None) -> PlanPreview:
         """The estimate ``goal`` implies, read off what the probe learned: no search and no model call. A run that
         continues another is estimated for what is left of the goal."""
         s = self.s
@@ -1053,6 +1057,10 @@ class Engine:
                              else (False, True))
         cost_scale, time_scale = probed.scales
         costs = probed.costs
+        keyed = ctx.sources.keyed if ctx.sources is not None and paid_ok and not s.visitor else None
+        note = unpriced_search(keyed.names if keyed else [],
+                               min(keyed.most_eur, ctx.llm.meter.budget_eur) if keyed else 0.0, thorough and paid_ok,
+                               people_data=_broker_name(ctx))
         if costs.units is not None:     # priced from the history: the whole-run correction of the constants is not for it
             cost_scale = 1.0
         if resume:      # ``candidates``: what the stopped run found and never read
@@ -1062,7 +1070,7 @@ class Engine:
                                                          else lead.status != "undecidable") for lead in resume.leads),
                 candidate_multiplier=s.candidate_multiplier, free_seed=disc.has_free_tiers, people=s.people,
                 cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units, history_runs=costs.priced_runs,
-                basis=costs.basis)
+                basis=costs.basis, note=note)
         return preview_from_probe(goal, candidates, probed.sampled, len(usable), with_people,
                                   s.candidate_multiplier, queries,
                                   universe_note=disc.universe_note(), free_seed=disc.has_free_tiers,
@@ -1073,7 +1081,7 @@ class Engine:
                                   reddit_api=RedditConfig.from_settings(s) is not None and not s.offline,
                                   fit_hits=fit_hits, fit_screened=len(usable),
                                   cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units,
-                                  history_runs=costs.priced_runs, basis=costs.basis)
+                                  history_runs=costs.priced_runs, basis=costs.basis, note=note)
 
     async def _discover(self, ctx: Ctx, wave: Awaitable[list[Company]], known: set[str],
                         rejected: list[Rejected]) -> tuple[list[Company], bool]:

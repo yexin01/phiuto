@@ -223,28 +223,53 @@ def check(store: Store, run: dict[str, Any] | None, *, now: datetime | None = No
         raise NotContinuable("This run found the companies it was asked for.")
 
 
+def ended(store: Store, settings: Settings, run_id: str, seconds: float, cost_eur: float) -> None:
+    """The clock and the meter of a run that is ending without having finished, kept beside it: a run cancelled or
+    failed before any result was written holds neither, and one stopped after a snapshot holds them as they were then.
+    Never fails a run."""
+    if settings.visitor:
+        return
+    try:
+        row = store.row("SELECT status FROM runs WHERE id=?", (run_id,))
+        if row is not None and row["status"] != "done":         # a finished run's result holds both
+            store.set_run_extras(run_id, {**store.run_extras(run_id), "ended_after_s": round(seconds, 1),
+                                          "ended_cost_eur": cost_eur})
+    except Exception as exc:        # noqa: BLE001 — called while the run is being closed, which must go on
+        log.error("what a stopped run had used was not noted: %s", type(exc).__name__)
+
+
 def remainder(run: dict[str, Any], settings: Settings, ledger_eur: float | None) -> tuple[float, float]:
-    """``(euros, minutes)`` the stopped run left of its own ceilings. ``ledger_eur``: what the workspace's spend ledger
-    settled it at, which knows the calls made after the last snapshot; the larger figure is the one believed."""
-    options, result = run.get("options") or {}, run.get("result") or {}
-    spent = max(_number(result.get("total_cost_eur"), 0.0), _number(ledger_eur, 0.0))
+    """``(euros, minutes)`` the stopped run is known to have left of its own ceilings. ``ledger_eur``: what the
+    workspace's spend ledger counts it at, which knows the calls made after the last snapshot; the largest figure is
+    the one believed. A run that was killed recorded no end: how long it ran is not known, nor, without a row in the
+    ledger, what it spent, and nothing of what is not known is left to offer."""
+    options, result, extras = run.get("options") or {}, run.get("result") or {}, run.get("extras") or {}
+    # only a result written at the run's end, or the note an early end leaves (:func:`ended`), says what it used
+    recorded = run.get("status") == "done" or bool(result.get("gap_report")) or "ended_after_s" in extras
+    spent = max(_number(result.get("total_cost_eur"), 0.0), _number(extras.get("ended_cost_eur"), 0.0),
+                _number(ledger_eur, 0.0))
+    ran = max(_number(result.get("elapsed_seconds"), 0.0), _number(extras.get("ended_after_s"), 0.0))
     money = _number(options.get("budget_eur"), settings.budget_eur) - spent
-    minutes = _number(options.get("max_minutes"), settings.max_minutes) - _number(result.get("elapsed_seconds"), 0.0) / 60
+    minutes = _number(options.get("max_minutes"), settings.max_minutes) - ran / 60
+    money, minutes = (money if recorded or ledger_eur is not None else 0.0), (minutes if recorded else 0.0)
     # rounded down, so the default is never a cent or a second more than what was left
     return max(0.0, math.floor(round(money, 6) * 100) / 100), max(0.0, math.floor(round(minutes, 6) * 10) / 10)
 
 
 def options_for(run: dict[str, Any], settings: Settings, *, ledger_eur: float | None, budget_eur: float | None,
                 max_minutes: float | None, review: bool) -> RunOptions:
-    """The stopped run's options with the ceilings the seller approves now — by default what it left unspent. The
-    thorough search is not run again: the stopped run either ran it or was stopped before it, and it is the dearest."""
+    """The stopped run's options with the ceilings the seller approves now — by default what it is known to have left
+    unspent. The thorough search is not run again: the stopped run either ran it or was stopped before it, and it is
+    the dearest."""
     money, minutes = remainder(run, settings, ledger_eur)
     budget = money if budget_eur is None else budget_eur
     clock = minutes if max_minutes is None else max_minutes
     if not budget > 0:
-        raise NotContinuable("The stopped run used its whole budget. State budget_eur, the new ceiling, to continue it.")
+        raise NotContinuable("The stopped run used its whole budget, or what it spent is not known. State budget_eur, "
+                             "the new ceiling, to continue it.")
     if not clock > 0:
-        raise NotContinuable("The stopped run used all its time. State max_minutes, the new ceiling, to continue it.")
+        raise NotContinuable("The stopped run used all its time, or how long it ran is not known. State max_minutes, "
+                             "the new ceiling, to continue it.")
     old = RunOptions.model_validate(run.get("options") or {})
     return old.model_copy(update={"budget_eur": budget, "max_minutes": clock, "review": review, "thorough": False})
 

@@ -154,7 +154,7 @@ async def start_run(request: Request, body: StartBody,
 
 
 class ContinueBody(BaseModel):
-    """The ceilings the seller approves for the rest of a stopped run; left out, what that run did not spend."""
+    """The ceilings the seller approves for the rest of a stopped run; left out, what that run is known to have left."""
 
     budget_eur: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     max_minutes: float | None = Field(default=None, gt=0, allow_inf_nan=False)

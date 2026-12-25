@@ -47,6 +47,9 @@ WINDOW = 20                 # the newest comparable runs a median is taken over
 BOUNDS = (0.25, 4.0)        # a learned unit cost stays within these multiples of the shipped one
 # spent before the plan the seller is shown, so never part of its estimate (as in ``Store.estimate_calibration``)
 _PRE_PLAN = ("product.model", "doc.transcribe", "strategy.")
+# nor is the thorough search, which a seller ticks for one run and no plan counts: priced into the search's unit it
+# would make every later ordinary estimate several times too high
+_UNPLANNED = ("seed.deep",)
 # which of the plan's constants (``plan._EST``) a seam's spend belongs to, by the start of its name. A seam named by
 # none of them is work done per company read, so it is priced with the assessment.
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -62,7 +65,7 @@ _OTHER_GROUP = "assess"
 _DRIVER = {"seed_query": "searches asked", "assess": "companies read", "people": "companies that fit",
            "signals": "companies that fit", "approach": "leads drafted", "study_themes": "runs",
            "study_search": "searches asked"}
-_COUNTED_CALLS = {"seed_query": ("seed.search", "seed.deep", "search."),       # the calls that are the units
+_COUNTED_CALLS = {"seed_query": ("seed.search", "search."),       # the calls that are the units
                   "approach": ("approach.draft",), "study_search": ("reddit.search", "linkedin.company")}
 
 # -- what a source yielded ------------------------------------------------------------------------
@@ -102,8 +105,8 @@ def _age_days(ts: str, now: datetime) -> float:
 # ── the cost of a run ────────────────────────────────────────────────────────────────────────────
 
 def group_of(seam: str) -> str:
-    """The plan constant a seam's spend is priced under; "" for work done before the plan is shown."""
-    if seam.startswith(_PRE_PLAN):
+    """The plan constant a seam's spend is priced under; "" for work no estimate counts."""
+    if seam.startswith(_PRE_PLAN + _UNPLANNED):
         return ""
     return next((group for group, starts in _GROUPS if seam.startswith(starts)), _OTHER_GROUP)
 

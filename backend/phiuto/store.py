@@ -1035,10 +1035,11 @@ class Store:
         (``same_count_at_review``). An estimate priced from the run history (``history.py``, ``history_runs``) is left
         out of the cost ratio: the ratio corrects the plan's own constants, which that estimate did not use.
         The spend counted is the plan's own (the model call that read the seller's site and the playbook, made before
-        the plan existed, are left out). Read in SQL, so a result of any size is never parsed here; a row that will not
-        parse costs that row, never the estimate."""
+        the plan existed, are left out, and so is the thorough search, which no plan counts; its minutes are in the
+        run's clock, so a thorough run says nothing about time). Read in SQL, so a result of any size is never parsed
+        here; a row that will not parse costs that row, never the estimate."""
         skip = " AND ".join(f"COALESCE(json_extract(c.value,'$.seam'), '') NOT LIKE '{seam}'"
-                            for seam in self._PRE_PLAN_SEAMS)
+                            for seam in (*self._PRE_PLAN_SEAMS, "seed.deep"))
         try:
             rows = self._all(
                 "SELECT json_extract(plan_json,'$.preview.est_cost_eur') AS est_cost,"
@@ -1049,6 +1050,7 @@ class Store:
                 "       json_extract(plan_json,'$.preview.same_count_at_review') AS same_count,"
                 "       json_extract(result_json,'$.elapsed_seconds') AS seconds,"
                 "       json_extract(options_json,'$.review') AS review,"
+                "       json_extract(options_json,'$.thorough') AS thorough,"
                 f"      (SELECT COALESCE(SUM(json_extract(c.value,'$.est_eur')), 0)"
                 f"         FROM json_each(result_json,'$.costs') AS c WHERE {skip}) AS spent "
                 # the newest finished runs are picked by their ids FIRST, so the cost of this read does not grow with the
@@ -1072,8 +1074,8 @@ class Store:
             comparable = not row["history_runs"] and (not row["review"] or row["same_count"])
             for ratios, estimate, actual, scale in (
                     (costs, row["est_cost"], row["spent"] if comparable else None, row["cost_scale"]),
-                    (times, row["est_minutes"], None if row["review"] else (row["seconds"] or 0) / 60,
-                     row["time_scale"])):
+                    (times, row["est_minutes"],
+                     None if row["review"] or row["thorough"] else (row["seconds"] or 0) / 60, row["time_scale"])):
                 try:
                     raw = float(estimate) / float(scale or 1.0)
                     if raw > 0 and actual is not None and float(actual) > 0:

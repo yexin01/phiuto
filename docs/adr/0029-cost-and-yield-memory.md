@@ -7,6 +7,10 @@
 > just then (a timeout, a dropped connection, a server error, a request to wait). That says nothing about the company,
 > and the next run looks again.
 
+> **Update 2026-12-25:** decisions 2 and 3: the thorough search (`seed.deep`) is part of no unit cost and of no
+> whole-run cost ratio, and a thorough run corrects no time estimate. A seller ticks it for one run and no plan counts
+> it; the preview of a thorough run says that its figure leaves it out.
+
 **Review trigger:** the first twenty live runs of one workspace. Compare what the preview said with what the runs cost, and look at which list pages were mined again, before changing any constant here.
 
 > **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2), and one that

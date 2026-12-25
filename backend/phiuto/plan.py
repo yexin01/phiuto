@@ -271,6 +271,23 @@ def study_searches(fits: float, *, free_web: bool, company_pages: bool, visitor:
     return min(cap, (0 if reddit_api else 1) + (round(fits) if visitor and company_pages else 0))
 
 
+def unpriced_search(keyed: list[str], keyed_eur: float, thorough: bool, people_data: str = "") -> str:
+    """The sentences for the paid searching an estimate's figure does not price, "" when there is none: keyed providers
+    (``keyed``, their names), asked only for a shortfall nobody can foresee, up to ``keyed_eur``; the people-data
+    provider (``people_data``, its name); and the thorough search."""
+    said = ""
+    if keyed and keyed_eur > 0:
+        said += (f"Keyed web search ({', '.join(name.capitalize() for name in keyed)}), asked only where the free "
+                 f"sources fall short, is paid by the request: up to €{keyed_eur:.2f} in this run, which may come on "
+                 "top of that figure. ")
+    if people_data:
+        said += (f"The people-data lookup ({people_data.capitalize()}) is paid per answer and may come on top of that "
+                 "figure. ")
+    if thorough:
+        said += "The thorough search you asked for is not priced in that figure. "
+    return said
+
+
 def _wilson(hits: int, n: int, z: float = 1.28) -> tuple[float, float]:
     """The 80 % Wilson interval of a rate seen ``hits`` times in ``n``. The probe samples a handful of companies,
     and a rate read off six is not a point: the preview says the range it can stand behind."""
@@ -293,7 +310,7 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
                        reddit_api: bool = False, fit_hits: int = 0, fit_screened: int = 0,
                        cost_scale: float = 1.0, time_scale: float = 1.0,
                        unit_costs: Mapping[str, float] | None = None, history_runs: int = 0,
-                       basis: str = "") -> PlanPreview:
+                       basis: str = "", note: str = "") -> PlanPreview:
     """``14`` §5.2 — the cheapest possible probe, extrapolated honestly. ``universe_note`` is the
     register's own count of matching companies, when there is one: the only number in this
     paragraph that is a fact rather than an extrapolation. ``people`` off: every company that fits is
@@ -303,7 +320,8 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     per-company work; ``company_pages``: the LinkedIn company-page lookup is on; ``study_cap``: the run's
     study cap, 0 when paid search is off; ``reddit_api``: the operator's Reddit API answers the Reddit study).
     ``unit_costs``: EUR per unit as earlier runs showed it (``history.unit_costs``, from ``history_runs`` runs),
-    in place of :data:`_EST`; ``basis``: what the sentence says the cost rests on."""
+    in place of :data:`_EST`; ``basis``: what the sentence says the cost rests on; ``note``: what it says the figure
+    leaves out (:func:`unpriced_search`)."""
     unit = {**_EST, **(unit_costs or {})}
     n = goal.n_leads
     site_rate = usable / sampled if sampled else 0.0
@@ -362,7 +380,7 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
                  f"{'company' if est_co == 1 else 'companies'} that fit ({_span(co_lo, co_hi)})")
     narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}"
                  + ("" if visitor else f", for roughly €{cost:.2f}{basis}")
-                 + f". The binding constraint is {constraint}.")
+                 + f". {note}The binding constraint is {constraint}.")
     preview = PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
                           est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
                           est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
@@ -376,7 +394,7 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
 def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: int, candidate_multiplier: int,
                          free_seed: bool = False, people: bool = True, cost_scale: float = 1.0,
                          time_scale: float = 1.0, unit_costs: Mapping[str, float] | None = None,
-                         history_runs: int = 0, basis: str = "") -> PlanPreview:
+                         history_runs: int = 0, basis: str = "", note: str = "") -> PlanPreview:
     """The estimate of a run that continues a stopped one. Nothing is searched or sampled for it, so nothing is
     extrapolated from a probe: it prices the leads still wanted (``candidate_multiplier`` companies read for each, the
     ``held`` ones first) and the approaches that ``undrafted`` carried leads still lack. No study is bought again."""
@@ -404,8 +422,9 @@ def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: 
     if undrafted:
         said += (f" It includes approaches for {undrafted} carried "
                  f"{'lead that has' if undrafted == 1 else 'leads that have'} none.")
+    note = note if left else ""             # the goal met by what is carried: nothing will be searched for
     return PlanPreview(est_universe=read, est_qualifying=left if people else 0,
                        est_company_only=0 if people else left, est_cost_eur=round(cost, 2),
                        est_minutes=round((3 + read * 0.12) * time_scale, 1) if read else 0.0,
-                       narrative=f"{said} What is left comes to roughly €{cost:.2f}{basis}.",
+                       narrative=f"{said} What is left comes to roughly €{cost:.2f}{basis}. {note}".rstrip(),
                        cost_scale=cost_scale, time_scale=time_scale, history_runs=history_runs)

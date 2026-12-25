@@ -985,15 +985,16 @@ class Runs:
 
     def hold_call(self, store: Store, call_id: str, eur: float) -> None:
         """Count ``eur`` against the workspace's day and month for a paid call made outside a run, as a run's budget is
-        counted from its start: :class:`RunRefused` (``spend_ceiling``) when it no longer fits. Nothing is awaited
-        between the check and the row, so two calls cannot both take the last of a ceiling; a process that dies leaves
-        it held."""
+        counted from its start: :class:`RunRefused` (``spend_ceiling``) when it no longer fits. The check and the row
+        are one write, so two calls cannot both take the last of a ceiling, whichever process makes them; a process
+        that dies leaves it held."""
         now = self._clock()
-        if over_ceiling(store, eur, now, day_eur=self.base.day_eur, month_eur=self.base.month_eur):
-            said = (f"This could cost up to €{eur:.2f}, which is more than what is left of this workspace's spending "
-                    "ceiling. Try again tomorrow (UTC), or next month if the month's ceiling is used up.")
-            raise RunRefused("spend_ceiling", said, decided_at=now)
-        reserve_workspace_spend(store, call_id, eur, now)
+        with store.tx():
+            if over_ceiling(store, eur, now, day_eur=self.base.day_eur, month_eur=self.base.month_eur):
+                said = (f"This could cost up to €{eur:.2f}, which is more than what is left of this workspace's "
+                        "spending ceiling. Try again tomorrow (UTC), or next month if the month's ceiling is used up.")
+                raise RunRefused("spend_ceiling", said, decided_at=now)
+            reserve_workspace_spend(store, call_id, eur, now)
 
     def settle_call(self, store: Store, call_id: str, cost_eur: float | None) -> None:
         """What a held call cost takes the place of what was held; a cost nobody knows leaves it whole. Never raises."""
@@ -1008,7 +1009,14 @@ class Runs:
         return run_settings(self.base, self.hosting, ws_dir).budget_eur if asked is None else asked
 
     def _reserve_workspace(self, store: Store, run_id: str, budget: float) -> None:
-        reserve_workspace_spend(store, run_id, budget, self._clock())
+        # asked again in the write that takes it: another process (a terminal's standing run beside the server) may
+        # have taken the last of a ceiling since :meth:`_admit` looked
+        now = self._clock()
+        with store.tx():
+            over = over_ceiling(store, budget, now, day_eur=self.base.day_eur, month_eur=self.base.month_eur)
+            if over:
+                raise RunRefused("spend_ceiling", over, decided_at=now)
+            reserve_workspace_spend(store, run_id, budget, now)
 
     def _launch(self, ws_id: str, ws_dir: Path, store: Store, website: str, options: RunOptions, *,
                 safety_id: str, extras: dict[str, Any], then: Callable[[str], None] | None = None,

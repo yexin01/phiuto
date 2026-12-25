@@ -28,8 +28,10 @@ from phiuto.registers_se import SwedenRegister
 from phiuto.searchapis import KeyedSearch
 from phiuto.seed import companies_from_target_list, deep_seed, seed_wave
 from phiuto.sourceyield import LIST_SOURCE, PAID_SOURCE, source_label
+from phiuto.urls import isolated_site
 from phiuto.websearch import RunSearch, WebResult
 from tests.test_discover import PLAN, REGISTER, SITES, FakeRegister, LadderLLM, _hit, run_ladder  # noqa: F401
+from tests.test_places_overture import index, place
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -601,3 +603,36 @@ def test_an_export_gains_source_columns_only_for_a_source_with_a_page_or_a_licen
     assert "source_link" not in to_csv(result).splitlines()[0]
     result.leads[0].company.source_url = "https://register.example/1"
     assert "source_link" in to_csv(result).splitlines()[0]
+
+
+# ── a register row's website, from the imported map before any search ────────
+
+
+class _OwnPages:
+    """A gateway where only ``printed`` carries the organisation number."""
+
+    def __init__(self, printed: str) -> None:
+        self.printed, self.fetched = printed, []
+
+    async def fetch(self, url: str, **_kw: Any) -> Any:
+        from phiuto.gateway import FetchResult
+        self.fetched.append(url)
+        if isolated_site(url) != self.printed:
+            return FetchResult(url=url, final_url=url, status=404, error="HTTP 404", fetched_at="2026-01-01T00:00:00+00:00")
+        return FetchResult(url=url, final_url=url, html="<html><body><p>Org.nr 556000-0009</p></body></html>",
+                           fetched_at="2026-01-01T00:00:00+00:00")
+
+
+def test_the_maps_website_is_confirmed_before_a_domain_is_guessed_or_a_search_asked(settings, store, tmp_path):
+    places = index(tmp_path, [place(1, "Vimmerby Mekan", websites="https://vmek.example/", locality="Vimmerby")])
+    register = _Register(rows=[])
+    search, gw = _Search(), _OwnPages("vmek.example")
+    disc = _discovery(settings, store, Sources(registers=[register, places], web=RunSearch(search), paid_search="never"),
+                      gw=gw)
+    row = RegisterHit(name="Vimmerby Mekan AB", orgnr="556000-0009", city="Vimmerby", country="SE", register="x")
+    assert asyncio.run(disc._resolve_website(row)) == ("https://vmek.example/", "number")
+    assert gw.fetched == ["https://vmek.example/"] and search.asked == []
+    # the map is believed no more than a guess: a site that does not prove itself is passed over
+    gw.printed = "elsewhere.example"
+    assert asyncio.run(disc._resolve_website(row)) == ("", "")
+    assert [q for q, _l in search.asked] == ["Vimmerby Mekan AB Vimmerby"]

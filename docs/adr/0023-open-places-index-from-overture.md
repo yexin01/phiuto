@@ -2,6 +2,7 @@
 
 **Status:** Accepted (2026-12-25) — built and tested on hand-made files; **neither the export query nor the import has ever run against real Overture data**, so sizes, yields and the values real rows hold are unknown.
 **Decided:** 2026-12-25
+> **Update 2026-12-25:** discovery now calls `websites_for` (point 7; first bullet of "Not built"): for a register row with no website on file, the sites the index states are tried before the guessed domains and before any search, each under the same confirmation as a guess.
 **Review trigger:** the first real import. Before it is relied on: run the documented query as written, check the report's counts (how much the confidence threshold, the missing websites and the personal filter leave out), look at what `region`, `datasets` and `licences` really hold, and read a sample of the rows for people's own businesses. Also: a change of Overture's `places` schema, taxonomy or per-source licences; a legal review (`identity/08` E6) reaching this source.
 
 ## Context

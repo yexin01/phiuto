@@ -1061,16 +1061,23 @@ class Discovery:
 
     async def _resolve_website(self, hit: RegisterHit) -> tuple[str, str]:
         """``entity.resolve_company`` for a register row with no website on file → ``(site, how)``.
-        Candidates come from two free places — the domains a company of that name would plausibly
-        own, then the search tier — and from neither is one *believed*: see :meth:`_confirmed`. A
-        name match alone is how the wrong "Nordic Steel" gets a lead written about it."""
+        Candidates come from three free places — what an imported places index states for that name in that town, the
+        domains such a name would plausibly own, then the search tier — and from none is one *believed*: see
+        :meth:`_confirmed`. A name match alone is how the wrong "Nordic Steel" gets a lead written about it."""
         if not _registration_number(hit.orgnr):
             return "", ""
-        for domain in domain_guesses(hit.name, hit.country):
-            if domain not in self.known:
-                how = await self._confirmed(f"https://{domain}/", hit)
+        stated: list[str] = []
+        for reg in self.sources.registers:
+            if hasattr(reg, "websites_for"):
+                stated += [normalise_url(u) for u in await reg.websites_for(hit.name, hit.city, hit.country)]
+        tried_sites: set[str] = set()
+        for root in [*stated, *(f"https://{domain}/" for domain in domain_guesses(hit.name, hit.country))]:
+            site = isolated_site(root)
+            if site and site not in self.known and site not in tried_sites:
+                tried_sites.add(site)
+                how = await self._confirmed(root, hit)
                 if how:
-                    return f"https://{domain}/", how
+                    return root, how
         web = self.resolve_web
         if not web:
             if self.sources.web_capped or self.web is not None:         # the run's cap, or resolution's share of it

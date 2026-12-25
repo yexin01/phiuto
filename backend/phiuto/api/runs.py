@@ -49,6 +49,13 @@ _MAX_MERGED = 500                       # target_list / exclusions after the upl
 # shutdown never waits on a stream for longer than that, and a reconnect re-checks the session. STREAM_MAX_S and
 # _STREAM_TICK_S are imported above under these names; run_events reads all three when a stream starts.
 _SESSION_RECHECK_TICKS = 10              # hosted: the session is read again about every five seconds
+# A stream holds one of the server's places (Guards, Hosting.limit_concurrency) for as long as its run is live, so
+# without a bound of their own one client's streams take them all and nobody else is answered, sign-in included:
+# so many for one workspace, and never more than half the places for all workspaces together. The run page goes on by
+# polling when it is refused (ui/run.js).
+_STREAMS_PER_WORKSPACE = 8
+_STREAMS_BUSY = "Too many live run views are open at once. Close one, or wait a moment and try again."
+_STREAMS_RETRY_S = 5
 # For an API client, which has to re-read the run itself. The browser writes its own sentence for this
 # code, because by the time the seller reads it the UI has already reloaded the pause (ui/run.js).
 _REVIEW_STALE = ("The playbook changed while you were reviewing it — an erasure or a deleted document rewrote what "
@@ -254,6 +261,10 @@ async def run_events(request: Request, run_id: str, after: int = Query(default=0
     store = store_of(request, principal)
     run_or_404(store, run_id)
     token = auth.session_token(request, state.hosting) if state.hosting.hosted and state.control is not None else ""
+    open_streams, workspace_id = state.event_streams, principal.workspace_id
+    if open_streams[workspace_id] >= _STREAMS_PER_WORKSPACE or \
+            open_streams.total() >= state.hosting.limit_concurrency // 2:
+        raise Problem(429, _STREAMS_BUSY, code="streams_busy", headers={"Retry-After": str(_STREAMS_RETRY_S)})
 
     async def tick(seq: int) -> tuple[bool, list[dict[str, Any]]]:
         return await asyncio.to_thread(_tick, store, run_id, seq)
@@ -269,7 +280,15 @@ async def run_events(request: Request, run_id: str, after: int = Query(default=0
     frames = streams.event_stream(start=streams.resume_from(request, after), tick=tick, final_status=final_status,
                                   is_disconnected=request.is_disconnected, timing=timing,
                                   still_allowed=still_signed_in if token else None)
-    return streams.sse_response(frames)
+
+    async def closed() -> None:
+        open_streams[workspace_id] -= 1
+        if not open_streams[workspace_id]:
+            del open_streams[workspace_id]
+
+    open_streams[workspace_id] += 1     # no await since the check: two requests cannot both take the last place
+    # the response gives the place back however it ends, a client that goes away included (sse_response's finally)
+    return streams.sse_response(frames, on_close=closed)
 
 
 @routes.post("/api/runs/{run_id}/approve")

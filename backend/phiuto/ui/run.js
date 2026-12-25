@@ -46,11 +46,14 @@ function openRun(runId) {
 /* The ledger as server-sent events. The server ends each response after about 15 seconds WITHOUT an
  * "end" frame, and the browser reconnects by itself from the last id it saw: that "error" arrives
  * with readyState CONNECTING and needs nothing from us — above all no refresh, which would rebuild
- * the page every 15 seconds. Only a stream the browser gave up on (CLOSED: a 401 or 404 on the
- * reconnect, a server that is gone) is followed by one refresh — a 401 then goes to #/signin through
- * api() — and, while the run is still live, one new stream a few seconds later. */
+ * the page every 15 seconds. Only a stream the browser gave up on (CLOSED: an answer that is not a
+ * stream — 401, 404, a 429 when too many are open) is followed by one refresh — a 401 then goes to
+ * #/signin through api() — and, while the run is still live, one new stream a few seconds later. A
+ * page that keeps being refused is polling that way. */
 function openStream(runId) {
-  const es = new EventSource(`/api/runs/${runId}/events`);
+  // from the last entry held: a stream opened anew sends no Last-Event-ID, and would repeat the ledger
+  const after = state.log.length ? state.log[state.log.length - 1].seq : 0;
+  const es = new EventSource(`/api/runs/${runId}/events?after=${after}`);
   state.es = es;
   es.onmessage = (msg) => {
     let ev; try { ev = JSON.parse(msg.data); } catch { return; }
@@ -62,7 +65,8 @@ function openStream(runId) {
     if (es.readyState !== EventSource.CLOSED) return;        // the 15-second rotation: the browser reconnects
     if (state.es === es) state.es = null;
     if (state.runId !== runId || (state.run && TERMINAL.includes(state.run.status))) return;
-    refresh().then(() => {
+    // a refresh refused for now (429, 503, no network) must not end the polling; signed out or gone does
+    refresh().catch((e) => { if (e.status === 401 || e.status === 404) throw e; }).then(() => {
       if (state.runId !== runId || state.es || !state.run || TERMINAL.includes(state.run.status)) return;
       clearTimeout(state.reopenTimer);
       state.reopenTimer = setTimeout(() => { if (state.runId === runId && !state.es) openStream(runId); }, 3000);

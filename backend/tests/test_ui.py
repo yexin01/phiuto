@@ -140,3 +140,44 @@ def test_the_scout_list_says_how_the_last_run_ended_and_links_the_finds_before_i
         assert f"€{settings.budget_eur:.2f}" in form.inner_text() and errors == []
         browser.close()
     assert row(store, watch_id)["state"] == "active"
+
+
+def test_a_run_page_whose_live_stream_is_refused_goes_on_by_polling(serve):
+    """The server caps open streams (api/runs.py), so a tab too many is refused. It must go on asking: also after a
+    refresh of its own is refused, and without reading the ledger it already holds a second time."""
+    owner = Tenant(serve())
+    run_id = owner.run_to("awaiting_user", options={"n_leads": 2, "review": True})
+    streams: list[str] = []                 # the query of every stream the page opened
+    polls_refused: list[str] = []
+    entry = 'retry: 10\n\nid: 1\ndata: {"seq": 1, "kind": "info", "message": "Read the site once."}\n\n'
+
+    def handle(route) -> None:
+        url = urlsplit(route.request.url)
+        if url.path.endswith("/events"):
+            streams.append(url.query)
+            if len(streams) == 1:           # one response as the server ends one: the browser comes back by itself…
+                route.fulfill(status=200, headers={"content-type": "text/event-stream"}, body=entry)
+            else:                           # …and is turned away: every place is taken
+                route.fulfill(status=429, json={"detail": "busy", "code": "streams_busy"})
+        elif url.path == f"/api/runs/{run_id}" and len(streams) > 1 and not polls_refused:
+            polls_refused.append(url.path)
+            route.fulfill(status=429, json={"detail": "busy", "code": "rate_limited"})
+        else:
+            through(owner)(route)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", handle)
+        page.goto(f"{BASE_URL}/#/run/{run_id}")
+        page.wait_for_selector(".review")
+        page.wait_for_timeout(1_500)        # past the refused stream, the refused refresh and the refresh an entry asks
+        assert polls_refused
+        assert owner.post(f"/api/runs/{run_id}/cancel", json={}).status_code == 200
+        page.wait_for_selector("text=Cancelled.", timeout=20_000)       # learnt by polling: no stream ever says so
+        assert page.inner_text("#log").count("Read the site once.") == 1
+        assert streams[:3] == ["after=0", "after=0", "after=1"], streams
+        assert errors == []
+        browser.close()

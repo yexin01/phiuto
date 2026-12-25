@@ -288,6 +288,7 @@ def create_app(settings: Settings | None = None, hosting: Hosting | None = None)
     state.upload_held = Counter()            # workspace → the part of upload_bytes its uploads hold
     state.upload_locks = {}                  # workspace → the lock the quota re-check and the write share
     state.exporting = set()                  # workspaces whose export is being read or rendered right now
+    state.event_streams = Counter()          # workspace → its signed-in event streams open right now (api/runs.py)
     state.control = state.workspaces = state.runs = state.public = state.projections = None
     state.refusals = _RefusalLog()           # Guards' refusal counts; the lifespan flushes them (refusal_ticks)
 

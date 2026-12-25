@@ -1565,6 +1565,50 @@ def test_one_stream_lasts_a_bounded_time_and_the_reconnect_resumes_where_it_left
     assert client.portal.call(watch, client.app, karin, path).rstrip().endswith('data: {"status": "cancelled"}')
 
 
+def test_one_workspace_cannot_hold_every_place_with_event_streams(serve, monkeypatch):
+    """A stream is open for as long as its run is live. With no bound of their own, one account's streams took every
+    place in the server and everyone else was answered 503, sign-in included."""
+    monkeypatch.setattr(api_runs, "STREAM_MAX_S", 60.0)                  # held until the client goes, not by the clock
+    client = serve(hosted_config(limit_concurrency=20))                  # half of it: ten streams for everyone together
+    karin, sven = join(client, KARIN), join(client, SVEN, "Dalarna Mekan AB")
+    paths = {who: f"/api/runs/{who.run_to('awaiting_user', options=PARKED)}/events" for who in (karin, sven)}
+
+    async def hold(who: Tenant):
+        """One stream held open: its status, and ``leave()``, which is the client going away."""
+        gone, status = asyncio.Event(), asyncio.get_running_loop().create_future()
+
+        async def receive() -> dict:
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                status.set_result(message["status"])
+
+        task = asyncio.create_task(client.app(asgi_scope(who, "GET", paths[who]), receive, send))
+
+        async def leave() -> None:
+            gone.set()
+            await task
+
+        return await asyncio.wait_for(status, 5), leave
+
+    mine = [client.portal.call(hold, karin) for _ in range(8)]
+    assert [status for status, _ in mine] == [200] * 8
+    ninth = karin.get(paths[karin])
+    assert (ninth.status_code, ninth.json()["code"], ninth.headers["retry-after"]) == (429, "streams_busy", "5")
+    theirs = [client.portal.call(hold, sven) for _ in range(2)]
+    assert [status for status, _ in theirs] == [200, 200]
+    assert sven.get(paths[sven]).status_code == 429, "half of the places are the most the streams may hold"
+    assert sven.get("/api/session").status_code == 200, "so everyone else is still answered"
+    client.portal.call(mine.pop()[1])                                    # one client goes away: its place is free
+    mine.append(client.portal.call(hold, karin))
+    assert mine[-1][0] == 200
+    for _status, leave in mine + theirs:
+        client.portal.call(leave)
+    assert not client.app.state.event_streams, "every place was given back"
+
+
 def test_the_resume_inputs_of_the_event_stream_cannot_break_it(client):
     karin = join(client, KARIN)
     run_id = karin.run_to("done", options={"n_leads": 3})

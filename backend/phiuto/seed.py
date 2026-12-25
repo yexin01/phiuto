@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import re
+import unicodedata
 
 from .contact import PROFILE_HOSTS
 from .context import Ctx
@@ -33,6 +34,9 @@ _NOT_A_COMPANY_SITE = {
     "apple.com", "yelp.com", "clutch.co", "kompass.com", "europages.com", "dnb.com", "zoominfo.com",
     "rocketreach.co", "apollo.io", "owler.com", "pitchbook.com", "cbinsights.com", "f6s.com",
     "breakit.se", "di.se", "mynewsdesk.com", "cision.com", "prnewswire.com",
+    # where a domain that has lapsed or is for sale forwards to
+    "sedoparking.com", "sedo.com", "dan.com", "afternic.com", "hugedomains.com", "bodis.com", "parkingcrew.net",
+    "parklogic.com", "above.com", "undeveloped.com", "domainmarket.com", "buydomains.com",
 }
 
 
@@ -55,9 +59,11 @@ Rules:
 
 
 def _norm_name(name: str) -> str:
+    """A name as two spellings of it compare: compatibility and composed forms and case folded, the legal form left out,
+    then the letters, digits and marks of whatever script it is written in."""
     name = re.sub(r"\b(ab|aktiebolag|as|a/s|oy|oyj|gmbh|ltd|limited|inc|llc|bv|nv|sa|sas|srl|plc|group|holding)\b\.?",
-                  "", name.casefold())
-    return re.sub(r"[^a-z0-9åäöæøü]+", "", name)
+                  "", unicodedata.normalize("NFKC", name).casefold())
+    return "".join(c for c in name if unicodedata.category(c)[0] in "LNM")
 
 
 class Exclusions:
@@ -251,13 +257,14 @@ def companies_from_target_list(goal: GoalSpec, known_domains: set[str]) -> tuple
     companies: list[Company] = []
     names: list[str] = []
     for item in goal.target_list:
-        if "." in item and " " not in item.strip():
-            domain = isolated_site(item)
-            if domain and domain not in known_domains:
+        url = normalise_url(item) if "." in item and " " not in item.strip() else ""
+        domain = isolated_site(url)
+        if domain:
+            if domain not in known_domains:
                 known_domains.add(domain)
-                companies.append(Company(id=short_id(domain), name=domain, domain=domain,
-                                         website=normalise_url(item), origin="seller_list",
-                                         origin_note="From your own target list", source_name=LIST_SOURCE))
-        else:
+                companies.append(Company(id=short_id(domain), name=domain, domain=domain, website=url,
+                                         origin="seller_list", origin_note="From your own target list",
+                                         source_name=LIST_SOURCE))
+        elif item.strip():          # a name; or an "address" that is none, which is looked up and answered for as one
             names.append(item.strip())
     return companies, names

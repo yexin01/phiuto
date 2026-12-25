@@ -158,6 +158,35 @@ def test_a_search_result_and_a_target_list_keep_a_tenants_own_identity():
     assert "acme.wixsite.com" in Exclusions(GoalSpec(statement="x", exclusions=["acme.wixsite.com"])).domains
 
 
+def test_an_entry_of_the_target_list_that_is_no_address_is_looked_up_as_a_name_and_never_raises():
+    goal = _goal()
+    goal.target_list = ["[acme.example]", "www.alfa.example]", "  ", "beta.example", "beta.example"]
+    listed, names = companies_from_target_list(goal, set())
+    assert [c.domain for c in listed] == ["beta.example"] and names == ["[acme.example]", "www.alfa.example]"]
+
+
+@pytest.mark.parametrize("excluded, returned", [
+    ("Åkerströms Mekaniska AB", "A\u030akerstro\u0308ms Mekaniska AB"),      # composed and decomposed
+    ("A\u030akerstro\u0308ms Mekaniska AB", "Åkerströms Mekaniska AB"),
+    ("Άλφα ΑΕ", "ΆΛΦΑ ΑΕ"), ("Ромет АД", "РОМЕТ АД"), ("Ｎｏｒｄ Ｓｔａｌ AB", "Nord Stal"),
+])
+def test_an_excluded_name_is_matched_in_every_script_and_unicode_form(excluded, returned):
+    assert Exclusions(GoalSpec(statement="x", exclusions=[excluded])).hit(returned, "other.example")
+
+
+@pytest.mark.parametrize("excluded, other", [("Żak Sp. z o.o.", "Łak Sp. z o.o."), ("Άλφα ΑΕ", "Βήτα ΑΕ"),
+                                             ("Müller GmbH", "Möller GmbH")])
+def test_an_excluded_name_takes_no_other_company_with_it(excluded, other):
+    assert not Exclusions(GoalSpec(statement="x", exclusions=[excluded])).hit(other, "other.example")
+
+
+def test_an_excluded_domain_holds_under_its_punycode_spelling():
+    excluded = Exclusions(GoalSpec(statement="x", exclusions=["åkerihuset.example"]))
+    listed, _names = companies_from_target_list(
+        GoalSpec(statement="x", target_list=["https://xn--kerihuset-42a.example/"]), set())
+    assert listed[0].domain == "åkerihuset.example" and excluded.hit("Någon", listed[0].domain)
+
+
 def test_another_tenant_of_the_platform_is_not_the_companys_own_site():
     assert on_company_site("https://acme.wixsite.com/site/kontakt", "acme.wixsite.com")
     assert not on_company_site("https://rival.wixsite.com/", "acme.wixsite.com")

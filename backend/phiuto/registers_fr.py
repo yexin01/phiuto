@@ -220,7 +220,8 @@ _NOT_A_COMPANY_SITE = frozenset({
     "reuters.com", "medium.com", "github.com", "youtube.com", "google.com", "apple.com", "yelp.com", "clutch.co",
     "kompass.com", "europages.com", "dnb.com", "zoominfo.com", "rocketreach.co", "apollo.io", "owler.com",
     "pitchbook.com", "cbinsights.com", "f6s.com", "breakit.se", "di.se", "mynewsdesk.com", "cision.com",
-    "prnewswire.com",
+    "prnewswire.com", "sedoparking.com", "sedo.com", "dan.com", "afternic.com", "hugedomains.com", "bodis.com",
+    "parkingcrew.net", "parklogic.com", "above.com", "undeveloped.com", "domainmarket.com", "buydomains.com",
     # encyclopaedias, French registers and directories, job and practitioner platforms
     "wikidata.org", "wikimedia.org", "gouv.fr", "societe.com", "pappers.fr", "verif.com", "infogreffe.fr",
     "pagesjaunes.fr", "manageo.fr", "corporama.com", "societeinfo.com", "europages.fr", "europages.de",

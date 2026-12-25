@@ -12,7 +12,9 @@ What makes it safe to leave alone:
   slot), so two tickers cannot start it twice, and a ticker that died is cleared when its lease ends;
 * what nobody can account for counts as spent: an interrupted run, or a slot whose run was never recorded, keeps its
   whole reservation;
-* it runs only with the approved Product Model and playbook it was approved with, and three failures in a row pause it.
+* it runs only with the approved Product Model and playbook it was approved with, and three failures in a row pause it;
+* it repeats the approved run's options; only what narrows a search (saved exclusions, exclusion and customers lists) is
+  taken as it stands at each run.
 
 Local mode only: whose key would pay for an unattended hosted run is not decided (docs/adr/0025).
 """
@@ -36,10 +38,11 @@ from .config import Settings
 from .hosting import Hosting
 from .models import ProductModel, Rejected, RunOptions
 from .policy import recruiting_refusal
+from .rules import RULE_STAGE
 from .store import TERMINAL, Store
 from .strategy import load_strategy
 from .tables import Scrub
-from .urls import isolated_site, registrable_domain
+from .urls import isolated_site, registrable_domain, seller_key
 
 log = logging.getLogger("phiuto.watch")
 
@@ -52,11 +55,16 @@ _RUN_GRACE_S = 900                  # how far past its own wall clock a run is s
 _CLAIM = "claim:"                   # what ``running_run_id`` and ``watch_runs.run_id`` hold between the two
 _MAX_LIST = 500                     # as the start route caps a list after its documents are merged in (api/runs.py)
 _LISTS = {"targets": "target_list", "exclusions": "exclusions"}
+_NARROWING = ("exclusions", "customers")    # the kinds of list that can only take companies away from a search
+_NO_PLAYBOOK = "off"                # ``watches.strategy_id`` of a search that was approved without a playbook
+_SUPERSEDED = "superseded_for"      # in a run's extras: the scout that has since approved other versions than it used
 _COMPANY_LISTS = frozenset({"target_list", "exclusions", "competitors"})          # options that name companies
 _ON_MERIT = frozenset({"failed_hard_criterion", "unresolvable_entity"})
 _OWN = ("review", "thorough", "include_seen", "budget_eur", "max_minutes")        # the scout sets these itself
 _TURNED_AWAY = ("An earlier run of this standing scout assessed this company and did not keep it; it is not paid for "
                 f"again for {TURNED_AWAY_DAYS} days.")
+_FOUND_BEFORE = ("An earlier run of this standing scout found this company and stopped before it delivered; it is "
+                 "among that run's leads.")
 
 REASONS = {
     "by_you": "Paused by you.",
@@ -155,7 +163,7 @@ def _spent(db: sqlite3.Connection, month: str, watch_id: str = "") -> float:
 def approved_ids(store: Store, website: str) -> tuple[str, str]:
     """``(Product Model id, playbook id)`` a run of this website would start from today; "" where the seller has
     approved none that can be used (``understand._stored_model`` and ``_stored_playbook`` read the same rows)."""
-    site = isolated_site(website)
+    site = seller_key(website)
     model = store.latest_seller_model(status="approved", site=site)
     if model is not None:
         try:
@@ -168,10 +176,25 @@ def approved_ids(store: Store, website: str) -> tuple[str, str]:
             str(playbook["id"]) if playbook and loaded is not None and loaded.segments else "")
 
 
+def _versions(store: Store, website: str, strategy_id: str) -> tuple[str, str]:
+    """:func:`approved_ids` as a scout with this playbook id uses them: a search approved without a playbook takes none
+    up, whatever the seller approves for the site later."""
+    model_id, latest = approved_ids(store, website)
+    return model_id, _NO_PLAYBOOK if strategy_id == _NO_PLAYBOOK else latest
+
+
 def _documents(store: Store, ids: Any) -> list[str]:
     """Those of ``ids`` that are still documents of this workspace."""
     present = {d["id"] for d in store.list_documents() if d["status"] in {"ready", "needs_transcription"}}
     return [i for i in (ids if isinstance(ids, list) else []) if i in present]
+
+
+def _run_documents(store: Store, own: Any) -> list[str]:
+    """What a run of a scout reads: every exclusion and customers list the workspace holds now — they only narrow, so
+    one replaced or added since the approval counts — and those of the scout's own documents that are still there. The
+    narrowing lists come first: a run reads a limited number of documents."""
+    narrowing = [d["id"] for d in store.list_documents() if d["status"] == "ready" and d["kind"] in _NARROWING]
+    return list(dict.fromkeys([*narrowing, *_documents(store, own)]))
 
 
 def _list_entries(store: Store, ids: list[str]) -> dict[str, list[str]]:
@@ -185,9 +208,10 @@ def _list_entries(store: Store, ids: list[str]) -> dict[str, list[str]]:
 
 
 def _typed_options(store: Store, run: Mapping[str, Any], document_ids: list[str]) -> dict[str, Any]:
-    """What was asked of the source run, without what its list documents added (those are read again from the documents
-    at each tick, so a deleted list takes its names with it) and without what the scout sets itself."""
-    typed = RunOptions.model_validate(run.get("options") or {}).model_dump(exclude_defaults=True)
+    """What the source run was asked, the saved defaults of that day included: every field, so that one left empty stays
+    empty. Without what its list documents added (those are read again from the documents at each tick, so a deleted
+    list takes its names with it) and without what the scout sets itself."""
+    typed = RunOptions.model_validate(run.get("options") or {}).model_dump()
     for name in _OWN:
         typed.pop(name, None)
     for name, listed in _list_entries(store, document_ids).items():
@@ -197,15 +221,21 @@ def _typed_options(store: Store, run: Mapping[str, Any], document_ids: list[str]
     return typed
 
 
-def _options(store: Store, settings: Settings, watch: sqlite3.Row, document_ids: list[str]) -> RunOptions:
-    """One run's options: what was typed for the scout, the workspace's saved defaults where nothing was typed, the list
-    documents read again, and the scout's own ceilings. No review pause: there is nobody to answer it."""
+def _saved(settings: Settings) -> RunOptions:
+    """The workspace's saved defaults as they are now, on their own."""
     from . import localprofile, tenancy     # at call time: tenancy is the layer above
 
-    options = tenancy.with_saved_defaults(localprofile.read(settings)["profile"],
-                                          RunOptions.model_validate(json.loads(watch["options_json"])))
-    update: dict[str, Any] = {name: _merged(getattr(options, name), listed)
-                              for name, listed in _list_entries(store, document_ids).items() if listed}
+    return tenancy.with_saved_defaults(localprofile.read(settings)["profile"], RunOptions())
+
+
+def _options(store: Store, settings: Settings, watch: sqlite3.Row, document_ids: list[str]) -> RunOptions:
+    """One run's options: those of the approved run; what only narrows as it stands today (the saved exclusions, and the
+    list documents read again); and the scout's own ceilings. No review pause: there is nobody to answer it."""
+    options = RunOptions.model_validate(json.loads(watch["options_json"]))
+    listed = _list_entries(store, document_ids)
+    listed["exclusions"] = [*_saved(settings).exclusions, *listed["exclusions"]]
+    update: dict[str, Any] = {name: _merged(getattr(options, name), entries)
+                              for name, entries in listed.items() if entries}
     update.update(review=False, thorough=False, include_seen=False, budget_eur=watch["budget_eur"],
                   max_minutes=watch["max_minutes"])
     return options.model_copy(update=update)
@@ -234,7 +264,7 @@ def _approve_from_run(store: Store, run: Mapping[str, Any], document_ids: list[s
     """Where the seller has approved no version for this website yet, the ones this run searched with become the
     approved ones: keeping a run scouting is that approval, and later runs start from them (docs/adr/0025)."""
     website = run["website"]
-    site = isolated_site(website)
+    site = seller_key(website)
     model_id, playbook_id = approved_ids(store, website)
     key = _content_key(store, run)
     # what the model was read from, so that deleting one of these deletes it: never a target or exclusion list
@@ -258,30 +288,39 @@ def _approve_from_run(store: Store, run: Mapping[str, Any], document_ids: list[s
 
 
 class _StandingKnown(memory.KnownDomains):
-    """The companies a scout's run leaves alone: what the workspace remembers, and what the scout's earlier runs
-    assessed and turned away. Without the second a weekly run would pay again, every week, for the same rejections."""
+    """The companies a scout's run leaves alone: what the workspace remembers, what the scout's earlier runs assessed
+    and turned away, and what one that stopped before delivering had found. Without the last two a weekly run would pay
+    again, every week, for the same companies."""
 
     def __init__(self, seller_domain: str, remembered: Mapping[str, Mapping[str, Any]],
-                 turned_away: Callable[[], dict[str, str]]) -> None:
+                 turned_away: Callable[[], dict[str, str]], undelivered: Callable[[], dict[str, str]]) -> None:
         super().__init__(seller_domain, remembered)
-        self._read = turned_away
-        self._turned_away = frozenset(turned_away())
+        self._read = turned_away, undelivered
+        self._left = frozenset({*turned_away(), *undelivered()})
         self._declined: dict[str, None] = {}        # in the order the run met them
 
     def __contains__(self, domain: object) -> bool:
         if super().__contains__(domain):
             return True
-        if isinstance(domain, str) and domain in self._turned_away:
+        if isinstance(domain, str) and domain in self._left:
             self._declined[domain] = None
             return True
         return False
 
     def skipped(self) -> list[Rejected]:
+        out = super().skipped()
+        if not self._declined:
+            return out
         # the names as the stored runs have them now: one an erasure took out since this run began stays out
-        named = self._read()
-        return [*super().skipped(), *(Rejected(company_name=named[domain], domain=domain, reason_code="not_attempted",
-                                               reason=_TURNED_AWAY, stage="standing")
-                                      for domain in self._declined if domain in named)]
+        turned, found = (read() for read in self._read)
+        for domain in self._declined:
+            if domain in found:
+                out.append(Rejected(company_name=found[domain], domain=domain, reason_code="already_delivered",
+                                    reason=_FOUND_BEFORE, stage="standing"))
+            elif domain in turned:
+                out.append(Rejected(company_name=turned[domain], domain=domain, reason_code="not_attempted",
+                                    reason=_TURNED_AWAY, stage="standing"))
+        return out
 
 
 def standing_id(store: Store, run_id: str) -> str:
@@ -293,30 +332,62 @@ def standing_run_ids(store: Store) -> set[str]:
     return {row["run_id"] for row in store.rows("SELECT run_id FROM watch_runs")}
 
 
-def _turned_away(store: Store, watch_id: str, now: datetime) -> dict[str, str]:
-    """Company domain → name, for what this scout's source run and its own runs of the last while turned away on
-    merit. Read from the runs' stored results, so it ages out with them."""
-    since = _iso(now - timedelta(days=TURNED_AWAY_DAYS))
+def _runs_of(store: Store, watch_id: str) -> list[tuple[str, bool]]:
+    """The runs whose results speak for a scout — the run it was made from, its own, and every run that continued one of
+    those — each with whether it searched with versions the scout has since replaced. A continuation searches with its
+    predecessor's model, so it is as old as what it continues."""
     watch = store.row("SELECT source_run_id FROM watches WHERE id=?", (watch_id,))
-    ran = store.rows("SELECT run_id FROM watch_runs WHERE watch_id=? AND scheduled_at>=?", (watch_id, since))
-    found: dict[str, str] = {}
+    ran = store.rows("SELECT run_id FROM watch_runs WHERE watch_id=?", (watch_id,))
+    found: dict[str, bool] = {}
     for run_id in [*([watch["source_run_id"]] if watch else []), *(row["run_id"] for row in ran)]:
+        old = False
+        while run_id and run_id not in found:
+            extras = store.run_extras(run_id)
+            old = found[run_id] = old or extras.get(_SUPERSEDED) == watch_id
+            run_id = str(extras.get("continued_by") or "")
+    return list(found.items())
+
+
+def _turned_away(store: Store, watch_id: str, now: datetime) -> dict[str, str]:
+    """Company domain → name, for what this scout's runs of the last while turned away on merit, judged by the versions
+    it searches with now. A rule's rejection is not held: it is the rule's verdict, not the company's, and a rule still
+    on turns the company away again by itself. Read from the runs' stored results, so it ages out with them."""
+    since = _iso(now - timedelta(days=TURNED_AWAY_DAYS))
+    found: dict[str, str] = {}
+    for run_id, superseded in _runs_of(store, watch_id):
+        if superseded:
+            continue
         row = store.row("SELECT result_json FROM runs WHERE id=? AND created_at>=?", (run_id, since))
         for entry in _json(row["result_json"] if row else None, {}).get("rejected") or []:
-            if entry.get("reason_code") in _ON_MERIT and entry.get("domain"):
+            if entry.get("reason_code") in _ON_MERIT and entry.get("stage") != RULE_STAGE and entry.get("domain"):
                 found[entry["domain"]] = entry.get("company_name") or entry["domain"]
+    return found
+
+
+def _undelivered(store: Store, watch_id: str) -> dict[str, str]:
+    """Company domain → name, for the leads of this scout's runs that ended without delivering. Company memory is told
+    only at delivery, so without this the next slot would find them as new and pay for them again."""
+    found: dict[str, str] = {}
+    for run_id, _superseded in _runs_of(store, watch_id):
+        row = store.row("SELECT result_json FROM runs WHERE id=? AND status IN ('failed','cancelled','interrupted')",
+                        (run_id,))
+        for lead in _json(row["result_json"] if row else None, {}).get("leads") or []:
+            company = lead.get("company") or {}
+            if company.get("domain"):
+                found[company["domain"]] = company.get("name") or company["domain"]
     return found
 
 
 def known_companies(store: Store, settings: Settings, options: RunOptions, seller_domain: str,
                     watch_id: str) -> memory.KnownDomains:
-    """``memory.known_companies``, and for a scout's run also what the scout has already turned away."""
+    """``memory.known_companies``, and for a scout's run also what the scout's earlier runs leave it not to take up."""
     if not watch_id:
         return memory.known_companies(store, settings, options, seller_domain)
     remembered = ({row["company_key"]: row for row in memory.companies(store) if row["skipped"]}
                   if memory.remembers(settings) else {})
     since = datetime.now(timezone.utc)
-    return _StandingKnown(seller_domain, remembered, lambda: _turned_away(store, watch_id, since))
+    return _StandingKnown(seller_domain, remembered, lambda: _turned_away(store, watch_id, since),
+                          lambda: _undelivered(store, watch_id))
 
 
 # ── creating and changing a scout ────────────────────────────────────────────
@@ -388,7 +459,9 @@ def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confi
         run = _keepable(store, settings, run_id, terms)
         document_ids = _documents(store, (run.get("extras") or {}).get("document_ids"))
         _approve_from_run(store, run, document_ids)
-        model_id, strategy_id = approved_ids(store, run["website"])
+        loaded = load_strategy(run.get("strategy"))
+        searched_with_one = loaded is not None and bool(loaded.segments)
+        model_id, strategy_id = _versions(store, run["website"], "" if searched_with_one else _NO_PLAYBOOK)
         db.execute(
             "INSERT INTO watches(id,created_at,state,website,options_json,documents_json,source_run_id,model_id,"
             "strategy_id,cadence_days,budget_eur,max_minutes,month_cap_eur,next_due_at) "
@@ -427,17 +500,24 @@ def approve(store: Store, settings: Settings, watch_id: str, *, confirm: bool, n
         raise WatchRefused("nothing_to_approve", "This standing scout is not waiting for an approval.")
     terms = _terms(row)
     _check_terms(settings, terms)
-    model_id, strategy_id = approved_ids(store, row["website"])
+    model_id, strategy_id = _versions(store, row["website"], row["strategy_id"])
     if not model_id:
         raise WatchRefused("no_model", "No approved Product Model for this site is left. Delete this scout, run the "
                                        "search again and keep that run scouting.")
+    changed = (model_id, strategy_id) != (row["model_id"], row["strategy_id"])
     if not confirm:
-        changed = (model_id, strategy_id) != (row["model_id"], row["strategy_id"])
         raise WatchRefused("confirm_needed", terms.sentence(settings.unattended_month_eur) + (
             " It will search with the Product Model and playbook you approved last for this site." if changed else ""))
     due = min(row["next_due_at"], _iso(now + timedelta(days=terms.cadence_days)))
-    store.write("UPDATE watches SET state='active', reason='', failures=0, model_id=?, strategy_id=?, next_due_at=? "
-                "WHERE id=? AND state='needs_approval'", (model_id, strategy_id, due, watch_id))
+    with store.tx():
+        approved = store.write("UPDATE watches SET state='active', reason='', failures=0, model_id=?, strategy_id=?, "
+                               "next_due_at=? WHERE id=? AND state='needs_approval'",
+                               (model_id, strategy_id, due, watch_id))
+        # what was turned away was judged by the old versions, and the new ones may keep it. Noted on each run, so that
+        # a continuation made of one of them later is known to be as old
+        if approved and changed:
+            for run_id, _superseded in _runs_of(store, watch_id):
+                store.set_run_extras(run_id, {**store.run_extras(run_id), _SUPERSEDED: watch_id})
 
 
 def pause(store: Store, watch_id: str) -> None:
@@ -456,8 +536,8 @@ def resume(store: Store, watch_id: str, now: datetime) -> None:
                 (max(row["next_due_at"], _iso(now)), watch_id))
 
 
-def run_now(store: Store, watch_id: str, now: datetime) -> None:
-    """Make an active scout due at once; the caller ticks it (:func:`run_due`), under the same ceilings."""
+def run_now(store: Store, watch_id: str, now: datetime) -> str:
+    """Make an active scout due at once, for :func:`run_one` to tick; returns when it was due before."""
     reconcile(store, now)       # a claim or a run nothing stands behind any more does not hold it
     row = _get(store, watch_id)
     if row["state"] != "active":
@@ -465,6 +545,7 @@ def run_now(store: Store, watch_id: str, now: datetime) -> None:
     if row["running_run_id"]:
         raise WatchRefused("running", "This standing scout is running now.")
     store.write("UPDATE watches SET next_due_at=? WHERE id=?", (_iso(now), watch_id))
+    return row["next_due_at"]
 
 
 def remove(store: Store, watch_id: str) -> str:
@@ -522,6 +603,18 @@ def run_due(store: Store, settings: Settings, start: Start, *, now: datetime, on
     return [tick for tick in ticks if tick is not None]
 
 
+def run_one(store: Store, settings: Settings, start: Start, watch_id: str, *, now: datetime) -> Tick:
+    """"Run now": one scout, under the same ceilings and admission as a scheduled tick. Where nothing was started the
+    schedule is as it was: asking must neither move the next run nor leave one to start at the next tick."""
+    due = run_now(store, watch_id, now)
+    ticks = run_due(store, settings, start, now=now, only=watch_id)
+    tick = ticks[0] if ticks else Tick(watch_id, "busy" if settings.has_key else "no_key")
+    if tick.outcome != "started":
+        # not while somebody holds the scout: another process's tick claimed it, and the schedule is that tick's
+        store.write("UPDATE watches SET next_due_at=? WHERE id=? AND running_run_id=''", (due, watch_id))
+    return tick
+
+
 def _set_state(store: Store, watch_id: str, state: str, reason: str) -> Tick:
     store.write("UPDATE watches SET state=?, reason=? WHERE id=? AND state='active'", (state, reason, watch_id))
     return Tick(watch_id, state)
@@ -542,13 +635,14 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
         return None
     if not settings.memory:
         return _set_state(store, watch_id, "paused", "memory_off")
-    if approved_ids(store, watch["website"]) != (watch["model_id"], watch["strategy_id"]):
+    if _versions(store, watch["website"], watch["strategy_id"]) != (watch["model_id"], watch["strategy_id"]):
         return _set_state(store, watch_id, "needs_approval", "versions_changed")
     try:
-        options = _options(store, settings, watch, _documents(store, _json(watch["documents_json"], [])))
+        options = _options(store, settings, watch, _run_documents(store, _json(watch["documents_json"], [])))
     except (ValueError, ValidationError):
         return _set_state(store, watch_id, "stopped", "unreadable")
-    if recruiting_refusal(options.brief):
+    # the saved brief too where the scout has none: a workspace that has turned to hiring is not searched for unattended
+    if recruiting_refusal(options.brief or _saved(settings).brief):
         return _set_state(store, watch_id, "paused", "acceptable_use")
     if _busy(store):
         return Tick(watch_id, "busy")
@@ -561,9 +655,9 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
         # Read again, not the copy from before the reservation: taking the write lock may have waited for another
         # writer, an erasure among them, and a run must not be started with what was read before it.
         fresh = _get(store, watch_id)
-        document_ids = _documents(store, _json(fresh["documents_json"], []))
+        document_ids = _run_documents(store, _json(fresh["documents_json"], []))
         extras = {"watch_id": watch_id, "document_ids": document_ids, "refresh": False,
-                  "strategy": "auto" if fresh["strategy_id"] else "off"}
+                  "strategy": "off" if fresh["strategy_id"] in ("", _NO_PLAYBOOK) else "auto"}
         run_id = start(fresh["website"], _options(store, settings, fresh, document_ids), extras)
     except RunRefused as exc:
         if exc.code in {"workspace_busy", "at_capacity", "spend_ceiling"}:
@@ -737,8 +831,11 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
         except ValueError:
             changed += db.execute("DELETE FROM watches WHERE id=?", (row["id"],)).rowcount
             continue
-        cleaned = scrub({name: ([e for e in value if not is_the_person(e)] if name in _COMPANY_LISTS else value)
-                         for name, value in options.items()})
+        # a list entry the name changes goes whole, as on a run's own options (``store._erasing_column``): what would be
+        # left of it names no company, and a tick would search for it
+        kept = {name: [e for e in value if scrub(e) == e and not (name in _COMPANY_LISTS and is_the_person(e))]
+                if isinstance(value, list) else value for name, value in options.items()}
+        cleaned = scrub(kept)
         if cleaned != options:
             changed += db.execute("UPDATE watches SET options_json=? WHERE id=?",
                                   (json.dumps(cleaned, ensure_ascii=False), row["id"])).rowcount

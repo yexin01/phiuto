@@ -110,6 +110,9 @@ What holds it in: one run's whole budget is reserved against the scout's monthly
 failed runs in a row pause a scout. A raised ceiling, or a newly approved Product Model or playbook for the site,
 waits for your approval. A slot missed while nothing was ticking runs once, not once for every slot missed.
 
+Each run repeats the options of the run you kept, a field you left empty included. What can only narrow the search is
+taken as it stands on the day: your saved exclusions, and every exclusion and customers list you have uploaded.
+
 ## Run it for clients
 
 Read [`DEPLOY.md`](DEPLOY.md). In short: one container behind Caddy on a host you control in the EU,

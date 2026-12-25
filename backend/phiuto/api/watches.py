@@ -106,10 +106,8 @@ async def run_watch(request: Request, watch_id: str,
     enforce(request, "run_start.workspace", principal.workspace_id)
     store, settings = store_of(request, principal), app_settings(request)
     now = app_moment(request)
-    _asked(lambda: watch.run_now(store, _scout(watch_id), now))
     start = watch.starter(app_runs(request), user_id=principal.user_id, workspace_id=principal.workspace_id)
-    ticks = watch.run_due(store, settings, start, now=now, only=watch_id)
-    tick = ticks[0] if ticks else watch.Tick(watch_id, "busy" if settings.has_key else "no_key")
+    tick = _asked(lambda: watch.run_one(store, settings, start, _scout(watch_id), now=now))
     return JSONResponse({"outcome": tick.outcome, "run_id": tick.run_id})
 
 

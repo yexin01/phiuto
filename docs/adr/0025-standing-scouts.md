@@ -2,6 +2,9 @@
 
 **Status:** Accepted (2026-12-25) — built and tested offline on the synthetic corpus. No scheduled run has been made against the real web or a real model, so what a repeat run costs in money is not measured. Local mode only.
 **Decided:** 2026-12-25
+
+> **Update 2026-12-25:** what a scheduled run takes and leaves out is narrower and firmer than the text below says. It repeats the approved run's options as they were stored: a field left empty for that run stays empty, and saved defaults changed later do not reach it. What can only narrow a search is taken as it stands at each run: the saved exclusions and every exclusion and customers list in the workspace (target lists, which widen it, stay the ones the kept run read). A search made without a playbook is repeated without one. A list entry that an erasure changes is dropped from the scout's options. "Run now" that starts nothing leaves the schedule as it was. Besides what it turned away, a scout does not take up the leads of its own runs that stopped before delivering, and runs that continued any of its runs count with them. It holds no rule's rejection (ADR-0031), and approving new versions forgets what was turned away under the old ones.
+
 **Review trigger:** the decision on whose key pays for an unattended hosted run; a channel that could tell the seller a run found something; or a month in which the recorded spend and the provider's bill differ by more than a tenth.
 
 ## Context

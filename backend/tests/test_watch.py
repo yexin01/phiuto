@@ -14,7 +14,7 @@ import pytest
 
 import phiuto.config as config
 import phiuto.hosting as hosting_module
-from phiuto import localprofile, watch
+from phiuto import continuation, localprofile, understand, watch
 from phiuto.__main__ import main
 from phiuto.doctor import _optional
 from phiuto.engine import Engine
@@ -22,6 +22,7 @@ from phiuto.hosting import Hosting, HostingConfigError, load_hosting
 from phiuto.models import ModelField, ProductModel, RunOptions
 from phiuto.store import Store
 from phiuto.tenancy import LOCAL, RunRefused, Runs, claim_run, open_tenancy, release_run, with_saved_defaults
+from phiuto.urls import seller_key
 from tests.conftest import CSRF, SITE, await_status, hosted_config, join, service_secret, wait_until
 
 NOW = datetime(2030, 1, 10, 9, 0, tzinfo=timezone.utc)
@@ -41,10 +42,13 @@ def save_profile(settings, profile: dict) -> None:
 
 
 def finished_run(store: Store, run_id: str = "a1b2c3d4e5f6", *, options: RunOptions | None = None,
-                 extras: dict | None = None, rejected: tuple = ()) -> str:
-    store.create_run(run_id, SITE_URL, (options or RunOptions()).model_dump())
+                 extras: dict | None = None, rejected: tuple = (), website: str = SITE_URL,
+                 playbook: dict | None = None) -> str:
+    store.create_run(run_id, website, (options or RunOptions()).model_dump())
     store.update_run(run_id, status="done", model_json=product_model().model_dump(),
                      result_json={"leads": [], "rejected": list(rejected)})
+    if playbook:
+        store.set_run_strategy(run_id, playbook)
     if extras:
         store.set_run_extras(run_id, extras)
     return run_id
@@ -476,9 +480,11 @@ def test_a_run_gets_the_saved_profile_the_lists_as_they_are_now_and_no_review_pa
     targets = store.add_document(name="targets.csv", kind="targets", doc_type="csv", sha256="0" * 64,
                                  text="hallsta-verkstad.example\nvarmland-stal.example")
     merged = RunOptions(n_leads=4, target_list=["typed.example", "hallsta-verkstad.example", "varmland-stal.example"],
-                        review=True, include_seen=True)
+                        geographies=["Norway"], review=True, include_seen=True)    # the start route merged the profile
     watch_id = scout(store, settings, options=merged, extras={"document_ids": [targets["id"], "gone"]})
-    assert json.loads(row(store, watch_id)["options_json"]) == {"n_leads": 4, "target_list": ["typed.example"]}
+    kept = json.loads(row(store, watch_id)["options_json"])
+    assert (kept["n_leads"], kept["geographies"], kept["target_list"]) == (4, ["Norway"], ["typed.example"])
+    assert not set(kept) & set(watch._OWN)
 
     starter = Starter(store)
     tick(store, settings, starter, NOW + WEEK)
@@ -509,6 +515,209 @@ def test_what_an_earlier_run_turned_away_is_not_taken_up_again_for_ninety_days(s
     assert [(r.domain, r.stage, r.reason_code) for r in known.skipped()] == [("consult.example", "standing",
                                                                                "not_attempted")]
     assert "consult.example" not in watch.known_companies(store, settings, RunOptions(), "nordlys.example", "")
+
+
+# ── a scout repeats the approved search ──────────────────────────────────────
+
+
+PLAYBOOK = {"mode": "full", "segments": [{"id": "S1", "name": "Manufacturers"}]}
+
+
+def turned_away(domain: str, **more) -> dict:
+    return {"company_name": domain.split(".")[0].title(), "domain": domain, "reason_code": "failed_hard_criterion",
+            **more}
+
+
+def held(store: Store, settings, watch_id: str, domain: str) -> bool:
+    return domain in watch.known_companies(store, settings, RunOptions(), "nordlys.example", watch_id)
+
+
+def test_a_version_approved_for_a_website_with_a_path_makes_its_scout_wait(store, settings):
+    """The engine files and finds approvals by ``seller_key`` (host and path), so a scout must as well."""
+    url = "https://nordlys.example/about"
+    watch_id = scout(store, settings, website=url)
+    filed = store.latest_seller_model(status="approved", site=seller_key(url))
+    assert filed and row(store, watch_id)["model_id"] == filed["id"]
+
+    store.save_seller_model("k", {**product_model("Something else").model_dump(), "seller_site": seller_key(url)},
+                            status="approved")
+    assert tick(store, settings, Starter(store), NOW + WEEK) == ["needs_approval"]
+
+
+def test_a_website_with_a_path_is_not_read_into_a_new_model_unattended(settings, monkeypatch):
+    async def go():
+        _control, workspaces = open_tenancy(settings, Hosting())
+        runs, store = Runs(workspaces, settings, Hosting()), workspaces.store_for(LOCAL)
+
+        async def finish(run_id: str) -> dict:
+            await runs.wait(run_id)
+            await asyncio.sleep(0)
+            return {**store.get_run(run_id), "events": store.events_after(run_id, 0)}
+
+        first = await finish(runs.start(LOCAL, "https://nordlys.example/about", RunOptions(n_leads=1),
+                                        extras={"document_ids": [], "strategy": "off"}))
+        watch.create(store, settings, first["id"], watch.default_terms(settings, first), confirm=True, now=NOW)
+        monkeypatch.setattr(understand, "_content_key", lambda *_args: "the site reads differently")
+        [ticked] = watch.run_due(store, settings, watch.starter(runs), now=NOW + timedelta(days=8))
+        second = await finish(ticked.run_id)
+        await runs.shutdown()
+        return second
+
+    second = asyncio.run(go())
+    assert second["status"] == "done", second["error"]
+    assert "product.model" not in {c["seam"] for c in second["result"]["costs"]}
+    assert any("changed since you approved the Product Model" in e["message"] for e in second["events"])
+
+
+def test_what_only_narrows_is_read_as_it_stands_at_each_scheduled_run(store, settings):
+    def upload(kind: str, text: str, sha: str) -> str:
+        return store.add_document(name=f"{kind}.csv", kind=kind, doc_type="csv", sha256=sha * 64, text=text)["id"]
+
+    save_profile(settings, {"exclusions": ["old-customer.example"]})
+    old = upload("exclusions", "do-not-contact.example", "0")
+    ran = RunOptions(exclusions=["old-customer.example", "do-not-contact.example"])
+    scout(store, settings, options=ran, extras={"document_ids": [old]})
+
+    store.delete_document(old)                      # a list is replaced by deleting it and uploading the new one
+    new = upload("exclusions", "do-not-contact.example\nnew-deal.example", "1")
+    customers = upload("customers", "buyer.example", "2")
+    upload("targets", "wanted.example", "3")        # a list that widens the search is not taken up
+    save_profile(settings, {"exclusions": ["old-customer.example", "new-customer.example"]})
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+
+    _run_id, _website, options, extras = starter.calls[0]
+    assert sorted(options.exclusions) == ["do-not-contact.example", "new-customer.example", "new-deal.example",
+                                          "old-customer.example"]
+    assert options.target_list == []
+    assert sorted(extras["document_ids"]) == sorted([new, customers])
+
+
+def test_a_field_left_empty_for_the_run_stays_empty_in_its_scheduled_runs(store, settings):
+    save_profile(settings, {"geographies": ["Norway"], "disqualifiers": ["consultancies"], "brief": "shipowners"})
+    scout(store, settings, options=RunOptions(geographies=[], disqualifiers=[], brief=""))   # emptied for this run
+    save_profile(settings, {"geographies": ["Norway"], "disqualifiers": ["consultancies"], "brief": "shipowners",
+                            "n_leads": 30, "persona_titles": ["CFO"]})          # saved after the approval
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    got = starter.calls[0][2]
+    assert (got.geographies, got.disqualifiers, got.brief, got.n_leads, got.persona_titles) == ([], [], "", None, [])
+
+
+def test_a_search_made_without_a_playbook_is_repeated_without_one(store, settings):
+    store.save_strategy("k", {**PLAYBOOK, "seller_site": "nordlys.example"}, status="approved")
+    watch_id = scout(store, settings)               # the run it keeps searched with none
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    starter.end("000000000001")
+
+    store.save_strategy("k2", {**PLAYBOOK, "seller_site": "nordlys.example"}, status="approved")
+    assert tick(store, settings, starter, NOW + 2 * WEEK) == ["started"], "a playbook it does not use is no change"
+    starter.end("000000000002")
+    watch.change(store, settings, watch_id, budget_eur=3.0)
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW + 2 * WEEK)
+    assert tick(store, settings, starter, NOW + 3 * WEEK) == ["started"]
+    starter.end("000000000003")
+    assert [call[3]["strategy"] for call in starter.calls] == ["off", "off", "off"]
+
+    watch.remove(store, watch_id)
+    scout(store, settings, "b" * 12, playbook=PLAYBOOK)         # one that did search with a playbook keeps it
+    tick(store, settings, starter, NOW + 5 * WEEK)
+    assert starter.calls[3][3]["strategy"] == "auto"
+
+
+def test_run_now_that_starts_nothing_leaves_the_schedule_alone(serve, settings):
+    client = serve()
+    run_id = _finished(client)
+    post = lambda url, body=None: client.post(url, json=body or {}, headers=CSRF)
+    watch_id = post("/api/watches", {"run_id": run_id, "confirm": True, "budget_eur": 2,
+                                     "month_cap_eur": 2}).json()["id"]
+    due = lambda: client.get("/api/watches").json()["watches"][0]["next_due_at"]
+    was, store = due(), Store(settings.db_path)
+
+    store.create_run("c" * 12, SITE_URL, {})         # another run of this workspace is going
+    store.update_run("c" * 12, status="running")
+    held_lock = claim_run(store.path.parent, "c" * 12)
+    assert post(f"/api/watches/{watch_id}/run").json()["outcome"] == "busy"
+    assert due() == was, "nothing was started, and nothing is to start at the next tick either"
+    release_run(store.path.parent, "c" * 12, held_lock)
+    store.update_run("c" * 12, status="done")
+
+    store.write("INSERT INTO watch_runs(watch_id,scheduled_at,run_id,month,reserved_eur,settled,outcome,cost_eur) "
+                "VALUES(?,'2000-01-01T00:00:00+00:00','',?,0,1,'done',2.0)",
+                (watch_id, datetime.now(timezone.utc).strftime("%Y-%m")))       # the month's cap is used up
+    assert post(f"/api/watches/{watch_id}/run").json()["outcome"] == "month_cap"
+    assert due() == was
+
+
+# ── what a later run of a scout takes up again ───────────────────────────────
+
+
+def test_what_a_run_that_stopped_before_delivering_found_is_not_found_as_new(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    starter.end("000000000001", "failed")
+    store.update_run("000000000001", result_json={
+        "leads": [{"company": {"domain": "glas.example", "name": "Gotland Glas"}}], "rejected": []})
+
+    known = watch.known_companies(store, settings, RunOptions(), "nordlys.example", watch_id)
+    assert "glas.example" in known
+    assert [(r.company_name, r.domain, r.stage, r.reason_code) for r in known.skipped()] == [
+        ("Gotland Glas", "glas.example", "standing", "already_delivered")]
+
+
+def test_a_company_a_rule_turned_away_is_read_again_once_the_rule_is_off(store, settings):
+    """A rule's verdict is the rule's, not the company's: one still on turns the company away again by itself."""
+    watch_id = scout(store, settings, rejected=(
+        turned_away("big.example", stage="rule", reason="Is NOT this kind of company: a company with 250 or more "
+                                                        "employees. Skipped because of your rule."),
+        turned_away("consult.example")))
+    assert not held(store, settings, watch_id, "big.example")
+    assert held(store, settings, watch_id, "consult.example")
+
+
+def test_what_a_continuation_of_a_scouts_run_turned_away_is_held_as_well(store, settings):
+    watch_id = scout(store, settings)
+    starter = Starter(store)
+    tick(store, settings, starter, NOW + WEEK)
+    starter.end("000000000001", "failed", leads=0)
+
+    def continued(old: str, new: str, domain: str, status: str = "done") -> None:
+        store.create_run(new, SITE_URL, RunOptions().model_dump())
+        continuation.carry(store, old, new)
+        store.update_run(new, status=status, result_json={"leads": [], "rejected": [turned_away(domain)]})
+
+    continued("000000000001", "c" * 12, "second.example", "failed")     # the scout's run, continued twice
+    continued("c" * 12, "d" * 12, "third.example")
+    continued("a1b2c3d4e5f6", "e" * 12, "source.example")               # and the run it was made from
+    for domain in ("second.example", "third.example", "source.example"):
+        assert held(store, settings, watch_id, domain), domain
+
+
+def test_newly_approved_versions_forget_what_was_turned_away_under_the_old_ones(store, settings):
+    watch_id = scout(store, settings, rejected=(turned_away("rederi.example"),))
+    watch.change(store, settings, watch_id, budget_eur=3.0)
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW)
+    assert held(store, settings, watch_id, "rederi.example"), "a raised ceiling changes no criterion"
+
+    store.save_seller_model("k", {**product_model("Also sells outside Sweden").model_dump(),
+                                  "seller_site": "nordlys.example"}, status="approved")
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["needs_approval"]
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW + WEEK)
+    assert not held(store, settings, watch_id, "rederi.example")
+
+    # a continuation of that older run searches with its old model, so what it says is as old
+    store.create_run("c" * 12, SITE_URL, RunOptions().model_dump())
+    continuation.carry(store, "a1b2c3d4e5f6", "c" * 12)
+    store.update_run("c" * 12, status="done", result_json={"leads": [], "rejected": [turned_away("later.example")]})
+    assert not held(store, settings, watch_id, "later.example")
+
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]     # and what the new versions turn away is held
+    starter.end("000000000001")
+    store.update_run("000000000001", result_json={"leads": [], "rejected": [turned_away("new.example")]})
+    assert held(store, settings, watch_id, "new.example")
 
 
 # ── the workspace's own records ──────────────────────────────────────────────
@@ -545,6 +754,22 @@ def test_an_erasure_reaches_a_sole_trader_listed_by_their_own_domain(store, sett
     stored = row(store, watch_id)["options_json"]
     assert "indqvist" not in stored and json.loads(stored)["target_list"] == ["acme.example"]
     assert json.loads(stored)["exclusions"][0] == "Acme"
+
+
+def test_a_list_entry_an_erasure_changes_is_dropped_from_a_scout(store, settings):
+    """What would be left of "[erased on request] Bygg" names no company, and a tick would search for it."""
+    named = "Ragnhild Provsson"
+    watch_id = scout(store, settings, options=RunOptions(
+        target_list=[f"{named} Bygg", "acme.example"], exclusions=[f"{named} Bygg"],
+        competitors=[f"{named} Konsult", "Other AB"], persona_titles=[f"assistant to {named}"],
+        brief=f"Ask for {named}"))
+    store.erase_person(named, "rpbygg.example")
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["started"]
+    got = starter.calls[0][2]
+    assert (got.target_list, got.exclusions, got.competitors, got.persona_titles) == (
+        ["acme.example"], [], ["Other AB"], [])
+    assert "Provsson" not in got.brief and "Provsson" not in row(store, watch_id)["options_json"]
 
 
 def test_an_erasure_reaches_a_sole_trader_whose_site_is_on_a_hosting_platform(store, settings):

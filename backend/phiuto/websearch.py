@@ -205,7 +205,7 @@ class RunSearch:
     clock: Callable[[], float] = time.monotonic
     _consecutive: int = 0
     _outages: int = 0                   # failures that counted: queries in flight together go down in one outage
-    _opened_at: float = 0.0             # when the circuit last opened
+    _opened_at: float | None = None     # when the circuit last opened
     _probing: bool = False              # the one query asked of an open circuit is on its way
     _asking: int = 0                    # queries sent and not yet come back
     _cache: dict[tuple[str, str, str, bool, bool, frozenset[str], int], list[WebResult]] = field(default_factory=dict)
@@ -219,7 +219,8 @@ class RunSearch:
             return False
         if self._consecutive < _CIRCUIT_OPENS_AFTER:
             return True
-        return not self._probing and self.clock() - self._opened_at >= _CIRCUIT_PROBE_AFTER_S
+        return (not self._probing and self._opened_at is not None
+                and self.clock() - self._opened_at >= _CIRCUIT_PROBE_AFTER_S)
 
     @property
     def capped(self) -> bool:

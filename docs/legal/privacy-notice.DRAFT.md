@@ -273,7 +273,7 @@ controller flow. What remains open is the contract: the DPA, region and retentio
 |---|---|
 | Copies of the pages we fetched | 2 days after we fetched them. We reuse a copy only during its first 24 hours; after that it is kept, unused, until the clean-up removes it. The clean-up runs when the service starts and once a day after that, so an entry can stay up to a day longer — and longer if the service was stopped. |
 | A client's results, including your details | 180 days after the search that found you (plus up to a day, as above), or until the client deletes its workspace, or until you ask us to erase you — whichever comes first. B.6 says what an erasure does not reach. |
-| A short quote from a public page, kept as evidence in a client's playbook, if that quote happens to print your name | We do not keep a quote from another company's page that attributes words to a named person in the usual press form ("Karin Lindqvist, head of…", "CEO Karin Lindqvist"). A quote that prints a name in some other way can slip through, and a quote from our client's own website or documents is kept as it is. Older playbooks are deleted after 180 days, except the newest one the client approved, which stays until the client deletes its workspace or a document it was read from. An erasure you ask us for (B.6) removes your name from every client's playbooks that exist at that time; a playbook made later can quote you again (B.6). *Reviewer: E6 §3.1 row 15, questions 9 and 18.* |
+| A short quote from a public page, kept as evidence in a client's saved description of what it sells or in its playbook, if that quote happens to print your name | In a playbook we do not keep a quote from another company's page that attributes words to a named person in the usual press form ("Karin Lindqvist, head of…", "CEO Karin Lindqvist"). A quote that prints a name in some other way can slip through, and a quote from our client's own website or documents (a testimonial, for instance) is kept as it is. Older descriptions and playbooks are deleted after 180 days, except the newest of each that the client approved for each of its sites, which stay until the client deletes its workspace or a document they were read from. An erasure you ask us for (B.6) removes your name from every client's descriptions and playbooks that exist at that time; one made later can quote you again (B.6). *Reviewer: E6 §3.1 row 15, questions 9 and 18.* |
 | Our backups of all of the above | `[TO FILL: backup retention]`. A backup holds the same data as the live system until the backup itself is deleted. The daily clean-up does not reach backups. *Reviewer: on the Fly.io alternative, the hosting provider's scheduled snapshots of the whole data volume, kept 30 days, are backups too, and they also hold cached pages and uploads (E6 §9).* |
 | A one-way hash of your name and your employer's web domain, mixed with a secret we hold, so that after you object no client's search lists you again as the person found, or as a colleague, at that employer (B.6 says what it does not stop) | Indefinitely, with the date and time it was made. It contains no name and cannot be turned back into one. Someone who holds our secret can test whether a given name and domain are on the list. |
 
@@ -305,8 +305,8 @@ client's workspace:
 
 What we cannot do, and say so now rather than later:
 
-- keep your name out of what a client's **later** search reads and stores. The suppression list
-  (step 1) stops you being recorded as a person; it does not filter text. When any client's search
+- keep your name out of what a client's **later** search reads. The suppression list
+  (step 1) stops you being recorded as a person; it does not filter the pages read. When any client's search
   later looks at your employer, it fetches your employer's pages again — with your name on them —
   and, unless our code can read the page's list of people by itself, sends the text to OpenAI; you
   are left out only once the answer comes back. **A page we recognise you on is then deleted from
@@ -314,9 +314,12 @@ What we cannot do, and say so now rather than later:
   page fetched about a **company**, with no name in hand — a search-results page, a page a search
   said it consulted, a careers page — can still be kept for up to two days even if it happens to
   name you: our suppression list holds one-way hashes, not names, so a page's text cannot be
-  scanned for the people on it. Your name can also be stored again in a news item, a quote, a line
-  of explanation or a note about a company, and in a playbook quote. A search that was already
-  running when you asked can do the same. If your name reappears, write to us again;
+  scanned for the people on it. What a search stores is checked against the list, but your name
+  is found only where the search has written about your employer: it can be stored again in a news
+  item or a quote, in a result, a saved description or a playbook, by a search that has written
+  nothing about your employer, and in what is stored about another company. A search that is
+  running while we act on your request can write your name back: the erasure is then not finished,
+  and has to be run again after that search has ended. If your name reappears, write to us again;
 - recall an export a client already downloaded. `[TO FILL with the reviewer: whether we tell you
   which clients held your details, and whether we tell those clients you objected.]`
 - rewrite every place a client's results may print your name. Step 3 covers what is stored about
@@ -427,8 +430,8 @@ To answer a scout we read public company pages. If your name is on one of them (
 | The Swedish register file on disk during the weekly sync (B.2) | `sync` in `backend/phiuto/registers_se.py`; `backend/deploy/register-sync.py`; Wikidata's query in `backend/phiuto/registers.py` |
 | The User-Agent carries a contact URL only when one is set | `production_user_agent` in `backend/phiuto/tenancy.py` |
 | Retention defaults; the clean-up at start and every 24 hours; backups are not swept | `backend/phiuto/hosting.py`; `Store.sweep`; `_lifespan`, `_sweep_daily` in `backend/phiuto/server.py`; `backend/tests/test_lifecycle.py`; `backend/DEPLOY.md` ("Backups") |
-| Playbook quotes that attribute words to a named person are not kept; older playbooks are swept, the newest approved one is not | `_PERSON_QUOTE`, `_gate` in `backend/phiuto/strategy.py`; `Store.sweep` in `backend/phiuto/store.py`; E6 §3.1 row 15 |
+| Playbook quotes that attribute words to a named person are not kept; older descriptions and playbooks are swept, the newest approved ones are not | `_PERSON_QUOTE`, `_gate` in `backend/phiuto/strategy.py`; `Store.sweep` in `backend/phiuto/store.py`; E6 §3.1 row 15 |
 | Colleagues listed beside the person found — the three cases | `_select` in `backend/phiuto/people.py`; `_process_company` in `backend/phiuto/engine.py`; E6 §3.1 row 18 |
-| What an erasure does not rewrite, and what suppression does not stop (B.6) | `_tombstone` (scoped to the employer's domain; lines of explanation dropped, other strings rewritten), `_ERASABLE`, `_without_erased`, `put_payload` in `backend/phiuto/store.py`; `is_erased` called only in `backend/phiuto/people.py`; `profile_json` in `backend/phiuto/control.py`; E6 §10 limits 7–11 |
+| What an erasure does not rewrite, and what suppression does not stop (B.6) | `_tombstone` (scoped to the employer's domain; lines of explanation dropped, other strings rewritten), `_ERASABLE`, `_without_erased`, `_erased_written`, `put_payload` in `backend/phiuto/store.py`; `searched_elsewhere` in `backend/phiuto/tenancy.py`; `is_erased` called only in `backend/phiuto/people.py`; `profile_json` in `backend/phiuto/control.py`; E6 §10 limits 7–11 |
 | The suppression hash: SHA-256 over a secret-derived pepper, the name and the domain; stored with its time; nothing removes an entry | `Store._person_hash`; `ControlPlane.erasure_pepper`, `add_erasure_hash` |
 | Erasure steps 1–5, in every workspace | `_admin_erase` in `backend/phiuto/__main__.py`; `Store.erase_person_report`, `_erase_from_run`, `_erase_from_versions`, `_purge_payloads`, `_tombstone` in `backend/phiuto/store.py`; `ControlPlane.add_erasure_hash` and `is_erased_hash` in `backend/phiuto/control.py`; `backend/tests/test_cli.py`, `test_store_hosted.py` |

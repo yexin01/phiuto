@@ -67,7 +67,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence
 
 from .hosting import MIN_SECRET_CHARS, Hosting
 from .redact import scrub
@@ -803,6 +803,11 @@ class ControlPlane:
 
     def is_erased_hash(self, h: str) -> bool:
         return self._one("SELECT 1 FROM erasure_global WHERE hash=?", (h,)) is not None
+
+    def erased_among(self, hashes: Sequence[str]) -> set[str]:
+        """``is_erased_hash`` for many at once: what a run writes about a company spells names by the thousand."""
+        marks = ",".join("?" * len(hashes))
+        return {r["hash"] for r in self._all(f"SELECT hash FROM erasure_global WHERE hash IN ({marks})", tuple(hashes))}
 
     def list_erasures(self, workspace_id: str | None = None, limit: int = 100) -> list[dict[str, str]]:
         """What the index suppresses, who asked and when — newest first, operator use. The record

@@ -1172,6 +1172,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
         setattr(store, name, recorded(name))
 
     store.run_started("r1")
+    assert store.going() == {"r1"}
     store.create_run("r1", "https://nordlys.example", {"n_leads": 4})
     store.update_run("r1", status="running", result_json={"leads": [
         {"company": {"domain": HALLSTA}, "person": {"name": KARIN}, "buying_group": [], "why": [f"{KARIN} is named"]}]})

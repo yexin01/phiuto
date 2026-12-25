@@ -831,11 +831,12 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
         except ValueError:
             changed += db.execute("DELETE FROM watches WHERE id=?", (row["id"],)).rowcount
             continue
-        # a list entry the name changes goes whole, as on a run's own options (``store._erasing_column``): what would be
-        # left of it names no company, and a tick would search for it
-        kept = {name: [e for e in value if scrub(e) == e and not (name in _COMPANY_LISTS and is_the_person(e))]
+        # a list entry that names the person goes whole, as on a run's own options (``store._erasing_column``): what would
+        # be left of it names no company, and a tick would search for it. Only on word edges (``scrub.named``): an entry
+        # that merely holds the same letters is another company, and dropping it would un-exclude it
+        kept = {name: [e for e in value if scrub.named(e) == e and not (name in _COMPANY_LISTS and is_the_person(e))]
                 if isinstance(value, list) else value for name, value in options.items()}
-        cleaned = scrub(kept)
+        cleaned = scrub.named(kept)
         if cleaned != options:
             changed += db.execute("UPDATE watches SET options_json=? WHERE id=?",
                                   (json.dumps(cleaned, ensure_ascii=False), row["id"])).rowcount

@@ -527,7 +527,10 @@ in `backend/var/`, in hosted mode in the client's own workspace directory, on th
 **Erase a person** from the Report tab, `POST /api/erase`, or across every workspace with
 `python -m phiuto admin erase`. That tombstones the stored values about them in the workspace —
 results, playbook and seller-model versions, cached pages of their employer — and records a peppered
-hash so that **no workspace delivers them again**. What it does not reach, and the limits of the
+hash so that **no workspace delivers them again**. A search that another process is running at that moment (the
+server's, while you run `admin erase`; `phiuto run` or `watch run-due`, while you erase in the app) may write the
+name back: the erasure then says it is **not finished** (`admin erase` exits 1) and has to be made again once that
+search has ended. Deleting a document in the app is refused while a search started outside it is going. What it does not reach, and the limits of the
 matching, are listed in `docs/legal/E6-legitimate-interest-assessment.DRAFT.md` §10; one of them is
 that a later run can still fetch the employer's page that names the person before the suppression
 list is checked.

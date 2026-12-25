@@ -149,7 +149,7 @@ Rows 1–16 keep the numbers earlier versions and the other drafts cite; rows 17
 | 12 | Cached page bodies | The body of every page fetched — its HTML, not only the visible text (`gateway.py` stores `result.html`). **The gateway reuses a stored body for 24 hours after it was fetched** (`Settings.cache_ttl_hours = 24`, which no environment variable sets; `gateway._fresh`); after that, a request for the page fetches it again and replaces the row. Nothing else in the code reads a stored page body — no code reproduces a result from it — so from the end of the first day until the sweep a body is only held, until it is swept, erased or replaced. It is **whatever the page printed**, and whatever else its markup holds: a team page names **everyone on it**, not only the person selected, and if it prints a mobile number beside each name, the numbers are in the cache too. Nothing filters it. The same text, trimmed, is what is sent to OpenAI (§13.1). The same table also caches the *reduced* answers of the Norwegian, Finnish and Wikidata registers (company-level fields only), reused for 7 days — **and kept for 7, not 2** (§9). | The fetched page | Avoid fetching the same page twice within 24 hours (inside one run, or a re-run the same day). The code states no purpose for the second day | Art. 6(1)(f), relying on **short retention** — `identity/12` §6.4(6) says E6 must document this reliance; the 24-hour reuse window bears on it (question 18) | 2 days in the live database; see §9 for the sweep's timing and for backups. Erasure: every cached page of the employer's domain, and every other cached page whose stored HTML contains the full name. A later run by any client fetches and caches the employer's pages again, the erased name included (§10 limit 11). Never exported. |
 | 13 | Layout fingerprints | Scrapling's adaptive store (`adaptive.sqlite3`, one per workspace): the structure of a people *grid*, so it can be re-found after a redesign. Only the grid — a single card's stored text would be a name (`docs/adr/0009`). Each fingerprint is stored under the company's domain **plus the URL path of the page** (`people._cards_on_page`), and a team page's path can carry a name (`/team/karin-lindqvist`). | The fetched page | Robust extraction | n/a if no person value is stored; the reviewer may disagree, given the path | Not swept. Until erasure for that company's domain, or workspace deletion. Not in `admin backup`. An erasure deletes its rows over a plain connection without `secure_delete`, so the deleted rows are not zeroed in that file (§6). |
 | 14 | Erasure hash | SHA-256 over the pepper, the normalised name and the company domain, joined with "\|" (`store._person_hash`). It is a peppered hash, not an HMAC; only the pepper itself is derived from `PHIUTO_SECRET` by HMAC-SHA256 (`control.erasure_pepper_for`). Kept in two places with its creation time: the shared control database's `erasure_global` (no workspace column), and the `erasure_index` of each workspace the erasure was applied in — only the requesting workspace for `POST /api/erase`, every workspace for `admin erase`. §10 says what that and the audit log reveal about who asked. | Created on an erasure request | Make sure no client's run records the erased (name, domain) again as a lead's person or a buying-group member. It does not stop the person's pages being fetched, cached and sent to OpenAI again, or their name being stored again in free text (§10, "Global suppression" and limit 11) | Question 12 | Indefinite. No code path removes a hash. |
-| 15 | Playbook and seller-model evidence quotes | Verbatim text, up to 300 characters per quote, from public pages the strategy specialists opened — press, competitor and association pages — stored as evidence in the client's playbook and seller-model versions, and in each run's own copy. **Code refuses a quote from a page that is not the seller's own when it attributes words to a named person** in the two shapes press uses: a capitalised name of two or three words followed by a comma and a job-title word ("Karin Lindqvist, head of…"), or a job-title word directly before such a name ("vd Anna Svensson") (`strategy._PERSON_QUOTE`, applied in `_gate`; the run's playbook then says how many quotes were refused). It is a pattern, and best-effort by its own comment: a name with no title beside it, or beside a title word it does not list, passes. Buying-role evidence stores the job title itself, never the surrounding text (`_add_roles`). | Public pages opened by the strategy stage | Show the client where a playbook claim comes from | Not assessed — questions 9 and 18 | Versions older than 180 days are deleted by the sweep, **except the newest playbook the client approved**, which is kept until the workspace is deleted or a document it was read from is deleted (`Store._forget_document` deletes every version read from that document, the approved one included); a run's own copy goes with its result. Erasure: every quote and claim that spells the name is removed from every version and every run's copy that exists at the time, matching the name alone (§10); a version saved later can quote the name again (§10 limit 11). |
+| 15 | Playbook and seller-model evidence quotes | Verbatim text, up to 300 characters per quote, from public pages the strategy specialists opened — press, competitor and association pages — stored as evidence in the client's playbook and seller-model versions, and in each run's own copy. **Code refuses a quote from a page that is not the seller's own when it attributes words to a named person** in the two shapes press uses: a capitalised name of two or three words followed by a comma and a job-title word ("Karin Lindqvist, head of…"), or a job-title word directly before such a name ("vd Anna Svensson") (`strategy._PERSON_QUOTE`, applied in `_gate`; the run's playbook then says how many quotes were refused). It is a pattern, and best-effort by its own comment: a name with no title beside it, or beside a title word it does not list, passes. Buying-role evidence stores the job title itself, never the surrounding text (`_add_roles`). | Public pages opened by the strategy stage | Show the client where a playbook claim comes from | Not assessed — questions 9 and 18 | Versions older than 180 days are deleted by the sweep, **except, for each of the seller's sites, the newest seller model and the newest playbook the client approved**, which are kept until the workspace is deleted or a document they were read from is deleted (`Store._forget_document` deletes every version read from that document, the approved ones included); a run's own copy goes with its result. Erasure: every quote and claim that spells the name is removed from every version and every run's copy that exists at the time, matching the name alone (§10); a version saved later is checked only where §10 limit 11 says, and can quote the name again. |
 | 16 | Profile link read from a search result | Where the corroboration search (§13.2) returns a `linkedin.com/in/…` result whose displayed text — its title and snippet, case- and accent-folded — contains every part of the person's name (each run of two or more letters) and the first word of three or more letters of the employer's name (`research.profile_from_hits`; a bare URL whose slug looks right is refused): the profile URL, query string cut off (`Person.profile_url`), and the first 240 characters of that displayed text as an evidence record (`source_kind="search_hit"`, `grounded=False`). That text is what the person wrote about themselves on the network, as a search engine shows it. **The profile page is never requested.** On by default (`PHIUTO_LINKEDIN_LOOKUP`, default on); hosted mode does not switch it off. The results come from the operator's metasearch, the one search whose LinkedIn results are kept on purpose — **and, on the paid path, from OpenAI's web search**. That search is told to block the host, but the block is best-effort: it is sent only with the `web_search` tool and only while OpenAI accepts the domain filter. An account that rejects the filter loses it for the rest of the run (`llm._degrade`), and an account that has only `web_search_preview` gets no filter at all (`llm._search_tool_spec`). On the paid path `profile_from_hits` reads OpenAI's citations, with their titles (`llm._hits`, `signals.find_signals`), so a LinkedIn citation whose title holds the name and the employer is stored, and sets the flag of row 7, exactly like a metasearch result. The link is delivered with the lead and is a column of the CSV and HTML exports (`deliver.py`). **The design rationale is `docs/adr/0012`, decision 6**, which presents it as `identity/14` §3.4's `profile.confirm`. That ADR says the link is "**not** a contact route and does not change a lead's class", that it is "disclosed in the plan's personal-data list, erasable with the person, never written to the event ledger, and switchable off (`PHIUTO_LINKEDIN_LOOKUP=0`)" — and its review trigger names this document: "legal review (`identity/08` E6) reaching the profile-link field — it is new personal data and that assessment does not cover it yet". That is still so on 2026-09-22. ADR-0011 ("What this does not settle") records whether hosted mode should default it off until this review as an open founder decision (question 31). The same ADR-0012 says "the default SearXNG profile (ADR-0010) rarely indexes LinkedIn, so in practice the link appears when the operator enables a broader engine profile — ADR-0010's open decision — or through a search provider that returns such results": whether this row collects anything depends on the engines the operator enables (§13.2), which is still open, and on the paid path on whether OpenAI's search applies the block. | A search engine's result page, via the operator's metasearch or, on the paid path, OpenAI's web search — not the employer, not the press | Confirm the role from a second source; give the client the link it would otherwise look up | **Not assessed.** It is outside "pages the employer or the press published", on which the rest of this table rests, and it contradicts the sentence this draft carried in 0.1 ("never any social or professional-network profile"). Question 24. | 180 days, inside the run result. Erasure: removed with the person record. Never written to the event ledger. |
 | 17 | **Job-ads signal (Sweden)** | For a company with a Swedish organisation number, the run asks Arbetsförmedlingen's JobSearch API for that employer's live ads about the buyer's job title (`jobs.for_employer`: the ten-digit number and the title, nothing else). If an ad's headline or occupation label matches the buyer's function, the lead gets a `hiring_relevant_role` signal: the ad's headline as the evidence quote, the ad's public Platsbanken URL, its publication date, and the summary "Advertising “<headline>” on Platsbanken — the function you sell to is being staffed" (`signals._job_ad_signal`). **Never read:** the ad's recruiter contacts (`application_contacts`) and its free-text body; an ad whose employer has no ten-digit organisation number (a private person, an unnumbered employer) is skipped (`jobs.JobAds._search`; `test_sweden.py`). A headline is written by the employer and can, rarely, carry a name. The same API is also asked, by job title alone, which employers are hiring (`jobs.hiring_for`) to order the Swedish register's candidates — in memory only. | The Public Employment Service's open API | A dated reason to contact the company now; which companies to look at first | Company-level; Art. 6(1)(f) — to be confirmed — only if a headline names someone | 180 days, inside the run result. Erasure: as row 8. |
 | 18 | **Buying group** | Other people at the same company whom a mapped page (team, about, contact) names with a job title, each with the fields of rows 2–6 and, where observed by path (a) or (c) of row 1, a work route. Three cases (`people._select`, `Engine._process_company`): **(i)** a person is selected from the mapped pages — up to five others whose title matches a target role or is a fallback owner's (CEO, founder and the like); **(ii)** the mapped pages select nobody — up to six of the people they named, **whatever their role**, and the lead is `company_only` but still lists them; **(iii)** the mapped pages select nobody and the exploration loop then finds a person, on the site or in press — the same up-to-six group of any role is kept beside that person (only that person is taken out of it, if listed), and the lead is `qualifying` or `unreachable` | The employer's pages | Show the client who else is involved in a purchase | Same as rows 1–7 — **not assessed separately**: these people are collected although the client did not ask for them by role, and in cases (ii) and (iii) whatever their role | 180 days. Erasure: the member is removed from the group; lines of explanation naming them are deleted and other strings of that lead lose the name. |
@@ -370,7 +370,7 @@ the results do.
 | No sending | There is no send path and no "sent" state. | `identity/03` constraint 9 |
 | Tenant isolation by file | One directory and one SQLite file per client workspace; no route accepts a workspace id; a foreign id is a 404. A test builds the cross-tenant matrix by walking the route table, so a new route with an id fails it until someone has said what a stranger's request to it gets. | spec §3, §5.2; `test_isolation.py` |
 | Retention sweep | §9. | `Store.sweep`, `Runs.sweep_all` |
-| Erasure with global suppression | §10 — suppression blocks a new person or buying-group record, not fetching or free text (limit 11). At most 6 a minute and 50 a day per workspace through the API, counted in memory, so each restart of the service starts every workspace's count again (`auth.RateLimiter`: "gone on restart"); `admin erase` is unlimited. | `Store.erase_person_report`; `auth.AMENDED_RATE_LIMITS`, `RateLimiter` |
+| Erasure with global suppression | §10 — suppression blocks a new person or buying-group record, and in part the name in what a run stores; not fetching (limit 11). At most 6 a minute and 50 a day per workspace through the API, counted in memory, so each restart of the service starts every workspace's count again (`auth.RateLimiter`: "gone on restart"); `admin erase` is unlimited. | `Store.erase_person_report`; `auth.AMENDED_RATE_LIMITS`, `RateLimiter` |
 | Operator audit log holds identifiers and counts only | Never a person's values; the actor is a user id or `operator`, never an e-mail address (`test_isolation.py` checks that no erased name reaches it). What the identifiers still reveal about erasures is in §10. | `ControlPlane.audit` |
 | Models do not score, and the gates are code — with one exception | Scores, confidence and routing are computed in code, and a name or title a model returns is dropped unless it is verbatim on the page. The exception is row 1 path (c): *which* printed address belongs to a person is a model's proposal, and code checks only that the address is on the page and on the employer's domain. | `identity/12` R5; `docs/adr/0009`; `people.py` |
 
@@ -444,7 +444,7 @@ store and is **not** configurable:
 
 | Class | Default | Env var | What it covers |
 |---|---|---|---|
-| Run results (person-bearing) | **180 days** | `PHIUTO_RETENTION_DAYS` | Everything a run stored except its row's id, dates, status, stage and website: leads, people, routes, evidence, signals, opener drafts, the rejected set, the run's seller model and playbook, its goal, plan, options, extras, error text and event ledger — and the workspace's stored seller-model and playbook versions of the same age, except the newest approved playbook |
+| Run results (person-bearing) | **180 days** | `PHIUTO_RETENTION_DAYS` | Everything a run stored except its row's id, dates, status, stage and website: leads, people, routes, evidence, signals, opener drafts, the rejected set, the run's seller model and playbook, its goal, plan, options, extras, error text and event ledger — and the workspace's stored seller-model and playbook versions of the same age, except the newest approved one of each for each of the seller's sites |
 | Cached page bodies (may contain people) | **2 days** | `PHIUTO_PAYLOAD_RETENTION_DAYS` | The HTML of fetched pages. The code reuses one for 24 hours; for the rest of the period nothing reads it (§3.1 row 12) |
 | Cached register answers (company data) | **7 days**, and never less | none — `store._REGISTER_CACHE_DAYS`, a constant | The reduced Norwegian, Finnish and Wikidata responses cached in the same table as page bodies, kept apart by their `application/json` content type. They are reused for 7 days (`registers._CACHE_DAYS`), so the sweep deletes them at `max(payload_retention_days, 7)` days — **lowering `PHIUTO_PAYLOAD_RETENTION_DAYS` does not shorten this**. *Corrected 2026-09-23: this table showed register answers inside the 2-day class, a retention the sweep has never applied to them.* |
 
@@ -467,9 +467,9 @@ What `Store.sweep` does, as read on 2026-09-22:
   `{}` — so the client's brief, target list and exclusions go too — and its event ledger is
   deleted. A run still marked in progress is not swept; the boot reconcile closes every such row
   as `interrupted`, so it is swept at a later pass;
-- stored seller-model versions older than the results period are deleted; so are playbook
-  versions, **except the newest one the client approved** (the client's own work, per the code's
-  comment).
+- stored seller-model and playbook versions older than the results period are deleted,
+  **except, for each of the seller's sites, the newest seller model and the newest playbook the
+  client approved** (the client's own work, per the code's comment).
 
 **What a swept run keeps.** Its row stays, so the client's history still shows that a run
 happened: id, creation and update time, status, stage, and the client's website
@@ -506,8 +506,10 @@ operator deploys on Fly, §6, §9 and §13 must be re-read for it.
 **Not swept** — the reviewer should assume these are kept until the client deletes them or the
 workspace: outcome marks (lead id and mark; no name); everything in §3.2 but P8 — the text of
 uploaded documents, the original of a material PDF still waiting for transcription (no time
-limit), the saved default run options; the newest approved playbook, with whatever quotes it holds
-(§3.1 row 15), until the workspace or a document it was read from is deleted; the layout fingerprints; the workspace-level erasure ledger (counts only); the
+limit), the saved default run options; for each of the seller's sites, the newest approved seller
+model and playbook, with whatever quotes they hold (§3.1 row 15; the seller model quotes the seller's
+own pages, testimonials with names in them included), until the workspace or a document they were
+read from is deleted; the layout fingerprints; the workspace-level erasure ledger (counts only); the
 erasure hashes, in the workspace and in the control database (kept indefinitely on purpose); the
 operator audit log (kept after workspace deletion on purpose — identifiers and counts only; no code
 deletes an audit row). While a run is younger than 180 days its event log is kept; as read on
@@ -546,12 +548,15 @@ One primitive (`Store.erase_person_report`), two entry points, as read on 2026-0
      result snapshot a live run writes is checked against it on the way in (`Store.update_run` →
      `_without_erased`): a person or buying-group entry the index names is removed, together with
      the lines and strings **of that same lead** that spell the name, so a run in progress cannot
-     bring the person back as a person record. That check covers the result column only, and
-     knows only hashes: it does not touch the run's later writes of its seller model and playbook
-     (`set_run_strategy`), new stored seller-model or playbook versions (`save_seller_model`,
-     `save_strategy`), strings naming the person on another lead or in a rejected entry, or pages
-     the run fetches after step 3 (`put_payload`). A run that is live during the erasure can write
-     the name back into any of those (limit 11);
+     bring the person back as a person record. What else a run stores is checked on the way in
+     too — its seller model and playbook (its own copies and new stored versions), goal, plan,
+     options, error text, progress log and search record — but the index holds only hashes, so a
+     name is found only where the run has written about the company the person was erased at (a
+     version is also checked at the seller's site and the sites it names). A run that is going in
+     the process making the erasure, or starts in it before the erasure returns, is handed the
+     name itself, in memory only: what it writes from then on is cleared, and it does not put a
+     page naming the person back into the cache. A search in another process is handed nothing
+     (limit 11);
   2. the layout fingerprints saved for the company's domain are dropped;
   3. the page cache loses every page of the company's domain, **and** every other cached page — a
      press article — whose stored HTML contains the person's full name;
@@ -575,6 +580,10 @@ One primitive (`Store.erase_person_report`), two entry points, as read on 2026-0
 - **`admin erase --name … --domain …`** (the operator): writes the global hash first, then applies
   steps 1–7 to **every** workspace — a workspace whose database cannot be read is skipped and
   named, and the command exits 1 — and writes one audit row with the totals and no workspace id.
+  If a search is going in a workspace, in the running server or a terminal, it says **NOT
+  finished**, names the workspace and exits 1: it has to be run again once that search has ended.
+  `POST /api/erase` likewise answers with `searches_going`, and notes in the workspace's ledger,
+  when a search run by another process (`phiuto run`, `watch run-due`: local mode) is going.
 
 **Global suppression — what it blocks, and what it does not.** The global index lives in the
 shared control database, holds a hash and its creation time, and has no workspace column
@@ -583,16 +592,17 @@ own index — at the three places a person record is made (`people.py`: a person
 grid, one the model read from a mapped page, one the exploration loop found), and on every result
 snapshot a run writes (step 1); if the lookup itself fails, the error stops the collection rather
 than letting the name through (`Store.is_erased` fails closed). **So no client's run records an
-erased (name, domain) again as a lead's person or a buying-group member. That is all it blocks.**
+erased (name, domain) again as a lead's person or a buying-group member. That is all it blocks
+at collection; what a run stores is checked again as it is written, in part (step 1, limit 11).**
 The check comes after the page has been fetched and after the model has read it: a later run by
 any client fetches the employer's pages again and caches them for 2 days with the name in them
 (`gateway.fetch` caches every page it fetches), and — unless a page is a card grid that code
 reads by itself — sends its text, name included, to OpenAI in the `page.find_people` prompt; the
 person is dropped only when the model's answer comes back.
-Nothing consults the index for free text — a signal's summary or quote (`signals.find_signals`), a
-line of "why", a rejected company's evidence, a playbook or seller-model quote the person-quote
-pattern lets through (`strategy._gate`, row 15) — so a later run can store the name again in any
-of them (limit 11). The pepper is derived from
+Free text — a signal's summary or quote (`signals.find_signals`), a line of "why", a rejected
+company's evidence, a playbook or seller-model quote the person-quote pattern lets through
+(`strategy._gate`, row 15) — is checked only where step 1 says, so a later run can still store the
+name again in some of it (limit 11). The pepper is derived from
 `PHIUTO_SECRET` and is not stored beside the hashes, so a copy of the database alone does not let
 anyone test a name against it. After a secret rotation, hashes made under a secret listed in
 `PHIUTO_SECRET_PREVIOUS` are still recognised (`hosting.previous_secrets`; `test_lifecycle.py`).
@@ -675,15 +685,21 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
     SearXNG's and OpenAI's own records (§13), and the page cache and results of any workspace other
     than the caller's (limit 1). ADR-0011 leaves the first two as a decision for this review
     (question 30).
-11. **Suppression does not reach pages or free text.** After an erasure, any client's later run
-    that looks at the employer fetches its pages again, keeps them in the 2-day cache and — except
-    for a card grid that code reads by itself — sends their text to OpenAI, the erased name
-    included; and it can store the name again in a signal's
-    summary or quote, a line of explanation, a rejected company's evidence, the run's own copy of
-    the playbook and seller model, and new stored versions of either (for a quote that the
-    person-quote pattern of row 15 lets through). A run that was live during the erasure can do the
-    same (step 1). Only a further erasure request removes the name from those places again, and only
-    in the workspaces it is applied in. Questions 12 and 28.
+11. **Suppression does not reach pages, and reaches free text only in part.** **Corrected
+    2026-12-25.** After an erasure, any client's later run that looks at the employer fetches its
+    pages again, keeps them in the 2-day cache and — except for a card grid that code reads by
+    itself — sends their text to OpenAI, the erased name included. What the run then stores is
+    checked against the index (step 1), which holds one-way hashes and so finds a name only where
+    the run has written about the employer: a testimonial or news item that quotes the person can
+    still be stored by a run that has written nothing about the employer, in its result, its seller
+    model and playbook and new stored versions of either, and what a result says about **another**
+    company is not searched for the name. Matching is by form (limit 9). A search in another
+    process than the one making the erasure — the server's searches while the operator runs
+    `admin erase`, or `phiuto run` and `watch run-due` while the server erases — works from copies
+    read before it and can write the name back. The erasure then says it is not finished (step 1's
+    entry points above) and has to be made again after that search has ended; nothing repeats it
+    by itself. A further erasure request removes what steps 3–5 reach, only in the workspaces it
+    is applied in (limit 8 is what they leave). Questions 12 and 28.
 
 ## 11. Security of the controller-flow data
 
@@ -950,7 +966,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
 | Profiles | Read "within platform terms" to confirm a role (`08`); `profile.confirm` (`14` §3.4) | Never requested (`docs/adr/0009`). A LinkedIn profile's **search result** is read and its link stored (row 16), by decision 6 of `docs/adr/0012`, whose own review trigger says this assessment "does not cover it yet"; on by default in hosted mode (ADR-0011) | Stricter on fetching; row 16 is not assessed — questions 24 and 31 |
 | Company universe | `register.enumerate`: companies by SNI × size × region, from a shared register source (`14` §3.2; `12`) | Free open data: the SCB/Bolagsverket bulk file with advertising opt-outs and sole traders left out at ingestion; Brreg; PRH; Wikidata; the open job-ads API (`docs/adr/0010`, `docs/adr/0012`) | §5, §6, §13.3; question 26 |
 | Erasure key | (name, organisation number), normaliser-pinned (`12` §6.4(6)) | (name, company domain) | §10 limit 2 |
-| Erasure reach | Observations, roles, leads, drafts, list rows, exports, model I/O, person pages (`12` §6.4(6)) | The caller's workspace: results (person, buying group, and every string about that company), error text, the runs' and the stored seller-model and playbook versions, cached pages of the domain or naming the person, fingerprints. Not: uploaded documents, run options, saved defaults, other companies' leads, the ledger, logs, backups, other clients' workspaces unless `admin erase`. Suppression afterwards: new person and buying-group records only — not re-fetching, re-caching, prompts or free text | §10, limits 1 and 4–11 |
+| Erasure reach | Observations, roles, leads, drafts, list rows, exports, model I/O, person pages (`12` §6.4(6)) | The caller's workspace: results (person, buying group, and every string about that company), error text, the runs' and the stored seller-model and playbook versions, cached pages of the domain or naming the person, fingerprints. Not: uploaded documents, run options, saved defaults, other companies' leads, the ledger, logs, backups, other clients' workspaces unless `admin erase`. Suppression afterwards: new person and buying-group records, and the name in what a run stores where it has written about the employer — not re-fetching, re-caching or prompts | §10, limits 1 and 4–11 |
 | Erasure target | One working day, verifiable from the ledger | `erasure_applied` events and a `person.erased` audit row, with counts; no time target | §8 |
 | Erasure attribution | The global index carries no tenant attribution (`12:349`) | **Departed from, deliberately** (`docs/adr/0011`): the global table is `erasure_global(hash, created_at, workspace_id)` — empty for the operator's own `admin erase`, `INSERT OR IGNORE` so the first asker is kept — because an entry blanks a person in every other workspace and so may not be anonymous; the operator reads it with `admin erasures` and lifts it with `admin unerase`. After a row is lifted, the requesting workspace's own index, the audit row and the matching timestamps still attribute it | §10; question 12 |
 | Retention classes | Days / months / long | 2 days (page bodies) / 7 days (cached register answers, company data) / 180 days (run results) | §9 |
@@ -991,9 +1007,10 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
    would justify them? Should company data and person data expire separately? What backup
    retention is acceptable, given that backups hold the same data and no sweep reaches them? Since
    0.3 the sweep also clears the brief, the lists, the goal, the plan and the error text, and ages
-   out seller-model and playbook versions (§9). What it keeps with no expiry: the newest approved
-   playbook, with any quote it holds that slipped past the person-quote pattern (row 15); uploaded
-   documents and the saved default run options (§3.2 P1–P5, P9); outcome marks; audit rows. Must
+   out seller-model and playbook versions (§9). What it keeps with no expiry: for each of the
+   seller's sites, the newest approved seller model and playbook, with any name their quotes hold
+   (row 15: the person-quote pattern gates only quotes a playbook takes from others' pages);
+   uploaded documents and the saved default run options (§3.2 P1–P5, P9); outcome marks; audit rows. Must
    any of those expire?
 10. **Access requests.** Is the absence of a search-by-person tool acceptable at design-partner
     scale, or must it exist before launch?
@@ -1010,10 +1027,11 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
     index, the `person.erased` audit row (which outlives the workspace) and the matching
     timestamps together say which client asked, and when (§10). Is that acceptable, or must the
     audit row, the timestamps or the workspace copy change? And reach: as built, suppression stops
-    only a new person or buying-group record (§10, limit 11). After an objection, any client's later
+    a new person or buying-group record, and takes the name out of what a run stores only where the
+    run has written about the employer (§10, limit 11). After an objection, any client's later
     run still fetches the person's employer's pages, caches them for 2 days and, unless code reads a
-    page as a card grid, sends its text, name included, to OpenAI; and it can store the name again in a signal, a quote, a line of
-    explanation or a playbook quote. Is that enough to honour an objection under Art. 21, or must
+    page as a card grid, sends its text, name included, to OpenAI; and it can still store the name
+    where the check cannot tell it is theirs. Is that enough to honour an objection under Art. 21, or must
     suppression also filter page text before it is cached or sent, and free text before it is
     stored?
 13. **Keeping erasure requests.** `PHIUTO_SECRET_PREVIOUS` now keeps hashes recognised across a
@@ -1047,7 +1065,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
     somebody be dropped as soon as the run that fetched it ends?
     For playbook
     evidence quotes (row 15) the code now does three things: refuses a quote that attributes words
-    to a named person by pattern, ages versions out at 180 days except the newest approved one,
+    to a named person by pattern, ages versions out at 180 days except the newest approved ones,
     and lets erasure reach every version by the name alone. Is a pattern enough as the gate, given
     that a name without a title beside it passes? And the buying group (row 18): people collected
     beside the one the client asked for — up to six of any role when the mapped pages select

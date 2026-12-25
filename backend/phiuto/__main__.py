@@ -539,7 +539,7 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
     non-zero, because an operator handling a data subject request — or a script reading the exit
     code — must never be told an erasure finished when part of it did not."""
     from .store import Store
-    from .tenancy import _fingerprint_note, _fingerprints_for
+    from .tenancy import _fingerprint_note, _fingerprints_for, searched_elsewhere
 
     name, domain = args.name.strip(), args.domain.strip()
     if not name or not domain:
@@ -559,12 +559,16 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
     total = {"workspaces": 0, "runs_rewritten": 0, "people_removed": 0, "payloads_purged": 0, "versions_rewritten": 0}
     failures: list[tuple[str, str]] = []
     incomplete: list[tuple[str, int]] = []      # workspaces whose fingerprint rows are still there
+    searching: list[tuple[str, int]] = []       # workspaces where a search is still going, in the server or a terminal
     for ws_id, store in workspaces.each_store(failures):
         try:
             ws_dir = store.path.parent
             before = _fingerprints_for(ws_dir, domain)
+            # asked before and after: one that started meanwhile may have read what was not yet rewritten
+            elsewhere = searched_elsewhere(store)
             report = store.erase_person_report(name, domain)
             report.update(_fingerprint_note(ws_id, ws_dir, domain, before))
+            elsewhere |= searched_elsewhere(store)
         except Exception as exc:  # noqa: BLE001 — one damaged file must not leave the person in every other workspace
             failures.append((ws_id, type(exc).__name__))
             continue
@@ -574,11 +578,15 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
         total["versions_rewritten"] += _versions_rewritten(store)
         if report.get("fingerprints_failed"):
             incomplete.append((ws_id, report["fingerprints_failed"]))
+        if elsewhere:
+            searching.append((ws_id, len(elsewhere)))
     left = sum(count for _ws_id, count in incomplete)
     if control is not None:                                  # counts only — never the name
         detail = {**total, "failed": len(failures)}
         if left:        # the key grows only when something went wrong, as the API's report does
             detail["fingerprints_failed"] = left
+        if searching:
+            detail["searches_going"] = sum(count for _ws_id, count in searching)
         control.audit("", "operator", "person.erased", detail)
     _say(f"Erased across {total['workspaces']} workspace(s): {total['runs_rewritten']} stored run(s) rewritten, "
          f"{total['people_removed']} person record(s) removed, {total['payloads_purged']} cached page(s) purged, "
@@ -594,7 +602,16 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
         # in the same place as the result — and again on stderr below, with a non-zero exit
         _say(f"NOT finished in {len(incomplete)} workspace(s): {listed}. An erasure request did not remove every "
              "layout fingerprint stored for the person's company. Everything else the erasure reached was removed.")
+    still = ", ".join(f"{ws_id} ({count} search(es))" for ws_id, count in searching)
+    if searching:
+        # such a search works from copies read before this, in a process of its own that this one cannot reach
+        _say(f"NOT finished in {len(searching)} workspace(s): {still}. A search that was going during this erasure may "
+             "write the person back. Run the same command again when it has ended; one waiting for the seller's review "
+             "ends when it is approved or cancelled, when its wait runs out, or when the server restarts.")
     _left_out(failures, "searched for the person")
+    if searching and not incomplete:
+        raise _AdminFailed(f"The erasure is not finished in {len(searching)} workspace(s): {still}. Do not report it as "
+                           "finished: run the command again when those searches have ended.")
     if incomplete:
         raise _AdminFailed(f"The erasure is incomplete in {len(incomplete)} workspace(s): {listed}. Scrapling's "
                            "adaptive.sqlite3 there is read-only, locked by a crawl that is still running, or "

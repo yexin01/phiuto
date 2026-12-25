@@ -813,7 +813,8 @@ async def derive_product_model(ctx: Ctx, website: str, pages: list[FetchResult],
         own = None if refresh else _stored_model(ctx, key, site, pages)
         if own is None:
             model = await _read_model(ctx, website, pages, options, listed)
-            row = ctx.store.save_seller_model(key, model.model_dump(), status="derived", document_ids=read_from)
+            row = ctx.store.save_seller_model(key, model.model_dump(), status="derived", document_ids=read_from,
+                                              run_id=ctx.run_id)
             own = SellerRead(key=key, model=model, documents=read_from,
                              reread=refresh and _has_approved(ctx, site), row=row)
         else:
@@ -1030,7 +1031,7 @@ async def _playbook(ctx: Ctx, key: str, model: ProductModel, pages: list[FetchRe
     ctx.store.set_run_strategy(ctx.run_id, dump)
     if stored is None:
         ctx.store.save_strategy(key, {**dump, "seller_site": site}, status="draft",
-                                document_ids=document_ids or [])
+                                document_ids=document_ids or [], run_id=ctx.run_id)
     cost = 0.0 if stored is not None else strategy.cost_eur
     ctx.emit("strategy", f"Playbook ({strategy.mode}): {len(strategy.segments)} "
                          f"segment{'s' if len(strategy.segments) != 1 else ''}"
@@ -1392,7 +1393,7 @@ def _keep_approved(ctx: Ctx, own: SellerRead | None, approved: ProductModel, sho
     base, removed = _approved_base(own, approved, shown)
     try:
         saved = {**base.model_dump(), "seller_site": own.site, "removed": removed, "documents": own.documents}
-        ctx.store.save_seller_model(own.key, saved, status="approved", document_ids=own.documents)
+        ctx.store.save_seller_model(own.key, saved, status="approved", document_ids=own.documents, run_id=ctx.run_id)
     except Exception as exc:            # the run goes on with what was approved
         log.error("an approved Product Model could not be saved: %s", type(exc).__name__)
         ctx.emit("warn", "Your Product Model could not be saved for later runs. This run uses it as you left it.")
@@ -1408,7 +1409,7 @@ def _keep_playbook(ctx: Ctx) -> None:
         playbook = ctx.store.run_strategy(ctx.run_id)
         if playbook and playbook.get("content_key"):
             ctx.store.save_strategy(str(playbook["content_key"]), {**playbook, "seller_site": ctx.seller_read.site},
-                                    status="approved")
+                                    status="approved", run_id=ctx.run_id)
     except Exception as exc:
         log.error("an approved playbook could not be saved: %s", type(exc).__name__)
         ctx.emit("warn", "Your approval of the playbook could not be saved for later runs.")

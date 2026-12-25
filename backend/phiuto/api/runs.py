@@ -336,7 +336,7 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
         # the seller's website travels with it: how a later run finds it once what is read has changed
         saved = {**playbook, "seller_site": seller_key(run["website"])}
         version = store.save_strategy(str(stored.get("content_key") or playbook.get("content_key") or ""), saved,
-                                      status="approved")
+                                      status="approved", run_id=run_id)
         # the run's own copy is what the search reads; it carries the version it now is, so the run's
         # Playbook tab, the export and GET /api/strategy agree
         playbook["version"] = version

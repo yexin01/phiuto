@@ -84,7 +84,7 @@ from .store import fingerprint_keys
 
 try:
     import fcntl
-except ImportError:          # not POSIX: local-mode run claims are then not taken (see claim_run)
+except ImportError:          # not POSIX: run claims are then not taken (see claim_run)
     fcntl = None             # type: ignore[assignment]
 
 if TYPE_CHECKING:
@@ -346,13 +346,14 @@ def _plain_json(extras: dict[str, Any]) -> dict[str, Any]:
     return extras
 
 
-# ── local mode: which process a run belongs to ───────────────────────────────
+# ── which process a run belongs to ───────────────────────────────────────────
 # Local mode has two writers of var/phiuto.sqlite3: the server and `python -m phiuto run`. The boot
 # reconcile closes every live row nothing in THIS process stands behind — which, without a claim,
 # includes a run the terminal is still executing. So the process that executes a run holds an
 # exclusive flock on <workspace dir>/run-locks/<run id>.lock, and the reconcile leaves a claimed run
 # alone. The kernel drops the lock when the process dies, which is exactly when the row should close.
-# An internet-facing server (hosted or public) is one process, and `run` is refused there: it needs none of this.
+# An internet-facing server (hosted or public) is one process and `run` is refused there, but the operator's
+# `admin erase` runs beside it: every server claims its runs, so that an erasure made elsewhere knows of them.
 
 
 def _claim_path(ws_dir: Path, run_id: str) -> Path | None:
@@ -414,12 +415,26 @@ def claimed_elsewhere(ws_dir: Path, run_id: str) -> bool:
         os.close(fd)
 
 
+def searched_elsewhere(store: Store) -> set[str]:
+    """The runs of this workspace that another process is working on. Nothing this one erases or deletes reaches the
+    copies they hold in memory, and they may write them back: neither may be reported as finished while one is going."""
+    ws_dir, ours = store.path.parent, store.going()
+    if fcntl is None:           # no claims to read: every row that says it is going counts
+        found = set(store.active_run_ids())
+    else:
+        found = {path.stem for path in (ws_dir / _RUN_CLAIMS).glob("*.lock") if claimed_elsewhere(ws_dir, path.stem)}
+    return found - ours - store.going()     # ours, as they were before and after the claims were read
+
+
 # What the workspace ledger is told when an erasure could not finish. ``Store._forget_adaptive``
 # swallows every sqlite3.Error — a fingerprint store that is read-only, locked by a crawl that is
 # still running, or damaged leaves the rows where they are — and an erasure that reports success it
 # did not have is the one failure an erasure primitive must never have (see :func:`_fingerprint_note`).
 _FINGERPRINTS_LEFT = ("An erasure request did not remove every layout fingerprint stored for the person's "
                       "company. Everything else the erasure reached was removed.")
+_SEARCHES_GOING = ("An erasure request was made while a search run by another process was still going. It holds what "
+                   "was read before the erasure and may write it back: the request is not finished until it is made "
+                   "again after that search has ended.")
 
 
 def _fingerprints_for(ws_dir: Path, company_domain: str) -> int | None:
@@ -488,7 +503,8 @@ class Workspaces:
     def __init__(self, base: Settings, hosting: Hosting, *, pepper: str | None = None,
                  is_globally_erased: Callable[[str], bool] | None = None,
                  on_erase: Callable[[str, str], None] | None = None,
-                 previous_peppers: Sequence[str] = ()) -> None:
+                 previous_peppers: Sequence[str] = (),
+                 globally_erased_among: Callable[[list[str]], set[str]] | None = None) -> None:
         """``pepper`` is the control plane's erasure pepper (derived from ``PHIUTO_SECRET`` when
         hosted). ``previous_peppers`` are the ones derived from the secrets before a rotation: only
         hashes are kept, so without them a rotated secret silently forgets every erasure.
@@ -501,6 +517,7 @@ class Workspaces:
         self._root = base.data_dir / "ws"
         self._pepper, self._is_globally_erased, self._on_erase = pepper, is_globally_erased, on_erase
         self._previous_peppers = tuple(previous_peppers)
+        self._globally_erased_among = globally_erased_among
         self._stores: dict[str, Store] = {}
         self._lock = threading.RLock()
         # ids deleted with ``retire=True`` during this process: a request that resolved its session
@@ -533,7 +550,8 @@ class Workspaces:
         with self._lock:
             return Store(self.dir_for(ws_id) / _DB_NAME, pepper=pepper, previous_peppers=previous,
                          is_globally_erased=self._is_globally_erased, on_erase=self._attributed_erase(ws_id),
-                         keeps_memory=self.base.memory and not self.hosting.public)
+                         keeps_memory=self.base.memory and not self.hosting.public,
+                         globally_erased_among=self._globally_erased_among)
 
     def _attributed_erase(self, ws_id: str) -> Callable[[str], None] | None:
         """The one-argument callback a ``Store`` calls, carrying this workspace's id to the control
@@ -723,8 +741,18 @@ class Workspaces:
             try:
                 ws_dir = store.path.parent
                 before = _fingerprints_for(ws_dir, company_domain)
+                # asked before and after: one that started meanwhile may have read what was not yet rewritten
+                elsewhere = searched_elsewhere(store)
                 report = store.erase_person_report(name, company_domain)
                 report.update(_fingerprint_note(ws_id, ws_dir, company_domain, before))
+                elsewhere |= searched_elsewhere(store)
+                if elsewhere:
+                    report["searches_going"] = len(elsewhere)
+                    try:
+                        store.add_event(WORKSPACE_LEDGER, "erasure_incomplete", _SEARCHES_GOING,
+                                        {"searches_going": len(elsewhere)})
+                    except sqlite3.Error:
+                        pass        # as below: the counts still go back
                 if report.get("fingerprints_failed"):
                     try:
                         # in the ledger beside the erasure's own entry: the workspace's record of
@@ -781,7 +809,8 @@ def open_tenancy(base: Settings, hosting: Hosting, *,
     control = ControlPlane.for_hosting(base.data_dir / "control.sqlite3", hosting, clock=clock)
     return control, Workspaces(base, hosting, pepper=control.erasure_pepper(),
                                is_globally_erased=control.is_erased_hash, on_erase=control.add_erasure_hash,
-                               previous_peppers=previous_erasure_peppers(hosting))
+                               previous_peppers=previous_erasure_peppers(hosting),
+                               globally_erased_among=control.erased_among)
 
 
 # ── removing an anonymous scout ──────────────────────────────────────────────
@@ -1039,9 +1068,9 @@ class Runs:
         # happens next it is counted against the caps, can be cancelled, and is stopped at shutdown.
         task = engine.handles[run_id].task
         assert task is not None
-        # local mode: claimed before the task takes its first step, so a server booting beside this
-        # one (or a terminal run's) never closes it as interrupted
-        claim = claim_run(ws_dir, run_id) if not self.hosting.internet_facing else None
+        # claimed before the task takes its first step, so a server booting beside this one (or a terminal
+        # run's) never closes it as interrupted, and an erasure made by another process sees it going
+        claim = claim_run(ws_dir, run_id)
         self._live[run_id] = _LiveRun(run_id, ws_id, store, engine, task, claim=claim, visitor=visitor)
         task.add_done_callback(lambda done, run_id=run_id: self._finished(run_id, done))
         try:
@@ -1599,6 +1628,8 @@ class Runs:
         self._off_books.add(live.task)
         live.task.add_done_callback(self._off_books.discard)
         live.task.add_done_callback(lambda done, run_id=live.run_id: _ended_off_the_books(run_id, done))
+        # claimed for as long as it may still write (``searched_elsewhere``), and no longer
+        live.task.add_done_callback(lambda done, live=live: self._release_claim(live))
         if self.hosting.public:
             self._scout_finished(live)       # its end, as far as the service is concerned: its later one adds nothing
 

@@ -303,6 +303,10 @@ def patch_document(request: Request, doc_id: str, body: KindBody,
 def delete_document(request: Request, doc_id: str, principal: Principal = Depends(require_principal)) -> dict[str, Any]:
     store = store_of(request, principal)
     doc = document_or_404(store, doc_id)
+    if tenancy.searched_elsewhere(store):
+        # it may have read this document, and nothing here reaches what it holds: it could write it back
+        raise Problem(409, "Not deleted: a search started outside this server (the command line or a timer) is still "
+                           "going. Delete the document when it has ended.", code="search_going")
     store.delete_document(doc_id)
     _drop_original(store, _original_path(request, principal, doc["sha256"]), doc["sha256"])
     audit(request, principal.workspace_id, principal.user_id, "document.deleted", {"document_id": doc_id})

@@ -795,14 +795,17 @@ function eraseCard() {
     mount(out);
     try {
       const r = await api("/api/erase", { method: "POST", body: { name: name.value, domain: dom.value } });
-      name.value = dom.value = "";
+      if (!r.searches_going) name.value = dom.value = "";     // kept, to erase again once that search has ended
       /* The report grows fingerprints_failed only when part of the erasure did NOT happen
        * (tenancy._fingerprint_note). Saying "Erased." anyway would be telling the seller — and
        * through them the person who asked — that something finished when it did not. */
       const rewritten = `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten.`;
-      const said = r.fingerprints_failed
+      const erased = r.fingerprints_failed
         ? `Not everything was removed: some stored layout fingerprints for that company are still there. Everything else the erasure reached was removed, and ${rewritten} Please tell the operator.`
         : `Erased. ${rewritten}`;
+      const said = r.searches_going
+        ? `Not finished: a search started outside this server (the command line or a timer) is still going and may write the name back. Erase again when it has ended. So far ${rewritten}${r.fingerprints_failed ? " Some stored layout fingerprints are still there too: tell the operator." : ""}`
+        : erased;
       out.textContent = said; say(said);
       refresh().catch(() => {});
     }

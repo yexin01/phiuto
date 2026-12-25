@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -15,7 +16,7 @@ from phiuto.engine import Engine
 from phiuto.models import RunOptions
 from phiuto.understand import settle_model
 from phiuto.urls import normalise_url
-from tests.conftest import await_status, hosted_config, join, wait_until
+from tests.conftest import PASSWORD, await_status, hosted_config, join, wait_until
 from tests.test_api_hosted import upload
 from tests.test_engine_robustness import _at_the_clock
 from tests.test_seller_profile import ADDED, FIXTURE_WEB, add_criterion, approve, read, reused
@@ -267,3 +268,60 @@ def test_an_approval_of_a_seller_on_their_own_host_is_still_found_however_the_ad
     approve(read(settings, store, "r1"), add_criterion)
     later = read(settings, store, "r2", site="https://www.nordlys.example/")
     assert ADDED in [a.value for a in later.model.qualifying_attributes]
+
+
+# ── what the retention sweep keeps of it ──────────────────────────────────────
+
+
+NOW = datetime(2027, 6, 1, tzinfo=timezone.utc)
+
+
+def saved(store, site: str, status: str, days: int, words: str = "", documents: tuple[str, ...] = ()) -> None:
+    """One Product Model and one playbook version of ``site``, ``days`` old at ``NOW``."""
+    body = {"seller_site": site, "summary": words, "tone": words}
+    model = store.save_seller_model("k", body, status=status, document_ids=documents)
+    version = store.save_strategy("k", body, status=status, document_ids=documents)
+    then = (NOW - timedelta(days=days)).isoformat(timespec="seconds")
+    store._run("UPDATE seller_models SET created_at=? WHERE id=?", (then, model))
+    store._run("UPDATE strategies SET created_at=? WHERE version=?", (then, version))
+
+
+def kept(store) -> dict[str, list[tuple[str, str]]]:
+    out = store.export_all()
+    return {table: sorted((v["json"]["seller_site"], v["json"]["summary"]) for v in out[table])
+            for table in ("seller_models", "strategies")}
+
+
+def test_the_sweep_keeps_the_newest_approved_model_and_playbook_of_each_site(store):
+    saved(store, "a.example", "approved", 400, "older")
+    saved(store, "a.example", "approved", 300, "newest")
+    saved(store, "b.example", "approved", 500, "newest")
+    saved(store, "a.example", "derived", 200, "unapproved")
+    saved(store, "c.example", "draft", 200, "unapproved")
+    store.sweep(payload_days=14, result_days=180, now=NOW)
+    newest = [("a.example", "newest"), ("b.example", "newest")]
+    assert kept(store) == {"seller_models": newest, "strategies": newest}
+
+
+def test_what_the_sweep_keeps_is_still_reached_by_an_erasure_and_by_a_deleted_document(store):
+    doc = add_text(store, "deck.md", "material", f"# Deck\n\n{DECK}\n")
+    saved(store, "a.example", "approved", 400, f"Ask {PERSON} first")
+    saved(store, "b.example", "approved", 400, "From the deck", documents=(doc["id"],))
+    store.sweep(payload_days=14, result_days=180, now=NOW)
+    assert len(kept(store)["seller_models"]) == 2
+
+    store.erase_person_report(PERSON, "a.example")
+    assert not holds(store.export_all(), PERSON)
+    store.delete_document(doc["id"])
+    assert [site for site, _words in kept(store)["seller_models"]] == ["a.example"]
+    assert [site for site, _words in kept(store)["strategies"]] == ["a.example"]
+
+
+def test_what_the_sweep_keeps_goes_with_the_workspace(serve):
+    client = serve(hosted_config())
+    karin = join(client, "karin@nordlys.example")
+    workspaces = client.app.state.workspaces
+    directory = workspaces.dir_for(karin.workspace_id)
+    saved(workspaces.store_for(karin.workspace_id), "nordlys.example", "approved", 400, "newest")
+    assert karin.delete("/api/workspace", json={"password": PASSWORD}).json() == {"ok": True}
+    assert not directory.exists()

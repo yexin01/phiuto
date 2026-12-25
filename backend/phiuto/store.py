@@ -30,7 +30,7 @@ a forgotten ``WHERE`` cannot leak. What hosting adds to this module:
   like them: a version records the documents it was read from and is deleted with any of them,
   every run that read a deleted document loses what it took from it, an erasure rewrites the
   versions and each run's own model and playbook (a later run reuses them), and the retention
-  sweep takes versions as old as a swept result, except the newest playbook the seller approved.
+  sweep takes versions as old as a swept result, except each site's newest approved model and playbook.
 
 **Threads.** One connection, ``check_same_thread=False``, an ``RLock``. ``erase_person`` reads a
 lot: a server calls it through ``asyncio.to_thread`` (``Workspaces.erase_person`` does), and it lets
@@ -1723,8 +1723,9 @@ class Store:
 
         Stored Product Models and playbooks hold what a run's model and playbook hold — quotes from
         pages somebody else wrote, the names of an uploaded list — and a run reuses them, so they are
-        kept no longer than a run's result: older versions go, except the newest playbook the seller
-        APPROVED, which is their own work. A swept run's provenance rows go with its ledger, and every
+        kept no longer than a run's result: older versions go, except the newest Product Model and the newest
+        playbook the seller APPROVED for each of their sites, which are their own work (an erasure and a deleted
+        document still reach those). A swept run's provenance rows go with its ledger, and every
         row older than ``payload_days`` loses the page words it holds; its booking link and pages go too.
         ``versions``, ``sources`` (rows deleted), ``sources_blanked`` and ``bookings`` (pages deleted) are in
         the counts only when something went, so a caller that adds the counts up sees the shape it always saw."""
@@ -1767,11 +1768,12 @@ class Store:
             # so they go at ``payload_days``; its address, query, lane and outcome stay with the run
             blanked = self._db.execute("UPDATE sources SET title='', snippet='' WHERE ts<? AND (title<>'' OR snippet<>'')",
                                        (_cutoff(now, payload_days),)).rowcount
-            approved = self._db.execute(
-                "SELECT id FROM strategies WHERE status='approved' ORDER BY version DESC LIMIT 1").fetchone()
-            versions = self._db.execute("DELETE FROM seller_models WHERE created_at<?", (cutoff,)).rowcount
-            versions += self._db.execute("DELETE FROM strategies WHERE created_at<? AND id<>?",
-                                         (cutoff, approved["id"] if approved else "")).rowcount
+            versions = 0
+            for table, newest in (("seller_models", "created_at DESC, rowid DESC"), ("strategies", "version DESC")):
+                versions += self._db.execute(       # "newest" as ``_latest`` reads it, a site at a time
+                    f"DELETE FROM {table} WHERE created_at<? AND id NOT IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER ("
+                    "PARTITION BY CASE WHEN json_valid(json) THEN json_extract(json, '$.seller_site') END "
+                    f"ORDER BY {newest}) AS n FROM {table} WHERE status='approved') WHERE n=1)", (cutoff,)).rowcount
         featured = {name: gone for name, gone in featured.items() if gone}
         if payloads or runs or events or versions or sources or blanked or bookings or featured:
             self._checkpoint()

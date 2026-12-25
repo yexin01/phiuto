@@ -165,7 +165,7 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    before is reused, at no cost, unless the client asks for a fresh read. A model the client
    **corrected** at the review is saved as approved: what they changed is marked as their statement,
    and later runs use it, even after the site or the inputs have changed (the run says so), until
-   they ask for a fresh read and approve again.
+   they ask for a fresh read and approve again (see *Retention* for how long it is kept).
 2. **Playbook.** A go-to-market playbook in the product's own terms — not a consulting deck. Per
    segment: who, why them, who owns the problem there (with titles in the market's language), the
    public events that make *now* the time, the alternatives they would otherwise use (including doing
@@ -527,6 +527,9 @@ deliver them again. A sole trader's company name can be a person's name; an eras
 (`PHIUTO_PAYLOAD_RETENTION_DAYS`, default 2 — a cached page is served as it is for 24 hours, and after that only
 when its site answers "not modified", so keeping one longer is storage with little use; `PHIUTO_RETENTION_DAYS`, default 180). A cached *register* answer
 is company data and keeps its own week, which is how long the register clients reuse one.
+Stored Product Model and playbook versions are swept at `PHIUTO_RETENTION_DAYS` as well, with one exception: for each
+of the seller's sites, the newest Product Model and the newest playbook they **approved** are kept, however old — until
+an erasure rewrites them, a document they were read from is deleted, or the workspace is deleted.
 **Local mode does not sweep by itself and ignores those two variables:** run
 `python -m phiuto admin sweep` when you want it, at the same 2 and 180 days. The files `python -m phiuto run` writes to
 `<data dir>/run-<id>/` (`leads.json`, `leads.csv`, `report.html`) are your own copies — erasure and the

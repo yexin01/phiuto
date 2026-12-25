@@ -126,6 +126,15 @@ def test_two_tenants_of_any_platform_in_the_public_suffix_list_are_two_sites(pla
     assert isolated_site(f"https://{platform}/") == platform                            # the platform's own host is itself
 
 
+# Builders a small Nordic or European firm puts its own front page on: each of two firms there is its own company.
+@pytest.mark.parametrize("platform", ("n.nu", "starwebserver.se", "tilda.ws", "webador.se", "webnode.es", "webnode.no",
+                                      "weeblysite.com", "zyrosite.com"))
+def test_two_firms_on_one_site_builder_are_two_companies(platform):
+    from phiuto.urls import isolated_site, on_company_site
+    assert isolated_site(f"https://acme.{platform}/") == f"acme.{platform}"
+    assert not on_company_site(f"https://other.{platform}/kontakt", f"acme.{platform}")
+
+
 def test_a_tenants_own_subdomains_and_ordinary_sites_are_unchanged():
     from phiuto.urls import isolated_site, registrable_domain
     assert isolated_site("https://api.shop.vercel.app/x") == "shop.vercel.app"

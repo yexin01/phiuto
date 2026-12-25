@@ -20,8 +20,11 @@ from typing import Any
 
 from . import memory
 from .config import Settings
+from .gleif import GroupEntry
 from .models import Company, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
 from .redact import without_personnummer
+from .rules import RULE_STAGE
+from .sourceyield import count_candidates
 from .store import TERMINAL, Store
 from .tables import Scrub
 from .urls import registrable_domain
@@ -32,7 +35,8 @@ log = logging.getLogger("phiuto.continuation")
 _UNFINISHED_STAGES = frozenset({"clock", "budget", "fatal", "internal_error", "fetch_failed"})
 _EARLY_ENDS = frozenset({"wall_clock_ceiling", "budget_ceiling", "cancelled", "error"})
 _APPROVED_STAGES = frozenset({"find", "deliver", "done"})    # the stages a run reaches only past both review pauses
-_NEVER_AGAIN = "ai_preference"      # the site asks not to be read by AI systems: that does not pass
+# the site asks not to be read by AI systems, or an earlier run of a standing scout turned it away: neither passes
+_NEVER_AGAIN = frozenset({"ai_preference", "standing"})
 # A continuation copies what was collected into a newer run, whose retention counts from its own start. So it is for a
 # run that stopped recently, counted from the FIRST run of a chain: carrying cannot keep a person's data alive for good
 CONTINUE_WITHIN_DAYS = 30
@@ -47,8 +51,11 @@ class NotContinuable(Exception):
 
 
 def _unread(rejected: dict[str, Any]) -> bool:
-    """A stored rejection that is no verdict on its company: a continuation reads that company again."""
-    return rejected.get("reason_code") == "not_attempted" and rejected.get("stage") != _NEVER_AGAIN
+    """A stored rejection that a continuation does not take over: it reads that company again. A rule turns a company
+    away only while it is switched on, so what one turned away is put to the rules as they are now."""
+    if rejected.get("stage") == RULE_STAGE:
+        return True
+    return rejected.get("reason_code") == "not_attempted" and rejected.get("stage") not in _NEVER_AGAIN
 
 
 def _number(value: Any, otherwise: float) -> float:
@@ -100,7 +107,7 @@ def settled(store: Store, settings: Settings, run_id: str, queue: list[Company],
     """What became of the companies of one wave: judged (``assessed``) or put down unread (``not_attempted``)."""
     if settings.visitor or not queue:
         return
-    missed = {r.domain for r in rejected if r.reason_code == "not_attempted" and r.stage != _NEVER_AGAIN}
+    missed = {r.domain for r in rejected if r.reason_code == "not_attempted" and r.stage not in _NEVER_AGAIN}
     judged = ({lead.company.domain for lead in leads} | {r.domain for r in rejected}) - missed
     try:
         with store.tx():
@@ -241,6 +248,16 @@ def options_for(run: dict[str, Any], settings: Settings, *, ledger_eur: float | 
     return old.model_copy(update={"budget_eur": budget, "max_minutes": clock, "review": review, "thorough": False})
 
 
+def _set_aside(store: Store, settings: Settings, options: RunOptions, domains: Iterable[str]) -> dict[str, Rejected]:
+    """Of the delivered companies at ``domains``, those the seller has marked or snoozed since: a continuation does not
+    deliver them again, but lists them as the known companies they are. One that memory holds only as delivered is what
+    the stopped run itself wrote."""
+    known = memory.known_companies(store, settings, options, "")
+    met = {domain for domain in domains if domain in known}      # asking is what records them (``KnownDomains``)
+    return {r.domain: r.model_copy(update={"carried": True}) for r in known.skipped()
+            if r.domain in met and r.reason_code != "already_delivered"}
+
+
 def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: float | None) -> dict[str, Any] | None:
     """What the UI shows beside an ended run: what a continuation would carry and the ceilings it would get by default;
     ``{"continued_by": id}`` for a run already continued; ``None`` when there is nothing to offer."""
@@ -255,8 +272,10 @@ def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: flo
         return None
     result = run.get("result") or {}
     money, minutes = remainder(run, settings, ledger_eur)
-    return {"budget_eur": money, "max_minutes": minutes, "leads": len(result.get("leads") or []),
-            "rejected": sum(1 for r in result.get("rejected") or [] if not _unread(r)),
+    delivered = [lead["company"]["domain"] for lead in result.get("leads") or []]
+    aside = _set_aside(store, settings, RunOptions.model_validate(run.get("options") or {}), delivered)
+    return {"budget_eur": money, "max_minutes": minutes, "leads": len(delivered) - len(aside),
+            "rejected": sum(1 for r in result.get("rejected") or [] if not _unread(r)) + len(aside),
             "candidates": len(unfinished(store, run))}
 
 
@@ -275,11 +294,40 @@ def carry(store: Store, old_id: str, new_id: str) -> None:
     store.update_run(new_id, model_json=old["model"], goal_json=old["goal"], plan_json=old["plan"],
                      strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
     _keep(store, new_id, unfinished(store, old))
-    store.set_run_extras(new_id, {**store.run_extras(new_id), "first_started": _first_started(old)})
+    # the open registers' count, which a continuation asks for again only if it searches: kept beside the run, where no
+    # snapshot writes over it, for a continuation that is itself stopped before it wrote anything
+    estimate = (result.get("gap_report") or {}).get("market_estimate")
+    register = ({"register_count": estimate["register_count"], "countries": estimate["countries"],
+                 "geographies": (old.get("goal") or {}).get("geographies")}
+                if estimate else store.run_extras(old_id).get("register"))
+    store.set_run_extras(new_id, {**store.run_extras(new_id), "first_started": _first_started(old),
+                                  **({"register": register} if register else {})})
     store.set_run_extras(old_id, {**store.run_extras(old_id), "continued_by": new_id})
 
 
 # ── inside the run that continues ────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class _CarriedGroup:
+    """A carried lead's corporate group, read back from the fact the lead keeps: what the roll-up at delivery needs to
+    join it with a sister company read now (``extras.group_rollup``)."""
+
+    company_id: str
+    key: str
+    lei: str
+    verified: bool
+
+    def entry(self, name: str) -> GroupEntry:
+        return GroupEntry(self.company_id, name, self.key, self.lei, verified=self.verified)
+
+
+def _carried_group(lead: Lead) -> _CarriedGroup | None:
+    fact = lead.extra_facts.get("group")
+    if not isinstance(fact, dict):
+        return None
+    key = str(fact.get("group_key") or f"company:{lead.company.id}")
+    return _CarriedGroup(lead.company.id, key, str(fact.get("lei") or ""), fact.get("number_source") != "site")
 
 
 @dataclass
@@ -295,6 +343,7 @@ class Resume:
     studies: dict[str, Study] = field(default_factory=dict)
     market: dict[str, Any] = field(default_factory=dict)
     sites_read: int = 0         # companies whose own site the stopped runs read, for the funnel
+    register: dict[str, Any] = field(default_factory=dict)      # what the open registers counted for the stopped run
     prepared: bool = False      # whether the free sources have been asked about yet: only a further search needs it
 
     def take_up(self, known: set[str]) -> list[Company]:
@@ -308,13 +357,18 @@ class Resume:
         known.update(company.domain for company in pool)
         return pool
 
-    def reread(self, store: Store, run_id: str, pool: list[Company]) -> list[Company]:
+    def reread(self, store: Store, run_id: str, pool: list[Company], settings: Settings,
+               options: RunOptions) -> list[Company]:
         """What is carried, read again once the plan pause and the probe are over: an erasure made meanwhile went
-        through the stored rows, so the copy read before those waits must not be what is written. Answers ``pool`` with
-        each carried company as it is stored now, and without those no longer there."""
+        through the stored rows, so the copy read before those waits must not be what is written, and a lead the seller
+        has marked or snoozed by now is not delivered again. Answers ``pool`` with each carried company as it is stored
+        now, and without those no longer there."""
         now = load(store, run_id)
         assert now is not None
         self.leads, self.rejected, self.studies, self.market = now.leads, now.rejected, now.studies, now.market
+        aside = _set_aside(store, settings, options, [lead.company.domain for lead in self.leads])
+        self.leads = [lead for lead in self.leads if lead.company.domain not in aside]
+        self.rejected += aside.values()
         carried = {company.domain for company in self.candidates}
         stored = {company.domain: company for company in now.candidates}
         return [stored[c.domain] if c.domain in carried else c
@@ -334,15 +388,38 @@ class Resume:
         state.carried = self.counted(state.people)
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
+        count_candidates(state.source_candidates, [lead.company for lead in self.leads])
         # the market card is carried; its one sentence about the stopped run's own counts is not
         state.market = {key: value for key, value in self.market.items() if key != "market_scout"}
+        # the company-page study is built again from the leads the result holds: the carried pages, their titles and
+        # the lookups that found them belong to it
+        study = self.studies.get("linkedin")
+        titles = {item.url: item.title for item in study.top} if study else {}
+        state.linkedin_asked = study.n_queries if study else 0
         for lead in self.leads:
             state.claim(lead.company)
+            for page in lead.company.profiles:
+                if page.url in titles:
+                    state.linkedin_titles[lead.company.domain] = titles[page.url]
+            group = _carried_group(lead)
+            if group:
+                state.groups[lead.company.id] = group
+
+    def counted_before(self, countries: list[str], geographies: list[str], narrowed: bool) -> dict[str, Any]:
+        """What the open registers counted for the stopped run, as ``matrix.market_estimate`` takes it; empty when they
+        counted nothing, or the market has been changed since."""
+        count = self.register.get("register_count")
+        if not count or self.register.get("geographies") != geographies:
+            return {}
+        covered = self.register.get("countries") or []
+        return {"register_count": count, "countries": covered, "uncovered": [c for c in countries if c not in covered],
+                "narrowed": narrowed and "SE" in covered}
 
 
 def load(store: Store, run_id: str) -> Resume | None:
     """``None`` for a run that continues none."""
-    old = store.run_extras(run_id).get("continues")
+    extras = store.run_extras(run_id)
+    old = extras.get("continues")
     if not old:
         return None
     run = store.get_run(run_id) or {}
@@ -354,7 +431,8 @@ def load(store: Store, run_id: str) -> Resume | None:
                   rejected=[Rejected.model_validate(r) for r in result.get("rejected") or []],
                   candidates=[_unpacked(row["company_json"]) for row in rows],
                   studies={name: Study.model_validate(s) for name, s in (result.get("studies") or {}).items()},
-                  market=result.get("market") or {}, sites_read=int(_number(result.get("sites_read"), 0.0)))
+                  market=result.get("market") or {}, sites_read=int(_number(result.get("sites_read"), 0.0)),
+                  register=extras.get("register") or {})
 
 
 def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:

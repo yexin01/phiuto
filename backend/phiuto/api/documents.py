@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import secrets
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from ..hosting import Hosting
 from ..store import Store
 from .bodies import KindBody
 from .deps import audit, document_or_404, enforce, require_principal, store_of
-from .errors import Problem
+from .errors import Problem, from_refusal
 from .registry import Routes
 from .responses import JSONResponse
 
@@ -312,7 +313,8 @@ def delete_document(request: Request, doc_id: str, principal: Principal = Depend
 async def transcribe_document(request: Request, doc_id: str,
                               principal: Principal = Depends(require_principal)) -> dict[str, Any]:
     """A PDF becomes text through ONE model call on the operator's key, metered under a small fixed
-    ceiling. The transcript is stored as ``model_transcript`` and the original is deleted."""
+    ceiling that counts against the workspace's day and month ceilings. The transcript is stored as
+    ``model_transcript`` and the original is deleted."""
     state = request.app.state
     store = store_of(request, principal)
     doc = document_or_404(store, doc_id)
@@ -339,6 +341,7 @@ async def transcribe_document(request: Request, doc_id: str,
                       code="transcribing_busy", headers={"Retry-After": "30"})
     in_flight.add(marker)
     llm: Any = None
+    held = ""       # the ledger row of this call, once the ceilings have room for it
     try:
         from ..llm import BudgetExceeded, LLMUnavailable, aclose_llm  # imported here, as the engine is: the CLI never loads it
 
@@ -353,6 +356,12 @@ async def transcribe_document(request: Request, doc_id: str,
         # a run may have read it while we got here: re-check right before paying for the call
         if (store.get_document(doc_id) or {}).get("status") != "needs_transcription":
             return document_or_404(store, doc_id)
+        call_id = f"doc:{doc_id}:{secrets.token_hex(8)}"
+        try:
+            state.runs.hold_call(store, call_id, TRANSCRIBE_BUDGET_EUR)
+        except tenancy.RunRefused as exc:
+            raise from_refusal(exc) from None
+        held = call_id
         try:
             transcript, warnings = await documents.transcribe_pdf(llm, doc["name"], blob)
         except documents.DocumentRefused as exc:
@@ -393,6 +402,8 @@ async def transcribe_document(request: Request, doc_id: str,
         return document_or_404(store, doc_id)
     finally:
         in_flight.discard(marker)
+        if held:    # the meter has booked whatever the call may have cost, also one that failed or was cut off
+            state.runs.settle_call(store, held, getattr(getattr(llm, "meter", None), "total_eur", None))
         # the operator's key lives inside that provider client, as it does inside a run's engine: the
         # one call it was handed over for is done, so its sockets go with it
         if llm is not None:

@@ -981,6 +981,25 @@ class Runs:
         return {"day_eur": round(day, 4), "month_eur": round(month, 4), "day_ceiling_eur": self.base.day_eur,
                 "month_ceiling_eur": self.base.month_eur}
 
+    def hold_call(self, store: Store, call_id: str, eur: float) -> None:
+        """Count ``eur`` against the workspace's day and month for a paid call made outside a run, as a run's budget is
+        counted from its start: :class:`RunRefused` (``spend_ceiling``) when it no longer fits. Nothing is awaited
+        between the check and the row, so two calls cannot both take the last of a ceiling; a process that dies leaves
+        it held."""
+        now = self._clock()
+        if over_ceiling(store, eur, now, day_eur=self.base.day_eur, month_eur=self.base.month_eur):
+            said = (f"This could cost up to €{eur:.2f}, which is more than what is left of this workspace's spending "
+                    "ceiling. Try again tomorrow (UTC), or next month if the month's ceiling is used up.")
+            raise RunRefused("spend_ceiling", said, decided_at=now)
+        reserve_workspace_spend(store, call_id, eur, now)
+
+    def settle_call(self, store: Store, call_id: str, cost_eur: float | None) -> None:
+        """What a held call cost takes the place of what was held; a cost nobody knows leaves it whole. Never raises."""
+        try:
+            settle_workspace_spend(store, call_id, cost_eur)
+        except sqlite3.Error as exc:
+            log.error("a call's cost could not be settled — what was held stays counted: %s", type(exc).__name__)
+
     def _budget_of(self, ws_dir: Path, options: RunOptions) -> float:
         """The budget a run with these options is given: what its engine will read."""
         asked = clamp_options(options, self.hosting, self.base).budget_eur

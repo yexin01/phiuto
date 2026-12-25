@@ -38,13 +38,15 @@ def assessed_verdicts(leads: Iterable[Lead], rejected: Iterable[Rejected]) -> li
 def criteria_funnel(criteria: Iterable[Criterion], leads: Iterable[Lead],
                     rejected: Iterable[Rejected]) -> list[CriterionStep]:
     """Per criterion of the goal, in the goal's order: how many assessed companies passed it, failed it and could not
-    be tested against it. A "not for" gate is a criterion like any other, under its own text."""
-    companies = [{r.criterion_id: r.verdict for r in results} for results in assessed_verdicts(leads, rejected)]
+    be tested against it. A "not for" gate is a criterion like any other, under its own text. A verdict counts under
+    the line it was asked: ids are positions, and a goal compiled again (a continuation's) can put another line under
+    one."""
+    companies = [{r.text: r.verdict for r in results} for results in assessed_verdicts(leads, rejected)]
     if not companies:
         return []
     steps = []
     for c in criteria:
-        verdicts = [company[c.id] for company in companies if c.id in company]
+        verdicts = [company[c.text] for company in companies if c.text in company]
         passed, failed, untestable = (verdicts.count(v) for v in ("pass", "fail", "undecidable"))
         steps.append(CriterionStep(
             label=c.text, criterion_id=c.id, kind=c.kind, count=failed, passed=passed, failed=failed,
@@ -105,7 +107,7 @@ def market_estimate(register_count: int | None, leads: Iterable[Lead], rejected:
         return found
     share_low, share_high = wilson(matched, len(judged))
     found.low = _about(share_low * register_count, up=False)
-    found.high = _about(share_high * register_count, up=True)
+    found.high = min(register_count, _about(share_high * register_count, up=True))
     span = f"up to about {found.high}" if not found.low else f"about {found.low}–{found.high}"
     found.summary = (f"Estimate: {span} companies in this market may match. {counted}; {matched} of the "
                      f"{len(judged)} companies assessed fit the criteria, and the range is the 95 % interval on that "
@@ -141,8 +143,8 @@ def grid(result: Mapping[str, Any] | None, goal: Mapping[str, Any] | None) -> di
 
 def _row(results: list[Mapping[str, Any]] | None, criteria: list[Mapping[str, Any]], *, company: str, domain: str,
          lead_id: str = "", rejected: bool = False, reason_code: str = "") -> dict[str, Any] | None:
-    held = {r.get("criterion_id"): r for r in results or []}
-    cells = [None if (r := held.get(c["id"])) is None else
+    held = {r.get("text"): r for r in results or []}
+    cells = [None if (r := held.get(c.get("text"))) is None else
              {"verdict": r.get("verdict"), "reason": r.get("reason", ""), "evidence": r.get("evidence") or []}
              for c in criteria]
     if not any(cells):

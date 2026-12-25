@@ -349,7 +349,10 @@ The continuation is a new run with its own budget, clock and record. It uses the
 playbook and plan, carries its leads and rejections (marked `carried`), and first reads the companies that run had
 found and not read. Left out, the ceilings are what the stopped run did not spend. A run can be continued once (continue
 the continuation next), within 30 days of the first run of the chain, never in public mode, and not before its plan was
-approved. The studies and the market card are carried as they were, not made again.
+approved. The studies and the market card are carried, not made again; the company-page list also takes what the new
+run looks up, and the count of the open registers is the stopped run's while the market is the same. A lead you have
+marked or snoozed since is listed among the known companies instead of being delivered again, and a company one of your
+rules turned away is read again, so a rule you have switched off since no longer holds.
 
 Inside a run, a company whose reading failed for a passing reason (a timeout, a lost connection, a rate limit, a server
 error) is read **once more** after the others, while the goal is short and the budget and clock allow. A refusal
@@ -405,7 +408,7 @@ always win.
 | `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run (0–240) |
 | `PHIUTO_MAX_WAVES` | `3` | The most search waves one run makes (1–6). The budget and the clock still stop it first |
 | `PHIUTO_CANDIDATE_MULTIPLIER` | `4` | How many companies a wave looks for per lead still wanted, before the run has its own figure (1–10) |
-| `PHIUTO_DAY_EUR`, `PHIUTO_MONTH_EUR` | `0`, `0` | **Ceilings per workspace** on estimated model spend in one UTC day and one UTC month; `0` = none. A run is refused unless its whole budget still fits; while it runs, and after a crash, it counts at that budget, then at what it spent. The start page shows both figures. A value that cannot be read stops the start-up. Runs started from the command line are not counted, and public mode keeps its own daily ceiling |
+| `PHIUTO_DAY_EUR`, `PHIUTO_MONTH_EUR` | `0`, `0` | **Ceilings per workspace** on estimated model spend in one UTC day and one UTC month; `0` = none. A run is refused unless its whole budget still fits; while it runs, and after a crash, it counts at that budget, then at what it spent. Reading an uploaded PDF outside a run counts and is refused the same way, held at the €0.50 one reading may cost. The start page shows both figures. A value that cannot be read stops the start-up. Runs started from the command line are not counted, and public mode keeps its own daily ceiling |
 | `PHIUTO_N_LEADS` | `10` | Default target; 1–50 |
 | `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
 | `PHIUTO_SECOND_LOOK_MAX` | `20` | Extra pages one run may read to decide a hard criterion the first pages could not: at most 2 per company, only pages the company's own site links to, never a search, shared by rank. 0–100; `0` reads none |

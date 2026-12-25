@@ -799,7 +799,7 @@ class Engine:
             pool = pool + found_deep
             continuation.found(store, ctx.s, run_id, found_deep)
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
-            pool = resume.reread(store, run_id, pool)
+            pool = resume.reread(store, run_id, pool, ctx.s, options)
             studies = dict(resume.studies)
         # what earlier runs of this workspace's sources yielded (docs/adr/0029); empty changes nothing
         past = history.source_history(store, ctx.s, target_countries(goal.geographies),
@@ -814,6 +814,8 @@ class Engine:
         covered, uncovered = disc.coverage()
         state.register = {"register_count": disc.register_total, "countries": covered, "uncovered": uncovered,
                           "narrowed": bool(disc.areas) and "SE" in covered}
+        if resume and disc.register_total is None:      # not asked again: the stopped run's count, for the same market
+            state.register.update(resume.counted_before(disc.countries, goal.geographies, bool(disc.areas)))
         handed: list[Company] = []      # every company the spine is given, for what each source yielded
         excl = Exclusions(goal)
         termination = "goal_satisfied"
@@ -824,6 +826,7 @@ class Engine:
         avoid: list[str] = []           # D5: what the previous wave got wrong, for this wave's paid search brief
         policy = self._policy(ctx, plan, goal, state.carried)
         first_gain = 0
+        held_waves = 0      # a wave that only reads what a stopped run had found is no search wave to the evaluator
         asked_angles: list[str] = list(angles)      # R3: every question this run has put, so none is put twice
         while True:
             mark = len(rejected)
@@ -833,6 +836,7 @@ class Engine:
             # which only ever runs for a shortfall, would otherwise be the only place a recipe could run
             # a continuation reads what the stopped run had found before it pays to find more
             reading_held = resume is not None and wave == 1 and (bool(queue) or goal_carried)
+            held_waves += reading_held
             urls, recipe_queries = ([], []) if reading_held else playbook_sources(ctx, wave)
             if resume is not None and not reading_held and not resume.prepared:
                 resume.prepared = True
@@ -893,7 +897,8 @@ class Engine:
             if wave == 1:
                 first_gain = state.counted - counted_before
             decision = evaluate(WaveSnapshot(
-                wave=wave, max_waves=s.max_waves, n=goal.n_leads, counted=state.counted, counted_before=counted_before,
+                wave=wave - held_waves, max_waves=s.max_waves, n=goal.n_leads, counted=state.counted,
+                counted_before=counted_before,
                 fit_count=state.fit_count, fit_before=fit_before, assessed=state.assessed, candidates_new=len(queue),
                 time_hit=state.time_hit, out_of_time=ctx.out_of_time, budget_hit=state.budget_hit,
                 meter_exhausted=bool(ctx.llm.meter.exhausted), spent_eur=ctx.llm.meter.total_eur,
@@ -1718,7 +1723,7 @@ class Engine:
         for cid, n in roll.merged_counts.items():
             group = by_id[cid].extra_facts.get("group") if cid in by_id else None
             if isinstance(group, dict):
-                group["merged"] = n
+                group["merged"] = n + (group.get("merged") or 0)     # a carried lead had merged some already
         dropped = set(by_id) - set(roll.kept)
         return [l for l in leads if l.company.id not in dropped]
 

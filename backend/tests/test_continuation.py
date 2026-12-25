@@ -758,6 +758,6 @@ def test_a_continuation_that_stops_early_is_continued_in_turn(one_at_a_time, mon
 def test_a_carried_market_card_drops_the_stopped_runs_own_count():
     resume = continuation.Resume(continues="x", model=None, plan=None,
                                  market={"market": "SE", "market_scout": "2 of 9 companies qualified."})
-    state = SimpleNamespace(leads=[], rejected=[], people=True, claim=lambda company: "")
+    state = SimpleNamespace(leads=[], rejected=[], people=True, claim=lambda company: "", source_candidates={})
     resume.seed(state)
     assert state.market == {"market": "SE"}

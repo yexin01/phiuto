@@ -29,7 +29,7 @@ from . import marks
 from .adaptive import Ledger
 from .config import Settings
 from .htmltext import fold_letters, valid_orgnr
-from .models import Company, Lead, Plan, Rejected, now_iso
+from .models import Company, Lead, Plan, Rejected, now_iso, short_id
 from .namesafe import LEGAL_FORMS, safe_url
 from .plan import _EST
 from .redact import without_personnummer
@@ -206,8 +206,8 @@ def source_history(store: Store | None, settings: Settings, countries: Collectio
                           (int(settings.offline),))
         if not rows:
             return SourceHistory()
-        bad = {(m.run_id, m.lead_id) for m in marks.current(store)
-               if m.mark == "bad_fit" and m.reason != "already_customer"}
+        bad = {pair for m in marks.current(store) if m.mark == "bad_fit" and m.reason != "already_customer"
+               for pair in _as_found(store, m)}
         assessed: dict[str, float] = {}
         counted: dict[str, float] = {}
         hosts: dict[str, dict[str, Any]] = {}
@@ -244,6 +244,17 @@ def source_history(store: Store | None, settings: Settings, countries: Collectio
                   for key, h in hosts.items() if h["delivered"] > 0 and not h["dry"] and h["page"])
     return SourceHistory(prior_rate=prior, assessed=assessed, counted=counted,
                          list_pages=tuple(page for _w, _d, _key, page in paid[:PROVEN_PAGES]))
+
+
+def _as_found(store: Store, mark: marks.MarkEvent) -> list[tuple[str, str]]:
+    """The (run, lead) pairs a mark speaks of: the marked one and, where that run continues another, the same company in
+    each run before it. A carried lead has a new id, and only the run that found it holds its id in what its sources
+    yielded."""
+    pairs, run_id, seen = [(mark.run_id, mark.lead_id)], mark.run_id, {mark.run_id}
+    while mark.company_key and (run_id := str(store.run_extras(run_id).get("continues") or "")) and run_id not in seen:
+        seen.add(run_id)
+        pairs.append((run_id, short_id(run_id, mark.company_key)))
+    return pairs
 
 
 def _page_address(url: str) -> str:

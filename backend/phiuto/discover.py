@@ -86,6 +86,9 @@ _MAX_REGISTER_COUNTRIES = 8   # countries whose registers and open sources one r
 # the other half is what per-company research searches with
 _PACK_QUERIES_PER_RUN = 12
 _PACK_SEARCH_SHARE = 0.5
+_FAMILY_WORDS = {"directory": "lists of companies (members, exhibitors, suppliers)",
+                 "sector": "searches for companies' own sites", "regional": "searches naming a region or town",
+                 "hiring": "searches for companies that are hiring"}
 
 _PLAN_SYSTEM = """You prepare a company search for a B2B seller. You do not search; you decide what
 to ask free sources: which industry classes to enumerate in a company register, and which short
@@ -1125,6 +1128,15 @@ class Discovery:
                 have.add(q.casefold())
                 fresh.append(SearchQueryOut(query=q, kind=k))  # type: ignore[arg-type]
         self.plan.queries[self._query_cursor:self._query_cursor] = fresh
+
+    def paid_families(self, limit: int = 3) -> list[str]:
+        """The kinds of search that have found companies that fit, best first, in words (for the angle proposer)."""
+        fit: dict[str, int] = {}
+        for key, stat in self.ledger.queries.items():
+            family = self.query_family.get(key) or ("directory" if stat.kind == "list" else "sector")
+            fit[family] = fit.get(family, 0) + stat.fit
+        best = sorted((item for item in fit.items() if item[1]), key=lambda item: (-item[1], item[0]))[:limit]
+        return [f"{_FAMILY_WORDS[family]} ({n} fit)" for family, n in best]
 
     def _queries_of(self, via: str) -> list[str]:
         """The query (or queries) a company's ``found_via`` credits: its own, or the one that surfaced its list page."""

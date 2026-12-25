@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from .jev import noul_table
@@ -31,6 +32,10 @@ _JUDGED = {"register", "directory", "search", "lookalike", "signal_first"}   # o
 _FLOOR, _SPAN = 0.2, 0.75    # a prior runs from 0.2 (clearly not) to 0.95 (clearly yes)
 _QUESTION = ("The company in `{ref}` is a plausible ideal customer for this seller: {icp}. Judge from the facts given about "
              "the company only; where they say too little, answer close to 0.5.")
+# the buckets of ``replan.bucket_counts`` that say something about a company's facts, and how many make it worth saying
+_TURNED_AWAY = {"geography": "outside the target geography", "sector": "outside the sector or without its traits",
+                "not_for": "of a kind the seller is not for"}
+_MIN_TURNED_AWAY = 3
 
 
 def prior_from(probability: float) -> float:
@@ -58,6 +63,19 @@ def icp_sentence(model: ProductModel, goal: GoalSpec) -> str:
     return " ".join(parts)[:500]
 
 
+def _learned(line: Any, model: ProductModel, turned_away: Sequence[tuple[str, int]]) -> str:
+    """What narrows "ideal customer" beyond the sentence: the seller's not-fors, and what this run keeps turning away."""
+    out = ""
+    not_for = [line(f.value, 100) for f in (*model.disqualifiers, *model.playbook_not_for)]
+    not_for = list(dict.fromkeys(v for v in not_for if v))[:4]
+    if not_for:
+        out += ". Not a customer: " + "; ".join(not_for)
+    often = [_TURNED_AWAY[kind] for kind, n in turned_away if kind in _TURNED_AWAY and n >= _MIN_TURNED_AWAY]
+    if often:
+        out += ". Companies this search has had to turn away were " + " or ".join(often)
+    return out
+
+
 def _line(ctx: Any) -> Any:
     """Text from outside — a register's name, a search result's, the seller's own page — passes the run's guard first: a line
     addressed to a model is withheld before Jev reads it (task U1)."""
@@ -76,7 +94,8 @@ def _row(ctx: Any, company: Company) -> dict[str, str]:
     return row
 
 
-async def icp_fit_priors(ctx: Any, model: ProductModel, goal: GoalSpec, queue: list[Company], *, asked_so_far: int = 0) -> int:
+async def icp_fit_priors(ctx: Any, model: ProductModel, goal: GoalSpec, queue: list[Company], *, asked_so_far: int = 0,
+                         turned_away: Sequence[tuple[str, int]] = ()) -> int:
     """Set ``Company._prior`` on the candidates of ``queue`` that have none yet, from Jev's judgement of their fit; returns
     how many it asked about (the caller keeps the run's count, :data:`MAX_PER_RUN`). Never raises, and changes nothing
     when Jev is off or does not answer."""
@@ -91,7 +110,9 @@ async def icp_fit_priors(ctx: Any, model: ProductModel, goal: GoalSpec, queue: l
     rows = {f"c{i}": _row(ctx, c) for i, c in enumerate(todo)}
     started = time.monotonic()
     meter = getattr(getattr(ctx, "llm", None), "meter", None)
-    icp = _line(ctx)(icp_sentence(model, goal), 500).replace("{", "(").replace("}", ")")      # the question is a format string
+    line = _line(ctx)
+    icp = line(icp_sentence(model, goal), 500) + _learned(line, model, turned_away)
+    icp = icp.replace("{", "(").replace("}", ")")                        # the question is a format string
     answers = await noul_table(jev, "companies", rows, _QUESTION.replace("{icp}", icp), meter=meter)
     for i, company in enumerate(todo):
         if f"c{i}" in answers:

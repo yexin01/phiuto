@@ -816,7 +816,9 @@ class Engine:
             if s.llm_angles and templated:
                 # R2: a fast-model proposal replaces the templates when it has valid, new angles; never more of them
                 proposed, _cut = await _in_time(
-                    ctx, propose_angles(ctx, goal, model, decision.diagnosis, found, asked_angles), [])
+                    ctx, propose_angles(ctx, goal, model, decision.diagnosis, found, asked_angles,
+                                        turned_away=bucket_counts(rejected[mark:], goal), paid=disc.paid_families(),
+                                        themes=[t.theme for study in studies.values() for t in study.themes]), [])
                 if proposed:
                     templated = proposed[:max(1, len(templated))]
                     ctx.emit("info", f"Wave {wave}: {len(templated)} proposed search angle"
@@ -1018,7 +1020,8 @@ class Engine:
         # With Jev on, a register row's fit is judged from its facts first (order only: nobody is dropped by it)
         if self.s.candidate_prior:
             asked, _cut = await _in_time(
-                ctx, icp_fit_priors(ctx, state.model, state.goal, queue, asked_so_far=state.prior_asked), 0)
+                ctx, icp_fit_priors(ctx, state.model, state.goal, queue, asked_so_far=state.prior_asked,
+                                    turned_away=bucket_counts(state.rejected, state.goal)), 0)
             state.prior_asked += asked
         queue = sorted(queue, key=(lambda c: queue_key(c, _ORIGIN_PRIORITY)) if self.s.candidate_prior
                        else (lambda c: _ORIGIN_PRIORITY[c.origin]))

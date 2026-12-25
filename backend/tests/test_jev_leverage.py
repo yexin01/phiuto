@@ -317,7 +317,7 @@ def test_a_few_candidates_are_ordered_well_enough_by_what_they_carry():
 def test_the_engine_asks_for_the_prior_only_when_the_candidate_prior_is_on(settings, run_engine, monkeypatch, flag, calls):
     seen: list[int] = []
 
-    async def spy(ctx, model, goal, queue, *, asked_so_far=0):
+    async def spy(ctx, model, goal, queue, *, asked_so_far=0, turned_away=()):
         seen.append(len(queue))
         return 0
 

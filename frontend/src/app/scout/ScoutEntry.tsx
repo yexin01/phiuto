@@ -401,7 +401,7 @@ export function ScoutEntry() {
             (busy && shown
               ? `Starting your scout for ${shown}…`
               : restored && !readback
-                ? `Filled in from that scout${restored === "shown" ? ", except companies to leave out, size and number: set those again if you used them" : ""}. Change what you like, then review the brief. No account and no email.`
+                ? `Filled in from that scout${restored === "shown" ? ", except the companies to leave out, the “not for” kinds, the size and the number: set those again if you used them" : ""}. Change what you like, then review the brief. No account and no email.`
                 : "No account and no email. You get a link, and that link is the only way back to your scout.")}
         </Note>
         {readback ? (

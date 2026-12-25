@@ -139,7 +139,7 @@ export function ScoutForNewCompanies({ run, finished }: { run: PublicRun; finish
   return (
     <div className="op-panel">
       <p className="op-panel-note" style={{ maxWidth: "68ch" }}>
-        Mark the companies “Good fit” or “Not a fit”. A new scout of your site leaves out every company this one showed and,
+        Mark the companies “Good fit” or “Not a fit”. A new scout of your site leaves out every company on this scout’s list and,
         where you say why one is not a fit, steers away from that kind. {MARKS_NOTE}
       </p>
       {finished ? (

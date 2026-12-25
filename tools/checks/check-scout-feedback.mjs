@@ -145,6 +145,15 @@ assert.deepEqual(mainRejection([set("internal_error"), set("fatal"), set("queue"
   total: 3,
 });
 
+// a company judged and then turned away is in the "not finished" group too: nothing there may say it was not checked
+const unfinished = words("not_checked");
+const said = `${unfinished.title} ${unfinished.chip} ${unfinished.meaning}`;
+assert.doesNotMatch(`${said} ${emptyScout("budget_ceiling", [set("queue")], 0).why}`, /checked/i);
+
+// "scout again" leaves out the companies on the list; those set aside can come up again (`scoutbrief.previous_scout`)
+const owner = readFileSync(new URL(`${scout}/OwnerActions.tsx`, import.meta.url), "utf8");
+assert.match(owner, /leaves out every company on this scout’s list/);
+
 // ── a scout that kept nothing says why, and is no finding about the market when nothing was assessed ──
 const smaller = "unattainable_within_constraints";
 const refused = [set("ai_preference"), set("ai_preference")];

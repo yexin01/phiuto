@@ -103,7 +103,7 @@
     {
       "id": "gap-report-and-rejected", "title": "The gap report and the rejected set",
       "topics": ["gap report", "rejected", "not found", "could not close", "set aside", "why not", "candidates", "missing"],
-      "text_en": "The gap report says what the scout could not close, how many candidates became companies that fit and where the companies came from. The rejected set lists the companies it set aside and why: missed a must-have, left out on purpose, could not tell which company it was, not checked before the limit, already on the list, or another reason. Nothing it could not find is hidden.",
+      "text_en": "The gap report says what the scout could not close, how many candidates became companies that fit and where the companies came from. The rejected set lists the companies it set aside and why: missed a must-have, left out on purpose, could not tell which company it was, not finished in this scout, not checked because of a fault on our side, a website that could not be loaded or asks AI not to read it, already on the list, or another reason. Nothing it could not find is hidden.",
       "reviewed_on": "2026-10-06", "draft": true, "blocked": false, "closed": false,
       "authority": ["frontend/src/app/scout/GapReport.tsx#What it could not close", "frontend/src/app/scout/RejectedSet.tsx#Missed a must-have"],
       "stale_if": "GapReport.tsx or RejectedSet.tsx changes its groups",

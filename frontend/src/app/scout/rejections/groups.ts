@@ -35,11 +35,12 @@ export const GROUPS: readonly Group[] = [
     meaning: "The scout couldn't match the name to one company with a website of its own.",
   },
   {
-    // the goal was met, or the time or the limit ran out: true of a company never started and of one cut mid-way
+    // the goal was met, or the time or the limit ran out: true of a company never started, of one cut mid-way and of
+    // one judged and then not researched further
     key: "not_checked",
-    title: "Not checked in this scout",
-    chip: "Not checked",
-    meaning: "Found, but the scout stopped before it had checked them.",
+    title: "Not finished in this scout",
+    chip: "Not finished",
+    meaning: "Found, but the scout stopped before it had finished with them.",
   },
   {
     key: "our_fault",
@@ -100,7 +101,7 @@ const NO_FINDING = "That says nothing about how large the market is.";
 const ONE_CAUSE: Readonly<Partial<Record<GroupKey, string>>> = {
   excluded_by_seller: "Every company it came to is on the list of companies to leave out.",
   unresolvable_entity: "For every company it came to, it found no website it could read as that company's own.",
-  not_checked: "It stopped before it had checked any of the companies it found.",
+  not_checked: "It stopped before it had finished with any of the companies it found.",
   our_fault: `A fault on our side stopped it from checking any company it came to. ${NO_FINDING}`,
   site_not_loaded: `It could not load the website of any company it came to, so none was checked. ${NO_FINDING}`,
   site_refuses_ai: `Every company it came to has a website that asks not to be read by AI systems, so none was checked. ${NO_FINDING}`,

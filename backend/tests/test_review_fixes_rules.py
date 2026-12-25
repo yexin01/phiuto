@@ -187,6 +187,25 @@ def test_a_run_whose_search_returned_no_company_is_not_comparable(run_engine, st
     assert [r["comparable"] for r in _rows(store, "run_records")] == [0]
 
 
+def test_a_run_that_judged_no_company_corrects_no_estimate(store):
+    def finished(run_id: str, rejected: list[dict[str, str]], spent: float) -> None:
+        store.create_run(run_id, "https://nordlys.example", {})
+        store.update_run(run_id, status="done", plan_json={"preview": {"est_cost_eur": 2.0, "est_minutes": 5.0}},
+                         result_json={"leads": [], "rejected": rejected, "elapsed_seconds": 60,
+                                      "costs": [{"seam": "seed.search", "est_eur": spent}],
+                                      "gap_report": {"termination": "diminishing_returns"}})
+
+    seed = {"company_name": "A", "domain": "a.example", "stage": "seed", "reason": "x",
+            "reason_code": "unresolvable_entity"}
+    for i in range(3):
+        finished(f"empty{i}", [], 0.03)
+        finished(f"unread{i}", [seed], 0.03)
+    assert store.estimate_calibration() == (1.0, 1.0)
+    for i in range(3):                              # nothing delivered, but companies were read: that does say
+        finished(f"read{i}", [{**seed, "stage": "criteria", "reason_code": "failed_hard_criterion"}], 1.0)
+    assert store.estimate_calibration() == (0.5, 0.25)
+
+
 # ── another market's history ─────────────────────────────────────────────────
 
 

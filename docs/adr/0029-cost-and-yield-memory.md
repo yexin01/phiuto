@@ -4,7 +4,8 @@
 **Decided:** 2026-12-25
 **Review trigger:** the first twenty live runs of one workspace. Compare what the preview said with what the runs cost, and look at which list pages were mined again, before changing any constant here.
 
-> **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2). A run whose
+> **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2), and one that
+> judged none corrects no estimate either: the whole-run ratio leaves it out (decision 3). A run whose
 > places the geo table cannot read takes list pages and yields only from runs that had the same difficulty, never
 > from a known market (decision 5).
 

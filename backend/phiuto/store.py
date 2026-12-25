@@ -1003,6 +1003,10 @@ class Store:
                 # a continuation and a standing scout's run did a part of what their estimate counted on
                 "AND COALESCE(CASE WHEN json_valid(extras_json) THEN COALESCE(json_extract(extras_json,'$.continues'),"
                 "             json_extract(extras_json,'$.watch_id')) END, '') = '' "
+                # one that judged no company (none delivered, none turned away on a reading) shows nothing of its cost
+                "AND NOT CASE WHEN json_valid(result_json) THEN json_array_length(result_json,'$.leads') IS 0 AND "
+                "    NOT EXISTS (SELECT 1 FROM json_each(result_json,'$.rejected') AS r WHERE "
+                "                json_extract(r.value,'$.stage') IN ('website','criteria','rule')) ELSE 0 END "
                 "ORDER BY created_at DESC LIMIT ?", (_CALIBRATION_WINDOW, limit))
         except sqlite3.Error:
             return 1.0, 1.0

@@ -1075,6 +1075,7 @@ class Engine:
                                people_data=_broker_name(ctx))
         if costs.units is not None:     # priced from the history: the whole-run correction of the constants is not for it
             cost_scale = 1.0
+        money = ctx.llm.meter.budget_eur - ctx.llm.meter.total_eur      # what the ceiling leaves for all of this
         if resume:      # ``candidates``: what the stopped run found and never read
             return preview_of_remainder(
                 goal, carried=resume.counted(s.people), held=candidates,
@@ -1082,7 +1083,7 @@ class Engine:
                                                          else lead.status != "undecidable") for lead in resume.leads),
                 candidate_multiplier=s.candidate_multiplier, free_seed=disc.has_free_tiers, people=s.people,
                 cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units, history_runs=costs.priced_runs,
-                basis=costs.basis, note=note)
+                basis=costs.basis, note=note, budget_eur=money)
         return preview_from_probe(goal, candidates, probed.sampled, len(usable), with_people,
                                   s.candidate_multiplier, queries,
                                   universe_note=disc.universe_note(), free_seed=disc.has_free_tiers,
@@ -1093,7 +1094,8 @@ class Engine:
                                   reddit_api=RedditConfig.from_settings(s) is not None and not s.offline,
                                   fit_hits=fit_hits, fit_screened=len(usable),
                                   cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units,
-                                  history_runs=costs.priced_runs, basis=costs.basis, note=note)
+                                  history_runs=costs.priced_runs, basis=costs.basis, note=note,
+                                  max_waves=s.max_waves, budget_eur=money)
 
     async def _discover(self, ctx: Ctx, wave: Awaitable[list[Company]], known: set[str],
                         rejected: list[Rejected]) -> tuple[list[Company], bool]:

@@ -303,6 +303,12 @@ def test_a_provider_that_is_busy_is_said_to_be_and_not_called_a_fault_of_ours(se
     assert len(said) == 1 and said[0].startswith(message) and "internal error" not in said[0]
 
 
+def test_the_engine_estimates_against_the_money_the_run_really_has(settings, store):
+    row = asyncio.run(_finished(Engine(settings, store), store, n_leads=8, budget_eur=0.5))
+    said = next(e["message"] for e in row["events"] if e["kind"] == "plan")
+    assert "as far as the run's budget ceiling reaches" in said
+
+
 def test_what_a_cut_search_had_already_found_is_listed_as_not_attempted(settings, store, monkeypatch):
     real = engine_module.Discovery.wave
 

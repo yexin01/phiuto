@@ -1,6 +1,9 @@
 """The probe measures the share that fits instead of assuming it (docs/PIPELINE-STEP-1-2-UNDERSTAND-PLAN.md C1, C2)."""
+import pytest
+
 from phiuto.models import GoalSpec, Icp, ModelField, ProductModel
-from phiuto.plan import _wilson, preview_from_probe
+from phiuto.plan import _wilson, preview_from_probe, preview_of_remainder
+from phiuto.publicview import STRICT
 from phiuto.qualify import screen_fit
 
 
@@ -12,6 +15,44 @@ def _model(*sectors):
     field = ModelField(value="x", status="inferred")
     return ProductModel(seller_name="S", seller_domain="s.se", offer=field, category=field,
                         icp=Icp(sectors=list(sectors)))
+
+
+@pytest.mark.parametrize("people", [True, False])
+@pytest.mark.parametrize("visitor", [False, True])
+def test_an_estimate_the_ceiling_cannot_pay_for_says_so_and_promises_that_much_less(visitor, people):
+    """It said "about 20 leads ... for roughly €9" to a run whose ceiling was €4."""
+    base = (_goal(), 30, 8, 8, 8, 4, 1)
+    full = preview_from_probe(*base, people=people, visitor=visitor)
+    half = preview_from_probe(*base, people=people, visitor=visitor, budget_eur=full.est_cost_eur / 2)
+    ceiling = "this scout's limit" if visitor else "the run's budget ceiling"
+    assert half.binding_constraint == ceiling and f"as far as {ceiling} reaches" in half.narrative
+    found = lambda p: p.est_qualifying if people else p.est_company_only
+    assert 0 < found(half) <= found(full) / 2 and found(full) <= 20
+    assert half.est_cost_eur == full.est_cost_eur, "the figure stays what reading everything costs"
+    if visitor:
+        assert not STRICT.search(half.narrative)                     # a visitor reads no money and no budget words
+    assert found(preview_from_probe(*base, people=people, visitor=visitor, budget_eur=0.0)) == 0
+    assert preview_from_probe(*base, people=people, visitor=visitor, budget_eur=1000.0) == full
+
+
+def test_the_remainder_of_a_stopped_run_is_held_to_the_ceiling_too():
+    goal = _goal()
+    full = preview_of_remainder(goal, carried=4, held=3, undrafted=0, candidate_multiplier=4)
+    half = preview_of_remainder(goal, carried=4, held=3, undrafted=0, candidate_multiplier=4,
+                                budget_eur=full.est_cost_eur / 2)
+    assert (full.est_qualifying, half.est_qualifying) == (16, 8)
+    assert "expect about 8 of the 16 leads still wanted" in half.narrative
+    assert half.binding_constraint == "the run's budget ceiling" and not full.binding_constraint
+
+
+@pytest.mark.parametrize("n", [3, 10, 50])
+def test_one_more_candidate_never_lowers_the_estimate_and_the_search_waves_bound_it(n: int):
+    goal = GoalSpec(statement="x", n_leads=n, geographies=["Sweden"], criteria=[], persona=[])
+    costs = [preview_from_probe(goal, found, 8, 6, 3, 4, 1).est_cost_eur for found in range(0, 601)]
+    assert costs == sorted(costs)
+    assert preview_from_probe(goal, 4000, 8, 6, 3, 4, 1).est_universe == n * 4 * 3
+    many = preview_from_probe(goal, 4000, 8, 6, 3, 4, 1, max_waves=1)
+    assert many.est_universe == n * 4 and f"Over the ~{n * 4} of them the run can read" in many.narrative
 
 
 def test_the_screen_reads_geography_and_sector_for_free():

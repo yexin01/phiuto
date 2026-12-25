@@ -303,6 +303,13 @@ def _span(low: int, high: int) -> str:
     return f"likely {low}–{high}" if low != high else f"likely {low}"
 
 
+def _paid_share(cost: float, budget_eur: float | None) -> float:
+    """The share of an estimate the money left pays for, 1.0 where it pays for all of it: the run stops at its ceiling,
+    so no more than that share of the leads is promised."""
+    money = cost if budget_eur is None else max(0.0, budget_eur)
+    return 1.0 if cost <= money else money / cost
+
+
 def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: int, people_pages: int,
                        candidate_multiplier: int, queries: int, *, universe_note: str = "",
                        free_seed: bool = False, people: bool = True, visitor: bool = False,
@@ -310,7 +317,8 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
                        reddit_api: bool = False, fit_hits: int = 0, fit_screened: int = 0,
                        cost_scale: float = 1.0, time_scale: float = 1.0,
                        unit_costs: Mapping[str, float] | None = None, history_runs: int = 0,
-                       basis: str = "", note: str = "") -> PlanPreview:
+                       basis: str = "", note: str = "", max_waves: int = 3,
+                       budget_eur: float | None = None) -> PlanPreview:
     """``14`` §5.2 — the cheapest possible probe, extrapolated honestly. ``universe_note`` is the
     register's own count of matching companies, when there is one: the only number in this
     paragraph that is a fact rather than an extrapolation. ``people`` off: every company that fits is
@@ -321,12 +329,17 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     study cap, 0 when paid search is off; ``reddit_api``: the operator's Reddit API answers the Reddit study).
     ``unit_costs``: EUR per unit as earlier runs showed it (``history.unit_costs``, from ``history_runs`` runs),
     in place of :data:`_EST`; ``basis``: what the sentence says the cost rests on; ``note``: what it says the figure
-    leaves out (:func:`unpriced_search`)."""
+    leaves out (:func:`unpriced_search`); ``budget_eur``: the money left under the run's ceiling — where it does not pay
+    for the whole estimate, only its share of the leads is promised and the sentence says so. The figure itself stays
+    what reading everything would cost."""
     unit = {**_EST, **(unit_costs or {})}
     n = goal.n_leads
     site_rate = usable / sampled if sampled else 0.0
     people_rate = people_pages / usable if usable else 0.0
-    universe = max(candidates, 1) * max(1, round(n * candidate_multiplier / max(candidates, 1)))
+    # what the run will read: a wave's worth at least, more where more was already found, and no more than its search
+    # waves read. A step rounded to whole multiples of the found count fell as one more candidate turned up
+    wave = max(1, n * candidate_multiplier)
+    universe = min(max(candidates, wave), wave * max(1, max_waves))
     # the share that fits: the prior until the probe screened some of its own pages (``fit_screened`` homes read for
     # geography and sector, free — ``qualify.screen_fit``), then the prior shrunk toward what the screen saw; the run
     # replaces both with its own funnel
@@ -359,7 +372,13 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
             + unit["study_themes"] + studies * unit["study_search"])
     raw_minutes = 3 + universe * 0.12
     cost *= cost_scale              # what earlier runs of this store showed the constants above to be off by
-    if sampled == 0:
+    share = _paid_share(cost, budget_eur)
+    est_qual, est_co, qual_lo, qual_hi, co_lo, co_hi = (
+        int(count * share) for count in (est_qual, est_co, qual_lo, qual_hi, co_lo, co_hi))
+    ceiling = "this scout's limit" if visitor else "the run's budget ceiling"
+    if share < 1:
+        constraint = ceiling
+    elif sampled == 0:
         constraint = "the seed search returned nothing to sample — the criteria may be too narrow"
     elif site_rate < 0.5:
         constraint = "finding companies with a usable website"
@@ -371,16 +390,22 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
         constraint = "neither — both companies and people look findable"
     first = (f"A first pass over the free sources returned {candidates} candidate companies." if free_seed
              else f"A first search angle returned {candidates} candidate companies.")
+    over = (f"Extrapolated to ~{universe} candidates" if universe >= candidates
+            else f"Over the ~{universe} of them the run can read")
     if people:
         found = (f"{usable} had a usable website and {people_pages} of those publish a team, management or contact "
-                 f"page where a person could be named. Extrapolated to ~{universe} candidates: about {est_qual} leads "
+                 f"page where a person could be named. {over}: about {est_qual} leads "
                  f"with a named person ({_span(qual_lo, qual_hi)}) and ~{est_co} company-only ({_span(co_lo, co_hi)})")
     else:
-        found = (f"{usable} had a usable website. Extrapolated to ~{universe} candidates: about {est_co} "
+        found = (f"{usable} had a usable website. {over}: about {est_co} "
                  f"{'company' if est_co == 1 else 'companies'} that fit ({_span(co_lo, co_hi)})")
-    narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}"
-                 + ("" if visitor else f", for roughly €{cost:.2f}{basis}")
-                 + f". {note}The binding constraint is {constraint}.")
+    money = "" if visitor else f"roughly €{cost:.2f}{basis}"
+    if share < 1:
+        reach = f". That is as far as {ceiling} reaches" + (f": all of it would come to {money}" if money else "")
+    else:
+        reach = f", for {money}" if money else ""
+    narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}{reach}. "
+                 f"{note}The binding constraint is {constraint}.")
     preview = PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
                           est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
                           est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
@@ -394,10 +419,12 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
 def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: int, candidate_multiplier: int,
                          free_seed: bool = False, people: bool = True, cost_scale: float = 1.0,
                          time_scale: float = 1.0, unit_costs: Mapping[str, float] | None = None,
-                         history_runs: int = 0, basis: str = "", note: str = "") -> PlanPreview:
+                         history_runs: int = 0, basis: str = "", note: str = "",
+                         budget_eur: float | None = None) -> PlanPreview:
     """The estimate of a run that continues a stopped one. Nothing is searched or sampled for it, so nothing is
     extrapolated from a probe: it prices the leads still wanted (``candidate_multiplier`` companies read for each, the
-    ``held`` ones first) and the approaches that ``undrafted`` carried leads still lack. No study is bought again."""
+    ``held`` ones first) and the approaches that ``undrafted`` carried leads still lack. No study is bought again.
+    ``budget_eur`` as in :func:`preview_from_probe`."""
     unit = {**_EST, **(unit_costs or {})}
     n = goal.n_leads
     left = max(0, n - carried)
@@ -423,8 +450,15 @@ def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: 
         said += (f" It includes approaches for {undrafted} carried "
                  f"{'lead that has' if undrafted == 1 else 'leads that have'} none.")
     note = note if left else ""             # the goal met by what is carried: nothing will be searched for
-    return PlanPreview(est_universe=read, est_qualifying=left if people else 0,
-                       est_company_only=0 if people else left, est_cost_eur=round(cost, 2),
+    share = _paid_share(cost, budget_eur)
+    reached = int(left * share)
+    money = f"What is left comes to roughly €{cost:.2f}{basis}."
+    if share < 1:
+        money += (f" The run's budget ceiling does not reach that far: expect about {reached} of the {left} "
+                  f"{'lead' if left == 1 else 'leads'} still wanted.")
+    return PlanPreview(est_universe=read, est_qualifying=reached if people else 0,
+                       est_company_only=0 if people else reached, est_cost_eur=round(cost, 2),
                        est_minutes=round((3 + read * 0.12) * time_scale, 1) if read else 0.0,
-                       narrative=f"{said} What is left comes to roughly €{cost:.2f}{basis}. {note}".rstrip(),
+                       binding_constraint="the run's budget ceiling" if share < 1 else "",
+                       narrative=f"{said} {money} {note}".rstrip(),
                        cost_scale=cost_scale, time_scale=time_scale, history_runs=history_runs)

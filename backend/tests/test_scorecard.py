@@ -347,7 +347,8 @@ def test_compare_exits_by_the_verdict(tmp_path, capsys):
         (tmp_path / name).write_text(json.dumps(data))
         return str(tmp_path / name)
 
-    before = {"kind": "scorecard", "schema": 1, "manifest": versions.manifest(), "cases": {},
+    before = {"kind": "scorecard", "schema": scorecard.SCHEMA, "manifest": versions.manifest(), "cases": {},
+              "labels": {"companies": {}, "leads": {}},
               "metrics": {"precision": {"kind": "rate", "value": 0.8, "k": 40, "n": 50}}}
     better = {**before, "metrics": {"precision": {"kind": "rate", "value": 0.96, "k": 48, "n": 50}},
               "manifest": {**before["manifest"], "prompts": {**before["manifest"]["prompts"], "company.assess": "0" * 16}}}
@@ -495,3 +496,88 @@ def test_the_manifest_names_the_commit_of_a_linked_worktree_not_of_the_checkout_
     assert versions._git_head(tmp_path / "repo") == "1" * 40
     (tree / ".git").write_text("something else\n")
     assert versions._git_head(tree) == "unknown"
+
+
+# ── marks made between two cards are not a difference between the runs ────────
+
+SIX = [{"id": f"r{r}", "status": "done", "seller": "seller.example", "result": result(
+    [lead(f"l{r}-{i}", f"c{r}-{i}.example", i + 1) for i in range(10)])} for r in range(6)]
+EVERY = [(run["id"], made["id"], "meeting") for run in SIX for made in run["result"]["leads"]]
+MONDAY = [m for n, m in enumerate(EVERY) if n % 10 < 6]          # 36 marks when the baseline was carded
+FRIDAY = [m for n, m in enumerate(EVERY) if n % 10 < 7]          # six more by the time of the second card
+
+
+def compared(tmp_path, capsys, before: dict, after: dict, *args: str) -> tuple[int, dict]:
+    for name, card in (("before", before), ("after", after)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(card))
+    code = evalkit_main(["compare", str(tmp_path / "before.json"), str(tmp_path / "after.json"), *args])
+    return code, json.loads(capsys.readouterr().out)["verdict"]
+
+
+def carded(runs: list, marks: list, all_runs: list | None = None) -> dict:
+    return scorecard.build(runs, scorecard.labels_of(marks, all_runs or runs))
+
+
+@pytest.mark.parametrize("later", [
+    FRIDAY,                                                                      # more companies marked as fitting
+    MONDAY + [(run, made, "bad_fit") for run, made, _ in FRIDAY if (run, made, "meeting") not in MONDAY],
+    MONDAY + [(run, made, "wrong_person") for run, made, _ in EVERY[:6]],        # and more said about the people
+])
+def test_identical_runs_never_differ_because_more_was_marked_in_between(tmp_path, capsys, later):
+    code, verdict = compared(tmp_path, capsys, carded(SIX, MONDAY), carded(SIX, later))
+
+    assert (code, verdict["outcome"]) == (3, "too_few_to_tell")
+    assert not {g["status"] for g in verdict["gates"]} & {"improved", "regressed"}
+    assert "different marks" in verdict["note"] and "labelled differently" in verdict["note"]
+    assert {g["status"] for g in verdict["gates"] if g["gate"] in ("good_delivered", "precision_at_10")} == {"missing"}
+
+
+def test_two_cards_of_the_same_marks_still_show_a_real_gain(tmp_path, capsys):
+    wanted = [lead(f"g{i}", f"good{i}.example", i + 1) for i in range(36)]
+    older = {"id": "old", "status": "done", "result": result(wanted[:30], [gone(f"good{i}.example", "failed_hard_criterion")
+                                                                           for i in range(30, 36)])}
+    newer = {"id": "new", "status": "done", "result": result(wanted)}
+    marks = [("new", made["id"], "meeting") for made in wanted]
+    gates = tmp_path / "gates.json"
+    gates.write_text(json.dumps({"good_delivered": {"direction": "higher", "paired": True, "absent_wrong": True}}))
+
+    code, verdict = compared(tmp_path, capsys, carded([older], marks, [older, newer]),
+                             carded([newer], marks, [older, newer]), "--gates", str(gates))
+
+    assert (code, verdict["outcome"], verdict["note"]) == (0, "pass", "")
+    assert "6 case(s) gained, 0 lost, of 36" in verdict["gates"][0]["detail"]
+
+
+def test_a_label_that_changed_between_two_cards_is_not_used(tmp_path, capsys):
+    changed = MONDAY[:-1] + [(*MONDAY[-1][:2], "bad_fit")]                       # fitting on Monday, a bad fit later
+    code, verdict = compared(tmp_path, capsys, carded(SIX, MONDAY), carded(SIX, changed))
+    assert code == 3 and "1 company" in verdict["note"]
+    assert {g["status"] for g in verdict["gates"] if g["gate"] in ("good_delivered", "bad_kept_out")} == {"missing"}
+
+
+def test_marks_that_cannot_move_a_number_leave_two_cards_comparable(tmp_path, capsys):
+    other = {"id": "o", "status": "done", "seller": "paint.example", "result": result([lead("p", "c0-9.example")])}
+    later = MONDAY + [("r0", "l0-8", "contact"), ("o", "p", "bad_fit")]        # no label, and another seller's company
+    code, verdict = compared(tmp_path, capsys, carded(SIX, MONDAY), carded(SIX, later, [*SIX, other]))
+    assert (code, verdict["note"]) == (3, "")
+    assert next(g for g in verdict["gates"] if g["gate"] == "good_delivered")["status"] == "held"
+
+
+def test_a_cost_that_rose_still_blocks_when_the_marks_differ(tmp_path, capsys):
+    """Cost, time and yield do not rest on marks, and a check for "nothing got worse" reads everything but exit 1."""
+    dearer = [{**run, "result": {**run["result"], "total_cost_eur": 3.0}} for run in SIX]
+    code, verdict = compared(tmp_path, capsys, carded(SIX, MONDAY), carded(dearer, FRIDAY))
+    assert (code, verdict["outcome"]) == (1, "regressed") and "different marks" in verdict["note"]
+    assert {g["gate"] for g in verdict["gates"] if g["status"] == "regressed"} \
+        == {"cost_per_run_eur", "cost_per_qualifying_eur"}
+
+
+def test_a_card_that_does_not_say_which_marks_it_was_built_with_is_refused(tmp_path, capsys):
+    new = carded(SIX, MONDAY)
+    old = {key: value for key, value in new.items() if key != "labels"} | {"schema": 1}
+    for unusable in (old, {**old, "schema": scorecard.SCHEMA}, {**new, "labels": {"companies": []}}):
+        (tmp_path / "old.json").write_text(json.dumps(unusable))
+        (tmp_path / "new.json").write_text(json.dumps(new))
+        with pytest.raises(SystemExit) as refused:
+            evalkit_main(["compare", str(tmp_path / "old.json"), str(tmp_path / "new.json")])
+        assert refused.value.code == 2 and "build both cards again" in capsys.readouterr().err

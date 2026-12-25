@@ -1,8 +1,8 @@
 """``python -m phiuto.evalkit`` — operator commands. They read stored runs and never change one.
 
 ``compare`` exits 0 when the change passes the ratchet, 1 when something regressed, 3 when nothing regressed but
-it did not pass (nothing improved, or too few cases to tell) — so a gate checks for 0, and a check that nothing
-got worse checks for "not 1" (docs/adr/0028)."""
+it did not pass (nothing improved, too few cases to tell, or two cards built with different marks) — so a gate checks
+for 0, and a check that nothing got worse checks for "not 1" (docs/adr/0028)."""
 
 from __future__ import annotations
 
@@ -94,10 +94,10 @@ def _create(parser: argparse.ArgumentParser, path: Path, text: str) -> None:
 
 
 def _printed(card: dict[str, Any]) -> dict[str, Any]:
-    """A card for the screen: its cases as counts."""
+    """A card for the screen: its cases and its marks as counts."""
     families = {name: {"cases": len(found), "right": sum(found.values())}
                 for name, found in (card.get("cases") or {}).items()}
-    return {**card, "cases": families}
+    return {**card, "cases": families, "labels": {kind: len(found) for kind, found in card["labels"].items()}}
 
 
 def _compare(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:

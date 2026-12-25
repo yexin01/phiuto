@@ -5,6 +5,10 @@ gated number got worse by more than its tolerance AND at least one got better by
 paired cases by McNemar's exact test, two rates by Newcombe's interval, two per-run means by Welch's. Where a required
 number rests on too few cases the answer is "too few to tell", which is never a pass.
 
+Two cards built with different marks are not compared on anything that rests on a mark (the paired cases, precision,
+the bad-fit and wrong-person shares, calibration): a company marked since the first card would read as one the newer run
+won. Cost, time, yield and grounding are judged as usual and can still block; the answer is otherwise "cannot tell".
+
 The verdict also names the stage the change may move to: ``shadow`` (computed and logged beside the current behaviour,
 which is what is shown), then ``canary`` (the operator's own workspace), then ``default``, one step at a time. Nothing
 in the runtime reads a verdict: a person moves the change.
@@ -26,6 +30,7 @@ MIN_RUNS = 5          # runs a per-run mean needs: cost and time vary widely fro
 # where a change stands now -> where it may move on a pass; "default" is the end of the road
 STAGES = ("off", "shadow", "canary", "default")
 EXIT_CODES = {"pass": 0, "regressed": 1, "no_improvement": 3, "too_few_to_tell": 3}   # 2 is argparse's usage error
+FROM_MARKS = ("precision_at_", "bad_fit_share", "wrong_person_share", "ece_", "brier_")     # metrics that rest on marks
 
 
 @dataclass(frozen=True)
@@ -101,6 +106,7 @@ class Verdict:
     from_stage: str
     stage: str                      # where the change may be now
     gates: tuple[GateResult, ...]
+    note: str = ""                  # why something was not compared at all
 
     @property
     def passed(self) -> bool:
@@ -108,7 +114,7 @@ class Verdict:
 
     def as_dict(self) -> dict[str, Any]:
         return {"outcome": self.outcome, "passed": self.passed, "from_stage": self.from_stage, "stage": self.stage,
-                "gates": [asdict(result) for result in self.gates]}
+                "note": self.note, "gates": [asdict(result) for result in self.gates]}
 
 
 def _number(value: Any) -> bool:
@@ -194,6 +200,22 @@ def _judge_metric(name: str, gate: Gate, before: Mapping[str, Any], after: Mappi
                       detail=detail)
 
 
+def _different_marks(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
+    """Why nothing that rests on a mark is compared, or "" when both cards were built with the same marks."""
+    old, new = before.get("labels"), after.get("labels")
+    if old == new:
+        return ""
+
+    def differing(kind: str) -> int:
+        a, b = (side.get(kind) or {} if isinstance(side, Mapping) else {} for side in (old, new))
+        return sum(1 for key in set(a) | set(b) if a.get(key) != b.get(key))
+
+    companies, leads = differing("companies"), differing("leads")
+    return (f"the scorecards were built with different marks ({companies} compan{'y' if companies == 1 else 'ies'} and "
+            f"{leads} marked lead{'' if leads == 1 else 's'} labelled differently), so nothing that rests on a mark is "
+            "compared: build both cards again from the same database, after the last mark")
+
+
 def _cases(card: Mapping[str, Any], name: str) -> dict[str, bool]:
     families = card.get("cases")
     family = families.get(name) if isinstance(families, Mapping) else None
@@ -246,18 +268,22 @@ def ratchet(before: Mapping[str, Any], after: Mapping[str, Any],
     chosen = DEFAULT_GATES if gates is None else gates
     if not chosen:
         raise ValueError("a ratchet with no gate judges nothing")
+    note = _different_marks(before, after)
     results = []
     for name, data in chosen.items():
         gate = parse_gate(name, data)
-        results.append((_judge_paired if gate.paired else _judge_metric)(name, gate, before, after))
+        if note and (gate.paired or name.startswith(FROM_MARKS)):
+            results.append(GateResult(name, "missing", gate.required, detail="not compared: different marks"))
+        else:
+            results.append((_judge_paired if gate.paired else _judge_metric)(name, gate, before, after))
     statuses = [r.status for r in results]
     if "regressed" in statuses:
         outcome = "regressed"
-    elif any(r.required and r.status in ("too_few", "missing") for r in results) \
+    elif note or any(r.required and r.status in ("too_few", "missing") for r in results) \
             or all(s in ("too_few", "missing") for s in statuses):
         outcome = "too_few_to_tell"
     elif "improved" in statuses:
         outcome = "pass"
     else:
         outcome = "no_improvement"
-    return Verdict(outcome, stage, _next_stage(stage, outcome), tuple(results))
+    return Verdict(outcome, stage, _next_stage(stage, outcome), tuple(results), note)

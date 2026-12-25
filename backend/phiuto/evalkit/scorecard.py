@@ -13,6 +13,9 @@ What the numbers are:
 * **Cases** are what the ratchet pairs: per labelled company, was the behaviour right? A company that fitted is right
   when delivered. One that did not fit is right only when a criterion rejected it: a company merely absent, excluded
   by name or unreadable earns no credit. A case is a hash of the seller's and the company's domains, never a name.
+* **A card records the marks it was built with** (``labels``: hashes and yes/no). Marks arrive all the time, so two
+  cards built on different days can differ although the runs do not; the ratchet then compares nothing that rests on
+  a mark. Build both cards from the same database after the last mark.
 * **A company the workspace already knew** (delivered by an earlier run, or marked, dismissed or snoozed: docs/adr/0024)
   is turned away before anything judges it, so it is no case of that run. A run made to be compared with an earlier
   one of the same workspace is started with ``include_seen``, or the companies it should be judged on are not in it."""
@@ -31,7 +34,7 @@ from ..outcomes import label
 from .liverun import _quantile
 from .stats import wilson
 
-KIND, SCHEMA = "scorecard", 1
+KIND, SCHEMA = "scorecard", 2          # 2: a card records the marks it was built with
 DEFAULT_K = 10
 GOOD, BAD = "good_delivered", "bad_kept_out"
 # a company the engine never judged: it ran out of goal, money or time, met it again under another domain, or turned it
@@ -53,6 +56,7 @@ class Labels:
     leads: Mapping[tuple[str, str], LeadMarks] = field(default_factory=dict)     # (run_id, lead_id)
     companies: Mapping[tuple[str, str], bool] = field(default_factory=dict)      # (seller, domain) -> did it fit
     unplaced: int = 0           # marked leads whose run keeps no result any more (swept) or never held them
+    sellers: Mapping[tuple[str, str], str] = field(default_factory=dict)   # (run_id, lead_id) -> whose run it was
 
 
 def lead_marks(rows: Iterable[tuple[str, str, str]]) -> dict[tuple[str, str], LeadMarks]:
@@ -77,20 +81,34 @@ def labels_of(rows: Iterable[tuple[str, str, str]], runs: Iterable[Mapping[str, 
     lead, and only its run's result says which company that was."""
     marked = lead_marks(rows)
     placed: dict[tuple[str, str], tuple[str, str]] = {}         # marked lead -> (seller, domain)
+    sellers: dict[tuple[str, str], str] = {}
     for run in runs:
         for lead in _dicts(_dict(run.get("result")).get("leads")):
             key = (str(run.get("id")), str(lead.get("id")))
-            if key in marked and (domain := _domain(_dict(lead.get("company")).get("domain"))):
-                placed[key] = (_seller(run), domain)
+            if key in marked:
+                sellers[key] = _seller(run)
+                if domain := _domain(_dict(lead.get("company")).get("domain")):
+                    placed[key] = (_seller(run), domain)
     companies = {placed[key]: held.company_fit
                  for key, held in sorted(marked.items(), key=lambda item: item[1].order)
                  if key in placed and held.company_fit is not None}
-    return Labels(marked, companies, unplaced=sum(1 for key in marked if key not in placed))
+    return Labels(marked, companies, unplaced=sum(1 for key in marked if key not in placed), sellers=sellers)
 
 
 def case_id(seller: str, domain: str) -> str:
     """A company's name in a scorecard file: stable across runs, and not a list of who was looked at."""
     return hashlib.sha256(f"{seller} {domain}".encode()).hexdigest()[:16]
+
+
+def _marks_of(labels: Labels, sellers: set[str]) -> dict[str, Any]:
+    """Everything the marks say for ``sellers``, in hashes, whether or not a run of the card met the company: the card's
+    numbers can be compared with another's on what rests on a mark only where the two are equal."""
+    return {
+        "companies": {case_id(seller, domain): fit for (seller, domain), fit in sorted(labels.companies.items())
+                      if seller in sellers},
+        "leads": {case_id(*key): [held.company_fit, held.person] for key, held in sorted(labels.leads.items())
+                  if labels.sellers.get(key) in sellers and (held.company_fit, held.person) != (None, None)},
+    }
 
 
 def _seller(run: Mapping[str, Any]) -> str:
@@ -184,6 +202,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
     pairs: dict[str, list[tuple[float, bool]]] = {"company_fit": [], "person_identification": []}
     cases: dict[str, dict[str, bool]] = {GOOD: {}, BAD: {}}
     models: dict[str, set[str]] = {}
+    sellers: set[str] = set()
 
     def case(family: str, seller: str, domain: str, right: bool) -> None:
         key = case_id(seller, domain)   # right only if right in every run that judged it: "sometimes" is not right
@@ -198,6 +217,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
             without_result += 1
             continue
         seller = _seller(run)
+        sellers.add(seller)
         leads = sorted(_dicts(result.get("leads")), key=lambda lead: lead.get("rank") or 1_000_000_000)
         cost.append(_float(result.get("total_cost_eur")))
         minutes.append(_float(result.get("elapsed_seconds")) / 60)
@@ -277,6 +297,7 @@ def build(runs: Iterable[Mapping[str, Any]], labels: Labels = Labels(), *, k: in
         "models_billed": {seam: sorted(found) for seam, found in sorted(models.items())},
         "metrics": metrics,
         "cases": cases,
+        "labels": _marks_of(labels, sellers),
     }
 
 
@@ -302,15 +323,19 @@ def from_liverun(report: Mapping[str, Any]) -> dict[str, Any]:
     }
     return {"kind": KIND, "schema": SCHEMA,
             "source": {"from": "liverun", "runs": report.get("runs"), "by_status": dict(_dict(report.get("by_status")))},
-            "manifest": None, "models_billed": {}, "metrics": metrics, "cases": {GOOD: {}, BAD: {}}}
+            "manifest": None, "models_billed": {}, "metrics": metrics, "cases": {GOOD: {}, BAD: {}},
+            "labels": {"companies": {}, "leads": {}}}
 
 
 def load(data: Any) -> dict[str, Any]:
     """A scorecard from what a JSON file holds: a scorecard, a ``liverun`` report, or one stored run result."""
     if isinstance(data, dict):
         if data.get("kind") == KIND:
-            if data.get("schema") != SCHEMA or not isinstance(data.get("metrics"), dict):
-                raise ValueError(f"a scorecard of another format (this code reads schema {SCHEMA})")
+            marks = data.get("labels")
+            if data.get("schema") != SCHEMA or not isinstance(data.get("metrics"), dict) or not (
+                    isinstance(marks, dict) and all(isinstance(marks.get(k), dict) for k in ("companies", "leads"))):
+                raise ValueError(f"a scorecard of another format (this code reads schema {SCHEMA}, which records the marks "
+                                 "a card was built with): build both cards again with this version")
             return data
         if isinstance(data.get("cost_eur"), dict) and isinstance(data.get("seconds"), dict):
             return from_liverun(data)

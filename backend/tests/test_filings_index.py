@@ -110,7 +110,8 @@ def test_the_latest_fiscal_year_is_the_one_a_lookup_follows(index: FilingsIndex)
 def test_a_part_is_known_once_it_is_filed(index: FilingsIndex):
     assert not index.has_part("u1")
     assert index.add_part("u1", part_key(2026, 1, 1), []) == 0
-    assert index.has_part("u1") and index.synced and index.age_days() == 0
+    assert index.has_part("u1") and index.synced
+    assert index.age_days() is None, "one part is not a sync"
 
 
 # ── the weekly sync ──────────────────────────────────────────────────────────
@@ -153,7 +154,41 @@ def test_a_part_that_fails_is_left_for_the_next_sync_and_does_not_stop_the_other
     result = asyncio.run(sync_index(api, index, weeks=2, today=TODAY))
     assert (result.parts_added, result.failures) == (1, 1)
     assert index.has_part(ok) and not index.has_part(bad)
+    assert index.age_days() is None, "a company filed in the missing week would read as one that has not filed"
     asyncio.run(api.aclose())
+    api = Host({ok: acme_part(), bad: acme_part()}).client()
+    result = asyncio.run(sync_index(api, index, weeks=2, today=TODAY))
+    assert (result.parts_added, result.parts_known) == (1, 1) and index.age_days() == 0
+    asyncio.run(api.aclose())
+
+
+def test_one_week_in_ten_may_be_broken_at_its_source_for_ever(index: FilingsIndex):
+    host = Host({part_url(2026, 39, 1): acme_part()}, fail={part_url(2026, 38, 1): 500})
+    api = host.client()
+    assert asyncio.run(sync_index(api, index, weeks=10, today=TODAY)).complete and index.age_days() == 0
+    asyncio.run(api.aclose())
+
+
+def test_a_sync_that_was_interrupted_goes_on_at_the_next_one_and_is_not_used_until_then(index: FilingsIndex):
+    """Every part dated the directory: a container restarted after the first read as fresh for a week."""
+    parts = {part_url(2026, 39, 1): weekly_part([]), part_url(2026, 39, 2): acme_part()}
+    host, cut = Host(parts), [True]
+    inner = host.client()._client._transport.handler                 # noqa: SLF001
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if cut[0] and str(request.url) == part_url(2026, 39, 2):
+            raise KeyboardInterrupt
+        return inner(request)
+
+    def client() -> ApiClient:
+        return ApiClient({BULK_HOST}, user_agent="t", min_interval_s=0.0, transport=httpx.MockTransport(handler))
+    with pytest.raises(KeyboardInterrupt):
+        asyncio.run(sync_index(client(), index, weeks=1, today=TODAY))
+    assert index.has_part(part_url(2026, 39, 1)) and index.age_days() is None
+    assert not lookup(index, host).available
+    cut[0] = False
+    result = asyncio.run(sync_index(client(), index, weeks=1, today=TODAY))
+    assert (result.parts_known, result.parts_added) == (1, 1) and lookup(index, host).available
 
 
 def test_a_sync_in_which_every_part_failed_does_not_make_the_directory_look_fresh(index: FilingsIndex):
@@ -171,7 +206,7 @@ def test_the_request_budget_ends_the_sync(index: FilingsIndex):
     parts = {part_url(2026, 39, n): acme_part() for n in range(1, 6)}
     api = Host(parts).client()
     result = asyncio.run(sync_index(api, index, weeks=1, max_requests=2, today=TODAY))
-    assert result.stopped == "request budget" and result.parts_added < 5
+    assert result.stopped == "request budget" and result.parts_added < 5 and index.age_days() is None
     asyncio.run(api.aclose())
 
 

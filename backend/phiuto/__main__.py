@@ -1257,7 +1257,7 @@ def _parser() -> argparse.ArgumentParser:
     history.add_argument("workspace", nargs="?", default="local", help="a hosted workspace's id (default: local)")
 
     jev_help = ("benchmark and test the Jev System One decision engine at TypeSafe's own address, with the key in "
-                "TYPESAFE_API_KEY (or PHIUTO_JEV_API_KEY): never on the command line, where every process list shows it")
+                "TYPESAFE_API_KEY, the one a scout uses: never on the command line, where every process list shows it")
     test_jev = sub.add_parser("test-jev", help=jev_help, description=jev_help)
     test_jev.add_argument("--iterations", type=int, default=5, help="number of benchmark iterations (default: 5)")
 
@@ -1329,16 +1329,16 @@ def _test_jev(args: argparse.Namespace) -> int:
         return 2
     # From the environment only: a --key argument sat in every process list for as long as the run lasted, and its help
     # invited an OpenRouter key, which run_diagnostics would have sent to TypeSafe (review 2026-10-06).
-    key = settings.jev_api_key or os.environ.get("PHIUTO_JEV_API_KEY", "")
+    key = settings.typesafe_api_key
     # run_diagnostics builds its client on TYPESAFE_API_URL whatever TYPESAFE_BASE_URL says, and printed the latter as the
     # target: the address printed is now the one posted to, and a key set for another address is not sent to this one
     if key.startswith("sk-or-"):
         print("That is an OpenRouter key: test-jev calls TypeSafe's own address and nothing else, so it is not sent. "
               "Nothing was sent.", file=sys.stderr)
         return 2
-    if key and settings.jev_api_url != TYPESAFE_API_URL:
+    if key and settings.typesafe_base_url != TYPESAFE_API_URL:
         print(f"test-jev calls TypeSafe's own address ({TYPESAFE_API_URL}) and nothing else, and TYPESAFE_BASE_URL names "
-              f"another ({settings.jev_api_url}): the key meant for that one is not sent to TypeSafe. Unset "
+              f"another ({settings.typesafe_base_url}): the key meant for that one is not sent to TypeSafe. Unset "
               "TYPESAFE_BASE_URL to test TypeSafe. Nothing was sent.", file=sys.stderr)
         return 2
     print(f"\n--- Jev System One Decision Engine Diagnostics ---")

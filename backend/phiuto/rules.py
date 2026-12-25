@@ -55,8 +55,6 @@ MIN_WON = 3
 # A rate read from fewer judged companies than this says nothing. The same floor the evaluation ratchet asks of its
 # labelled cases (docs/adr/0028), repeated here because nothing a run executes may import the evaluation code.
 MIN_CASES_TO_JUDGE = 30
-# "They are a competitor" is the seller's own statement about that one company, so one mark says all there is to say.
-MIN_COMPETITOR = 1
 # Each lookalike rule adds one paid search to the first wave, so how many run is bounded.
 MAX_LOOKALIKE_ANGLES = 2
 _PREVIEW_RUNS = 50                  # the newest finished runs a preview replays

@@ -189,10 +189,6 @@ class SignalOut(BaseModel):
     competitor: str = Field(description="For competitor_footprint: which named competitor; else ''")
 
 
-class SignalsOut(BaseModel):
-    signals: list[SignalOut]
-
-
 class PersonMentionOut(BaseModel):
     name: str
     title: str

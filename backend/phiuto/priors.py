@@ -51,11 +51,6 @@ def queue_key(company: Company, origin_priority: Mapping[str, int]) -> tuple[int
     return origin_priority[company.origin], -prior_of(company)
 
 
-# a company at least this deserving of the expensive stage never waits for stronger ones: a fit with a named owner and a
-# published route clears it at any prior from neutral up; a fit with an owner and no route does not
-STRONG = 0.7
-
-
 def deep_priority(fit: str, owner_found: bool, prior: float, *, people: bool, has_route: bool = False) -> float:
     """How much a company that has been read deserves the expensive stage, in [0, 1]. A clearer fit, a named owner with
     a way to reach them (in a run that names people) and a higher prior all raise it. Ties are the caller's: the gate

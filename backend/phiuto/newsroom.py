@@ -1453,10 +1453,6 @@ def _own_text(el: Any, depth: int = 0) -> str:
     return "".join(parts)
 
 
-def _anchor_label(anchor: Any, meter: _Meter) -> str:
-    return _anchor_labels(anchor, meter)[0]
-
-
 def _anchor_labels(anchor: Any, meter: _Meter) -> tuple[str, str]:
     """``(label, the same label with its exotic spaces kept)``: what a link says its article is called. A card that is one link (heading, byline, date and excerpt all
     inside the ``<a>``) gives its heading, or the element marked as its title, or its first innermost plain block —
@@ -1551,7 +1547,7 @@ def parse_press_page(text: str, page_url: str, *, company_domain: str = "", max_
     """Dated items of a press list page: each link to an article on the company's site (or in its newsroom) whose
     own card — the link and the few elements around it that hold no other article — prints a date, in a
     ``<time>`` element, as text, or in the URL (``/2026/05/20/``). An undated link is not an item. Only the link's
-    headline (see :func:`_anchor_label`) or a heading in its card is read: never image text, bylines, excerpts or
+    headline (see :func:`_anchor_labels`) or a heading in its card is read: never image text, bylines, excerpts or
     body text. The work is bounded per card and per page; nothing raises. ``FeedItem.title`` is RAW."""
     try:
         return _parse_press_page(text, page_url, company_domain, max_items, max_bytes, _Stats())

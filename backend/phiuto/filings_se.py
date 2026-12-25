@@ -359,13 +359,12 @@ class FilingsIndex:
                     [(e.orgnr, e.fiscal_year_end, url, key, e.offset, e.compressed_size, e.method) for e in entries])
                 con.execute("INSERT OR REPLACE INTO parts(url, part_key, entries, indexed_at) VALUES(?,?,?,?)",
                             (url, key, len(entries), datetime.now(timezone.utc).isoformat(timespec="seconds")))
-                con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('synced_at', ?)", (date.today().isoformat(),))
             return len(entries)
         finally:
             con.close()
 
     def touch(self) -> None:
-        """A sync that found nothing new is still a sync that ran: the directory is as fresh as today."""
+        """A sync ran to its end, whether or not it found anything new: the directory is as fresh as today."""
         con = self._connect(write=True)
         try:
             with con:
@@ -420,6 +419,12 @@ class IndexReport:
     failures: int = 0
     stopped: str = ""
 
+    @property
+    def complete(self) -> bool:
+        """Did the sync read the weeks it was asked for? One in ten may fail: a file broken at its source fails every
+        time, and must not keep the whole directory from ever being fresh."""
+        return not self.stopped and self.failures * 10 <= self.weeks_probed
+
 
 def _weeks_back(today: date, weeks: int) -> list[tuple[int, int]]:
     out: list[tuple[int, int]] = []
@@ -434,7 +439,9 @@ async def sync_index(api: ApiClient, index: FilingsIndex, *, weeks: int = DEFAUL
                      today: date | None = None) -> IndexReport:
     """Probe the weekly parts newest first and file the directory of each one not yet in the index. A week's parts are
     numbered from 1 and the first 404 ends the week (a week not published yet answers 404 at part 1). A part that fails
-    for any other reason is left for the next sync; a request budget bounds the whole run."""
+    for any other reason is left for the next sync; a request budget bounds the whole run. Only a sync that read what it
+    was asked for (:attr:`IndexReport.complete`) dates the directory: one that was cut short — the process ended, the host
+    went away, the budget ran out — would make a company filed in a missing part read as one that has not filed."""
     report = IndexReport()
     for year, week in _weeks_back(today or date.today(), max(1, weeks)):
         report.weeks_probed += 1
@@ -455,7 +462,7 @@ async def sync_index(api: ApiClient, index: FilingsIndex, *, weeks: int = DEFAUL
                 break
             report.entries_added += await asyncio.to_thread(index.add_part, url, part_key(year, week, part), entries)
             report.parts_added += 1
-    if not report.parts_added and not report.failures:     # reached the host and found nothing new: still a sync that ran
+    if report.complete:
         await asyncio.to_thread(index.touch)
     return report
 
@@ -561,7 +568,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Done: {r.parts_added} new parts ({r.entries_added:,} reports), {r.parts_known} already known, "
           f"{r.failures} failed{', stopped at the ' + r.stopped if r.stopped else ''}.")
-    return 1 if r.failures and not r.parts_added else 0
+    if not r.complete:
+        print("Not complete: the figures are not used until a sync reads every week. Run it again to go on from here.",
+              file=sys.stderr)
+    return 0 if r.complete else 1
 
 
 if __name__ == "__main__":

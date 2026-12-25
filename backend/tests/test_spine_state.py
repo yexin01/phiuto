@@ -52,7 +52,7 @@ def test_find_signals_is_the_two_parts_in_order(monkeypatch):
 
 
 # ── D3: the candidate prior and the order of a wave's queue ─────────────────────────────────────────────────────────
-from phiuto.priors import STRONG, clamp01, consensus_prior, deep_priority, prior_of, queue_key   # noqa: E402
+from phiuto.priors import clamp01, consensus_prior, deep_priority, prior_of, queue_key   # noqa: E402
 
 _ORIGINS = {"seller_list": 0, "signal_first": 1, "lookalike": 2, "register": 2, "directory": 3, "search": 3}
 
@@ -100,7 +100,6 @@ def test_a_company_deserves_the_dear_stage_by_fit_then_owner_then_route_then_pri
     nobody = deep_priority("fit", False, 0.5, people=True)
     uncertain = deep_priority("uncertain", True, 0.5, people=True, has_route=True)
     assert top > unreachable > nobody and top > uncertain
-    assert top >= STRONG > unreachable                    # only a reachable named fit never waits for stronger ones
     assert deep_priority("fit", True, 0.9, people=True, has_route=True) > top
     assert deep_priority("fit", False, 0.5, people=False) == top   # a run that names nobody has no owner to miss
 

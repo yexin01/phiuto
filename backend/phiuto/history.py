@@ -29,7 +29,7 @@ from . import marks
 from .adaptive import Ledger
 from .config import Settings
 from .htmltext import fold_letters, valid_orgnr
-from .models import Company, Lead, Plan, Rejected, now_iso, short_id
+from .models import Company, Lead, Plan, now_iso, short_id
 from .namesafe import LEGAL_FORMS, safe_url
 from .plan import _EST
 from .redact import without_personnummer

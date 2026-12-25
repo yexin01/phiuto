@@ -329,8 +329,7 @@ def test_the_compose_stack_lets_the_mode_be_chosen_and_defaults_to_the_one_it_al
 
 # Every secret the app's settings file may hold. The register-sync sidecar reads the same file and uses none of them:
 # its User-Agent comes from registers_se.sync_user_agent(), which catches the refusal its load_hosting() always gets there.
-# The list was kept by hand, and PHIUTO_JEV_API_KEY — read by `test-jev` — reached the sidecar from the settings file
-# (review 2026-10-07): it is DERIVED now, from every quoted variable name ending in KEY, TOKEN, SECRET or PASSWORD (a
+# The list was kept by hand, and one secret reached the sidecar from the settings file (review 2026-10-07): it is DERIVED now, from every quoted variable name ending in KEY, TOKEN, SECRET or PASSWORD (a
 # suffix after it allowed: PHIUTO_SECRET_PREVIOUS) in the modules that read the environment's secrets.
 _SECRET_READERS = ("config.py", "hosting.py", "jev.py", "treg.py", "keycheck.py", "__main__.py")
 _SECRET_NAME = re.compile(r"""["']([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*)["']""")
@@ -338,7 +337,7 @@ _SECRET_NAME = re.compile(r"""["']([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[
 SIDECAR_MAY_KEEP = {"PHIUTO_PROMPT_CACHE_KEY": "an on/off switch for OpenAI's prompt-cache key (env_flag), not a "
                                               "credential, and the sync makes no model call"}
 # Blanked as well although no module reads them under such a name: what an operator's settings file may also hold.
-SIDECAR_ALSO_BLANKED = ("REDDIT_CLIENT_ID", "BRAVE_API_KEY", "SEARXNG_SECRET")
+SIDECAR_ALSO_BLANKED = ("REDDIT_CLIENT_ID", "BRAVE_API_KEY", "SEARXNG_SECRET", "PHIUTO_JEV_API_KEY")
 
 
 def secret_variables() -> set[str]:
@@ -353,8 +352,8 @@ def sidecar_blanked() -> list[str]:
 def test_the_secret_variables_are_derived_from_the_code_and_the_allow_list_is_still_true():
     """The anchor under the two tests below: a regex that matched nothing would let every secret through."""
     found = secret_variables()
-    assert {"OPENAI_API_KEY", "PHIUTO_SECRET", "PHIUTO_SECRET_PREVIOUS", "TYPESAFE_API_KEY", "PHIUTO_JEV_API_KEY",
-            "TREG_TOKEN", "REDDIT_CLIENT_SECRET"} <= found, found
+    assert {"OPENAI_API_KEY", "PHIUTO_SECRET", "PHIUTO_SECRET_PREVIOUS", "TYPESAFE_API_KEY", "TREG_TOKEN",
+            "REDDIT_CLIENT_SECRET"} <= found, found
     assert set(SIDECAR_MAY_KEEP) <= found, "an allow-list entry the code no longer reads: delete it"
 
 

@@ -84,9 +84,6 @@ class Decision:
     diagnosis: tuple[Deficit, ...] = field(default=())
 
 
-CONTINUE = Decision(False)
-
-
 def _finite(value: float) -> float:
     return value if isinstance(value, (int, float)) and math.isfinite(value) else 0.0
 

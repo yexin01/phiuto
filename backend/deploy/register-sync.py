@@ -32,9 +32,9 @@ The annual-report directory (phiuto/filings_se.py, `python -m phiuto.filings_se`
 independent step: Bolagsverket's digitally filed annual reports are what tells a run a Swedish company's head-count, which the
 register file does not hold. The sync reads only each weekly part's table of contents (~100 KB a part) into
 `filings_se.sqlite3` beside the register's; it never downloads a report, and the app reads one company's own report by
-byte range at run time. It is due on the same schedule, judged by the date the index itself records (a sync cut short by the
-time limit leaves a partly-filled directory, so a failed attempt is retried after its back-off whatever the date says), it
-has its own back-off, and a failure of it never touches the register's. PHIUTO_FILINGS_SE=0 switches it off. Its health is
+byte range at run time. It is due on the same schedule, judged by the date the index itself records: that of the last sync
+which read every week. One cut short by the time limit, a restart or the host leaves the date as it was, and the next attempt
+goes on where it stopped. It has its own back-off, and a failure of it never touches the register's. PHIUTO_FILINGS_SE=0 switches it off. Its health is
 not part of `--check`: a directory that is missing or old only costs the app the figure, never a run.
 
 What it cleans up: the raw download (`scb_bulkfil.zip`) holds every sole trader in Sweden —

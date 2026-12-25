@@ -236,7 +236,6 @@ class Settings:
     user_agent: str = "PhiutoDemo/0.1 (+local lead-engine demo; respects robots.txt)"
     # the confidence floor below which nothing is routed to automation (14 §8.4)
     automation_floor: float = 0.8
-    person_floor: float = 0.5
     # ── the scraping layer (Scrapling) ──
     render: bool = True             # run JavaScript in real Chromium when a page is an empty shell
     render_cap: int = 25            # rendered fetches per run — they cost seconds each (identity/13 §5)
@@ -355,15 +354,6 @@ class Settings:
     scheduler: bool = False
     unattended_month_eur: float = 20.0
     watch_max: int = 5              # how many standing scouts a workspace may hold
-
-    @property
-    def jev_api_key(self) -> str:
-        return self.typesafe_api_key
-
-    @property
-    def jev_api_url(self) -> str:
-        return self.typesafe_base_url
-
 
     @property
     def registers_path(self) -> Path:

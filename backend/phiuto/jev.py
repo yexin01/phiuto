@@ -31,7 +31,6 @@ from .untrusted import withhold_instructions
 log = logging.getLogger("phiuto.jev")
 
 TYPESAFE_API_URL = "https://api.typesafe.ai/v1/systemone"
-OPENROUTER_SYSTEMONE_URL = "https://openrouter.ai/api/v1/systemone"
 
 # Cost: $0.042 per 1M input tokens, $0.00 output tokens (docs.typesafe.ai, jev-1.13)
 USD_PER_INPUT_TOKEN = 0.042 / 1_000_000
@@ -540,7 +539,7 @@ async def run_diagnostics(api_key: str = "", *, iterations: int = 5) -> dict[str
             "latency_p50_ms": p50,
             "latency_p95_ms": p95,
             "est_cost_eur": cost_per_1k,
-            "all_passed": True,
+            "all_passed": noul_p >= 0.70 and choice == "operating_company" and score >= 1.0,
         }
     except Exception as exc:
         return {

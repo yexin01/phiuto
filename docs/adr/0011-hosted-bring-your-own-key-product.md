@@ -15,6 +15,9 @@
 > from a request and the browser UI neither asks for one nor keeps one. The sign-up acceptance text says so
 > (`TERMS_VERSION` `2026-12-25-draft`).
 
+> **Update 2026-12-25:** the site spider of decision 7 no longer exists in any mode: the gateway is the one way a page is
+> fetched ([ADR-0027](0027-polite-fetching-and-ai-use-preferences.md), third review).
+
 > **Update 2026-12-25:** of decision 5's rate limits, the sign-in scopes still refuse new keys when full. Sign-up and
 > password reset now forget their oldest bucket instead, as the public scopes do: each takes a 256-bit token, so a
 > fresh allowance buys no guess, and refusing let whoever rotates addresses close both to everyone.

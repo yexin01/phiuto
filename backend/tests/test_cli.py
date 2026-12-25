@@ -1455,7 +1455,6 @@ def test_test_jev_posts_to_the_address_it_prints_with_a_key_from_the_environment
         real_init(self, *args, **kwargs)
 
     monkeypatch.setattr(httpx.AsyncClient, "__init__", init)
-    monkeypatch.delenv("PHIUTO_JEV_API_KEY", raising=False)
     jev_key = "ts-live-" + "K3y" * 12
     with pytest.raises(SystemExit):
         main(["test-jev", "--help"])
@@ -1474,6 +1473,32 @@ def test_test_jev_posts_to_the_address_it_prints_with_a_key_from_the_environment
     code, out, err = cli("test-jev", "--iterations", "1")
     assert code == 2 and seen == [] and "Nothing was sent" in err and "TYPESAFE_BASE_URL" in err
     assert jev_key not in out + err
+
+
+@pytest.mark.parametrize("wrong", ["noul", "choice", "score"])
+def test_test_jev_fails_when_an_answer_is_wrong(cli, env, monkeypatch, wrong):
+    """It said "All Invariants Satisfied: True" and exited 0 whatever came back, as long as something did."""
+    import httpx
+
+    answers = {"noul": {"type": "noul", "noul": 0.94}, "choice": {"type": "choice", "choice": "operating_company", "confidence": 0.9},
+               "score": {"type": "score", "score": 1.8, "confidence": 0.9}}
+    bad = {"noul": {"type": "noul", "noul": 0.01}, "choice": {"type": "choice", "choice": "aggregator", "confidence": 0.9},
+           "score": {"type": "score", "score": 0.1, "confidence": 0.9}}
+    real_init = httpx.AsyncClient.__init__
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = json.loads(request.content)["questions"]
+        return httpx.Response(200, json={"model": "jev-latest", "answers": {
+            name: (bad if question["type"] == wrong else answers)[question["type"]] for name, question in asked.items()}})
+
+    def init(self, *args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(answer)
+        real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "__init__", init)
+    env["TYPESAFE_API_KEY"] = "ts-live-" + "K3y" * 12
+    code, out, _err = cli("test-jev", "--iterations", "1")
+    assert code == 1 and "All Invariants Satisfied: False" in out, out
 
 
 def test_a_backup_leaves_anonymous_scouts_out_and_keeps_the_accounts_workspaces(cli, env, tmp_path):

@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 from . import dom, namesafe
 from .claimcheck import as_checked
-from .context import _SKIP_EXT, Ctx, classify_urls, site_map
+from .context import _SKIP_EXT, Ctx, site_map
 from .discover import filing_verdicts, register_verdicts, size_class_verdicts
 from .filings_se import BULK_HOST as FILINGS_HOST
 from .gateway import FetchResult, front_page

@@ -290,6 +290,18 @@ def test_no_line_of_an_env_example_carries_a_trailing_comment(name: str):
     assert [line for line in lines if re.match(r"(# )?[A-Z][A-Z0-9_]+=\S*\s+#", line)] == []
 
 
+def test_every_setting_the_code_reads_is_explained_where_an_operator_looks():
+    """Eight limits and switches were in no example, README or guide: nobody could tune or switch off what they could
+    not know of."""
+    read = {name for path in (config.BACKEND_DIR / "phiuto").rglob("*.py")
+            for name in re.findall(r"""["'](PHIUTO_[A-Z0-9_]+)["']""", path.read_text(encoding="utf-8"))}
+    explained = " ".join((config.BACKEND_DIR / name).read_text(encoding="utf-8") for name in (
+        ".env.example", "deploy/hosted.env.example", "deploy/public.env.example", "deploy/compose.env.example",
+        "README.md", "DEPLOY.md"))
+    assert len(read) > 100
+    assert sorted(name for name in read if not re.search(rf"\b{name}\b", explained)) == []
+
+
 def test_the_local_env_example_names_the_models_the_engine_starts_on():
     text = (config.BACKEND_DIR / ".env.example").read_text(encoding="utf-8")
     assert f"# PHIUTO_MODEL={STRONG_MODELS[0]}\n" in text and f"# PHIUTO_MODEL_FAST={FAST_MODELS[0]}\n" in text

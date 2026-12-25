@@ -500,9 +500,11 @@ def test_an_origin_that_stops_reading_does_not_keep_its_socket_after_the_tunnel_
         await reader.readuntil(b"\r\n\r\n")
         writer.write(b"x" * (24 * 1024 * 1024))              # far more than the socket buffers hold
         drained = asyncio.ensure_future(writer.drain())
-        await asyncio.sleep(0.3)
         (upstream,) = opened
-        stuck = upstream.transport.get_write_buffer_size()   # the unsent bytes a plain close() would wait for
+        started, stuck = asyncio.get_running_loop().time(), 0
+        while not stuck and asyncio.get_running_loop().time() - started < 6:         # how long that takes is the machine's
+            await asyncio.sleep(0.01)
+            stuck = upstream.transport.get_write_buffer_size()                       # what a plain close() would wait for
         writer.transport.abort()                              # the client is gone; the origin still is not reading
         started = asyncio.get_running_loop().time()
         while proxy._tasks and asyncio.get_running_loop().time() - started < 6:

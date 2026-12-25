@@ -1919,10 +1919,11 @@ class Runs:
                 _skipped(ws_id, "could not be reconciled at boot", exc, None)
         return closed
 
-    def sweep_all(self, now: datetime | None = None,
-                  failures: list[tuple[str, str]] | None = None) -> dict[str, int]:
+    def sweep_all(self, now: datetime | None = None, failures: list[tuple[str, str]] | None = None, *,
+                  results: bool = True) -> dict[str, int]:
         """The retention sweep over every workspace (``identity/12`` §6.4). The caller decides when:
-        at boot and daily when hosted.
+        at boot and daily. ``results`` False leaves what is the owner's own (``Store.sweep``): what a local server does
+        by itself, where the owner decides when their results go.
 
         A workspace that cannot be opened or swept is logged and skipped, and the walk goes on — so
         a damaged file early in the order cannot keep personal data past retention in every
@@ -1932,7 +1933,7 @@ class Runs:
         for ws_id, store in self.workspaces.each_store(skipped):
             try:
                 swept = store.sweep(payload_days=self.hosting.payload_retention_days,
-                                    result_days=self.hosting.retention_days, now=now)
+                                    result_days=self.hosting.retention_days if results else None, now=now)
             except Exception as exc:  # noqa: BLE001 — see each_store
                 _skipped(ws_id, "could not be swept", exc, skipped)
                 continue

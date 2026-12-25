@@ -83,7 +83,7 @@ SWEEP_EVERY_S = 24 * 60 * 60
 
 
 def _sweep_once(app: FastAPI) -> dict[str, int]:
-    swept = app.state.runs.sweep_all()
+    swept = app.state.runs.sweep_all(results=app.state.hosting.internet_facing)
     if app.state.control is not None:
         swept["expired_tokens"] = app.state.control.purge_expired()
     log.info("retention sweep: %s", swept)
@@ -157,7 +157,10 @@ def _tick_standing(app: FastAPI, *, reconcile_only: bool = False) -> None:
         if reconcile_only:
             watch.reconcile(store, now)
         else:
-            watch.run_due(store, state.settings, watch.starter(state.runs), now=now)
+            for tick in watch.run_due(store, state.settings, watch.starter(state.runs), now=now):
+                # nobody sees a tick's answer here; a busy workspace, or one at its ceiling, answers the same every time
+                if tick.outcome not in {"started", "busy", "spend_ceiling"}:
+                    log.warning("standing scout %s did not run: %s", tick.watch_id, tick.outcome)
     except Exception as exc:  # noqa: BLE001 — see the docstring
         log.error("the standing scouts could not be looked after: %s", type(exc).__name__)
 
@@ -181,7 +184,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.warning("chromium sandbox OFF, acknowledged (PHIUTO_CHROMIUM_SANDBOX=0, "
                     "PHIUTO_ACK_UNSANDBOXED_CHROMIUM=1): this server renders pages it did not choose in a Chromium "
                     "without its sandbox (DEPLOY.md step 10).")
-    sweeper: asyncio.Task[None] | None = None
     scouts: asyncio.Task[None] | None = None
     # internet-facing (hosted, public): control.sqlite3 + Stores on the secret-derived pepper and the
     # global erasure index; local: no control plane, and the one Store keeps the pepper its own file holds
@@ -211,11 +213,10 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         state.public = LocalPublicPlane(state.runs, state.workspaces)
     # the public routes' kept projections and the threads every projection runs on (api/projections.py)
     state.projections = Projections()
-    if hosting.internet_facing:
-        # retention at boot, then daily (identity/12 §6.4), in the background (_sweep_daily); a sweep that fails is
-        # logged and never keeps every tenant offline (_sweep does not raise)
-        sweeper = asyncio.create_task(_sweep_daily(app))
-    else:
+    # retention at boot, then daily (identity/12 §6.4), in the background (_sweep_daily); a sweep that fails is logged and
+    # never keeps every tenant offline (_sweep does not raise). A local server clears the page cache only
+    sweeper = asyncio.create_task(_sweep_daily(app))
+    if not hosting.internet_facing:
         _tick_standing(app, reconcile_only=True)        # after the runs' own reconcile: stale claims go at boot
         if settings.scheduler:
             scouts = asyncio.create_task(_standing_scouts(app))

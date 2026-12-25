@@ -1008,7 +1008,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
         steps.append(f"For the {_plural(u, 'unreachable lead, the employer', 'unreachable leads, the employers')} "
                      "published no route; that is a fact about them, not a gap in the search.")
     narrative = " ".join(parts) + " " + why
-    if nothing_new and termination == "diminishing_returns":
+    if nothing_new and termination in ("diminishing_returns", "unattainable_within_constraints"):
         # a standing scout's search with nobody to assess: not a finding about the market, and nothing to widen
         narrative, steps = ("Nothing new: the search found no company you have not already been given, marked or had "
                             "turned away, so none was assessed."), []

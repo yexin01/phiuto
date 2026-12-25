@@ -60,7 +60,7 @@ def create_watch(request: Request, body: WatchBody,
         return refused
     store, settings = store_of(request, principal), app_settings(request)
     run = store.get_run(body.run_id) if ENGINE_ID.fullmatch(body.run_id) else None
-    terms = watch.default_terms(settings, run, body.cadence_days, body.budget_eur, body.max_minutes, body.month_cap_eur)
+    terms = watch.default_terms(store, settings, run, body.cadence_days, body.budget_eur, body.max_minutes, body.month_cap_eur)
     watch_id = _asked(lambda: watch.create(store, settings, body.run_id if run else "", terms, confirm=body.confirm,
                                            now=app_moment(request)))
     return JSONResponse({"id": watch_id}, status_code=201)

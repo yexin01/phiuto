@@ -328,7 +328,7 @@ def _watch_command(args: argparse.Namespace, settings: Settings, store) -> int:
     now = datetime.now(timezone.utc)
     ceiling = settings.unattended_month_eur
     if args.watch_cmd == "add":
-        terms = watch.default_terms(settings, store.get_run(args.run_id), args.every, args.budget, args.minutes,
+        terms = watch.default_terms(store, settings, store.get_run(args.run_id), args.every, args.budget, args.minutes,
                                     args.month_cap)
         try:
             watch_id = watch.create(store, settings, args.run_id, terms, confirm=False, now=now)
@@ -369,6 +369,8 @@ def _watch_command(args: argparse.Namespace, settings: Settings, store) -> int:
         view = watch.listing(store, settings, now)
         for w in view["watches"]:
             new = "" if w["last_new_count"] is None else f", {w['last_new_count']} new last time"
+            if w["last_outcome"] not in {"", "done", "nothing_new"}:
+                new += f", last: {w['last_outcome'].replace('_', ' ')}"
             due = f", next {w['next_due_at']}" if w["next_due_at"] else ""
             print(f"  {w['id']}  {w['state']:<14} every {w['cadence_days']}d  €{w['budget_eur']:.2f} a run  "
                   f"€{w['month_spent_eur']:.2f} of €{w['month_cap_eur']:.2f} this month  {w['website']}{new}{due}"
@@ -392,7 +394,8 @@ async def _watch_run_due(settings: Settings, hosting: Hosting) -> int:
             ticks = watch.run_due(store, settings, watch.starter(runs), now=datetime.now(timezone.utc))
             for tick in ticks:
                 said = True
-                print(f"  {tick.watch_id}  {tick.outcome}" + (f"  run {tick.run_id}" if tick.run_id else ""))
+                print(f"  {tick.watch_id}  {tick.outcome}" + (f"  run {tick.run_id}" if tick.run_id else "")
+                      + (f"\n      {watch.REASONS[tick.outcome]}" if tick.outcome in watch.REASONS else ""))
                 code = 1 if tick.outcome == "failed" else code
             started = [tick.run_id for tick in ticks if tick.outcome == "started"]
             if not started:
@@ -404,6 +407,8 @@ async def _watch_run_due(settings: Settings, hosting: Hosting) -> int:
                 print(f"  run {run_id}  {run.get('status')}  {len(result.get('leads') or [])} new  "
                       f"≈€{result.get('total_cost_eur') or 0.0:.2f}")
                 code = 1 if run.get("status") != "done" else code
+        # on a timer no server is up to clear the page cache, and every run adds to it
+        runs.sweep_all(results=False)
     finally:
         await runs.shutdown()
         workspaces.close_all()

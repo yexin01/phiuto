@@ -106,9 +106,11 @@ WantedBy=timers.target
 ```
 
 What holds it in: one run's whole budget is reserved against the scout's monthly ceiling and against
-`PHIUTO_UNATTENDED_MONTH_EUR` (all scouts together) before the run starts; a slot that does not fit is skipped. Three
-failed runs in a row pause a scout. A raised ceiling, or a newly approved Product Model or playbook for the site,
-waits for your approval. A slot missed while nothing was ticking runs once, not once for every slot missed.
+`PHIUTO_UNATTENDED_MONTH_EUR` (all scouts together) before the run starts; a slot that does not fit is skipped. While
+`PHIUTO_DAY_EUR` or `PHIUTO_MONTH_EUR` leaves no room for a run the scout waits, and says so. Three runs in a row that
+failed, or that their own budget or time limit stopped before they found anyone, pause a scout. A raised ceiling, or a
+newly approved Product Model or playbook for the site, waits for your approval. A slot missed while nothing was ticking
+runs once, not once for every slot missed.
 
 Each run repeats the options of the run you kept, a field you left empty included. What can only narrow the search is
 taken as it stands on the day: your saved exclusions, and every exclusion and customers list you have uploaded.
@@ -548,8 +550,10 @@ is company data and keeps its own week, which is how long the register clients r
 Stored Product Model and playbook versions are swept at `PHIUTO_RETENTION_DAYS` as well, with one exception: for each
 of the seller's sites, the newest Product Model and the newest playbook they **approved** are kept, however old — until
 an erasure rewrites them, a document they were read from is deleted, or the workspace is deleted.
-**Local mode does not sweep by itself and ignores those two variables:** run
-`python -m phiuto admin sweep` when you want it, at the same 2 and 180 days. The files `python -m phiuto run` writes to
+**Local mode sweeps only what is not yours, and ignores those two variables:** the server, and `watch run-due` on a
+timer, clear cached pages after 2 days (and what the engine noted about other sites at that note's own age). Your runs,
+playbooks, marks and remembered companies stay until you run `python -m phiuto admin sweep`, which applies the 180 days
+and the 730 of marks and memory. The files `python -m phiuto run` writes to
 `<data dir>/run-<id>/` (`leads.json`, `leads.csv`, `report.html`) are your own copies — erasure and the
 sweep do not reach them, so delete them yourself. A hosted client can export and delete their whole
 workspace.

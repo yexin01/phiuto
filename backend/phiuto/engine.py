@@ -890,10 +890,6 @@ class Engine:
                 state.time_hit |= cut
                 queue = queue + searched
             state.candidates = len(known) - 1
-            if standing and wave == 1 and not queue and not (state.time_hit or ctx.out_of_time or ctx.llm.meter.exhausted):
-                # nobody new to assess, and no ceiling to blame: a scout stops here, having paid for the search alone
-                termination, state.nothing_new = "diminishing_returns", True
-                break
             queue = self._not_erased(queue)
             handed += queue
             fit_before = state.fit_count
@@ -964,6 +960,9 @@ class Engine:
             ctx.emit("replan", f"{state.counted} of {goal.n_leads} so far — re-planning: wave {wave} looks in new places "
                                "rather than asking the same question again.", wave=wave)
 
+        # a scout asks the same first questions every time, so its first search coming up empty is ordinary: only when the
+        # re-planned one found nobody either is there nobody new
+        state.nothing_new = bool(standing) and not handed
         # a short result is blamed on the market only when the run's own searching and reading mostly worked
         if termination in ("diminishing_returns", "unattainable_within_constraints") and self._mostly_ours(ctx, state):
             termination, state.stop_note = "error", ""
@@ -1896,7 +1895,7 @@ class _FindState:
     candidates: int = 0
     leads: list[Lead] = field(default_factory=list)
     stop_note: str = ""             # why the evaluator ended the run early, in a sentence for the operator (V6)
-    nothing_new: bool = False       # a standing scout's first search turned up nobody to assess
+    nothing_new: bool = False       # a standing scout's searches turned up nobody to assess
     named: int = 0                  # leads whose owner was found — only ever moves when the run looks for people
     fit_count: int = 0
     fetched_ok: int = 0

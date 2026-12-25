@@ -316,6 +316,18 @@ def test_the_sweep_keeps_running_after_boot(settings, monkeypatch):
         assert client.app.state.control.peek_invite(expired) is None
 
 
+def test_a_local_server_clears_its_page_cache_and_keeps_every_run(settings):
+    store = Store(settings.db_path)
+    store.create_run("a" * 12, f"https://{SITE}/", {"brief": "industry"})
+    store.update_run("a" * 12, status="done", result_json={"leads": [{"id": "l1"}]})
+    store.write("UPDATE runs SET created_at='2020-01-01T00:00:00+00:00'")
+    _backdate_payload(store, "https://old.example/")
+    with boot(settings, Hosting()):
+        wait_until(lambda: store.get_payload("https://old.example/") is None)
+    assert store.get_run("a" * 12)["result"] == {"leads": [{"id": "l1"}]}
+    store.close()
+
+
 # ── one damaged workspace is that workspace's problem ────────────────────────
 
 

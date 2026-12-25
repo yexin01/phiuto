@@ -474,6 +474,38 @@ def test_a_cached_register_answer_keeps_its_week_while_page_bodies_go_after_two_
     assert store.sweep(payload_days=8, result_days=180, now=now)["payloads"] == 1
 
 
+def test_without_an_age_for_results_only_what_was_cached_goes_and_it_goes_in_steps(store, monkeypatch):
+    """What a local server does by itself. A workspace first swept after months held 1.2 GB of pages, and deleting them in
+    one statement held the file for seconds; nothing the owner made may go without being asked for."""
+    now = datetime(2027, 6, 1, tzinfo=timezone.utc)
+    old = (now - timedelta(days=900)).isoformat(timespec="seconds")
+    store.create_run("r1", "https://nordlys.example", {"brief": "industry"})
+    store.update_run("r1", status="done", result_json={"leads": [{"id": "l1"}]})
+    store.add_event("r1", "info", "one event")
+    store.add_source("r1", "hit", lane="news", url="https://news.example/b", title="Rubrik", snippet="Ingress")
+    store.save_seller_model("k", {"seller_name": "Nordlys", "seller_site": "nordlys.example"}, status="draft")
+    store.write("INSERT INTO company_memory(company_key,state,name,first_run_id,last_run_id,last_seen) "
+                "VALUES('acme.example','delivered','Acme','r1','r1',?)", (old,))
+    for n in range(7):
+        store.put_payload(f"https://p{n}.example/", f"https://p{n}.example/", 200, "text/html", "<p>Karin</p>")
+    for table, column in (("runs", "created_at"), ("sources", "ts"), ("seller_models", "created_at"),
+                          ("payloads", "fetched_at")):
+        store.write(f"UPDATE {table} SET {column}=?", (old,))
+
+    steps, real = [], store._run                                          # noqa: SLF001
+    monkeypatch.setattr(store_module, "_PAGES_CHUNK", 3)
+    monkeypatch.setattr(store, "_run", lambda sql, args=(): steps.append(real(sql, args)) or steps[-1])
+    assert store.sweep(payload_days=2, result_days=None, now=now) == {
+        "payloads": 7, "runs": 0, "events": 0, "sources_blanked": 1}
+    assert steps == [3, 3, 1]
+    assert store.get_run("r1")["result"] == {"leads": [{"id": "l1"}]} and store.get_run("r1")["options"]
+    assert store.events_after("r1", 0) and store.rows("SELECT 1 FROM seller_models") and store.rows(
+        "SELECT 1 FROM company_memory")
+    monkeypatch.undo()
+    swept = store.sweep(payload_days=2, result_days=180, now=now)
+    assert (swept["runs"], swept["versions"], swept["company_memory"]) == (1, 1, 1), "when the owner asks, it all goes"
+
+
 def test_the_export_is_everything_that_is_the_workspaces_and_nothing_that_is_not(store):
     store.create_run("r1", "https://nordlys.example", {"n_leads": 4})
     store.update_run("r1", status="done", result_json={"leads": [{"company": {"domain": HALLSTA}, "person": None}]})

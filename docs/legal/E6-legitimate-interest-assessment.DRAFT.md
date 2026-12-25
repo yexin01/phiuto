@@ -449,8 +449,9 @@ store and is **not** configurable:
 | Cached register answers (company data) | **7 days**, and never less | none — `store._REGISTER_CACHE_DAYS`, a constant | The reduced Norwegian, Finnish and Wikidata responses cached in the same table as page bodies, kept apart by their `application/json` content type. They are reused for 7 days (`registers._CACHE_DAYS`), so the sweep deletes them at `max(payload_retention_days, 7)` days — **lowering `PHIUTO_PAYLOAD_RETENTION_DAYS` does not shorten this**. *Corrected 2026-09-23: this table showed register answers inside the 2-day class, a retention the sweep has never applied to them.* |
 
 In hosted mode the sweep runs at boot and then every 24 hours (`server._lifespan`,
-`_sweep_daily`); `admin sweep` runs it on demand. In local mode it runs only on demand
-(`test_lifecycle.py`). **The periods are therefore not exact maxima:** a row can outlive its
+`_sweep_daily`); `admin sweep` runs it on demand. *Changed 2026-12-25:* in local mode the same daily pass
+clears cached pages, cached assessments and what a provenance row quoted from a page, at the periods above, and leaves
+results, versions, marks and memory to `admin sweep` (`test_lifecycle.py`). **The periods are therefore not exact maxima:** a row can outlive its
 period by up to a day between sweeps, and nothing is swept while the server is stopped. A
 workspace whose database cannot be opened is skipped, logged by its id, and tried again at the next
 sweep (spec §15). The same daily pass deletes expired sessions, invitations and reset links from
@@ -1178,7 +1179,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
 | Person schema has no other fields | `backend/phiuto/schemas.py` (`PersonOut`), `backend/phiuto/models.py` (`Person`, `ContactRoute`) |
 | "Never collected" list shown to the client, and the storage-and-transfer sentence beside it | `backend/phiuto/plan.py` (`wont_attempt`, `personal_data`) |
 | Retention defaults and env vars | `backend/phiuto/hosting.py` |
-| Sweep at boot and every 24 hours when hosted, never automatically in local mode; `admin sweep` | `_lifespan`, `_sweep_daily`, `_sweep_once` in `backend/phiuto/server.py`; `Runs.sweep_all` in `backend/phiuto/tenancy.py`; `_admin_sweep` in `backend/phiuto/__main__.py`; `backend/tests/test_lifecycle.py` |
+| Sweep at boot and every 24 hours: everything when hosted, cached pages only in local mode; `admin sweep` | `_lifespan`, `_sweep_daily`, `_sweep_once` in `backend/phiuto/server.py`; `Runs.sweep_all` in `backend/phiuto/tenancy.py`; `_admin_sweep` in `backend/phiuto/__main__.py`; `backend/tests/test_lifecycle.py` |
 | Retention sweep: what it empties (`_SWEPT`), what it keeps, the approved-playbook exception | `Store.sweep`, `_SWEPT`, `_UNSWEPT` in `backend/phiuto/store.py`; `backend/tests/test_store_hosted.py` (`test_the_sweep_…`) |
 | Deleted values gone from the files — two of three | `PRAGMA secure_delete` in `store._SCHEMA` and `ControlPlane.__init__`; `Store._checkpoint`; not in `Store._forget_adaptive` (a plain `sqlite3.connect`); `shutil.rmtree` in `Workspaces.delete` (`tenancy.py`); `backend/tests/test_store_hosted.py` (`test_erased_and_swept_values_are_gone_from_the_files_not_only_from_the_rows`), `test_api_hosted.py` (`test_a_deleted_account_leaves_nothing_readable_in_the_control_database`) |
 | Hosted mode refuses evasion, an operator key, twelve of the SDK's own variables (`OPENAI_LOG` included) and the six HTTP proxy variables; `serve` checks first | `load_hosting`, `_OPENAI_ENV`, `_PROXY_ENV` in `backend/phiuto/hosting.py`; `_serve` in `backend/phiuto/__main__.py`; `backend/tests/test_hosting.py`; `setup_logging` in the installed `openai/_utils/_logs.py` and `_build_request` in `openai/_base_client.py` |

@@ -254,6 +254,13 @@ function keepCleared(options, saved, opts, session) {
 
 /* ── standing scouts: approved searches that run again (docs/adr/0025) ────── */
 const SCOUT_STATE = { active: "active", paused: "paused", needs_approval: "waits for your approval", stopped: "stopped" };
+/* How a scout's last slot ended, where it did not end with a result. */
+const SCOUT_ENDED = {
+  failed: "the last run failed", not_started: "the last run could not start", abandoned: "the last run was cut off",
+  interrupted: "the last run was cut off by a restart", cancelled: "the last run was cancelled",
+  budget_ceiling: "the last run reached its budget before it found anyone", wall_clock_ceiling: "the last run reached its time limit before it found anyone",
+  month_cap: "the last run was skipped: this scout's ceiling for a month is reached", workspace_cap: "the last run was skipped: the ceiling for all standing scouts is reached",
+};
 function scoutList(first) {
   const box = h("div", { class: "scouts" });
   const refresh = async () => draw(await api("/api/watches"));
@@ -268,15 +275,18 @@ function scoutList(first) {
     const confirmed = (text, label, fn) => mount(ask, h("p", { class: "src" }, text), button(label, fn));
     const facts = [SCOUT_STATE[w.state] || w.state,
       w.running_run_id ? "running now" : null,
-      w.last_new_count == null ? (w.last_outcome ? "last run: " + w.last_outcome.replace(/_/g, " ") : "not run yet")
-        : plural(w.last_new_count, "new company", "new companies") + " last time",
+      ["", "done", "nothing_new"].includes(w.last_outcome) ? null : SCOUT_ENDED[w.last_outcome] || "last run: " + w.last_outcome.replace(/_/g, " "),
+      w.last_new_count == null ? (w.last_outcome ? null : "not run yet") : plural(w.last_new_count, "new company", "new companies") + " last time",
       w.next_due_at ? "next " + when(w.next_due_at) + " UTC" : null,
       `${eur(w.month_spent_eur)} of ${eur(w.month_cap_eur)} this month`,
       `every ${plural(w.cadence_days, "day", "days")}, ${eur(w.budget_eur)} a run`].filter(Boolean).join(" · ");
     const run = w.running_run_id || w.last_run_id;
+    const earlier = w.found.filter((r) => r.run_id !== w.last_run_id);      // a company is given once: these hold the ones before
     return h("div", { class: "scout" },
       h("b", {}, host(w.website) || w.website), h("span", { class: "src" }, facts),
       w.reason ? h("span", { class: "src" }, w.reason) : null,
+      earlier.length ? h("span", { class: "src" }, "Found earlier: ", earlier.map((r, i) => [i ? ", " : null,
+        h("a", { href: "#/run/" + r.run_id }, `${r.new_count} on ${String(r.scheduled_at).slice(0, 10)}`)])) : null,
       h("div", { class: "actions" },
         run ? h("a", { class: "btn ghost small", href: "#/run/" + run }, w.running_run_id ? "Watch the run" : "Last run") : null,
         w.state === "active" && !w.running_run_id ? button("Run now", async () => {

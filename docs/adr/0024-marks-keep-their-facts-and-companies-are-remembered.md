@@ -27,7 +27,7 @@ A seller's mark on a lead was one row in `outcomes`, replaced by the next one, w
 
 ## Retention and personal data
 
-Both tables are kept **730 days** (`days` in the registry, ADR-0030), and both are in the owner's download. A result is kept 180 days because it names people. These rows name companies, and they are only useful if they outlast it: a sales cycle can be longer than half a year, and "do not show me this again" should not lapse with the result. Two years bounds it. In local mode the sweep runs only when asked (`python -m phiuto admin sweep`).
+Both tables are kept **730 days** (`days` in the registry, ADR-0030), and both are in the owner's download. A result is kept 180 days because it names people. These rows name companies, and they are only useful if they outlast it: a sales cycle can be longer than half a year, and "do not show me this again" should not lapse with the result. Two years bounds it. In local mode these rows go only when asked (`python -m phiuto admin sweep`); what a local server clears by itself is cached pages.
 
 A company can be a person (a sole trader). An erasure takes the name out of remembered company names and stored facts. A company on the erased person's own domain, named after them, is forgotten whole, and its history loses the domain and the facts. **Limit:** this is recognised from the stored company name, or from a domain that spells the name as separate words. A domain that runs the words together, or drops accents, under a company name that does not hold the person's name, is not recognised. As before, the erasure index still keeps the person from being collected again.
 

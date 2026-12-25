@@ -5,6 +5,15 @@
 
 > **Update 2026-12-25:** what a scheduled run takes and leaves out is narrower and firmer than the text below says. It repeats the approved run's options as they were stored: a field left empty for that run stays empty, and saved defaults changed later do not reach it. What can only narrow a search is taken as it stands at each run: the saved exclusions and every exclusion and customers list in the workspace (target lists, which widen it, stay the ones the kept run read). A search made without a playbook is repeated without one. A list entry that an erasure changes is dropped from the scout's options. "Run now" that starts nothing leaves the schedule as it was. Besides what it turned away, a scout does not take up the leads of its own runs that stopped before delivering, and runs that continued any of its runs count with them. It holds no rule's rejection (ADR-0031), and approving new versions forgets what was turned away under the old ones.
 
+> **Update 2026-12-25 (third review):** seven rules below were wrong or missing.
+> * A scout no longer stops when its *first* search finds nobody new. It asks the same first questions at every run, so after a few weeks that is the ordinary case, and the same search started by hand went on and found companies. It now goes on to the re-planned search as any run does, inside its own budget, and says "nothing new" only when that finds nobody either.
+> * A run that its own budget or time limit stopped before it found anyone is recorded as that, not as "nothing new", and counts towards the pause. A run cut off by a restart counts neither way.
+> * One run's budget must fit the workspace's own ceilings (`PHIUTO_DAY_EUR`, `PHIUTO_MONTH_EUR`); a scout that waits because they are used up says so.
+> * A longer cadence moves the next run too. A scout scheduled while the machine's clock was wrong is brought back to within one cadence.
+> * One search is kept once: a run the scout started, or a continuation of one, does not make a second scout. A continuation is offered the ceilings of the search's first run, not what was left of them.
+> * The terms say so when the versions approved for the site are not the ones the kept run searched with.
+> * The list links the scout's earlier runs that found someone, since each company is delivered once.
+
 **Review trigger:** the decision on whose key pays for an unattended hosted run; a channel that could tell the seller a run found something; or a month in which the recorded spend and the provider's bill differ by more than a tenth.
 
 ## Context
@@ -23,9 +32,9 @@ A scout goes to **needs approval**, and spends nothing, when a ceiling is raised
 
 **Running once.** A due slot is claimed by one conditional `UPDATE` with a lease; `watch_runs` is keyed by scout and slot, so no second tick can start it. A tick that dies leaves a lease that ends. One standing run goes at a time, through the same admission a run started by hand takes, and a busy workspace means the slot is tried at the next tick. Slots missed while nothing was ticking are not made up one by one.
 
-**Only new companies, cheaply.** The run skips what company memory holds, and also what this scout's earlier runs assessed and turned away in the last 90 days — without that, a weekly run would pay every week to reject the same companies. It buys no market study. When its first search turns up nobody to assess it stops there: no company is assessed, and what is paid for is the search. "Nothing new" is a result.
+**Only new companies, cheaply.** The run skips what company memory holds, and also what this scout's earlier runs assessed and turned away in the last 90 days — without that, a weekly run would pay every week to reject the same companies. It buys no market study. Where neither its first search nor the re-planned one turns up anybody to assess, no company is assessed, and what is paid for is the search. "Nothing new" is a result.
 
-**Stopping itself.** Three failed runs in a row pause the scout with the reason. Company memory switched off pauses it, and so does a saved brief that has become a recruiting brief.
+**Stopping itself.** Three runs in a row that failed, or that their own ceiling stopped before they found anyone, pause the scout with the reason. Company memory switched off pauses it, and so does a saved brief that has become a recruiting brief.
 
 **Ticking.** `python -m phiuto watch run-due` for cron or a systemd timer, or `PHIUTO_SCHEDULER=1` for a loop inside the running server. Both are off until the seller sets one up.
 

@@ -567,12 +567,13 @@ function marketCard(m) {
  * and what is approved is exactly what was shown (watch.py, docs/adr/0025). Kept in state.keep so a refresh of the run
  * view does not throw away what was typed. */
 function keepCard(run) {
-  const own = run.options || {}, d = state.session.defaults;
+  // a continuation's own ceilings are what the run before it had left; the server takes the first run's where a field is empty
+  const later = !!(run.extras && run.extras.continues), own = run.options || {}, d = state.session.defaults;
   const every = h("select", {}, [[1, "every day"], [7, "every week"], [14, "every 2 weeks"], [30, "every 30 days"]]
     .map(([v, l]) => h("option", { value: v, selected: v === 7 }, l)));
   const number = (value, placeholder) => h("input", { type: "number", step: "any", min: "0", inputmode: "decimal", value: value == null ? "" : value, placeholder });
-  const budget = number(own.budget_eur != null ? own.budget_eur : d.budget_eur);
-  const minutes = number(own.max_minutes != null ? own.max_minutes : d.max_minutes);
+  const budget = later ? number(null, "as the first run") : number(own.budget_eur != null ? own.budget_eur : d.budget_eur);
+  const minutes = later ? number(null, "as the first run") : number(own.max_minutes != null ? own.max_minutes : d.max_minutes);
   const cap = number(null, "a month of runs");
   const terms = h("div", { "aria-live": "polite" });
   const err = errorBox();

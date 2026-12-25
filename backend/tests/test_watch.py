@@ -9,6 +9,7 @@ import json
 import threading
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -16,10 +17,12 @@ import phiuto.config as config
 import phiuto.hosting as hosting_module
 from phiuto import continuation, localprofile, understand, watch
 from phiuto.__main__ import main
+from phiuto.discover import Discovery
 from phiuto.doctor import _optional
 from phiuto.engine import Engine
 from phiuto.hosting import Hosting, HostingConfigError, load_hosting
 from phiuto.models import ModelField, ProductModel, RunOptions
+from phiuto.offline import OfflineLLM
 from phiuto.store import Store
 from phiuto.tenancy import LOCAL, RunRefused, Runs, claim_run, open_tenancy, release_run, with_saved_defaults
 from phiuto.urls import seller_key
@@ -138,10 +141,56 @@ def test_terms_outside_their_bounds_are_refused(store, settings, over):
     refused("bad_terms", lambda: watch.create(store, settings, run_id, replace(TERMS, **over), confirm=True, now=NOW))
 
 
-def test_what_was_left_out_of_the_terms_comes_from_the_run_and_the_ceiling(settings):
+def test_what_was_left_out_of_the_terms_comes_from_the_run_and_the_ceiling(store, settings):
     run = {"options": {"budget_eur": 3.0, "max_minutes": 12.0}}
-    assert watch.default_terms(settings, run) == watch.Terms(7, 3.0, 12.0, 15.0)
-    assert watch.default_terms(settings, None, 1).month_cap_eur == settings.unattended_month_eur
+    assert watch.default_terms(store, settings, run) == watch.Terms(7, 3.0, 12.0, 15.0)
+    assert watch.default_terms(store, settings, None, 1).month_cap_eur == settings.unattended_month_eur
+
+
+def test_a_continuation_is_offered_the_ceilings_the_search_was_first_given(store, settings):
+    """A continuation's own are what the stopped run had left: a scout given 80 cents finds nobody."""
+    finished_run(store, "a" * 12, options=RunOptions(budget_eur=3.0, max_minutes=12.0))
+    left = RunOptions(budget_eur=0.8, max_minutes=2.0)
+    finished_run(store, "b" * 12, options=left, extras={"continues": "a" * 12})
+    finished_run(store, "c" * 12, options=left, extras={"continues": "b" * 12})
+    offered = lambda run_id: watch.default_terms(store, settings, store.get_run(run_id))
+    assert offered("b" * 12) == offered("c" * 12) == watch.Terms(7, 3.0, 12.0, 15.0)
+    finished_run(store, "d" * 12, options=left, extras={"continues": "9" * 12})
+    assert offered("d" * 12).budget_eur == settings.budget_eur, "the first run is gone: the workspace's own"
+
+
+def test_a_budget_the_workspaces_own_ceiling_never_allows_is_refused(store, settings):
+    run_id = finished_run(store)
+    for ceiling in ({"day_eur": 1.0}, {"month_eur": 1.9}):
+        said = refused("bad_terms", lambda: watch.create(store, replace(settings, **ceiling), run_id, TERMS,
+                                                         confirm=False, now=NOW))
+        assert "could never run" in said
+    within = replace(settings, day_eur=2.0)
+    watch_id = watch.create(store, within, run_id, TERMS, confirm=True, now=NOW)
+    refused("bad_terms", lambda: watch.change(store, within, watch_id, budget_eur=2.5))
+
+
+def test_one_search_is_kept_once_whichever_of_its_runs_is_asked_about(store, settings):
+    watch_id = scout(store, settings)
+    finished_run(store, "b" * 12, extras={"watch_id": watch_id})                    # a run the scout started
+    finished_run(store, "c" * 12, extras={"continues": "b" * 12})                   # what continued it
+    finished_run(store, "d" * 12, extras={"continues": "a1b2c3d4e5f6"})             # and what continued the kept run
+    for run_id in ("b" * 12, "c" * 12, "d" * 12):
+        refused("already_watched", lambda: watch.create(store, settings, run_id, TERMS, confirm=True, now=NOW))
+    watch.remove(store, watch_id)
+    assert watch.create(store, settings, "c" * 12, TERMS, confirm=True, now=NOW)
+
+
+def test_the_terms_say_when_a_scout_will_search_with_other_versions_than_its_run(store, settings):
+    ask = lambda run_id: refused("confirm_needed", lambda: watch.create(store, settings, run_id, TERMS, confirm=False,
+                                                                        now=NOW))
+    run_id = finished_run(store)
+    assert "approved last" not in ask(run_id), "nothing is approved: the run's own model is"
+    store.save_seller_model("k", {**product_model().model_dump(), "seller_site": "nordlys.example"}, status="approved")
+    assert "approved last" not in ask(run_id), "the same model"
+    store.save_seller_model("k", {**product_model("Something else").model_dump(), "seller_site": "nordlys.example"},
+                            status="approved")
+    assert "the Product Model and playbook you approved last for this site, not with what this run used" in ask(run_id)
 
 
 def test_a_workspace_holds_only_so_many_and_memory_must_be_on(store, settings):
@@ -313,7 +362,8 @@ def test_three_failures_in_a_row_pause_the_scout_and_a_good_run_starts_the_count
         starter.end(starter.calls[-1][0], cost=0.1, **ending)
 
     once(1, status="failed")
-    once(2, status="interrupted")
+    once(2, status="interrupted")                        # the server restarted: says nothing about the scout
+    assert row(store, watch_id)["failures"] == 1
     once(3, leads=0)                                     # nothing new is no failure
     assert row(store, watch_id)["failures"] == 0 and slots(store)[-1]["outcome"] == "nothing_new"
     once(4, status="failed")
@@ -327,6 +377,35 @@ def test_three_failures_in_a_row_pause_the_scout_and_a_good_run_starts_the_count
     watch.resume(store, watch_id, NOW + timedelta(days=8))
     assert row(store, watch_id)["failures"] == 0
     assert tick(store, settings, starter, NOW + timedelta(days=8)) == ["started"]
+
+
+def test_a_run_its_own_ceiling_stopped_before_it_found_anyone_is_not_nothing_new(store, settings):
+    watch_id = scout(store, settings, terms=replace(TERMS, cadence_days=1, budget_eur=0.5, month_cap_eur=20.0))
+    starter = Starter(store)
+    endings = [(0, "budget_ceiling"), (2, "budget_ceiling"), (0, "budget_ceiling"), (0, "wall_clock_ceiling"),
+               (0, "budget_ceiling")]
+    for day, (leads, termination) in enumerate(endings, 1):
+        assert tick(store, settings, starter, NOW + timedelta(days=day)) == ["started"]
+        starter.end(starter.calls[-1][0], leads=leads, termination=termination, cost=0.1)
+    assert [s["outcome"] for s in slots(store)] == ["budget_ceiling", "done", "budget_ceiling", "wall_clock_ceiling",
+                                                    "budget_ceiling"], "one that found someone first is a good run"
+    [view] = watch.listing(store, settings, NOW + timedelta(days=6))["watches"]
+    assert (view["state"], view["last_outcome"]) == ("paused", "budget_ceiling")
+    assert "budget or time limit" in view["reason"]
+
+
+def test_the_runs_that_found_someone_stay_within_reach(store, settings):
+    """A company is delivered once: after two empty weeks its run was three links back in the list of all runs."""
+    scout(store, settings, terms=replace(TERMS, cadence_days=1, budget_eur=0.5, month_cap_eur=20.0))
+    starter = Starter(store)
+    for day, leads in enumerate((3, 0, 1, 0, 0), 1):
+        assert tick(store, settings, starter, NOW + timedelta(days=day)) == ["started"]
+        starter.end(starter.calls[-1][0], leads=leads, cost=0.1)
+    found = lambda: [(r["run_id"], r["new_count"]) for r in
+                     watch.listing(store, settings, NOW + WEEK)["watches"][0]["found"]]
+    assert found() == [("000000000003", 1), ("000000000001", 3)]
+    store.write("DELETE FROM runs WHERE id=?", ("000000000003",))
+    assert found() == [("000000000001", 3)], "a run that is gone is not linked"
 
 
 def test_a_start_that_fails_counts_and_costs_nothing(store, settings):
@@ -360,7 +439,7 @@ def test_a_busy_workspace_gives_the_slot_back(store, settings):
     assert tick(store, settings, starter, NOW + WEEK) == ["started"]
 
 
-def test_a_full_spend_ceiling_gives_the_slot_back_and_is_not_a_failure(store, settings):
+def test_a_full_spend_ceiling_gives_the_slot_back_and_is_not_a_failure(store, settings, caplog):
     watch_id = scout(store, settings)
     due = row(store, watch_id)["next_due_at"]
 
@@ -372,6 +451,11 @@ def test_a_full_spend_ceiling_gives_the_slot_back_and_is_not_a_failure(store, se
             "spend_ceiling"]
     assert slots(store) == [] and row(store, watch_id)["next_due_at"] == due
     assert (row(store, watch_id)["state"], row(store, watch_id)["failures"]) == ("active", 0)
+    [view] = watch.listing(store, settings, NOW + WEEK)["watches"]
+    assert "leaves no room" in view["reason"], "the scout says why it does not run"
+    assert caplog.text.count("spending ceiling has no room") == 1, "and the log says it once, not every five minutes"
+    assert tick(store, settings, Starter(store), NOW + 2 * WEEK) == ["started"]
+    assert row(store, watch_id)["reason"] == ""
 
 
 def test_without_a_key_nothing_is_claimed(store, settings):
@@ -434,6 +518,56 @@ def test_raising_waits_for_approval_lowering_applies_and_pause_is_no_way_around_
     watch.approve(store, settings, watch_id, confirm=True, now=NOW)
     assert row(store, watch_id)["state"] == "active"
     refused("nothing_to_approve", lambda: watch.approve(store, settings, watch_id, confirm=True, now=NOW))
+
+
+def test_a_longer_cadence_moves_the_next_run_and_a_wrong_clock_does_not_hold_it(store, settings):
+    watch_id = scout(store, settings, terms=replace(TERMS, cadence_days=1, budget_eur=0.5))
+    watch.change(store, settings, watch_id, cadence_days=30)
+    assert row(store, watch_id)["next_due_at"] == (NOW + timedelta(days=30)).isoformat()
+
+    store.write("UPDATE watches SET next_due_at=?", ((NOW + timedelta(days=4000)).isoformat(),))     # written in 2040
+    watch.reconcile(store, NOW)
+    assert row(store, watch_id)["next_due_at"] == (NOW + timedelta(days=30)).isoformat()
+
+
+def beside(settings, monkeypatch, watch_id: str, first, second) -> None:
+    """``first``, and ``second`` from another connection as soon as the first has read the scout: a request beside a tick."""
+    real, others = watch._get, []
+
+    def read(own, asked):
+        found = real(own, asked)
+        if not others:
+            def other() -> None:
+                theirs = Store(settings.db_path)
+                second(theirs)
+                theirs.close()
+
+            others.append(threading.Thread(target=other))
+            others[0].start()
+            others[0].join(0.3)
+        return found
+
+    monkeypatch.setattr(watch, "_get", read)
+    first()
+    others[0].join(30)
+    monkeypatch.setattr(watch, "_get", real)
+
+
+def test_two_requests_at_once_do_not_write_over_each_other(store, settings, monkeypatch):
+    watch_id = scout(store, settings)
+    starter, now = Starter(store), NOW + WEEK
+    beside(settings, monkeypatch, watch_id, lambda: watch.change(store, settings, watch_id, max_minutes=9.0),
+           lambda theirs: watch.pause(theirs, watch_id))
+    assert (row(store, watch_id)["state"], row(store, watch_id)["max_minutes"]) == ("paused", 9.0)
+
+    beside(settings, monkeypatch, watch_id, lambda: watch.resume(store, watch_id, NOW),
+           lambda theirs: watch.change(theirs, settings, watch_id, budget_eur=9.0))
+    assert row(store, watch_id)["state"] == "needs_approval", "a raised ceiling is not resumed past its approval"
+    watch.approve(store, settings, watch_id, confirm=True, now=NOW)
+
+    beside(settings, monkeypatch, watch_id, lambda: watch.run_now(store, watch_id, now),
+           lambda theirs: tick(theirs, settings, starter, now))
+    assert len(starter.calls) == 1 and row(store, watch_id)["next_due_at"] == (now + WEEK).isoformat(), "one run, not two"
 
 
 def test_pause_resume_run_now_and_remove(store, settings):
@@ -556,7 +690,7 @@ def test_a_website_with_a_path_is_not_read_into_a_new_model_unattended(settings,
 
         first = await finish(runs.start(LOCAL, "https://nordlys.example/about", RunOptions(n_leads=1),
                                         extras={"document_ids": [], "strategy": "off"}))
-        watch.create(store, settings, first["id"], watch.default_terms(settings, first), confirm=True, now=NOW)
+        watch.create(store, settings, first["id"], watch.default_terms(store, settings, first), confirm=True, now=NOW)
         monkeypatch.setattr(understand, "_content_key", lambda *_args: "the site reads differently")
         [ticked] = watch.run_due(store, settings, watch.starter(runs), now=NOW + timedelta(days=8))
         second = await finish(ticked.run_id)
@@ -870,7 +1004,7 @@ def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_
             return {**run, "events": store.events_after(run_id, 0)}
 
         first = await finish(runs.start(LOCAL, SITE, RunOptions(n_leads=4)))
-        watch_id = watch.create(store, settings, first["id"], watch.default_terms(settings, first), confirm=True,
+        watch_id = watch.create(store, settings, first["id"], watch.default_terms(store, settings, first), confirm=True,
                                 now=NOW)
         later = []
         for week in (1, 2):
@@ -898,7 +1032,7 @@ def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_
     gap = third["result"]["gap_report"]
     assert gap["termination"] == "diminishing_returns" and gap["narrative"].startswith("Nothing new")
     assert gap["next_steps"] == []
-    assert {c["seam"] for c in third["result"]["costs"]} == {"seed.search"}, "nobody was assessed, nothing studied"
+    assert {c["seam"] for c in third["result"]["costs"]} == {"seed.search", "replan.angles"}, "nobody assessed or studied"
     assert "company.assess" in {c["seam"] for c in first["result"]["costs"]}
     assert {entry.split()[1] for entry in studied} == {first["id"]}, "a scout's run buys no market study"
     assert second["result"]["gap_report"]["skipped_known"] == sum(
@@ -907,6 +1041,56 @@ def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_
     assert [s["outcome"] for s in spent] == ["done", "nothing_new"]
     assert [s["cost_eur"] for s in spent] == [second["result"]["total_cost_eur"], third["result"]["total_cost_eur"]]
     assert view["watches"][0]["last_new_count"] == 0 and view["watches"][0]["failures"] == 0
+
+
+def test_a_scout_whose_first_search_finds_only_what_it_knows_looks_in_the_replanned_places(settings, monkeypatch):
+    """It asks the same first questions every week. Stopping when they came up empty made every scout report "nothing new"
+    from its second month on, while the same search started by hand went on and found companies."""
+    batches = json.loads((Path(__file__).parent / "fixtures" / "llm" / "candidates.json").read_text(encoding="utf-8"))
+    waves: dict[str, list[int]] = {}
+    later: list = []
+    real_wave, real_search = Discovery.wave, OfflineLLM.search
+
+    async def wave(disc, n, *args, **kwargs):
+        waves.setdefault(disc.ctx.run_id, []).append(n)
+        return await real_wave(disc, n, *args, **kwargs)
+
+    async def search(llm, seam, system, user, schema, *, options=None):
+        if seam != "seed.search":
+            return await real_search(llm, seam, system, user, schema, options=options)
+        llm.meter.add(seam, "gpt-5.6", 1000, 400, searches=2)
+        return schema.model_validate({"candidates": batches[0] if waves[next(reversed(waves))][-1] <= 1 else later}), []
+
+    monkeypatch.setattr(Discovery, "wave", wave)
+    monkeypatch.setattr(OfflineLLM, "search", search)
+
+    async def go():
+        _control, workspaces = open_tenancy(settings, Hosting())
+        runs, store = Runs(workspaces, settings, Hosting()), workspaces.store_for(LOCAL)
+
+        async def finish(run_id: str) -> dict:
+            await runs.wait(run_id)
+            await asyncio.sleep(0)
+            return store.get_run(run_id)
+
+        first = await finish(runs.start(LOCAL, SITE, RunOptions(n_leads=8),
+                                        extras={"document_ids": [], "strategy": "off"}))
+        watch.create(store, settings, first["id"], watch.default_terms(store, settings, first), confirm=True, now=NOW)
+        out = []
+        for week, there in ((1, batches[2]), (2, [])):
+            later[:] = there
+            [ticked] = watch.run_due(store, settings, watch.starter(runs), now=NOW + week * timedelta(days=8))
+            out.append(await finish(ticked.run_id))
+        ended = [s["outcome"] for s in slots(store)]
+        await runs.shutdown()
+        return first, out, ended
+
+    first, (second, third), ended = asyncio.run(go())
+    domains = lambda run: {lead["company"]["domain"] for lead in run["result"]["leads"]}
+    assert domains(second) and not domains(second) & domains(first)
+    assert max(waves[second["id"]]) >= 2 and max(waves[third["id"]]) >= 2
+    assert ended == ["done", "nothing_new"] and not domains(third)
+    assert third["result"]["gap_report"]["narrative"].startswith("Nothing new")
 
 
 def test_a_model_approved_without_a_content_key_is_not_called_changed(settings):
@@ -1051,8 +1235,11 @@ def test_the_command_line_keeps_lists_runs_and_removes_a_scout(shell, settings, 
     assert watch_id in shell("watch", "list")[1]
     assert shell("watch", "run-due")[:2] == (0, "  Nothing is due.\n")
     store.write("UPDATE watches SET next_due_at=?", ("2020-01-01T00:00:00+00:00",))
+    store.put_payload("https://old.example/", "https://old.example/", 200, "text/html", "<p>read years ago</p>")
+    store.write("UPDATE payloads SET fetched_at='2020-01-01T00:00:00+00:00'")
     code, out, err = shell("watch", "run-due")
     assert code == 0 and f"{watch_id}  started" in out and " new  " in out, out + err
+    assert store.get_payload("https://old.example/") is None, "on a timer no server is up to clear the page cache"
     assert slots(store)[0]["settled"] == 1 and row(store, watch_id)["last_new_count"] > 0
 
     assert shell("watch", "pause", watch_id)[0] == 0 and row(store, watch_id)["state"] == "paused"

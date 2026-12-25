@@ -5,6 +5,8 @@ once kept its button disabled until a check passed on a route that had been remo
 from __future__ import annotations
 
 import re
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,8 +14,10 @@ from fastapi.routing import APIRoute
 from playwright.sync_api import sync_playwright
 
 import phiuto
+from phiuto.models import RunOptions
 from phiuto.server import create_app
-from tests.conftest import BASE_URL, hosted_config, join
+from tests.conftest import BASE_URL, Tenant, hosted_config, join
+from tests.test_watch import NOW, TERMS, Starter, finished_run, row, scout, tick
 
 SCRIPTS = sorted((Path(phiuto.__file__).parent / "ui").glob("*.js"))
 # a quoted or template literal that starts with /api/
@@ -100,3 +104,39 @@ def test_a_hosted_client_starts_a_run_from_the_start_page_and_is_quoted_no_figur
         assert "Approve and continue" in approve and "€" not in approve, approve
         assert errors == []
         browser.close()
+
+
+def test_the_scout_list_says_how_the_last_run_ended_and_links_the_finds_before_it(serve, store, settings):
+    """A slot skipped at the month's ceiling read "3 new companies last time", and a company is delivered once: after two
+    empty weeks the run that holds it could only be found in the list of all runs."""
+    now = datetime.now(timezone.utc)
+    watch_id = scout(store, settings, terms=replace(TERMS, cadence_days=1, month_cap_eur=4.0))
+    starter = Starter(store)
+    for day, ending in enumerate(({"leads": 3}, {"leads": 0}), 1):
+        assert tick(store, settings, starter, NOW + timedelta(days=day)) == ["started"]
+        starter.end(starter.calls[-1][0], cost=1.5, **ending)
+    assert tick(store, settings, starter, NOW + timedelta(days=3)) == ["month_cap"]
+    finished_run(store, "b" * 12, options=RunOptions(budget_eur=0.8, max_minutes=2), extras={"continues": "9" * 12})
+    client = Tenant(serve(clock=lambda: now))
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", through(client))
+        page.goto(BASE_URL + "/")
+        page.wait_for_selector(".scout")
+        said = page.inner_text(".scout")
+        assert "this scout's ceiling for a month is reached" in said and "0 new companies last time" in said, said
+        assert page.get_attribute(".scout .src a", "href") == "#/run/000000000001" and "3 on 2030-01-11" in said, said
+
+        page.goto(BASE_URL + "/#/run/" + "b" * 12)
+        page.get_by_role("button", name="Keep scouting").click()
+        form = page.locator("section[aria-label='Keep scouting']")
+        boxes = form.locator("input[type=number]")
+        assert [boxes.nth(i).input_value() for i in range(2)] == ["", ""], "what was left of a budget is not offered"
+        form.get_by_role("button", name="Show the terms").click()
+        form.get_by_role("button", name="Approve and keep scouting").wait_for()
+        assert f"€{settings.budget_eur:.2f}" in form.inner_text() and errors == []
+        browser.close()
+    assert row(store, watch_id)["state"] == "active"

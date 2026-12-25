@@ -65,10 +65,16 @@ _TURNED_AWAY = ("An earlier run of this standing scout assessed this company and
                 f"again for {TURNED_AWAY_DAYS} days.")
 _FOUND_BEFORE = ("An earlier run of this standing scout found this company and stopped before it delivered; it is "
                  "among that run's leads.")
+_CUT_SHORT = frozenset({"budget_ceiling", "wall_clock_ceiling"})        # endings of a run its own ceiling stopped
+_FINDS_LISTED = 10                  # how many of a scout's runs that found someone its entry links
+_OTHER_VERSIONS = " It will search with the Product Model and playbook you approved last for this site"
 
 REASONS = {
     "by_you": "Paused by you.",
-    "failures": f"Paused: {MAX_FAILURES} runs in a row failed.",
+    "failures": f"Paused: {MAX_FAILURES} runs in a row failed, or reached their budget or time limit before they found "
+                "anyone.",
+    "spend_ceiling": "Waiting: this workspace's spending ceiling (PHIUTO_DAY_EUR or PHIUTO_MONTH_EUR) leaves no room for "
+                     "one run's budget. It runs once there is room.",
     "memory_off": "Paused: company memory is switched off (PHIUTO_MEMORY), so a run could not leave out what you "
                   "already have.",
     "acceptable_use": "Paused: the saved brief asks for people to hire, which Phiuto does not do.",
@@ -109,8 +115,8 @@ class Terms:
 
 @dataclass(frozen=True)
 class Tick:
-    """What one due scout came to: ``started``, ``busy``, ``month_cap``, ``workspace_cap``, ``needs_approval``,
-    ``paused``, ``stopped`` or ``failed``."""
+    """What one due scout came to: ``started``, ``busy``, ``month_cap``, ``workspace_cap``, ``spend_ceiling``,
+    ``needs_approval``, ``paused``, ``stopped`` or ``failed``."""
 
     watch_id: str
     outcome: str
@@ -181,6 +187,20 @@ def _versions(store: Store, website: str, strategy_id: str) -> tuple[str, str]:
     up, whatever the seller approves for the site later."""
     model_id, latest = approved_ids(store, website)
     return model_id, _NO_PLAYBOOK if strategy_id == _NO_PLAYBOOK else latest
+
+
+def _searched_otherwise(store: Store, run: Mapping[str, Any]) -> bool:
+    """Whether the versions approved for this run's website are others than the ones it searched with: a scout made from
+    it takes the approved ones."""
+    site = seller_key(run["website"])
+    approved = store.latest_seller_model(status="approved", site=site)
+    try:
+        if approved is not None and ProductModel.model_validate(approved) != ProductModel.model_validate(run["model"]):
+            return True
+    except ValidationError:         # one that cannot be read is no version a scout would take
+        pass
+    used, kept = load_strategy(run.get("strategy")), load_strategy(store.latest_strategy(status="approved", site=site))
+    return bool(used and used.segments and kept and kept.segments and kept.segments != used.segments)
 
 
 def _documents(store: Store, ids: Any) -> list[str]:
@@ -407,14 +427,28 @@ def _check_terms(settings: Settings, terms: Terms) -> None:
     if not terms.budget_eur <= terms.month_cap_eur <= ceiling:
         raise WatchRefused("bad_terms", f"The monthly ceiling is at least one run's budget and at most €{ceiling:.2f}, "
                                         "the ceiling for all standing scouts together (PHIUTO_UNATTENDED_MONTH_EUR).")
+    for name, most in (("PHIUTO_DAY_EUR", settings.day_eur), ("PHIUTO_MONTH_EUR", settings.month_eur)):
+        if 0 < most < terms.budget_eur:         # 0 is no ceiling
+            raise WatchRefused("bad_terms", f"One run's budget is more than this workspace may spend at all, €{most:.2f} "
+                                            f"({name}), so this scout could never run. Lower its budget.")
 
 
-def default_terms(settings: Settings, run: Mapping[str, Any] | None, cadence_days: int | None = None,
+def _first_of(store: Store, run: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """The run a chain of continuations began with, {} where it is gone: a continuation's own ceilings are what the
+    stopped run had left, not what the seller gives one search."""
+    seen: set[str] = set()
+    while run and (before := str((run.get("extras") or {}).get("continues") or "")) and before not in seen:
+        seen.add(before)
+        run = store.get_run(before)
+    return run or {}
+
+
+def default_terms(store: Store, settings: Settings, run: Mapping[str, Any] | None, cadence_days: int | None = None,
                   budget_eur: float | None = None, max_minutes: float | None = None,
                   month_cap_eur: float | None = None) -> Terms:
-    """The terms asked for, with what was left out filled in: the source run's own ceilings, weekly, and a month's worth
-    of runs within the ceiling for all scouts."""
-    own = (run or {}).get("options") or {}
+    """The terms asked for, with what was left out filled in: the ceilings the search was first given, weekly, and a
+    month's worth of runs within the ceiling for all scouts."""
+    own = _first_of(store, run).get("options") or {}
     cadence = cadence_days if cadence_days is not None else 7
     budget = budget_eur if budget_eur is not None else own.get("budget_eur") or settings.budget_eur
     minutes = max_minutes if max_minutes is not None else own.get("max_minutes") or settings.max_minutes
@@ -422,6 +456,19 @@ def default_terms(settings: Settings, run: Mapping[str, Any] | None, cadence_day
         per_month = math.ceil(31 / cadence) if cadence in CADENCES else 1
         month_cap_eur = min(round(budget * per_month, 2), settings.unattended_month_eur)
     return Terms(cadence, budget, minutes, month_cap_eur)
+
+
+def _already_kept(store: Store, run_id: str) -> bool:
+    """Whether a scout repeats this run's search already: one made from it, one that started it, or either of a run it
+    continued. A second one would pay for the same search twice."""
+    seen: set[str] = set()
+    while run_id and run_id not in seen:
+        seen.add(run_id)
+        extras = store.run_extras(run_id)
+        if store.row("SELECT 1 FROM watches WHERE source_run_id=? OR id=?", (run_id, str(extras.get("watch_id") or ""))):
+            return True
+        run_id = str(extras.get("continues") or "")
+    return False
 
 
 def _keepable(store: Store, settings: Settings, run_id: str, terms: Terms) -> dict[str, Any]:
@@ -438,8 +485,8 @@ def _keepable(store: Store, settings: Settings, run_id: str, terms: Terms) -> di
     if not isolated_site(run["website"]) or not run.get("model"):
         raise WatchRefused("no_model", "This run holds no Product Model to search from. Run the search again, then "
                                        "keep that run scouting.")
-    if store.row("SELECT 1 FROM watches WHERE source_run_id=?", (run_id,)):
-        raise WatchRefused("already_watched", "This run is already kept scouting.")
+    if _already_kept(store, run_id):
+        raise WatchRefused("already_watched", "This search is already kept scouting.")
     if store.row("SELECT COUNT(*) AS n FROM watches")["n"] >= settings.watch_max:
         raise WatchRefused("too_many", f"This workspace holds {settings.watch_max} standing scouts at most "
                                        "(PHIUTO_WATCH_MAX). Delete one first.")
@@ -449,9 +496,10 @@ def _keepable(store: Store, settings: Settings, run_id: str, terms: Terms) -> di
 def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confirm: bool, now: datetime) -> str:
     """Keep a finished run scouting, and return the scout's id. Without ``confirm`` nothing is written: the refusal
     carries the terms in words, for the seller to read before they say yes."""
-    _keepable(store, settings, run_id, terms)
+    run = _keepable(store, settings, run_id, terms)
     if not confirm:
-        raise WatchRefused("confirm_needed", terms.sentence(settings.unattended_month_eur))
+        raise WatchRefused("confirm_needed", terms.sentence(settings.unattended_month_eur) + (
+            f"{_OTHER_VERSIONS}, not with what this run used." if _searched_otherwise(store, run) else ""))
     watch_id = uuid.uuid4().hex[:12]
     # From reading the run to writing the last copy of it, one transaction that holds the file's write lock: an erasure
     # cannot land in between and then be undone by a copy read before it. It also makes two yeses at once one scout.
@@ -476,21 +524,25 @@ def create(store: Store, settings: Settings, run_id: str, terms: Terms, *, confi
 def change(store: Store, settings: Settings, watch_id: str, *, cadence_days: int | None = None,
            budget_eur: float | None = None, max_minutes: float | None = None,
            month_cap_eur: float | None = None) -> None:
-    """New terms. Spending less applies at once; spending more, or more often, waits for :func:`approve`."""
-    row = _get(store, watch_id)
-    old = _terms(row)
+    """New terms. Spending less applies at once, to the next run's date too; spending more, or more often, waits for
+    :func:`approve`."""
     asked = {"cadence_days": cadence_days, "budget_eur": budget_eur, "max_minutes": max_minutes,
              "month_cap_eur": month_cap_eur}
-    new = replace(old, **{name: value for name, value in asked.items() if value is not None})
-    _check_terms(settings, new)
-    raised = (new.cadence_days < old.cadence_days or new.budget_eur > old.budget_eur
-              or new.max_minutes > old.max_minutes or new.month_cap_eur > old.month_cap_eur)
-    state, reason = row["state"], row["reason"]
-    if raised and state != "stopped":
-        state, reason = "needs_approval", "ceiling_raised"
-    store.write("UPDATE watches SET cadence_days=?, budget_eur=?, max_minutes=?, month_cap_eur=?, state=?, reason=? "
-                "WHERE id=?", (new.cadence_days, new.budget_eur, new.max_minutes, new.month_cap_eur, state, reason,
-                               watch_id))
+    with store.tx():        # read and written as one: a tick or a pause in between would be written over
+        row = _get(store, watch_id)
+        old = _terms(row)
+        new = replace(old, **{name: value for name, value in asked.items() if value is not None})
+        _check_terms(settings, new)
+        raised = (new.cadence_days < old.cadence_days or new.budget_eur > old.budget_eur
+                  or new.max_minutes > old.max_minutes or new.month_cap_eur > old.month_cap_eur)
+        state, reason, due = row["state"], row["reason"], row["next_due_at"]
+        if raised and state != "stopped":
+            state, reason = "needs_approval", "ceiling_raised"
+        if new.cadence_days > old.cadence_days:
+            due = _iso(datetime.fromisoformat(due) + timedelta(days=new.cadence_days - old.cadence_days))
+        store.write("UPDATE watches SET cadence_days=?, budget_eur=?, max_minutes=?, month_cap_eur=?, state=?, reason=?, "
+                    "next_due_at=? WHERE id=?", (new.cadence_days, new.budget_eur, new.max_minutes, new.month_cap_eur,
+                                                 state, reason, due, watch_id))
 
 
 def approve(store: Store, settings: Settings, watch_id: str, *, confirm: bool, now: datetime) -> None:
@@ -507,7 +559,7 @@ def approve(store: Store, settings: Settings, watch_id: str, *, confirm: bool, n
     changed = (model_id, strategy_id) != (row["model_id"], row["strategy_id"])
     if not confirm:
         raise WatchRefused("confirm_needed", terms.sentence(settings.unattended_month_eur) + (
-            " It will search with the Product Model and playbook you approved last for this site." if changed else ""))
+            f"{_OTHER_VERSIONS}." if changed else ""))
     due = min(row["next_due_at"], _iso(now + timedelta(days=terms.cadence_days)))
     with store.tx():
         approved = store.write("UPDATE watches SET state='active', reason='', failures=0, model_id=?, strategy_id=?, "
@@ -527,24 +579,26 @@ def pause(store: Store, watch_id: str) -> None:
 
 
 def resume(store: Store, watch_id: str, now: datetime) -> None:
-    row = _get(store, watch_id)
-    if row["state"] == "needs_approval":
-        raise WatchRefused("needs_approval", REASONS[row["reason"]])
-    if row["state"] != "paused":
-        raise WatchRefused("not_paused", "This standing scout is not paused.")
-    store.write("UPDATE watches SET state='active', reason='', failures=0, next_due_at=? WHERE id=?",
-                (max(row["next_due_at"], _iso(now)), watch_id))
+    with store.tx():        # one step: a ceiling raised in between must wait for its approval, not be resumed past it
+        row = _get(store, watch_id)
+        if row["state"] == "needs_approval":
+            raise WatchRefused("needs_approval", REASONS[row["reason"]])
+        if row["state"] != "paused":
+            raise WatchRefused("not_paused", "This standing scout is not paused.")
+        store.write("UPDATE watches SET state='active', reason='', failures=0, next_due_at=? WHERE id=?",
+                    (max(row["next_due_at"], _iso(now)), watch_id))
 
 
 def run_now(store: Store, watch_id: str, now: datetime) -> str:
     """Make an active scout due at once, for :func:`run_one` to tick; returns when it was due before."""
     reconcile(store, now)       # a claim or a run nothing stands behind any more does not hold it
-    row = _get(store, watch_id)
-    if row["state"] != "active":
-        raise WatchRefused("not_active", REASONS.get(row["reason"], "This standing scout is not active."))
-    if row["running_run_id"]:
-        raise WatchRefused("running", "This standing scout is running now.")
-    store.write("UPDATE watches SET next_due_at=? WHERE id=?", (_iso(now), watch_id))
+    with store.tx():            # one step: a slot another process claims in between must not come due a second time
+        row = _get(store, watch_id)
+        if row["state"] != "active":
+            raise WatchRefused("not_active", REASONS.get(row["reason"], "This standing scout is not active."))
+        if row["running_run_id"]:
+            raise WatchRefused("running", "This standing scout is running now.")
+        store.write("UPDATE watches SET next_due_at=? WHERE id=?", (_iso(now), watch_id))
     return row["next_due_at"]
 
 
@@ -564,6 +618,10 @@ def listing(store: Store, settings: Settings, now: datetime) -> dict[str, Any]:
         for row in db.execute("SELECT * FROM watches ORDER BY created_at, id").fetchall():
             last = db.execute("SELECT outcome FROM watch_runs WHERE watch_id=? AND settled=1 "
                               "ORDER BY scheduled_at DESC LIMIT 1", (row["id"],)).fetchone()
+            # a company is delivered once, so the runs that found someone have to stay within reach of the scout
+            found = db.execute("SELECT w.run_id, w.scheduled_at, w.new_count FROM watch_runs w JOIN runs r ON "
+                               "r.id=w.run_id WHERE w.watch_id=? AND w.new_count>0 ORDER BY w.scheduled_at DESC LIMIT ?",
+                               (row["id"], _FINDS_LISTED)).fetchall()
             running = row["running_run_id"]
             scouts.append({
                 "id": row["id"], "created_at": row["created_at"], "state": row["state"],
@@ -573,7 +631,7 @@ def listing(store: Store, settings: Settings, now: datetime) -> dict[str, Any]:
                 "next_due_at": row["next_due_at"] if row["state"] == "active" else "",
                 "running_run_id": "" if running.startswith(_CLAIM) else running, "failures": row["failures"],
                 "last_run_id": row["last_run_id"], "last_new_count": row["last_new_count"],
-                "last_outcome": last["outcome"] if last else "",
+                "last_outcome": last["outcome"] if last else "", "found": [dict(run) for run in found],
                 "month_spent_eur": round(_spent(db, month, row["id"]), 2)})
         total = _spent(db, month)
     return {"watches": scouts, "month_spent_eur": round(total, 2), "month_ceiling_eur": settings.unattended_month_eur,
@@ -664,7 +722,12 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
             # nothing ran and nothing is wrong with the scout: the slot is given back, due again when there is room. A
             # full day or month (PHIUTO_DAY_EUR, PHIUTO_MONTH_EUR) counted as a failure paused the scout after three
             _give_back(store, watch_id, slot, token)
-            return Tick(watch_id, "spend_ceiling" if exc.code == "spend_ceiling" else "busy")
+            if exc.code != "spend_ceiling":
+                return Tick(watch_id, "busy")
+            if watch["reason"] != exc.code:         # it can last the rest of a month: said once, and shown on the scout
+                log.warning("standing scout %s waits: the workspace's spending ceiling has no room for it", watch_id)
+                store.write("UPDATE watches SET reason=? WHERE id=? AND state='active'", (exc.code, watch_id))
+            return Tick(watch_id, exc.code)
         log.warning("standing scout %s was refused a run: %s", watch_id, exc.code)
         _close(store, watch_id, slot, token, outcome="not_started", cost=0.0, failed=True)
         return Tick(watch_id, "failed")
@@ -676,8 +739,8 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
     with store.tx() as db:
         db.execute("UPDATE watch_runs SET run_id=? WHERE watch_id=? AND scheduled_at=? AND run_id=?",
                    (run_id, watch_id, slot, token))
-        db.execute("UPDATE watches SET running_run_id=?, lease_until=? WHERE id=? AND running_run_id=?",
-                   (run_id, lease, watch_id, token))
+        db.execute("UPDATE watches SET running_run_id=?, lease_until=?, reason=CASE WHEN state='active' THEN '' ELSE "
+                   "reason END WHERE id=? AND running_run_id=?", (run_id, lease, watch_id, token))
     return Tick(watch_id, "started", run_id)
 
 
@@ -738,7 +801,8 @@ def _give_back(store: Store, watch_id: str, slot: str, token: str) -> None:
 
 def _close(store: Store, watch_id: str, slot: str, ran: str, *, outcome: str, cost: float,
            failed: bool | None, new_count: int | None = None) -> None:
-    """Settle one slot, once. ``failed`` None (a run somebody cancelled) neither counts towards a pause nor resets it."""
+    """Settle one slot, once. ``failed`` None (a run cancelled or cut off by a restart) neither counts towards a pause
+    nor resets it."""
     with store.tx() as db:
         if db.execute("UPDATE watch_runs SET cost_eur=?, settled=1, outcome=?, new_count=? "
                       "WHERE watch_id=? AND scheduled_at=? AND settled=0",
@@ -764,12 +828,15 @@ def _settle(store: Store, slot: sqlite3.Row, run: Mapping[str, Any] | None, cost
     new_count, outcome = None, status
     if status == "done":
         new_count = len(result.get("leads") or [])
-        outcome = ("failed" if (result.get("gap_report") or {}).get("termination") == "error"
-                   else "done" if new_count else "nothing_new")
+        ended = (result.get("gap_report") or {}).get("termination")
+        # one its own ceiling stopped before it found anyone has not found that there is nobody new
+        outcome = ("failed" if ended == "error" else "done" if new_count else ended if ended in _CUT_SHORT
+                   else "nothing_new")
         cost_eur = result.get("total_cost_eur") if cost_eur is None else cost_eur
     if not isinstance(cost_eur, (int, float)) or not math.isfinite(cost_eur) or cost_eur < 0:
         cost_eur = slot["reserved_eur"]
-    failed = None if outcome == "cancelled" else outcome not in {"done", "nothing_new"}
+    # somebody's choice, or a restart of the server: neither says anything about the scout
+    failed = None if outcome in {"cancelled", "interrupted"} else outcome not in {"done", "nothing_new"}
     _close(store, slot["watch_id"], slot["scheduled_at"], slot["run_id"], outcome=outcome, cost=float(cost_eur),
            failed=failed, new_count=new_count)
 
@@ -791,9 +858,15 @@ def run_ended(store: Store, run_id: str, cost_eur: float) -> None:
 
 def reconcile(store: Store, now: datetime) -> None:
     """Settle the slots whose end nobody reported — a crash, a restart, a tick that died between reserving and
-    starting — and free their scouts. A run another process still holds, or one inside its lease, is left alone."""
+    starting — and free their scouts. A run another process still holds, or one inside its lease, is left alone. A scout
+    due later than its cadence allows (it was scheduled while the machine's clock was wrong) is brought back."""
     from .tenancy import claimed_elsewhere
 
+    for row in store.rows("SELECT id, cadence_days, next_due_at FROM watches"):
+        latest = _iso(now + timedelta(days=row["cadence_days"]))
+        if row["next_due_at"] > latest:
+            store.write("UPDATE watches SET next_due_at=? WHERE id=? AND next_due_at=?",
+                        (latest, row["id"], row["next_due_at"]))
     for slot in store.rows("SELECT * FROM watch_runs WHERE settled=0 ORDER BY scheduled_at"):
         watch = store.row("SELECT running_run_id, lease_until FROM watches WHERE id=?", (slot["watch_id"],))
         expired = watch is None or watch["running_run_id"] != slot["run_id"] or watch["lease_until"] < _iso(now)

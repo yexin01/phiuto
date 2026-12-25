@@ -238,6 +238,8 @@ _SOURCE_CAPS = {"query": 300, "url": 2000, "title": 300, "snippet": 500}
 _SOURCE_COLUMNS = "seq,ts,kind,lane,engine,tier,query,url,title,snippet,outcome,bytes,meta_json"
 SOURCES_PAGE_MAX = 500     # the longest page of the record a reader is served, whatever it asks (api/views.py)
 _SOURCES_CHUNK = 2000   # rows looked at per lock hold while an erasure searches the table for a name
+_PAGES_CHUNK = 500      # cached pages deleted per lock hold: they are large, and each is zeroed as it goes
+_PAUSE_S = 0.02         # and between two holds
 
 
 def _squash_line(line: str) -> str:
@@ -2301,7 +2303,7 @@ class Store:
         return self._one(f"SELECT * FROM {table}{clause} ORDER BY {order} LIMIT 1", tuple(args))
 
     # -- retention (identity/12 §6.4): page bodies for days, person-bearing results for months
-    def sweep(self, *, payload_days: int, result_days: int, now: datetime | None = None) -> dict[str, int]:
+    def sweep(self, *, payload_days: int, result_days: int | None, now: datetime | None = None) -> dict[str, int]:
         """Old runs keep their row — id, dates, status, stage, website — so history stays honest
         about what was run. Everything else goes: what they found, their ledger, and the columns a
         person can hide in (a brief, a target list, an error that echoes a page). No VACUUM: it
@@ -2314,18 +2316,13 @@ class Store:
         document still reach those). A swept run's provenance rows go with its ledger, and every
         row older than ``payload_days`` loses the page words it holds; its booking link and pages go too.
         ``versions``, ``sources`` (rows deleted), ``sources_blanked`` and ``bookings`` (pages deleted) are in
-        the counts only when something went, so a caller that adds the counts up sees the shape it always saw."""
-        cutoff = _cutoff(now, result_days)
+        the counts only when something went, so a caller that adds the counts up sees the shape it always saw.
+
+        ``result_days`` None keeps everything that is the owner's own — runs, versions, and every table their download
+        carries — and takes the rest: what was cached from other people's pages, and what the engine notes for itself."""
+        cutoff = "" if result_days is None else _cutoff(now, result_days)
+        payloads = self._sweep_payloads(payload_days, now)
         with self._lock:
-            # Two things share this table and only one of them is about people. A fetched PAGE is
-            # reused for 24 hours (``Settings.cache_ttl_hours``) and can name anybody, so it goes at
-            # ``payload_days``. A cached REGISTER answer is company data — names, towns, industry
-            # codes of limited companies — and a re-run inside a week is meant to cost no request
-            # (``registers._CACHE_DAYS``), so it keeps that week even when pages go sooner.
-            payloads = self._db.execute(
-                "DELETE FROM payloads WHERE (content_type<>'application/json' AND fetched_at<?) "
-                "OR (content_type='application/json' AND fetched_at<?)",
-                (_cutoff(now, payload_days), _cutoff(now, max(payload_days, _REGISTER_CACHE_DAYS)))).rowcount
             self._db.execute("DELETE FROM assessments WHERE created_at<?", (_cutoff(now, payload_days),))
             marks = ",".join("?" * len(TERMINAL))
             old = [r["id"] for r in self._db.execute(
@@ -2347,7 +2344,7 @@ class Store:
                             f"DELETE FROM {table.name} WHERE {table.run_column}=?", (run_id,)).rowcount
             for table in tables.registered():
                 days = {"result": result_days, "payload": payload_days, "days": table.keep_days}.get(table.retention)
-                if days is not None:
+                if days is not None and (cutoff or table.retention == "payload" or not table.exported):
                     featured[table.name] += self._db.execute(
                         f"DELETE FROM {table.name} WHERE {table.ts_column}<?", (_cutoff(now, days),)).rowcount
             # a provenance row's title and snippet are words from a page or a search result — the page cache's class —
@@ -2355,7 +2352,8 @@ class Store:
             blanked = self._db.execute("UPDATE sources SET title='', snippet='' WHERE ts<? AND (title<>'' OR snippet<>'')",
                                        (_cutoff(now, payload_days),)).rowcount
             versions = 0
-            for table, newest in (("seller_models", "created_at DESC, rowid DESC"), ("strategies", "version DESC")):
+            for table, newest in ((("seller_models", "created_at DESC, rowid DESC"), ("strategies", "version DESC"))
+                                  if cutoff else ()):
                 versions += self._db.execute(       # "newest" as ``_latest`` reads it, a site at a time
                     f"DELETE FROM {table} WHERE created_at<? AND id NOT IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER ("
                     "PARTITION BY CASE WHEN json_valid(json) THEN json_extract(json, '$.seller_site') END "
@@ -2366,6 +2364,26 @@ class Store:
         return {"payloads": payloads, "runs": runs, "events": events, **({"versions": versions} if versions else {}),
                 **({"sources": sources} if sources else {}), **({"sources_blanked": blanked} if blanked else {}),
                 **({"bookings": bookings} if bookings else {}), **featured}
+
+    def _sweep_payloads(self, payload_days: int, now: datetime | None) -> int:
+        """Two things share this table and only one of them is about people. A fetched PAGE is reused for 24 hours
+        (``Settings.cache_ttl_hours``) and can name anybody, so it goes at ``payload_days``. A cached REGISTER answer is
+        company data — names, towns, industry codes of limited companies — and a re-run inside a week is meant to cost no
+        request (``registers._CACHE_DAYS``), so it keeps that week even when pages go sooner.
+
+        A stretch at a time, with a pause in which others get the lock: a workspace first swept after months holds
+        gigabytes, and a run in another process waits for it 5 seconds at most (``_SCHEMA``)."""
+        old = (_cutoff(now, payload_days), _cutoff(now, max(payload_days, _REGISTER_CACHE_DAYS)), _PAGES_CHUNK)
+        gone = 0
+        while True:
+            batch = self._run(
+                "DELETE FROM payloads WHERE rowid IN (SELECT rowid FROM payloads WHERE "
+                "(content_type<>'application/json' AND fetched_at<?) OR (content_type='application/json' AND fetched_at<?) "
+                "LIMIT ?)", old)
+            gone += batch
+            if batch < _PAGES_CHUNK:
+                return gone
+            time.sleep(_PAUSE_S)
 
     # -- what the workspace owner may download (docs/adr/0011): everything that is theirs
     def export_all(self) -> dict[str, Any]:

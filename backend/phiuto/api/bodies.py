@@ -20,6 +20,7 @@ from ..gateway import GatewayRefused, check_url_shape, normalise_url
 from ..control import storable
 from ..models import ProductModel, RunOptions, registrable_domain
 from ..outcomes import REASONS
+from ..policy import recruiting_refusal
 from ..scoutbrief import MAX_EXCLUDE, CompanyInputs, LeadCount, NotFor, SizeBand, exclude_domain
 from ..urls import ascii_host
 from .errors import Problem
@@ -99,6 +100,13 @@ def company_inputs_or_400(body: PublicStartBody) -> CompanyInputs:
                          size_band=body.size_band or "", n_leads=body.n_leads)
 
 
+def acceptable_use_or_400(*texts: str) -> None:
+    """The acceptable-use rule (``policy.py``) on what a client typed: a brief, an offer, personas. Every route a brief
+    comes in by asks here, so each refuses with the same sentence and code."""
+    if refusal := recruiting_refusal(*texts):
+        raise Problem(400, refusal, code="acceptable_use")
+
+
 def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str]]:
     """Normalize the visitor brief without reflecting invalid input."""
     offer = " ".join((body.offer or "").split())
@@ -118,6 +126,7 @@ def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str
                 or namesafe.has_name(value) or namesafe.unfit_for_a_brief(value, role=True)
                 or untrusted.instructs(value)):
             raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
+    acceptable_use_or_400(offer, *personas)
     if offer:
         offer = namesafe.safe_text(offer)
     return (f"Offer: {offer}" if offer else ""), list(dict.fromkeys(personas)), list(dict.fromkeys(body.signals))

@@ -18,13 +18,13 @@ from ..auth import Principal
 from ..continuation import NotContinuable
 from ..models import ProductModel, RunOptions
 from ..outcomes import REASONS, reason_allowed
-from ..policy import recruiting_refusal
 from ..store import OUTCOME_MARKS, Store
 from ..tenancy import RunRefused
 from ..understand import review_questions
 from ..urls import seller_key
 from . import streams, views
-from .bodies import ApproveBody, OutcomeBody, StartBody, invalid, refuse_unstorable, website_or_400
+from .bodies import (ApproveBody, OutcomeBody, StartBody, acceptable_use_or_400, invalid, refuse_unstorable,
+                     website_or_400)
 from .deps import ENGINE_ID, audit, document_or_404, enforce, require_principal, run_or_404, store_of
 from .errors import Problem, from_refusal
 from .exports import crm_export, run_export
@@ -131,9 +131,7 @@ async def start_run(request: Request, body: StartBody,
     website = website_or_400(body.website)
     # the workspace's saved defaults where this request said nothing, before the lists are merged in
     options = tenancy.with_saved_defaults(workspace_view(request, principal)["profile"], body.options)
-    refusal = recruiting_refusal(options.brief)
-    if refusal:
-        raise Problem(400, refusal, code="acceptable_use")
+    acceptable_use_or_400(options.brief, *options.persona_titles)
     store = store_of(request, principal)
     docs = _run_documents(store, body.document_ids)
     # the stored text of a list IS its company list (documents.storable_text): read back, never re-parsed
@@ -291,6 +289,16 @@ async def run_events(request: Request, run_id: str, after: int = Query(default=0
     return streams.sse_response(frames, on_close=closed)
 
 
+def _offer_and_personas(model: dict[str, Any] | None, playbook: dict[str, Any] | None) -> set[str]:
+    """The words of a Product Model and a playbook that say what is sold and to whom, as stored or as edited."""
+    model, playbook = model or {}, playbook or {}
+    words = {(model.get("offer") or {}).get("value") or ""}
+    for part in [model, *(playbook.get("segments") or [])]:
+        for role in part.get("buying_group") or []:
+            words.update([role.get("function") or "", *(role.get("titles") or [])])
+    return words
+
+
 @routes.post("/api/runs/{run_id}/approve")
 async def approve_run(request: Request, run_id: str, body: ApproveBody,
                       principal: Principal = Depends(require_principal)) -> Response:
@@ -344,6 +352,11 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
         # its thread refuses the approval outright — so no rewrite can land between the check and the save.
         if state.workspaces.erasing(principal.workspace_id) or body.review_token != _review_token(run):
             raise Problem(409, _REVIEW_STALE, code="review_stale")
+    # What the client typed at this pause is a brief like any other. Of the offer and the personas, only what differs
+    # from the stored copy: the page posts both back whole, and what the engine read on the site is not the client's.
+    options = edits.get("options", {})
+    typed = _offer_and_personas(edits.get("model"), playbook) - _offer_and_personas(run.get("model"), run.get("strategy"))
+    acceptable_use_or_400(options.get("brief", ""), *options.get("persona_titles", []), *typed)
     try:
         # every refusal comes BEFORE anything is saved: the client is told "nothing was saved"
         edits = state.runs.bounded_edits(edits)

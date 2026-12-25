@@ -367,6 +367,15 @@ def test_the_visitors_free_text_is_held_to_roles_not_people_or_instructions(scou
     nothing_started_or_charged(client)
 
 
+@pytest.mark.parametrize("body", [{"offer": "We find candidates to hire"}, {"personas": ["CFO", "job seekers"]}])
+def test_a_visitor_who_asks_for_people_to_hire_is_refused_as_a_signed_in_client_is(scout, body):
+    client = scout(limiter=RateLimiter(clock=FakeClock()))
+    read_back = client.post("/api/public/brief", json={"website": SITE, **body}, headers=CSRF)
+    for answer in (start(client, **body), read_back):
+        assert (answer.status_code, answer.json()["code"]) == (400, "acceptable_use"), answer.text
+    nothing_started_or_charged(client)
+
+
 def test_public_brief_readback_is_safe_and_does_not_start_or_charge(scout):
     client = scout(limiter=RateLimiter(clock=FakeClock()))
     answer = client.post("/api/public/brief", json={

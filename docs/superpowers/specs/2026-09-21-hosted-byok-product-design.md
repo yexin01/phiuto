@@ -4,6 +4,10 @@
 **Authority it answers to:** `identity/01`, `02`, `03`, `08`, `12`, `13`, `14`. Where this design
 departs from them the departure is listed in §12 and recorded in the ADR that ships with it.
 
+> **Update 2026-12-25:** the acceptable-use rule of §7 is applied wherever a brief enters, not to the start's brief
+> alone: the brief and persona titles of a signed-in start, the offer and roles of a public one, and the brief, offer
+> and job titles a client types at a review pause.
+
 ## 1. The ask
 
 The founder's words: a product "deployable and usable for external clients", where the client

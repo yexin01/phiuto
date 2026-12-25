@@ -516,6 +516,41 @@ def test_the_acceptable_use_refusal_is_a_400_and_starts_nothing(client):
     assert karin.post("/api/runs", json={"website": "ftp://nordlys.example"}).status_code == 400
 
 
+def test_the_acceptable_use_rule_holds_for_the_personas_and_for_what_an_approval_says(client):
+    """The brief was refused at the start, and the same words were taken as job titles, or at the review pause."""
+    karin = join(client, KARIN)
+    asked = karin.post("/api/runs", json={"website": SITE, "options": {"persona_titles": ["CFO", "Job seekers"]}})
+    assert (asked.status_code, asked.json()["code"]) == (400, "acceptable_use") and karin.get("/api/runs").json() == []
+
+    run_id = karin.run_to("awaiting_user", options=PARKED)
+    store = client.app.state.workspaces.store_for(karin.workspace_id)
+    before = store.get_run(run_id)
+    shown = karin.get(f"/api/runs/{run_id}").json()
+    model, playbook = shown["model"], shown["strategy"]
+    offer = {**model, "offer": {**model["offer"], "value": "We find candidates to hire"}}
+    group = {**model, "buying_group": [{"function": "Talent", "titles": ["job seekers"]}]}
+    segment = {**playbook["segments"][0], "buying_group": [{"function": "Talent", "titles": ["Job-seekers"]}]}
+    for edit in ({"options": {"brief": "Find candidates to hire"}}, {"options": {"persona_titles": ["job seekers"]}},
+                 {"model": offer}, {"model": group},
+                 {"strategy": {**playbook, "segments": [segment, *playbook["segments"][1:]]}}):
+        refused = karin.post(f"/api/runs/{run_id}/approve",
+                             json={"stage": "model", "review_token": shown["review_token"], **edit})
+        assert (refused.status_code, refused.json()["code"]) == (400, "acceptable_use"), (list(edit), refused.text)
+    after = store.get_run(run_id)
+    assert (after["status"], after["options"], after["model"], after["strategy"]) == \
+        ("awaiting_user", before["options"], before["model"], before["strategy"]), "nothing saved, nothing released"
+
+    # what the engine read is not the client's brief: the page posts the whole model back with the one edit made
+    store.update_run(run_id, model_json={**model, "offer": {**model["offer"], "value": "Talent sourcing software"}})
+    shown = karin.get(f"/api/runs/{run_id}").json()
+    approved = karin.post(f"/api/runs/{run_id}/approve",
+                          json={"stage": "model", "review_token": shown["review_token"],
+                                "model": {**shown["model"], "tone": "plain"}})
+    assert approved.json() == {"ok": True}
+    ws_id = karin.workspace_id
+    client.portal.call(lambda: client.app.state.runs.cancel(ws_id, run_id))
+
+
 def test_a_run_starts_with_no_key_header(client):
     karin = join(client, KARIN)
     started = karin.post("/api/runs", json={"website": "https://nordlys.example/"})

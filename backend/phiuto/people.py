@@ -256,7 +256,8 @@ _WORD_ORG = (rf"(?:(?:{_CAPITALISED}[ \t]+){{1,3}}(?:[Bb]olag(?:et)?|[Kk]ommun(?
 _SET_APART_ORG = re.compile(rf"(?:[,–—|]|\s[-/]\s)[ \t]*({_WORD_ORG})")
 _PREPOSITION = r"(?:[Aa]t|[Pp]å|[Hh]os|[Vv]ed|[Bb]ei|[Cc]hez|@)[ \t]+"
 _CAPITALISED_RUN = r"[A-ZÅÄÖÆØÜÉ][\w&.'’-]*(?:[ \t]+[A-ZÅÄÖÆØÜÉ&][\w&.'’-]*){0,4}"
-_AT_SOMEWHERE = re.compile(rf"(?<![\w-]){_PREPOSITION}({_CAPITALISED_RUN})")
+_NAMED_AT = rf"{_CAPITALISED_RUN}(?:[ \t]+(?:bolag(?:et)?|kommun(?:en)?|kommune)(?![\w-]))?"       # "Hallsta kommun"
+_AT_SOMEWHERE = re.compile(rf"(?<![\w-]){_PREPOSITION}({_NAMED_AT})")
 # A title that heads a whole organisation is followed by its name after "of" or "för" too ("VD för …", "CEO of …");
 # after any other title those words name a department ("Head of Operations", "Chef för Marknad").
 _HEADS_A_FIRM = re.compile(
@@ -302,15 +303,36 @@ def _department_or_place(org: str) -> bool:
     return all(namesafe.is_place(w) for w in words)
 
 
-def _names_other_org(title: str, company: Company) -> bool:
-    """Does this title say the person holds it SOMEWHERE ELSE — "VD, Annat Bolag AB", "Platschef på Kundbolaget"?"""
+# After these a single word is as often a department or a site of one's own ("Ansvarig på Service", "Platschef på
+# Södermalm"); "hos", "chez" and "@" name whose it is.
+_SITE_PREPOSITIONS = frozenset({"på", "at", "ved", "bei"})
+_ORG_WORD = re.compile(r"\w*(?:bolag|bolaget|bolagen|företaget|kommun|kommunen|kommune|holding|corp)$", re.I)
+_SENTENCE_END = re.compile(r"(?<=\w{4})\.(?=\s)")          # not "St. Eriks"
+
+
+def _elsewhere_at(preposition: str, org: str, title: str, company: Company, own_page: bool) -> bool:
+    """Do "<preposition> <org>" name another organisation? On the company's own team, about or contact page one word
+    does only when it says it is one (a legal form is caught before this, an organisation word here) or the title heads
+    a whole organisation ("CEO at Examplecorp"). Anywhere else — where customers are quoted — any such name does."""
+    org = _SENTENCE_END.split(org)[0].rstrip(".")
+    if _department_or_place(org) or _own_org(org, company):
+        return False
+    return (not own_page or preposition.casefold() not in _SITE_PREPOSITIONS or len(org.split()) > 1
+            or bool(_ORG_WORD.match(org) or _EXECUTIVE.search(title) or _FALLBACK_OWNER.search(title)))
+
+
+def _names_other_org(title: str, company: Company, own_page: bool = False) -> bool:
+    """Does this title say the person holds it SOMEWHERE ELSE — "VD, Annat Bolag AB", "Platschef på Kundbolaget"?
+    ``own_page``: it was read on the company's team, about or contact page (:func:`_elsewhere_at`)."""
     if any(not _own_org(m.group(0), company) for p in (_LEGAL_ORG, _LEGAL_FIRST) for m in p.finditer(title)):
         return True
     if any(not _own_org(m.group(1), company) for m in _SET_APART_ORG.finditer(title)):
         return True
     named = [m for m in _AT_SOMEWHERE.finditer(title) if not _EXPERT_IN.search(title[:m.start()])]
+    if any(_elsewhere_at(m.group(0).split()[0], m.group(1), title, company, own_page) for m in named):
+        return True
     return any(not _department_or_place(m.group(1)) and not _own_org(m.group(1), company)
-               for m in (*named, *_HEADS_A_FIRM.finditer(title)))
+               for m in _HEADS_A_FIRM.finditer(title))
 
 
 def _is_other_org_line(line: str, company: Company) -> bool:
@@ -322,7 +344,7 @@ def _is_other_org_line(line: str, company: Company) -> bool:
     return named is not None and not _own_org(line, company)
 
 
-def _goes_on_elsewhere(rest: str, company: Company) -> bool:
+def _goes_on_elsewhere(rest: str, title: str, company: Company, own_page: bool) -> bool:
     """Does what follows a title on its line credit it to another organisation (", Kundbolaget AB", " på Volvo")?"""
     joined = _JOINER.match(rest)
     assert joined is not None                               # every part of the pattern is optional
@@ -334,9 +356,8 @@ def _goes_on_elsewhere(rest: str, company: Company) -> bool:
     if org is None and joined.group(1):
         org = re.match(_WORD_ORG, tail)
     if org is None and preposition:
-        org = re.match(_CAPITALISED_RUN, tail)
-        if org is not None and _department_or_place(org.group(0)):
-            return False
+        org = re.match(_NAMED_AT, tail)
+        return org is not None and _elsewhere_at(preposition.group(0).strip(), org.group(0), title, company, own_page)
     return org is not None and not _own_org(org.group(0), company)
 
 
@@ -348,7 +369,7 @@ _CREDIT_TEXT_MAX = 200_000       # run for each person named, on the loop: a sta
 _SET_BESIDE = re.compile(r"[^.!?\n]{0,30}|[ \t,;:|–—-]{0,5}\n[ \t]{0,5}")
 
 
-def _credited_elsewhere(name: str, title: str, text: str, company: Company) -> bool:
+def _credited_elsewhere(name: str, title: str, text: str, company: Company, own_page: bool = False) -> bool:
     """Every place the page sets this title beside this name goes on to another organisation — after the title on the
     same line or on a line of its own below, or, with the title first ("VD Anna Berg, …"), after the name. One place
     that does not is enough to keep the person."""
@@ -362,7 +383,7 @@ def _credited_elsewhere(name: str, title: str, text: str, company: Company) -> b
         same_line = after.partition("\n")[0]
         if before_name.search(searched[max(0, mention.start() - _ADJACENT_CHARS): mention.start()]) \
                 and re.match(r"[ \t]*[,–—|]", same_line):
-            said.append(_goes_on_elsewhere(same_line, company))
+            said.append(_goes_on_elsewhere(same_line, title, company, own_page))
             continue
         held = titled.search(after[:_ADJACENT_CHARS])
         if held is None or not _SET_BESIDE.fullmatch(after[:held.start()]):
@@ -370,7 +391,7 @@ def _credited_elsewhere(name: str, title: str, text: str, company: Company) -> b
         rest = re.sub(r"^\w{0,3}(?!\w)", "", after[held.end():])           # an inflected title: "Platschefen"
         line, _, below = rest.partition("\n")
         if line.strip(" \t,;:.–—|-"):
-            said.append(_goes_on_elsewhere(line, company))
+            said.append(_goes_on_elsewhere(line, title, company, own_page))
         else:
             said.append(_is_other_org_line(below.partition("\n")[0], company))
     return bool(said) and all(said)
@@ -449,7 +470,8 @@ def _wanted(card: dom.Card, company: Company, kind: str) -> bool:
     that is not the team, about or contact page, only a card that carries an address on the company's own domain."""
     if card.quoted or (card.has_quote and kind != "team"):
         return False
-    if _names_other_org(card.title, company) or any(_is_other_org_line(line, company) for line in card.lines):
+    if (_names_other_org(card.title, company, kind in _STAFF_PAGES)
+            or any(_is_other_org_line(line, company) for line in card.lines)):
         return False
     return kind in _STAFF_PAGES or any(on_company_site(e.rpartition("@")[2], company.domain) for e in card.emails)
 
@@ -509,7 +531,9 @@ def _only_a_customer(name: str, read: _Read, kind: str) -> bool:
 def _refused_as_outsider(ctx: Ctx, company: Company, name: str, title: str, page: FetchResult, read: _Read,
                          kind: str) -> bool:
     """The page names this person, but not as this company's: counted, and said nowhere."""
-    if _names_other_org(title, company) or _credited_elsewhere(name, title, page.page.text, company):
+    own_page = kind in _STAFF_PAGES
+    if (_names_other_org(title, company, own_page)
+            or _credited_elsewhere(name, title, page.page.text, company, own_page)):
         count_refusal(ctx.llm, "people.other_organisation")
         return True
     if _only_a_customer(name, read, kind):

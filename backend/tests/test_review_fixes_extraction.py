@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from phiuto import dom
-from tests.test_people_extraction import DOMAIN, Model, card, context, grid, page, read, said
+from phiuto import dom, people
+from tests.test_people_extraction import ACME, DOMAIN, Model, card, context, grid, page, read, said
 
 STAFF = "<h1>Vårt team</h1>" + grid(card("Anna Testperson", "Platschef", f"anna.testperson@{DOMAIN}"),
                                     card("Bo Testperson", "Ekonomichef"))
@@ -75,3 +75,59 @@ def test_a_wrapper_is_told_by_the_h1_or_the_bulk_of_the_text_it_holds():
     script = "<script>" + "var a = 1;" * 500 + "</script>"                  # script is not text a visitor reads
     bulk = f'<main><div class="quote">{rest * 3}</div>{script}<p>Slut.</p></main>'
     assert dom._voice_containers(dom.Selector(bulk, url=url)._root) == {}
+
+
+# ── a department or a site of one's own is not another organisation ──────────
+
+OWN_DEPARTMENTS = [
+    "Ansvarig på Service", "Teamledare på Montering", "Chef på Kundservice", "Ansvarig på Eftermarknad",
+    "Manager på E-handel", "Säljchef på Västkusten", "Platschef på Gjuteriet", "Platschef på Södermalm",
+    "Platschef på Hisingen", "Platschef på Skogås", "Platschef på Rosersberg", "Platschef på Hallstahammar",
+    "Platschef på Verket", "Manager at Aftermarket", "Leder ved Montasje", "Leiter bei Instandhaltung",
+]
+OTHER_ORGANISATIONS = [
+    "Manager at Northwind Ltd", "Chef på Testbolaget", "Chef på Hallsta kommun", "Marknadschef på Nordic Pumps",
+    "Chef hos Examplecorp", "Manager @ Examplecorp", "VD på Examplecorp", "CFO at Examplecorp",
+    "Ansvarig på Fiktivholding",
+]
+
+
+@pytest.mark.parametrize("title", OWN_DEPARTMENTS)
+def test_a_department_or_site_title_on_the_team_page_is_the_companys_own(settings, title):
+    team = page("team", grid(card("Anna Testperson", title), card("Bo Testperson", "Ekonomichef")))
+    model = Model({team.url: [said("Anna Testperson", title)]})
+    ctx, _ = context(settings, model)
+    assert [(p.name, p.title) for p in read(ctx, team, "team")] == [("Anna Testperson", title),
+                                                                    ("Bo Testperson", "Ekonomichef")]
+    assert model.refused == []
+
+
+@pytest.mark.parametrize("title", OTHER_ORGANISATIONS)
+def test_a_title_that_says_another_organisation_is_still_refused_on_the_team_page(settings, title):
+    team = page("team", grid(card("Anna Kundtestperson", title), card("Erik Annantestperson", title)))
+    model = Model({team.url: [said("Anna Kundtestperson", title)]})
+    ctx, _ = context(settings, model)
+    assert read(ctx, team, "team") == []
+    assert model.refused == ["people.other_organisation"]
+
+
+@pytest.mark.parametrize("title", ["Konsult på Acme AB", "Advisor at Northwind Ltd"])
+def test_a_legal_form_is_another_firm_on_any_page(title):
+    company = ACME.model_copy(update={"name": "Pumpverket AB", "domain": "pumpverket.example"})
+    assert people._names_other_org(title, company, True) and people._names_other_org(title, company)
+
+
+def test_a_title_the_model_cut_short_is_read_the_same_way(settings):
+    team = page("team", "<p>Anna Testperson, Platschef på Södermalm. Ring henne.</p>")
+    model = Model({team.url: [said("Anna Testperson", "Platschef")]})
+    ctx, _ = context(settings, model)
+    assert [p.name for p in read(ctx, team, "team")] == ["Anna Testperson"]
+
+
+@pytest.mark.parametrize("title", ["Inköpschef på Volvo", "Inköpschef"])
+def test_away_from_the_companys_people_pages_one_word_is_still_another_firm(settings, title):
+    home = page("", "<p>Anna Kundtestperson, Inköpschef på Volvo, har handlat av oss i tio år.</p>")
+    model = Model({home.url: [said("Anna Kundtestperson", title)]})
+    ctx, _ = context(settings, model)
+    assert read(ctx, home) == []
+    assert model.refused == ["people.other_organisation"]

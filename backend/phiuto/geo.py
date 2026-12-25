@@ -9,6 +9,7 @@ might own) and, by import, ``seed`` and ``strategy``.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 ISO = {
@@ -41,42 +42,8 @@ REGIONS = {
 COUNTRY_TLD = {"SE": "se", "NO": "no", "FI": "fi", "DK": "dk", "DE": "de", "NL": "nl"}
 # the language a company's own market is searched in
 LANGUAGE = {"SE": "sv", "NO": "nb", "FI": "fi", "DK": "da", "IS": "is", "DE": "de", "AT": "de", "NL": "nl",
-            "FR": "fr", "ES": "es", "IT": "it", "PL": "pl", "PT": "pt", "GB": "en", "IE": "en"}
-
-
-def country_code(geographies: list[str]) -> str:
-    """The first geography that maps to an ISO 3166-1 alpha-2 code — a country, a region's first country, or the
-    country a named place lies in ("Stockholm" is SE, :data:`_PLACE_COUNTRY`) — what ``web_search``'s
-    ``user_location`` wants, so results come from the target market and not from the US."""
-    for geo in geographies:
-        code = ISO.get(geo.strip().casefold()) or _place_country(geo)
-        if code:
-            return code
-    return ""
-
-
-def _whole(geo: str) -> list[str]:
-    """The countries ``geo`` names whole: a region's, or the one a country name or code stands for."""
-    key = geo.strip().casefold()
-    return REGIONS.get(key) or ([ISO[key]] if key in ISO else [])
-
-
-def whole_countries(geographies: list[str]) -> list[str]:
-    """ISO codes of every country the goal names WHOLE, regions expanded, and never of a place inside one — *what a
-    register row's country proves*: a company on Sweden's register is in "Sweden" or the "Nordics", but whether it
-    is in "Stockholm" only its own site can show (``discover.register_verdicts``; C1 review I-1)."""
-    return list(dict.fromkeys(code for geo in geographies for code in _whole(geo)))
-
-
-def target_countries(geographies: list[str]) -> list[str]:
-    """ISO codes of every country the goal names, regions expanded, and of every country a named place lies in (a
-    Swedish län or town, or a major city, opens its country's) — *which registers to open*. Whether a register row then meets the goal's geography
-    is :func:`whole_countries`' answer, not this one's."""
-    codes: list[str] = []
-    for geo in geographies:
-        place = _place_country(geo)
-        codes += _whole(geo) or ([place] if place else [])
-    return list(dict.fromkeys(codes))
+            "FR": "fr", "ES": "es", "IT": "it", "PL": "pl", "PT": "pt", "GB": "en", "IE": "en", "US": "en", "CA": "en",
+            "AU": "en"}
 
 
 # ── where a public scout looks (C1; ledger Ruling 46) ────────────────────────
@@ -262,22 +229,110 @@ _CITY_COUNTRY: dict[str, str] = {key: code for code, cities in _CITIES.items() f
                                  for key in _spellings(city)}
 
 
-def _place_country(geo: str) -> str:
-    """The country a place inside one lies in — a Swedish län or town, or a major city — else ""."""
-    key = _key(geo)
-    return _PLACE_COUNTRY.get(key) or ("SE" if key in _TOWNS else "") or _CITY_COUNTRY.get(key, "")
+# ── reading a goal's geography ───────────────────────────────────────────────
+# A goal's geography is free text: a model's reading of the seller's site, or what a client typed. It is matched against
+# the tables above and nothing is guessed: a text that names no country is told to the seller (``discover``).
+
+# words around a place's name that do not narrow it, what separates the places of a list, and what turns a name round
+_AROUND = re.compile(r"^(?:(?:the|greater) )+|(?: (?:region|area|countries|market|markets))+$")
+_LISTED = re.compile(r"\s*(?:[;/+&|]|\b(?:and|or|och|eller)\b)\s*", re.IGNORECASE)
+_NOT_THERE = re.compile(r"\b(?:not|outside|except|excluding|without|utanför|förutom|exklusive|utom)\b", re.IGNORECASE)
+_PART_OF = re.compile(r"\b(?:north|south|east|west|central|northern|southern|eastern|western)[ -]$", re.IGNORECASE)
+
+
+def _codes(place: str) -> list[str]:
+    """The countries of one canonical name of :data:`MARKETS` that is a country or a region."""
+    return REGIONS.get(place.casefold()) or [ISO[place.casefold()]]
+
+
+# the names looked for inside a longer text: countries and regions. Not a county or a town; of the two-letter codes,
+# which are also words ("it", "no", "at"), only "US", "UK" and "EU" in capitals; "Island" is Iceland in Swedish only
+_IN_TEXT: dict[str, list[str]] = {
+    key: _codes(place) for key, place in MARKETS.items()
+    if (len(key) > 2 and place not in _COUNTIES and key != "island") or key in ("us", "uk", "eu")}
+_IN_TEXT |= {"northern ireland": ["GB"], "new england": ["US"]}       # not the country the name ends in
+_IN_TEXT_NAMES = re.compile(r"(?<!\w)(?:(?-i:US|UK|EU)|" + "|".join(
+    sorted((re.escape(key) for key in _IN_TEXT if len(key) > 2), key=len, reverse=True)) + r")(?!\w)", re.IGNORECASE)
+
+
+def _named(name: str) -> tuple[list[str], bool] | None:
+    """What one name on its own stands for: its countries, and whether it names them whole (a country, a region) or is a
+    place inside one (a county, a town, a city). ``None`` for a name the tables do not hold."""
+    key = _AROUND.sub("", _key(name).strip(" ."))
+    place = MARKETS.get(key)
+    if place and place not in _COUNTIES:
+        return _codes(place), True
+    code = _PLACE_COUNTRY.get(key) or ("SE" if key in _TOWNS else "") or _CITY_COUNTRY.get(key, "")
+    return ([code], False) if code else None
+
+
+def _locate(geo: str) -> list[tuple[list[str], bool]]:
+    """The places ``geo`` names, each as its countries and whether they are named whole."""
+    text = " ".join(unicodedata.normalize("NFKC", geo).split())
+    alone = _named(text)
+    if alone:
+        return [alone]
+    turned = _NOT_THERE.search(text)
+    if turned:                                  # "Nordics except Iceland": only what stands before the exception
+        text = text[:turned.start()]
+    # a list of places, each perhaps with what it lies in: "Oslo, Norway and Sweden"
+    items = [parts for item in _LISTED.split(text)
+             if (parts := [_named(part) for part in item.split(",") if part.strip(" .")])]
+    found: list[tuple[list[str], bool]] = []
+    if all(all(parts) for parts in items):
+        for parts in items:
+            countries = [part for part in parts if part and part[1]]
+            if len(countries) == len(parts):
+                found += countries
+            else:                               # "City, Country" opens the country and says nothing of all of it
+                found += [(part[0], False) for part in countries or parts if part]
+    else:                                       # other words as well: the countries and regions written in them
+        for match in _IN_TEXT_NAMES.finditer(text):
+            codes = _IN_TEXT[match.group().casefold()]
+            # "Southern Sweden" is in Sweden; which countries "Northern Europe" is, is not ours to guess
+            if codes not in (_EU_MEMBERS, _EUROPE) or not _PART_OF.search(text, 0, match.start()):
+                found.append((codes, False))
+    return [(codes, whole and not turned) for codes, whole in found]
+
+
+def country_code(geographies: list[str]) -> str:
+    """The first geography that maps to an ISO 3166-1 alpha-2 code — a country, a region's first country, or the
+    country a named place lies in ("Stockholm" is SE) — what ``web_search``'s ``user_location`` wants, so results come
+    from the target market and not from the US. The EU and Europe name no one country."""
+    return next((codes[0] for geo in geographies for codes, _whole in _locate(geo)
+                 if codes not in (_EU_MEMBERS, _EUROPE)), "")
+
+
+def whole_countries(geographies: list[str]) -> list[str]:
+    """ISO codes of every country the goal names WHOLE, regions expanded, and never of a place inside one — *what a
+    register row's country proves*: a company on Sweden's register is in "Sweden" or the "Nordics", but whether it
+    is in "Stockholm" or "Southern Sweden" only its own site can show (``discover.register_verdicts``; C1 review I-1)."""
+    return list(dict.fromkeys(code for geo in geographies for codes, whole in _locate(geo) if whole for code in codes))
+
+
+def target_countries(geographies: list[str]) -> list[str]:
+    """ISO codes of every country the goal names, regions expanded, and of every country a named place lies in (a
+    Swedish län or town, or a major city, opens its country's) — *which registers to open*. Whether a register row then
+    meets the goal's geography is :func:`whole_countries`' answer, not this one's."""
+    return list(dict.fromkeys(code for geo in geographies for codes, _whole in _locate(geo) for code in codes))
 
 
 def swedish_areas(geographies: list[str]) -> list[str]:
     """The postal towns Sweden's register is to be read for, as it writes them — ``[]`` for the whole country: the goal
-    names Sweden (or a region it is in), or names no Swedish län or town."""
-    if "SE" in whole_countries(geographies):
-        return []
+    names Sweden (or a region it is in) or a part of it no town list stands for, or names nothing in Sweden."""
     towns: list[str] = []
-    for geo in geographies:
-        place = MARKETS.get(_key(geo))
-        if place in _COUNTIES:
-            towns += _SE_TOWNS[place].split(", ")
-        elif _key(geo) in _TOWNS:
-            towns.append(_TOWNS[_key(geo)][0])
+    for geo in (geo for geo in geographies if "SE" in target_countries([geo])):
+        if _NOT_THERE.search(geo):              # "Sweden outside Stockholm": no town list says that
+            return []
+        for item in _LISTED.split(geo):
+            found: list[str] = []
+            for key in (_AROUND.sub("", _key(part).strip(" .")) for part in item.split(",")):
+                place = MARKETS.get(key)
+                if place in _COUNTIES:
+                    found += _SE_TOWNS[place].split(", ")
+                elif key in _TOWNS:
+                    found.append(_TOWNS[key][0])
+            if not found and "SE" in target_countries([item]):
+                return []
+            towns += found
     return list(dict.fromkeys(town.title() for town in towns))

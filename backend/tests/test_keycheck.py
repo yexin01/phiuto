@@ -77,7 +77,8 @@ def test_a_working_key_reports_the_models_and_the_tier_hint():
     assert STRONG in report.message and FAST in report.message
     assert [(r.method, r.url.path) for r in seen] == [("GET", "/v1/models"), ("POST", "/v1/responses")]
     # the paid call is exactly the tiny one the UI promised, and it leaves nothing at OpenAI
-    assert json.loads(seen[1].content) == {"model": FAST, "input": "ping", "max_output_tokens": 16, "store": False}
+    assert json.loads(seen[1].content) == {"model": FAST, "input": "ping", "max_output_tokens": 16, "store": False,
+                                           "service_tier": "default"}
     # positive control: the fake provider DID receive the key — so its absence elsewhere means something
     assert all(r.headers["authorization"] == f"Bearer {CANARY}" for r in seen)
     assert set(json.loads(report.model_dump_json())) == {"ok", "code", "message", "models", "limits"}
@@ -143,7 +144,8 @@ def test_the_strong_model_can_be_proven_by_a_call_instead_of_trusted_from_the_li
     proven, seen = _check(_route(models=_listing(*STRONG_MODELS, FAST), responses=responses), confirm_strong=True)
     assert proven.ok and proven.models.model_dump() == {"strong": STRONG_MODELS[1], "fast": FAST}
     assert [json.loads(r.content) for r in seen[1:]] == [
-        {"model": m, "input": "ping", "max_output_tokens": 16, "store": False} for m in (FAST, STRONG, STRONG_MODELS[1])]
+        {"model": m, "input": "ping", "max_output_tokens": 16, "store": False, "service_tier": "default"}
+        for m in (FAST, STRONG, STRONG_MODELS[1])]
     assert proven.limits.rpm == 500, "the tier hint is the fast model's, where the volume is"
     # a listing that names none of our strong models is not the last word either…
     report, seen = _check(_route(models=_listing("gpt-4o", FAST)), confirm_strong=True)

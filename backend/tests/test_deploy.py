@@ -163,7 +163,7 @@ def test_register_sync_child_can_load_a_hosted_configuration(tmp_path, monkeypat
     validate — so a sync would fail on a deployment that names the mode in the shared settings
     file. Whatever the child then does about it, the environment it is given must be loadable."""
     for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy",
-                 "ALL_PROXY", "all_proxy", "PHIUTO_OFFLINE"):
+                 "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "PHIUTO_OFFLINE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PHIUTO_MODE", "hosted")
     monkeypatch.setenv("PHIUTO_REGISTER_DIR", str(tmp_path))
@@ -216,6 +216,38 @@ def test_hosted_env_example_requires_the_key_instead_of_refusing_it():
     must_not_section, _, required_and_after = text.partition("── must NOT be set")[2].partition("── required")
     assert not re.search(r"(?<!AZURE_)\bOPENAI_API_KEY\b", must_not_section)
     assert "OPENAI_API_KEY=" in required_and_after
+
+
+def _refused_value(name: str) -> str:
+    """A value that switches ``name`` on: "1" for a flag, an address for anything read as text."""
+    flags = ("PHIUTO_STEALTH", "PHIUTO_DOH", "PHIUTO_OSM_PLACES", "PHIUTO_EXTRA_")
+    return "1" if name.startswith(flags) else "https://elsewhere.example"
+
+
+@pytest.mark.parametrize("name", ["PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR",
+                                  "PHIUTO_DOH", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY",
+                                  "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN", "OPENAI_LOG", "NO_PROXY"])
+def test_the_hosted_env_example_lists_every_variable_hosted_mode_refuses(name: str):
+    hosted = {"PHIUTO_MODE": "hosted", **SAMPLES, **FLY_SANDBOX_DECISION}
+    assert load_hosting(hosted).mode == "hosted"
+    with pytest.raises(HostingConfigError, match=name):
+        load_hosting({**hosted, name: _refused_value(name)})               # it IS refused...
+    text = HOSTED_ENV_EXAMPLE.read_text(encoding="utf-8")
+    refused = text.partition("── must NOT be set")[2].partition("── required")[0]
+    assert name in refused                                                  # ...and the template says so
+
+
+@pytest.mark.parametrize("name", ["PHIUTO_STEALTH", "PHIUTO_PROXIES", "PHIUTO_PIXELRAG_URL", "PHIUTO_CAPTURE_XHR",
+                                  "PHIUTO_DOH", "TYPESAFE_API_KEY", "TYPESAFE_BASE_URL", "SCB_API_KEY",
+                                  "PHIUTO_PEOPLE_PROVIDER", "TREG_TOKEN", "OPENAI_LOG", "NO_PROXY",
+                                  "PHIUTO_CLIENT_IP_HEADER", "PHIUTO_EXTRA_DNS", "PHIUTO_EXTRA_WAYBACK",
+                                  "PHIUTO_OSM_PLACES"])
+def test_the_public_env_example_lists_every_variable_public_mode_refuses(name: str):
+    public = {**public_env_example(), **PUBLIC_FILL, **PUBLIC_SUPPLIED_BY_COMPOSE}
+    with pytest.raises(HostingConfigError, match=name):
+        load_hosting({**public, name: _refused_value(name)})
+    text = (DEPLOY / "public.env.example").read_text(encoding="utf-8")
+    assert name in text.partition("# Must NOT be set")[2].partition("# Format:")[0]
 
 
 def test_compose_env_file_comment_requires_the_key_instead_of_refusing_it():

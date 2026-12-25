@@ -7,7 +7,8 @@ accounts, one workspace per client. ``PHIUTO_MODE=public`` is the v1.0 scout
 starts a run with only a website, each run in a workspace of its own, from the one site origin that
 may call it cross-origin, under a service-wide daily € ceiling.
 
-Every run in every mode spends the **operator's own** ``OPENAI_API_KEY`` (``docs/adr/0013``); no
+Every run in every mode spends the **operator's own** ``OPENAI_API_KEY``
+(``docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md`` §12); no
 request carries a key, and both internet-facing modes need one to boot at all.
 
 ``hosted`` keeps meaning "accounts". What hosted and public share — they answer the internet — is
@@ -334,8 +335,9 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
                         "(python -c 'import secrets; print(secrets.token_urlsafe(48))').")
     key = env.get("OPENAI_API_KEY", "").strip()
     if not key:
-        problems.append("OPENAI_API_KEY is required: every run spends Phiuto's own key (docs/adr/0013). Put it in "
-                        "backend/.env locally; in production it is a secret of the deployment (DEPLOY.md).")
+        problems.append("OPENAI_API_KEY is required: every run spends Phiuto's own key (docs/superpowers/specs/"
+                        "2026-09-23-phiuto-key-zero-cost-client-design.md section 12). Put it in backend/.env locally; "
+                        "in production it is a secret of the deployment (DEPLOY.md).")
     elif not looks_like_key(key):
         problems.append("OPENAI_API_KEY does not look like an OpenAI API key (keys start with sk- and are copied "
                         "whole from the API keys page).")

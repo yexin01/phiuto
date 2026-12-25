@@ -64,7 +64,8 @@ uv run python -m phiuto run yourcompany.com -n 10 --geo Sweden --budget 3
 Read [`DEPLOY.md`](DEPLOY.md). In short: one container behind Caddy on a host you control in the EU,
 configured by `deploy/hosted.env.example`, with SearXNG on the private network and a weekly register
 sync beside it. Hosted mode **refuses to start** when it is misconfigured — no `PHIUTO_SECRET`, no
-`https://` public URL, no `OPENAI_API_KEY` (the operator's own key pays for every run, ADR-0013), evasion
+`https://` public URL, no `OPENAI_API_KEY` (the operator's own key pays for every run,
+[the decision](../docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md), section 12), evasion
 switched on, or a variable that would re-route that key (`OPENAI_BASE_URL` and the other variables the OpenAI SDK reads
 by itself) in the environment.
 
@@ -253,14 +254,16 @@ to make the search better, and it must not move fetching outside the gateway.
 | Tool / feature | Used for |
 |---|---|
 | **Structured outputs** (`responses.parse`, strict) | Every model seam returns a typed object; nothing is parsed out of prose. |
-| **`web_search`** | The *fallback* tier of discovery, and signal research. Localised with `user_location`; social and profile hosts removed with `filters.blocked_domains`; every consulted URL requested with `include`, because each one is a lead worth fetching. |
-| **Function calling** | The bounded exploration loops — finding a person, and the playbook's specialists. Their only fetch tool runs in our process through our gateway; when the operator runs SearXNG their search tool does too, so the client's metered search is not used at all. |
+| **`web_search`** | The *fallback* tier of discovery, and signal research. Always sent an approximate `user_location` (with the goal's country when there is one; omitted, OpenAI localises to the United States); narrowed with `filters.allowed_domains` when a lane asks. No domain block-list is sent: social and profile hosts are refused after the search, by the candidate filter and the gateway. Every consulted URL is requested with `include`, because each one is a lead worth fetching. |
+| **Function calling** | The bounded exploration loops — finding a person, and the playbook's specialists. Their only fetch tool runs in our process through our gateway; when the operator runs SearXNG their search tool does too, so OpenAI's metered search is not used at all. |
 | **File inputs** (`input_file`, inline) | Transcribing an uploaded PDF — the one file type with no local parser. |
 | **Background mode** | Opt-in **Thorough search**: OpenAI's long-running agentic search builds the universe in one pass. |
 | **Prompt caching** | Automatic; the meter prices cached reads and cache writes at their real rates. |
 
-Requests are sent with **`store=false`**, an output ceiling, and — in hosted mode — a hashed
-end-user identifier. **Two exceptions, both in your own OpenAI project, because it is your key.**
+Requests are sent with **`store=false`**, **`service_tier="default"`** (so a project set to Fast mode does
+not raise the bill), an output ceiling, and — in hosted mode — a hashed end-user identifier. The two seams
+whose answer is a few search phrases also ask for low verbosity. **Two exceptions to `store=false`, both in the
+OpenAI project the key belongs to.**
 The tool loop replays its own transcript instead of relying on stored conversation state; if an
 account refuses that, it falls back to stored state for the rest of the run. And the opt-in
 **Thorough search** runs in background mode, which is retrieved by id after it finishes — only a
@@ -276,11 +279,13 @@ those endpoints keep data until deleted. `code_interpreter`, `shell`, `apply_pat
 nothing here executes code. `image_generation`, `tool_search`, remote `mcp`. Embeddings — `identity/12`
 decided against them for the first build. Batch / Flex — half price, but latency is the product.
 
-Models: `gpt-5.6-terra` for planning, search, the playbook and the approach draft; `gpt-5.6-luna` for
-per-page extraction, PDF transcription and the buyers specialist. The cost meter prices each call by
-the model that answered, from OpenAI's list prices, including the long-context and cache-write
-surcharges; an unknown model is priced at the most expensive row, and an unknown `-pro` model at the
-pro rate, so the ceiling can run high but never low.
+Models: `gpt-6.1-sol` for planning, search, the playbook and the approach draft; `gpt-6-luna` for
+per-page extraction, PDF transcription and the buyers specialist. An account without one falls through to
+the next in `STRONG_MODELS` / `FAST_MODELS` (`phiuto/config.py`). The cost meter prices each call by
+the model that answered and the service tier it reports, from OpenAI's list prices, including the
+long-context and cache-write surcharges; an unknown model is priced at the most expensive row, an unknown
+`-pro` model at the pro rate and an unknown tier at six times Standard, so the ceiling can run high but
+never low.
 
 ## Scraping: Scrapling, under policy
 
@@ -326,11 +331,13 @@ always win.
 |---|---|---|
 | `OPENAI_API_KEY` | — | Required unless `PHIUTO_OFFLINE=1`, in every mode: in local mode it is yours, in hosted mode it is the operator's and pays for every run (hosted mode refuses to start without it, and refuses the variables that would re-route it) |
 | `PHIUTO_MODE` | `local` | `hosted` for external clients — see `DEPLOY.md` |
-| `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-6.1-sol`, `gpt-6-luna` | The head of a preference list (`STRONG_MODELS`, `FAST_MODELS` in `phiuto/config.py`); an account without it falls through to the next |
-| `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run |
-| `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run |
-| `PHIUTO_N_LEADS` | `10` | Default target; max 50 |
+| `PHIUTO_MODEL`, `PHIUTO_MODEL_FAST` | `gpt-6.1-sol`, `gpt-6-luna` | Unset: the head of a preference list (`STRONG_MODELS`, `FAST_MODELS` in `phiuto/config.py`), and an account without it falls through to the next. Set: that model alone, with no fallback |
+| `PHIUTO_BUDGET_EUR` | `4` | **Hard ceiling** on estimated model spend per run (0–100) |
+| `PHIUTO_MAX_MINUTES` | `20` | **Hard ceiling** on wall-clock per run (0–240) |
+| `PHIUTO_N_LEADS` | `10` | Default target; 1–50 |
 | `PHIUTO_MEMORY` | `1` | A workspace remembers the companies it was given or marked, and a later run skips them and says so ([`docs/adr/0024`](../docs/adr/0024-marks-keep-their-facts-and-companies-are-remembered.md)). `0` = remember and skip nothing. A single run can ask to see them again with the option `include_seen` |
+| `PHIUTO_COMPANY_CONCURRENCY`, `PHIUTO_LLM_CONCURRENCY`, `PHIUTO_FETCH_CONCURRENCY` | `6`, `6`, `16` | Throughput inside one run: companies worked at once, model calls and page fetches in flight. Clamped to 1–12, 1–16, 1–32 |
+| `PHIUTO_CACHE_TTL_HOURS` | `24` | How long a fetched page is reused (1–24 hours) |
 | `PHIUTO_PORT` | `8000` | |
 | `PHIUTO_ALLOW_LAN` | off | Local mode answers **this machine only**: another device gets 403, even if it reaches the port (the container image listens on every address). `1` opens it to your network — on a network you trust, and remember there is no sign-in in local mode |
 | `PHIUTO_DATA_DIR` | `backend/var/` | Holds personal data once run live — gitignored |
@@ -459,20 +466,14 @@ reviewed.
 uv run pytest        # no key, no internet — real Chromium and Scrapling against a local server
 ```
 
-**It needs no key and no network, but three of its tests do need that Chromium binary**:
-`test_an_empty_javascript_shell_is_rendered_in_real_chromium`,
-`test_a_rendered_page_cannot_make_the_browser_reach_a_private_address` and
-`test_a_service_worker_cannot_be_used_to_reach_a_private_address`, all in
-`tests/test_scraping_live.py`. On a clone that has run `uv sync` but not
-`uv run scrapling install` those three **fail rather than error or skip**: the gateway catches the
-launch failure (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the
-honest-HTTP tier, so what breaks is the assertion about the rendered page, not the import. Nothing
-carries a skip guard, so the failure is loud. The other 11 tests in that file pass without Chromium,
-and so do all 6 in `tests/test_crawl_live.py` — it imports only the local-HTTP-server helper
-from `test_scraping_live.py`, never the browser. (Measured 2026-09-23 with the Playwright browser
-path pointed at an empty directory.)
+**It needs no key and no network, but many of its tests do need that Chromium binary**: the rendered-page
+and browser-security tests (`tests/test_scraping_live.py`, `test_open_items_scraping.py`,
+`test_security_browser*.py`, `test_security_egress.py`, `test_security_websocket.py`). On a clone that has run
+`uv sync` but not `uv run scrapling install` they **fail rather than skip**: the gateway catches the launch
+failure (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the honest-HTTP tier, so what
+breaks is the assertion about the rendered page, not the import.
 
-The suite runs in about half a minute. The golden runs drive the whole loop over a synthetic corpus
+The full run takes several minutes. The golden runs drive the whole loop over a synthetic corpus
 (`tests/fixtures/` — every company and person invented, all on the reserved `.example` TLD), in local
 mode and, with documents and a playbook, through the hosted run supervisor. The canned model answers
 deliberately include things the engine must **refuse** — a person the page does not name, an email
@@ -481,10 +482,10 @@ competitor weakness, an instruction injected into a page — and the tests asser
 made by code, not by the model behaving.
 
 Hosted mode has its own tests. `test_isolation.py` builds a cross-tenant matrix by introspecting every
-route with a path parameter, so a new route cannot be forgotten. `test_byok.py` checks that a
-runtime-built canary key never reaches a response, the event stream, an export, a log line or any
-byte on disk, with a positive control that the mocked provider did receive it. `test_llm_contract.py`
-checks the OpenAI wire format against the real installed SDK through a fake HTTP layer.
+route with a path parameter, so a new route cannot be forgotten. `test_tenancy.py` checks that a
+runtime-built canary key never reaches a run record, its events, an export or any byte on disk, with a
+positive control that the run did hold it, and `test_keycheck.py` that it never reaches a log line.
+`test_llm_contract.py` checks the OpenAI wire format against the real installed SDK through a fake HTTP layer.
 `test_documents.py` builds zip bombs, entity bombs and macro files at test time and asserts each is
 refused. `test_scraping_live.py` includes a hostile page that tries to make the browser fetch a
 private address, first shown to succeed unguarded, then shown to be stopped.

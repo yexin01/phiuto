@@ -4,8 +4,9 @@
 ``backend/.env``, one implicit workspace whose directory is the data dir, so ``var/phiuto.sqlite3``
 keeps working. ``PHIUTO_MODE=hosted`` is the product for external clients: accounts, one workspace
 per client, every run spending the **operator's own** OpenAI key from the environment
-(``docs/adr/0013``). Every request resolves to a :class:`~phiuto.auth.Principal`; in local mode it is
-synthetic, which is what keeps the two modes on one set of routes.
+(``docs/superpowers/specs/2026-09-23-phiuto-key-zero-cost-client-design.md`` §12).
+Every request resolves to a :class:`~phiuto.auth.Principal`; in local mode it is synthetic, which is what keeps the
+two modes on one set of routes.
 
 What this module is, and is not:
 
@@ -16,7 +17,7 @@ What this module is, and is not:
 * **The workspace comes from the session and only from the session.** No route takes a workspace
   id. A run or document id that is not in the caller's workspace is 404, never 403 — isolation is
   by file (one SQLite database per workspace), so another tenant's id simply does not exist here.
-* **One key, the operator's.** ``OPENAI_API_KEY`` from the environment in both modes (docs/adr/0013).
+* **One key, the operator's.** ``OPENAI_API_KEY`` from the environment in both modes (the spec above, §12).
   Nothing key-shaped is read from a request or written anywhere; the browser stops holding one in
   Task 12 (``ui/start.js`` still saves it, ``ui/app.js`` still attaches it, until then).
 * **Errors are sentences.** ``{"detail": "<what happened and what to do>", "code": "<for the UI>"}``.

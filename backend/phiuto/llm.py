@@ -70,15 +70,17 @@ UNCAPPED_SEARCHES_EST = 10        # a search request whose ``max_tool_calls`` th
 _CLEANUP_TIMEOUT_S = 10.0         # cancelling and deleting a stored response is best effort, and bounded
 
 
+_TIER_FACTORS = {"": 1.0, "default": 1.0, "auto": 1.0, "flex": 0.5, "priority": 2.5, "fast": 2.5}
+_UNKNOWN_TIER_FACTOR = 6.0
+
+
 def tier_factor(service_tier: str | None) -> float:
-    """What the ``service_tier`` a response reports does to the price of its TOKENS (pricing page, 2026-09-29): Fast
-    mode — ``priority`` or ``fast`` — is billed at twice the Standard rate, Flex at half. Standard reports ``default``
-    (or ``auto``, or nothing). Any other value is priced as the dearest tier, so an estimate may run high, never low.
-    A tool's fee (web search) is the same in every tier."""
-    tier = (service_tier or "").strip().lower()
-    if tier in {"", "default", "auto"}:
-        return 1.0
-    return 0.5 if tier == "flex" else 2.0
+    """What the ``service_tier`` a response reports does to the price of its TOKENS: Standard — ``default``, ``auto``
+    or nothing — 1x, Flex 0.5x, Fast mode — ``priority`` or ``fast`` — 2.5x. Any other value (``ultrafast``, ``scale``,
+    a tier this code has never heard of) is priced at 6x. The two upper rates are not confirmed against the pricing
+    page and err high on purpose: an estimate may run high, never low. A tool's fee (web search) is the same in every
+    tier."""
+    return _TIER_FACTORS.get((service_tier or "").strip().lower(), _UNKNOWN_TIER_FACTOR)
 
 
 # Which company the running code is spending on. ``qualify.assess_company`` sets it at the top of a
@@ -581,7 +583,10 @@ _CONTENT_CODES = frozenset({"invalid_prompt", "content_policy_violation", "conte
 # prompt family, so a new version starts a new family (docs/PIPELINE-STEP-3-4 D9).
 PROMPT_VERSION = 1
 _NEVER_DROPPED = frozenset({"max_output_tokens", "safety_identifier"})      # L1 REVISION 4
-_OPTIONAL_EXTRAS = 8        # the seven extras ``_degrade`` can drop, and the search tool's rename to its preview name
+_OPTIONAL_EXTRAS = 11       # the ten extras ``_degrade`` can drop, and the search tool's rename to its preview name
+# The seams whose whole answer is a few generated phrases, asked to be terse. Never one that copies text from a page: a
+# shorter answer would cut the quote the grounding check needs.
+_SHORT_ANSWER_SEAMS = frozenset({"replan.angles", "plan.followup"})
 # What a refusal of the stateless replay itself names (L1 REVISION 3): the parameter that asks for stored state, or,
 # in the message, the store switch or a replayed reasoning item ("Item with id 'rs_…' not found. Items are not
 # persisted when `store` is set to false.").
@@ -608,11 +613,11 @@ def _missing_scope(exc: BaseException) -> bool:
 
 
 def _out_of_money(exc: BaseException) -> str:
-    """The code of a 429 that is about MONEY, not pace — "" when it is not one. OpenAI's error docs name several:
-    ``credit_balance_exhausted``, ``project_spend_limit_exceeded``, ``organization_spend_limit_exceeded``,
-    ``organization_usage_limit_exceeded`` and the older ``insufficient_quota`` (which may still arrive as the error's TYPE
-    with another code). ``keycheck._NO_CREDIT`` is the table. None of them is retried, and each is the account's fault
-    (:class:`ProviderHealth`), never a page's."""
+    """The code of a 429 that is about MONEY, not pace — "" when it is not one. OpenAI's error docs and SDK name
+    several: ``credit_balance_exhausted``, ``billing_not_active``, the organization, project and API-key spend limits,
+    ``organization_usage_limit_exceeded`` and the older ``insufficient_quota`` (which may still arrive as the error's
+    TYPE with another code). ``keycheck._NO_CREDIT`` is the table. None of them is retried, and each is the account's
+    fault (:class:`ProviderHealth`), never a page's."""
     code = _error_fields(exc)[0]
     if code in _NO_CREDIT:
         return code
@@ -629,6 +634,11 @@ def _replayed_state(exc: BaseException) -> bool:
     return code not in _CONTENT_CODES and (param in _STATE_PARAMS or bool(_STATE_WORDS.search(message[:160])))
 
 
+def _open_location(sent: dict[str, Any]) -> bool:
+    """Whether ``sent`` searched with the bare approximate location — the one that names no country."""
+    return any(tool.get("user_location") == {"type": "approximate"} for tool in sent.get("tools") or [])
+
+
 def _carried(feature: str, sent: dict[str, Any]) -> bool:
     """Whether the request ``sent`` carried the optional extra ``feature`` (a name ``OpenAILLM._degrade`` drops) —
     read from what was SENT, because a call alongside may have dropped it after this request was built."""
@@ -639,7 +649,11 @@ def _carried(feature: str, sent: dict[str, Any]) -> bool:
         return "reasoning.encrypted_content" in include
     if feature in {"filters", "user_location", "return_token_budget"}:
         return any(feature in tool for tool in sent.get("tools") or [])
-    return feature in sent          # max_tool_calls, prompt_cache_key: top-level parameters
+    if feature == "open_location":
+        return _open_location(sent)
+    if feature == "verbosity":
+        return "verbosity" in (sent.get("text") or {})
+    return feature in sent          # max_tool_calls, prompt_cache_key, service_tier: top-level parameters
 
 
 def _retry_after(headers: Any) -> float | None:
@@ -677,7 +691,8 @@ class OpenAILLM:
     """OpenAI Responses API. Tools in use, and why (docs checked 2026-09-18):
 
     * **structured outputs** (``responses.parse``) — every seam returns a strict typed object.
-    * **web_search** — localised (``user_location``), narrowed to given sites when a lane asks
+    * **web_search** — always with an approximate ``user_location`` (the country, when there is one; left out, the
+      provider localises to the United States), narrowed to given sites when a lane asks
       (``filters.allowed_domains``; the deny-list is enforced after the search, ledger Ruling 60), and
       the *complete* list of consulted URLs requested (``include: web_search_call.action.sources``),
       because every URL is a lead to fetch.
@@ -688,10 +703,10 @@ class OpenAILLM:
       PDF becomes text (``doc.transcribe``): no PDF parser may be installed, and inline data leaves
       nothing behind in the key owner's Files API. Office files and lists are parsed locally.
 
-    Every request is sent with ``store=False``, an output ceiling and — when hosted — a hashed
-    end-user identifier (``docs/adr/0011``; docs checked 2026-09-21). The single exception is a
-    **background** request (:meth:`deep_search`): it is retrieved by id after it completes, and only
-    a stored response can be retrieved, so that one request is sent with ``store=True`` — and is
+    Every request is sent with ``store=False``, ``service_tier="default"`` (never whatever the project is set to),
+    an output ceiling and — when hosted — a hashed end-user identifier (``docs/adr/0011``; docs checked 2026-09-21).
+    The single exception is a **background** request (:meth:`deep_search`): it is retrieved by id after it completes,
+    and only a stored response can be retrieved, so that one request is sent with ``store=True`` — and is
     deleted from the key owner's OpenAI project once it has been read, or cancelled and deleted
     when it is abandoned (:meth:`_await_background`).
 
@@ -789,8 +804,14 @@ class OpenAILLM:
 
     def _search_tool_spec(self, o: SearchOptions, *, unlimited: bool = False) -> dict[str, Any]:
         tool: dict[str, Any] = {"type": self._search_tool, "search_context_size": o.context}
-        if o.country and "user_location" not in self._dropped:
-            tool["user_location"] = {"type": "approximate", "country": o.country}
+        # Always an approximate location: left out, the provider localises the search to the United States. With no
+        # country (several, or one this code cannot map) the bare form says "nowhere in particular". The bare form has
+        # its own degrade key, so a server that refuses only that one still gets the country of a search that has one.
+        if "user_location" not in self._dropped:
+            if o.country:
+                tool["user_location"] = {"type": "approximate", "country": o.country}
+            elif "open_location" not in self._dropped:
+                tool["user_location"] = {"type": "approximate"}
         # A domain filter exists on `web_search` only — the preview tool rejects it — and only ``allowed_domains`` is
         # sent (ledger Ruling 60): the pinned SDK's ``Filters`` has no ``blocked_domains``, and the deny-list is
         # enforced after the search, by seed._accept and the gateway.
@@ -823,10 +844,13 @@ class OpenAILLM:
             for name, marks in (("filters", ("filters", "allowed_domains")), ("user_location", ("user_location",)),
                                 ("return_token_budget", ("return_token_budget",)),
                                 ("max_tool_calls", ("max_tool_calls",)),
-                                ("prompt_cache_key", ("prompt_cache_key",))):
+                                ("prompt_cache_key", ("prompt_cache_key",)),
+                                ("service_tier", ("service_tier",)), ("verbosity", ("verbosity",))):
                 if any(mark in param for mark in marks):
                     feature = name
                     break
+            if feature == "user_location" and _open_location(sent):
+                feature = "open_location"
         if not feature:
             return False
         if feature in self._dropped:
@@ -939,7 +963,7 @@ class OpenAILLM:
         # The ONE exception to ``store=False``, and the reason the thorough search can finish at all:
         # a background response is read back later by id, and only a stored response can be retrieved
         # — an unstored one answers 400/404 for ever. It is retained in the key owner's OpenAI project
-        # (since docs/adr/0013 the operator's) for this one request, until _await_background deletes it.
+        # (the operator's, in every mode) for this one request, until _await_background deletes it.
         store = True if background else self._store
         last_error: Exception | None = None
         # every retry that is not the last changes something for good — a model dropped from the ladder, an optional extra
@@ -985,6 +1009,13 @@ class OpenAILLM:
                 kwargs["prompt_cache_key"] = f"phiuto:{seam}:v{PROMPT_VERSION}"[:64]
             if reasons:
                 kwargs["reasoning"] = {"effort": effort}
+            # Standard, asked for by name: left out, the project's own setting decides, and a project set to Fast mode
+            # would be billed above what a call was reserved at
+            if "service_tier" not in self._dropped:
+                kwargs["service_tier"] = "default"
+            if (seam in _SHORT_ANSWER_SEAMS and model.startswith(("gpt-5", "gpt-6"))
+                    and "verbosity" not in self._dropped):
+                kwargs["text"] = {"verbosity": "low"}       # the SDK adds the schema's ``format`` beside it
             worst = self._worst(seam, model, system, input, out_cap, kwargs, search_usd)
             try:
                 return await self._send(seam, tier, schema, kwargs, worst, background=background)

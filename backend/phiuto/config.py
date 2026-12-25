@@ -102,9 +102,12 @@ def env_int(env: Mapping[str, str], key: str, default: int, *, low: int | None =
 # nothing in this pipeline is bottlenecked on raw model capability.
 # gpt-6.1-sol (OpenAI's current Sol; same list price as gpt-6-sol, cheaper cached input — founder decision D1, 2026-10-06), gpt-6-sol and gpt-6-luna (released 2026-09-22) lead each ladder: cheaper than the gpt-5.6 pair they
 # precede, and an account without them falls through at the cost of one failed call (L1 REVISION 5).
-# o4-mini and gpt-4.1-nano shut down on 2026-10-23: priced below, never in a ladder.
-STRONG_MODELS = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra", "gpt-5.4", "gpt-5.2", "gpt-5.1", "gpt-5", "gpt-4.1"]
-FAST_MODELS = ["gpt-6-luna", "gpt-5.6-luna", "gpt-5.4-mini", "gpt-5-mini", "gpt-4.1-mini"]
+# A retired or retiring model is never a rung (a failed call today, a broken run once every rung above it is
+# refused): o4-mini and gpt-4.1-nano shut down on 2026-10-23, gpt-5 and gpt-5-mini on 2026-12-11; gpt-4.1 and
+# gpt-4.1-mini follow on 2027-01-14 and gpt-5.1 on 2027-04-01. Their price rows stay below, for a pinned model
+# and for a run already on record.
+STRONG_MODELS = ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra", "gpt-5.4", "gpt-5.2"]
+FAST_MODELS = ["gpt-6-luna", "gpt-5.6-luna", "gpt-5.4-mini"]
 
 # USD per 1M tokens: (input, cached input, output). developers.openai.com/api/docs/pricing,
 # 2026-09-18. The budget ceiling is only as honest as this table, so an UNKNOWN model is
@@ -363,10 +366,19 @@ def get_settings() -> Settings:
         offline=env_flag(env, "PHIUTO_OFFLINE", yes=OFFLINE_YES),
         host=env.get("PHIUTO_HOST", "127.0.0.1"),
         port=env_int(env, "PHIUTO_PORT", 8000),
-        default_n_leads=env_int(env, "PHIUTO_N_LEADS", 10),
-        budget_eur=env_float(env, "PHIUTO_BUDGET_EUR", 4.0),
-        max_minutes=env_float(env, "PHIUTO_MAX_MINUTES", 20.0),
+        # bounded, like every number a typo could turn into a runaway run: a negative budget or time is none
+        default_n_leads=env_int(env, "PHIUTO_N_LEADS", 10, low=1, high=Settings.max_n_leads),
+        budget_eur=env_float(env, "PHIUTO_BUDGET_EUR", 4.0, low=0.0, high=100.0),
+        max_minutes=env_float(env, "PHIUTO_MAX_MINUTES", 20.0, low=0.0, high=240.0),
     )
+    # Throughput. At least one slot (zero would stop the run for ever), and few enough that one process stays polite to
+    # sites and inside a new OpenAI account's rate limit
+    s.company_concurrency = env_int(env, "PHIUTO_COMPANY_CONCURRENCY", s.company_concurrency, low=1, high=12)
+    s.llm_concurrency = env_int(env, "PHIUTO_LLM_CONCURRENCY", s.llm_concurrency, low=1, high=16)
+    s.fetch_concurrency = env_int(env, "PHIUTO_FETCH_CONCURRENCY", s.fetch_concurrency, low=1, high=32)
+    # Never above the 24 hours a cached page is reused for today: what says so to people (the privacy drafts, the
+    # hosted payload sweep) is written for that window
+    s.cache_ttl_hours = env_float(env, "PHIUTO_CACHE_TTL_HOURS", s.cache_ttl_hours, low=1.0, high=24.0)
     s.render = env_flag(env, "PHIUTO_RENDER", True)
     s.render_cap = env_int(env, "PHIUTO_RENDER_CAP", 25)
     s.stealth = env_flag(env, "PHIUTO_STEALTH")

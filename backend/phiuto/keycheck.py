@@ -50,6 +50,12 @@ _NO_CREDIT: dict[str, str] = {
     "credit_balance_exhausted":
         "Your OpenAI account has no credit left. Add credit under Billing in your OpenAI dashboard, then check "
         "the key again. Waiting or retrying will not help.",
+    "billing_not_active":
+        "OpenAI reports that billing is not active for the account this key belongs to. Set up or reactivate "
+        "billing under Billing in your OpenAI dashboard, then check the key again. Waiting or retrying will not help.",
+    "api_key_spend_limit_exceeded":
+        "This API key has reached its own spend limit. Raise that key's spend limit in your OpenAI dashboard, or "
+        "use another key, then check it again. Waiting or retrying will not help.",
     "project_spend_limit_exceeded":
         "The OpenAI project this key belongs to has reached its spend limit. Raise that project's spend limit in "
         "your OpenAI dashboard, then check the key again. Waiting or retrying will not help.",
@@ -308,14 +314,25 @@ def _limits(headers: Any, model: str) -> KeyLimits:
     return KeyLimits(rpm=rpm, tpm=tpm, hint=hint)
 
 
+async def _ping(client: Any, model: str) -> Any:
+    """One tiny call in the Standard tier, as every run sends it (``llm.py``: the project's own setting could be Fast
+    mode). A server that refuses that parameter is asked once more without it."""
+    ask = {"model": model, "input": "ping", "max_output_tokens": 16, "store": False}
+    try:
+        return await client.responses.with_raw_response.create(service_tier="default", **ask)
+    except Exception as exc:  # noqa: BLE001 — anything but that one refusal goes to the caller unchanged
+        if getattr(exc, "status_code", 0) != 400 or getattr(exc, "param", None) != "service_tier":
+            raise
+    return await client.responses.with_raw_response.create(**ask)
+
+
 async def _probe(client: Any, models: list[str]) -> tuple[str, Any, BaseException | None]:
     """The tiny paid call on the first of ``models`` this account may use, walking past a model it
     lacks as ``llm.py`` does. ``(model, raw response, None)``, or ``("", None, why)``."""
     failure: BaseException | None = None
     for model in models:
         try:
-            raw = await client.responses.with_raw_response.create(model=model, input="ping", max_output_tokens=16,
-                                                                   store=False)
+            raw = await _ping(client, model)
         except Exception as exc:  # noqa: BLE001 — classified by the caller; nothing is re-raised with the key in scope
             failure = exc
             if explain_openai_error(exc)[0] != "model_blocked":

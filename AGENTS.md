@@ -170,17 +170,12 @@ is how to run it. **No external client may be served before the legitimate-inter
 `docs/legal/` has had professional review** (identity/08 E6). Its rules: `uv` only (`uv sync --no-build`, never pip); scraping is Scrapling with its evasion features **off by default** (`PHIUTO_STEALTH`) — do not flip that default, and note that `uv run scrapling install` pulls a Chromium binary from outside PyPI that no lockfile or guard covers; `backend/pyproject.toml` and `backend/uv.lock`
 are HARD STOP paths like their npm counterparts; `backend/var/` holds personal data once run live and is
 never committable; **unlike the site it has a test suite** — `cd backend && uv run pytest` must be green,
-and it needs neither a key nor the network, but **three of its tests do need that Chromium binary**:
-`test_an_empty_javascript_shell_is_rendered_in_real_chromium`,
-`test_a_rendered_page_cannot_make_the_browser_reach_a_private_address` and
-`test_a_service_worker_cannot_be_used_to_reach_a_private_address`, all in
-`backend/tests/test_scraping_live.py`. On a clone that has run `uv sync` but not
-`uv run scrapling install` those three **fail rather than error or skip**: the gateway catches the
-launch failure (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the
-honest-HTTP tier, so what breaks is the assertion about the rendered page, not the import. Nothing
-carries a skip guard, so the failure is loud. The other 11 tests in that file pass without Chromium,
-and so do all 6 in `backend/tests/test_crawl_live.py` — it imports only the local-HTTP-server helper
-from `test_scraping_live.py`, never the browser. (Measured 2026-09-23 with the Playwright browser
-path pointed at an empty directory.) The site must not assume or call it. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
+and it needs neither a key nor the network, but **many of its tests do need that Chromium binary**: the rendered-page
+and browser-security tests (`backend/tests/test_scraping_live.py`, `test_open_items_scraping.py`,
+`test_security_browser*.py`, `test_security_egress.py`, `test_security_websocket.py`). On a clone that has run `uv sync`
+but not `uv run scrapling install` they **fail rather than skip**: the gateway catches the launch failure
+(`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the honest-HTTP tier, so what breaks is the
+assertion about the rendered page, not the import. The full run takes several minutes.
+The site must not assume or call it. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
 never cite it**; `identity/12`–`14` supersede it. Where a convention here will obviously need to
 extend to that service one day, say so in a line rather than designing for it now.

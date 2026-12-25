@@ -829,15 +829,17 @@ def test_an_unknown_model_is_priced_at_the_dearest_row_that_is_not_pro():
 
 def test_the_ladders_start_at_gpt_6_and_never_fall_to_a_retiring_model():
     assert STRONG_MODELS[:2] == ["gpt-6.1-sol", "gpt-6-sol"] and FAST_MODELS[0] == "gpt-6-luna"
-    assert not {"o4-mini", "gpt-4.1-nano"} & set(STRONG_MODELS + FAST_MODELS), "both shut down 2026-10-23"
+    retired = {"o4-mini", "gpt-4.1-nano", "gpt-5", "gpt-5-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-5.1"}
+    assert not retired & set(STRONG_MODELS + FAST_MODELS), "shut down, or with a shutdown date already set"
     assert all(model in PRICES_USD for model in STRONG_MODELS + FAST_MODELS), "every model the ladder tries is priced"
 
 
 # ── 10. the service tier the provider used ─────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("tier, factor", [("priority", 2.0), ("fast", 2.0), ("flex", 0.5), ("default", 1.0),
-                                          ("auto", 1.0), (None, 1.0), ("scale", 2.0), ("turbo", 2.0)])
+@pytest.mark.parametrize("tier, factor", [("priority", 2.5), ("fast", 2.5), ("flex", 0.5), ("default", 1.0),
+                                          ("auto", 1.0), (None, 1.0), ("ultrafast", 6.0), ("scale", 6.0),
+                                          ("turbo", 6.0)])
 def test_the_service_tier_that_answered_scales_the_tokens_it_billed(tier: str | None, factor: float):
     llm, _sent = _llm(lambda r: httpx.Response(200, json=_wire("gpt-5.6-terra", json.dumps({"candidates": []}),
                                                                 searches=1, service_tier=tier)),
@@ -860,7 +862,7 @@ def test_a_priority_answer_makes_the_next_worst_case_priority_too():
     with pytest.raises(openai.APITimeoutError):
         asyncio.run(llm.structured("b", SYS, USER, QuoteCheckOut, tier="fast"))
     assert llm.meter.lines["b"].est_eur == pytest.approx(                  # four bookings, each kept to 5 decimals
-        (RETRIES + 1) * _eur("gpt-6-luna", EST_IN, 8_000, factor=2.0), abs=5e-5)
+        (RETRIES + 1) * _eur("gpt-6-luna", EST_IN, 8_000, factor=2.5), abs=5e-5)
 
 
 # ── 11. llm.soft: the one soft-fail rule ──────────────────────────────────────────────────────────────────────────

@@ -142,8 +142,8 @@ def test_a_403_that_names_a_model_still_skips_to_the_next_model():
 
 
 def test_the_retry_loop_outlasts_a_long_ladder_with_every_optional_extra_rejected():
-    """The strong ladder is eight models; an account with only the last one, whose project rejects three optional extras,
-    needs 7 + 3 + 1 requests — a fixed ten gave up at the third."""
+    """An account with only the last strong model, whose project rejects three optional extras, needs one request per
+    missing rung, one per extra and the one that works — the loop's bound has to grow with the ladder."""
     last = llm_module.STRONG_MODELS[-1]
     rejected = ["prompt_cache_key", "user_location", "include"]
 

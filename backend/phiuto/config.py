@@ -201,6 +201,7 @@ class Settings:
     rejection_replan: bool = True   # D5: a new wave is told what the last one got wrong
     overlap_stages: bool = True     # D6: the people search and the company's own signals run together
     second_look: bool = True        # D7: one more page for a hard criterion the first pages could not decide
+    second_look_max: int = 20       # …and the extra pages one run may read that way, shared by rank; 0 = none
     memory: bool = True             # a workspace remembers its companies; a later run skips them (ADR-0024)
     assess_cache: bool = False      # D8: a company's assessment is reused across runs of the same store
     assess_cache_days: int = 7      # …and for how long (the sweep removes it at the pages' own age if that is sooner)
@@ -464,6 +465,7 @@ def get_settings() -> Settings:
     s.rejection_replan = env_flag(env, "PHIUTO_REJECTION_REPLAN", True)
     s.overlap_stages = env_flag(env, "PHIUTO_OVERLAP_STAGES", True)
     s.second_look = env_flag(env, "PHIUTO_SECOND_LOOK", True)
+    s.second_look_max = env_int(env, "PHIUTO_SECOND_LOOK_MAX", 20, low=0, high=100)
     s.memory = env_flag(env, "PHIUTO_MEMORY", True)
     s.assess_cache = env_flag(env, "PHIUTO_ASSESS_CACHE", False)
     s.assess_cache_days = env_int(env, "PHIUTO_ASSESS_CACHE_DAYS", 7, low=1, high=60)

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
-from phiuto import matrix
+import pytest
+
+from phiuto import config, matrix, qualify
+from phiuto.context import site_map
 from phiuto.deliver import gap_report, rerank_stored, scrub_rejected
 from phiuto.evalkit import criteria as criteria_report
 from phiuto.evalkit import scorecard
@@ -13,7 +17,10 @@ from phiuto.models import (
     RunResult,
 )
 from phiuto.publicview import public_view
+from phiuto.qualify import _second_look, looked_again, page_shares
+from phiuto.schemas import CriterionVerdictOut
 from tests.conftest import CSRF, SITE, await_status
+from tests.test_second_look import LLM, Gateway, _ctx as looks_ctx, _page as page
 
 SECTOR, OWN, NOT_FOR = ("Operates in one of these sectors: Manufacturing", "Runs its own production sites",
                         "Is NOT this kind of company: consultancies")
@@ -196,3 +203,99 @@ def test_the_sellers_run_view_carries_the_grid_and_the_public_view_none_of_the_n
         assert not {"criteria", "criterion_id"} & set(gone)
     for new in ("criteria_funnel", "market_estimate", "looked_again", '"grid"', '"questions"'):
         assert new not in json.dumps(public), new
+
+
+# ── a second look, by the criterion's own words ──────────────────────────────
+
+LINKS = ('<html><body><h1>Acme Verkstad</h1><p>' + "Vi tillverkar delar åt industrin sedan 1950. " * 6 +
+         '</p><a href="/products">Produkter</a><a href="/vart-lager">Vårt lager</a><a href="/kvalitet">Kvalitet</a>'
+         '<a href="/team/lager">Vårt lagerteam</a><a href="https://elsewhere.example/lager">Partnerlager</a></body></html>')
+STOCK = "<html><body><p>We run our own warehouse in Borås with twelve loading bays. " + "Pallar. " * 40 + "</p></body></html>"
+QUALITY = "<html><body><p>Our quality system is certified to ISO 9001 since 2012. " + "Rutiner. " * 40 + "</p></body></html>"
+WAREHOUSE = Criterion(id="C-q1", kind="hard", text="Runs its own warehouse")
+CERTIFIED = Criterion(id="C-q2", kind="hard", text="Holds an ISO 9001 certificate")
+
+
+def second_look(tmp_path, criteria, verdicts, **kwargs):
+    """One assessment's second look over a home page that links to several unread pages."""
+    home = page("https://acme.se/", LINKS)
+    gateway = Gateway({"https://acme.se/vart-lager": page("https://acme.se/vart-lager", STOCK),
+                       "https://acme.se/kvalitet": page("https://acme.se/kvalitet", QUALITY)})
+    llm = LLM(verdicts)
+    ctx = looks_ctx(tmp_path, llm, gateway)
+    results = [CriterionResult(criterion_id=c.id, text=c.text, kind=c.kind, verdict="undecidable") for c in criteria]
+    out = asyncio.run(_second_look(ctx, goal(criteria), results, [home], site_map(home.page), "hints", {}, None, **kwargs))
+    return ctx, gateway, llm, {r.criterion_id: r for r in out}
+
+
+def test_the_page_is_chosen_by_the_criterions_words_and_settles_it(tmp_path):
+    found = CriterionVerdictOut(criterion_id="C-q1", verdict="pass", quote="We run our own warehouse in Borås",
+                                source_url="https://acme.se/vart-lager", reason="stated")
+    ctx, gateway, llm, out = second_look(tmp_path, [WAREHOUSE], [found])
+    assert gateway.fetched == ["https://acme.se/vart-lager"]        # not the products page, not the team's, not elsewhere
+    assert out["C-q1"].verdict == "pass" and out["C-q1"].evidence[0].url == "https://acme.se/vart-lager"
+    assert [seam for seam, _user in llm.calls] == ["company.assess"]        # one further call, for this criterion alone
+    tally = looked_again(ctx)
+    assert (tally.pages, tally.companies, tally.settled) == (1, 1, 1)
+
+
+def test_two_criteria_on_two_pages_cost_two_pages_and_one_call(tmp_path):
+    ctx, gateway, llm, _out = second_look(tmp_path, [WAREHOUSE, CERTIFIED], [])
+    assert gateway.fetched == ["https://acme.se/vart-lager", "https://acme.se/kvalitet"]
+    assert len(llm.calls) == 1 and "loading bays" in llm.calls[0][1] and "ISO 9001 since 2012" in llm.calls[0][1]
+    assert (looked_again(ctx).pages, looked_again(ctx).companies, looked_again(ctx).settled) == (2, 1, 0)
+
+
+@pytest.mark.parametrize("allowed, fetched", [(0, 0), (1, 1), (2, 2), (7, 2)])
+def test_a_company_is_read_for_no_more_pages_than_it_is_allowed(tmp_path, allowed, fetched):
+    ctx, gateway, llm, _out = second_look(tmp_path, [WAREHOUSE, CERTIFIED], [], allowed=allowed)
+    assert len(gateway.fetched) == fetched == looked_again(ctx).pages and len(llm.calls) == bool(fetched)
+
+
+@pytest.mark.parametrize("left, companies, shares", [
+    (20, 3, [2, 2, 2]), (5, 3, [2, 2, 1]), (3, 3, [1, 1, 1]), (2, 4, [1, 1, 0, 0]), (0, 2, [0, 0]), (-1, 2, [0, 0]),
+    (20, 0, []),
+])
+def test_a_runs_pages_are_shared_out_by_rank_and_never_exceeded(left, companies, shares):
+    assert page_shares(left, companies) == shares
+
+
+@pytest.mark.parametrize("word, cap", [("", 20), ("0", 0), ("500", 100), ("-3", 0)])
+def test_the_runs_page_cap_is_a_bounded_setting(monkeypatch, tmp_path, word, cap):
+    monkeypatch.setattr(config, "load_env", lambda: {"PHIUTO_SECOND_LOOK_MAX": word, "PHIUTO_DATA_DIR": str(tmp_path)})
+    assert config.get_settings().second_look_max == cap
+
+
+def test_the_engine_shares_the_cap_out_by_rank_and_reports_what_was_looked_at_again(run_engine, settings,
+                                                                                   monkeypatch):
+    given: list[int] = []
+
+    async def counted(ctx, goal_, results, pages, smap, hints, on_file, geo, domain, allowed):
+        given.append(allowed)
+        if allowed:                                                     # stands in for a look that settled two
+            tally = looked_again(ctx)
+            tally.pages, tally.companies, tally.settled = tally.pages + 1, tally.companies + 1, tally.settled + 2
+        return results
+
+    monkeypatch.setattr(qualify, "_second_look", counted)
+    settings.second_look_max = 3
+    _run, result = run_engine(n_leads=4)
+    assert sum(given) == 3 and set(given) == {0, 1}                     # one page each to the three ranked first
+    assert (result.gap_report.looked_again, result.gap_report.criteria_settled) == (3, 6)
+
+    settings.second_look_max = 0
+    given.clear()
+    _run, off = run_engine(n_leads=4, include_seen=True)
+    assert set(given) == {0} and not {"looked_again", "criteria_settled"} & set(off.gap_report.model_dump())
+
+
+def test_an_unread_people_page_is_never_the_second_look(tmp_path):
+    team_only = ('<html><body><h1>Acme</h1><p>' + "Vi tillverkar delar. " * 12 +
+                 '</p><a href="/team">Our warehouse team</a><a href="/about">About</a></body></html>')
+    home, about = page("https://acme.se/", team_only), page(
+        "https://acme.se/about", '<html><body><p>' + "Om oss. " * 40 + '</p><a href="/who">Meet the team</a></body></html>')
+    gateway, llm = Gateway({}), LLM([])
+    results = [CriterionResult(criterion_id="C-q1", text=WAREHOUSE.text, kind="hard", verdict="undecidable")]
+    asyncio.run(_second_look(looks_ctx(tmp_path, llm, gateway), goal([WAREHOUSE]), results, [home, about],
+                             site_map(home.page), "hints", {}, None))
+    assert gateway.fetched == [] and llm.calls == []

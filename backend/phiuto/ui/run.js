@@ -427,7 +427,8 @@ const PANELS = {
     const max = Math.max(1, ...g.funnel.map((f) => f.count));
     return h("div", {},
       h("div", { class: "card" }, h("h3", {}, "Gap report"), h("p", {}, g.narrative), chip("ended: " + g.termination.replace(/_/g, " "), g.termination === "goal_satisfied" ? "ok" : "warn"),
-        g.next_steps.length ? [h("h3", { style: { marginTop: "14px" } }, "What it would take"), list(g.next_steps)] : null),
+        g.next_steps.length ? [h("h3", { style: { marginTop: "14px" } }, "What it would take"), list(g.next_steps)] : null,
+        g.looked_again ? h("p", { class: "src" }, `Looked again: ${plural(g.looked_again, "company", "companies")}, ${plural(g.criteria_settled || 0, "criterion", "criteria")} settled. Only pages of their own sites were read.`) : null),
       h("div", { class: "card funnel" }, h("h3", {}, "Funnel"), g.funnel.map((f) => h("div", {}, h("span", {}, f.label), h("span", { class: "track" }, h("i", { style: { width: (f.count / max * 100) + "%" } })), h("b", {}, f.count)))),
       criteriaCard(g),
       h("div", { class: "card" }, h("h3", {}, "Where the leads came from"), g.source_yield.map((s) => h("p", {}, h("b", {}, s.label), ": " + s.count + " leads — " + s.note))),

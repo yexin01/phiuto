@@ -16,11 +16,13 @@ import asyncio
 import logging
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 from . import dom, namesafe
-from .context import Ctx, classify_urls, site_map
+from .context import _SKIP_EXT, Ctx, classify_urls, site_map
 from .discover import filing_verdicts, register_verdicts, size_class_verdicts
 from .filings_se import BULK_HOST as FILINGS_HOST
 from .gateway import FetchResult
@@ -30,13 +32,13 @@ from .proposition import supported_sentence
 
 
 from .llm import cost_scope, count_refusal
+from .matrix import fit_of
 from .models import Company, Criterion, CriterionResult, Evidence, GoalSpec, ProductModel, Rejected
 from .politeness import model_may_read
 from .schemas import CompanyAssessmentOut
 from .seed import Exclusions
 from .store import assessment_key
-from .strategy import is_not_for_criterion
-from .urls import normalise_url, registrable_domain
+from .urls import isolated_site, normalise_url, on_company_site, registrable_domain
 
 log = logging.getLogger("phiuto.qualify")
 
@@ -415,6 +417,64 @@ async def _gate_verdicts(ctx: Ctx, criteria: list[Criterion], by_id: dict[str, A
 
 _SECOND_KINDS = ("product", "customers")        # the pages that say what a company DOES, after the home and about pages
 _SECOND_LOOK_SECONDS = 30.0                     # not begun with less of the run's clock than this left
+_SECOND_PAGES = 2                               # the most extra pages one company is read for
+
+# The words a company's site uses, in a link or an address, for what a seller's criterion asks about. Left: how the
+# criterion may say it (a stem; a short one must be the whole word). Right: English and Swedish page words, unaccented.
+_PAGE_WORDS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("warehous", "storage", "stock", "logistic", "shipping", "distribut", "lager"),
+     ("warehouse", "logistics", "logistik", "lager", "delivery", "leverans", "shipping", "distribution")),
+    (("manufactur", "produc", "factory", "factories", "plant", "workshop", "machin", "tillverk"),
+     ("production", "manufacturing", "factory", "produktion", "tillverkning", "fabrik", "verkstad", "maskinpark",
+      "capabilities")),
+    (("certif", "iso", "quality", "accredit"),
+     ("certificate", "certification", "certifikat", "certifiering", "quality", "kvalitet", "iso")),
+    (("export", "international", "global", "abroad", "subsidiar", "office", "site", "sites", "facilit"),
+     ("export", "international", "markets", "marknader", "locations", "offices", "facilities", "anlaggningar",
+      "kontor")),
+    (("sustainab", "environment", "emission", "climate", "csrd", "energy"),
+     ("sustainability", "hallbarhet", "miljo", "environment", "energy", "energi")),
+    (("online", "webshop", "ecommerce", "shop", "retail"), ("shop", "store", "webshop", "butik", "bestall")),
+    (("hiring", "recruit", "vacanc"), ("careers", "karriar", "jobb", "jobs", "vacancies")),
+    (("customer", "client", "reference"), ("customers", "kunder", "referenser", "references", "cases", "branscher",
+                                           "industries")),
+    (("service", "maintenance", "install", "repair"),
+     ("service", "services", "tjanster", "underhall", "installation", "reparation")),
+)
+# words of a criterion that name no page
+_NOT_A_PAGE_WORD = frozenset({
+    "about", "based", "clearly", "companies", "company", "does", "from", "have", "kind", "least", "more", "operate",
+    "operates", "runs", "sector", "sectors", "such", "than", "that", "their", "these", "they", "this", "uses", "which",
+    "with",
+})
+_FOLD = str.maketrans("åäöéèüø", "aaoeeuo")
+# the extra pages the company being assessed may be read, set by the engine in that company's own task
+# (:func:`page_shares`); unset: as many as one company ever may
+page_allowance: ContextVar[int | None] = ContextVar("phiuto_page_allowance", default=None)
+
+
+def page_shares(left: int, companies: int) -> list[int]:
+    """How many extra pages each company of a wave may read, by rank, out of the ``left`` the run may still read: every
+    company one before any gets two, and never more than ``left`` in all — so which companies get a second look does
+    not depend on which of them finished first."""
+    left = max(0, left)
+    return [min(_SECOND_PAGES, left // companies + (rank < left % companies)) for rank in range(companies)]
+
+
+@dataclass
+class LookedAgain:
+    """What a run's second looks came to: pages asked for, companies read further, hard criteria those pages decided."""
+
+    pages: int = 0
+    companies: int = 0
+    settled: int = 0
+
+
+def looked_again(ctx: Ctx) -> LookedAgain:
+    tally = getattr(ctx, "second_looks", None)
+    if tally is None:
+        tally = ctx.second_looks = LookedAgain()        # type: ignore[attr-defined]
+    return tally
 
 
 def _second_page(smap: dict[str, list[str]], read: list[FetchResult]) -> str:
@@ -427,39 +487,113 @@ def _second_page(smap: dict[str, list[str]], read: list[FetchResult]) -> str:
     return ""
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.casefold().translate(_FOLD))
+
+
+def _wanted(criterion: str) -> set[str]:
+    """The words a link to the page answering ``criterion`` may carry: its own telling words, and what a site calls the
+    things it asks about."""
+    words = _words(criterion)
+    wanted = {w for w in words if len(w) >= 4 and w not in _NOT_A_PAGE_WORD}
+    for stems, on_page in _PAGE_WORDS:
+        if any(w == stem if len(stem) <= 4 else w.startswith(stem) for w in words for stem in stems):
+            wanted.update(on_page)
+    return wanted
+
+
+def _score(link_words: set[str], wanted: set[str]) -> int:
+    return sum(1 for term in wanted
+               if term in link_words or len(term) >= 5 and any(word.startswith(term) for word in link_words))
+
+
+def _listed_unread(pages: list[FetchResult], smap: dict[str, list[str]]) -> list[tuple[str, set[str]]]:
+    """The company's own pages that the pages read link to, or its site map lists, and nothing has read: each with the
+    words of its address and link text, shortest address first. A people page is never one of them."""
+    skip = {normalise_url(url) for p in pages for url in (p.url, p.final_url)}
+    skip |= {normalise_url(url) for found in (smap, *(site_map(p.page) for p in pages)) for url in found.get("team", [])}
+    links = [(link.url, link.text) for p in pages for link in p.page.links]
+    links += [(url, "") for urls in smap.values() for url in urls]
+    site = isolated_site(pages[0].final_url) if pages else ""
+    listed: dict[str, tuple[str, set[str]]] = {}
+    for url, text in links:
+        key, path = normalise_url(url), urlparse(url).path.lower().strip("/")
+        if key in skip or not path or _SKIP_EXT.search(url) or not on_company_site(url, site):
+            continue
+        listed.setdefault(key, (url, set()))[1].update(_words(path), _words(text))
+    return sorted(listed.values(), key=lambda item: (len(urlparse(item[0]).path), item[0]))
+
+
+def _pages_for(undecided: list[Criterion], pages: list[FetchResult], smap: dict[str, list[str]],
+               allowed: int) -> list[str]:
+    """Which unread pages to read for the ``undecided`` criteria: the best-named one for the first that has one, another
+    for a criterion that one does not answer. When no address or link text speaks to any of them, the one page of
+    :func:`_second_page`."""
+    listed = _listed_unread(pages, smap)
+    chosen: list[str] = []
+    served: set[str] = set()
+    for criterion in undecided:
+        if len(chosen) >= allowed or criterion.id in served:
+            continue
+        wanted = _wanted(criterion.text)
+        rest = [item for item in listed if item[0] not in chosen]
+        url, words = max(rest, key=lambda item: _score(item[1], wanted), default=("", set()))
+        if _score(words, wanted):
+            chosen.append(url)
+            served |= {c.id for c in undecided if _score(words, _wanted(c.text))}
+    if not chosen and allowed > 0 and (url := _second_page(smap, pages)):
+        chosen.append(url)
+    return chosen
+
+
 async def _second_look(ctx: Ctx, goal: GoalSpec, results: list[CriterionResult], pages: list[FetchResult],
                        smap: dict[str, list[str]], hints: str, on_file: dict[str, CriterionResult],
-                       geo: CriterionResult | None, domain: str = "") -> list[CriterionResult]:
-    """A hard criterion the home and about pages could not decide is often answered on the page that says what the company
-    does. One more page is read — one fetch, through the gateway like any other — and ONLY the undecided criteria are
-    asked about it, grounded on the pages as before. A verdict is replaced only by one that is decided and grounded; a
-    criterion already decided is never reopened. At most one extra fetch and one extra call per company, and none when
-    the run is out of money or nearly out of time. ``docs/PIPELINE-STEP-3-4`` D7."""
+                       geo: CriterionResult | None, domain: str = "",
+                       allowed: int | None = None) -> list[CriterionResult]:
+    """A hard criterion the home and about pages could not decide is often answered on another page of the company's own.
+    Up to two that are listed but unread are chosen by the criterion's words (:func:`_pages_for`) and read through the
+    gateway like any other — never a search — and ONLY the undecided criteria are asked about them, grounded on the
+    pages as before. A verdict is replaced only by one that is decided and grounded; a criterion already decided is
+    never reopened. At most ``allowed`` extra pages and one extra call per company, and none when the run is out of
+    money or nearly out of time. ``docs/PIPELINE-STEP-3-4`` D7."""
     undecided = [c for c in goal.criteria if c.kind == "hard" and c.id not in on_file and not (c.id == "C-geo" and geo)
                  and any(r.criterion_id == c.id and r.verdict == "undecidable" for r in results)]
+    allowed = _SECOND_PAGES if allowed is None else min(allowed, _SECOND_PAGES)
     meter = getattr(ctx.llm, "meter", None)
-    if (not undecided or getattr(meter, "exhausted", False) or ctx.out_of_time
-            or getattr(ctx, "time_left", float("inf")) < _SECOND_LOOK_SECONDS):
+
+    def no_time() -> bool:
+        return ctx.out_of_time or getattr(ctx, "time_left", float("inf")) < _SECOND_LOOK_SECONDS
+
+    if not undecided or allowed <= 0 or getattr(meter, "exhausted", False) or no_time():
         return results
-    url = _second_page(smap, pages)
-    if not url:
-        return results
-    # An optional look: whatever goes wrong in it (the page, the model, the money for one more call) costs the look and
+    tally = looked_again(ctx)
+    # An optional look: whatever goes wrong in it (a page, the model, the money for one more call) costs the look and
     # never the company, which the first pass has already decided as far as it can be.
     try:
-        fetched = await ctx.gw.fetch(url)
-        if not (fetched.ok and model_may_read(ctx, fetched, seam="company.assess")) \
-                or len(fetched.page.text) < MIN_READABLE_CHARS:
+        extra: list[FetchResult] = []
+        for url in _pages_for(undecided, pages, smap, allowed):
+            if no_time():
+                break
+            tally.pages += 1
+            fetched = await ctx.gw.fetch(url)
+            if fetched.ok and model_may_read(ctx, fetched, seam="company.assess") \
+                    and len(fetched.page.text) >= MIN_READABLE_CHARS:
+                extra.append(fetched)
+        if not extra:
             return results
-        out = await _ask_model(ctx, undecided, [fetched], hints, domain)
+            return results
+        tally.companies += 1
+        out = await _ask_model(ctx, undecided, extra, hints, domain)
         by_id = {v.criterion_id: v for v in out.verdicts}
-        decided = {r.criterion_id: r for r in await _gate_verdicts(ctx, undecided, by_id, [*pages, fetched], {}, None)
+        decided = {r.criterion_id: r for r in await _gate_verdicts(ctx, undecided, by_id, [*pages, *extra], {}, None)
                    if r.verdict != "undecidable"}
     except Exception as exc:
         log.warning("the second look failed (%s); the first pass stands", type(exc).__name__)
         return results
     if decided:
-        ctx.emit("info", f"{len(decided)} criteria were decided on a second page", domain=registrable_domain(url))
+        tally.settled += len(decided)
+        ctx.emit("info", f"{len(decided)} criteria were decided on a second look",
+                 domain=registrable_domain(extra[0].final_url))
     return [decided.get(r.criterion_id, r) for r in results]
 
 
@@ -663,7 +797,8 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
         company.employees = site_employees
     results = await _gate_verdicts(ctx, goal.criteria, by_id, pages, on_file, geo)
     if getattr(ctx.s, "second_look", False):
-        results = await _second_look(ctx, goal, results, pages, smap, hints, on_file, geo, company.domain)
+        results = await _second_look(ctx, goal, results, pages, smap, hints, on_file, geo, company.domain,
+                                     page_allowance.get())
 
     failed = [r for r in results if r.kind == "hard" and r.verdict == "fail"]
     if failed:
@@ -672,11 +807,4 @@ async def assess_company(ctx: Ctx, goal: GoalSpec, model: ProductModel, company:
                         stage="criteria", reason=f"{first.text} — {first.reason}", evidence=first.evidence,
                         criterion_id=first.criterion_id, criteria=results)
 
-    hard = [r for r in results if r.kind == "hard"]
-    # "not for" lines are gates (a failed one rejected above): passing them is no part of "enough criteria passed",
-    # but one that could not be tested still keeps a company from being called a fit
-    measured = [r for r in hard if not is_not_for_criterion(r.criterion_id)]
-    passed = sum(1 for r in measured if r.verdict == "pass")
-    fit = ("fit" if all(r.verdict == "pass" for r in hard)
-           else "uncertain" if passed * 2 >= len(measured) else "undecidable")
-    return Assessed(company=company, criteria=results, home=home, pages=pages, smap=smap, fit=fit)
+    return Assessed(company=company, criteria=results, home=home, pages=pages, smap=smap, fit=fit_of(results))

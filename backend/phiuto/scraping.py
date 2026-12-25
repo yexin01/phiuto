@@ -54,7 +54,7 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Mapping
 from urllib.parse import urlparse
 
 from .config import Settings
@@ -213,6 +213,11 @@ def looks_blocked(status: int, html: str) -> str:
 READ_HEADERS = ("retry-after", "etag", "last-modified", "x-robots-tag", "tdm-reservation", "content-usage")
 
 
+def read_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    """The headers of an answer the gateway reads, and no others. ``headers`` finds a name in lower case."""
+    return {name: headers[name] for name in READ_HEADERS if name in headers}
+
+
 @dataclass
 class Fetched:
     status: int
@@ -252,6 +257,16 @@ class _Unread(BaseException):
 class EgressUnavailable(Exception):
     """The run's egress proxy could not carry a request — it was busy, or it failed — which says nothing about the
     site that was asked for. Not a refusal, and not the site's own answer."""
+
+
+class SiteUnreachable(Exception):
+    """Nobody is at this address: nothing takes the connection, or TLS failed before a word was exchanged (no https
+    there, a certificate for another name). The site may still answer at its other address."""
+
+
+# curl's numbers for the same: no such host, no connection, the TLS handshake, the certificate (4x), QUIC
+_NEVER_CONNECTED = frozenset({6, 7, 35, 51, 60, 83, 91, 96})
+_CONNECT_ANSWER = re.compile(r"CONNECT tunnel failed, response (\d{3})")      # what this run's proxy answered curl
 
 
 class Scraper:
@@ -344,8 +359,8 @@ class Scraper:
         return target is not None and sum(proxy.refusals(*target) for proxy in self._proxies()) > since
 
     def _egress_verdict(self, headers: dict[str, str]) -> str:
-        """What the proxy itself said in this response — ``refused``/``busy``/``bad``/``error`` — or ``""``: the
-        marker counts only with this run's secret in it, which no origin has."""
+        """What the proxy itself said in this response — ``refused``/``unreachable``/``busy``/``bad``/``error`` — or
+        ``""``: the marker counts only with this run's secret in it, which no origin has."""
         marker = headers.get(REFUSED_HEADER.lower(), "")
         return next((said for said in (proxy.verdict(marker) for proxy in self._proxies()) if said), "")
 
@@ -543,15 +558,24 @@ class Scraper:
         except Exception as exc:        # an https CONNECT the proxy refused surfaces as a curl error
             if self.refused_by_egress(url, since=mark):
                 raise connect_refused(url) from exc
-            # so does the sink's abort at the cap: the head had arrived, and the answer is the body the cap kept
             answered = getattr(exc, "response", None)
-            if not truncated or answered is None:
+            status = int(getattr(answered, "status_code", 0) or 0)
+            # The head had arrived when the sink stopped at the cap, or when the body broke off or did not decode: the
+            # answer is what the head says, and only a page (2xx) needs the rest of its body
+            if not status or not (truncated or status >= 300):
+                proxy_said = _CONNECT_ANSWER.search(str(exc))
+                if proxy_said and proxy_said.group(1) != "502":         # busy: ours, not the site's
+                    raise EgressUnavailable(f"the egress proxy could not carry this request ({proxy_said.group(1)})") from exc
+                if not status and getattr(exc, "code", 0) in _NEVER_CONNECTED:
+                    raise SiteUnreachable(type(exc).__name__) from exc
                 raise
-            status, final_url, raw_headers = answered.status_code, answered.url, answered.headers
+            final_url, raw_headers = answered.url, answered.headers
         headers = {str(k).lower(): str(v) for k, v in dict(raw_headers or {}).items()}
         verdict = self._egress_verdict(headers)         # plain http: the proxy's own answer, not the origin's
         if verdict == "refused":
             raise connect_refused(url)
+        if verdict == "unreachable":
+            raise SiteUnreachable("no connection")
         if verdict:
             raise EgressUnavailable(f"the egress proxy could not carry this request ({verdict})")
         raw_type = headers.get("content-type", "")
@@ -567,7 +591,7 @@ class Scraper:
                        content_type=raw_type.split(";")[0].strip().lower(),
                        location=headers.get("location", ""), truncated=truncated,
                        tier="stealth_http" if stealth else "http",
-                       headers={name: headers[name] for name in READ_HEADERS if name in headers})
+                       headers=read_headers(headers))
 
     # ── tiers: render, stealth ───────────────────────────────────────────────
 
@@ -747,9 +771,11 @@ class Scraper:
                 raise connect_refused(url)
             # what the http tier would call not_html (its content type says so) or, past the cap, too_large
             return Fetched(status=status, final_url=final_url, html="", content_type=media,
-                           tier="stealth" if stealth else "render", truncated=state.too_large)
+                           tier="stealth" if stealth else "render", truncated=state.too_large,
+                           headers=read_headers(headers))
         # the navigation itself answered with the proxy's refusal page: its marker, with this run's secret in it
-        if self._egress_verdict({str(k).lower(): str(v) for k, v in dict(getattr(page, "headers", None) or {}).items()}) == "refused":
+        headers = {str(k).lower(): str(v) for k, v in dict(getattr(page, "headers", None) or {}).items()}
+        if self._egress_verdict(headers) == "refused":
             raise connect_refused(url)
         if state.too_large:
             return Fetched(status=int(getattr(page, "status", 200) or 200), final_url=str(getattr(page, "url", url) or url),
@@ -759,7 +785,8 @@ class Scraper:
             body = getattr(xhr, "body", b"") or b""
             extra.append(body.decode("utf-8", "replace")[:20000] if isinstance(body, (bytes, bytearray)) else str(body)[:20000])
         return Fetched(status=page.status, final_url=str(page.url), html=str(page.html_content or ""),
-                       content_type="text/html", tier="stealth" if stealth else "render", extra_text=extra)
+                       content_type="text/html", tier="stealth" if stealth else "render", extra_text=extra,
+                       headers=read_headers(headers))
 
     def shutdown(self) -> None:
         """Everything that listens or watches, ended NOW and without an await. A teardown can be cancelled at any

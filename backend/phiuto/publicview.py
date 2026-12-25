@@ -132,7 +132,7 @@ NEUTRAL_LANE = "web_search"
 _PUBLIC_SIGNALS = frozenset(kind for kind, spec in SIGNALS.items() if spec.public_label)
 # what the explorer shows of a row's meta (REVISION 6), and the Reddit study's own keys (B5, frontend-contract.md;
 # ledger Ruling 95) — but never a user's own community: a post on a profile is filed in ``u_<username>`` (Ruling 9)
-_SOURCE_META = ("seam", "role", "spider", "repeat", "dom_bomb", "http_status", "opened", "cited", "published",
+_SOURCE_META = ("seam", "role", "repeat", "dom_bomb", "http_status", "opened", "cited", "published",
                 "redacted", "final_url", "subreddit", "score", "num_comments", "created_utc")
 # a user's own Reddit profile (:func:`_users_own`): its community's name — written as a path or not, the leading slash
 # before any of its forms ("/u/<name>", "/user/<name>", "/r/u_<name>"; B4-review-3 M-1) — and the path of a post on it

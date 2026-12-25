@@ -876,6 +876,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _tidy(text: str) -> str:
+    # half of a surrogate pair (JSON's "\ud800", from an exporter that cut an emoji in two) is no text SQLite can store
+    text = text.encode("utf-8", "replace").decode("utf-8")
     lines = [line.rstrip() for line in _CONTROL.sub("", text).split("\n")]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 

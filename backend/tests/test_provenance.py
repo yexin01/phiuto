@@ -1150,36 +1150,3 @@ def test_deleting_a_list_blanks_the_searches_its_runs_asked_about_its_entries(st
 
 
 # ── 4. the seller's site ─────────────────────────────────────────────────────
-
-
-def test_the_sellers_spider_pages_are_recorded_in_the_website_lane(settings, store, monkeypatch):
-    from phiuto import crawl, understand
-
-    async def fake_crawl(start_url, domain, **_kw):
-        paragraphs = "".join(f"<p>Nordlys hjälper tillverkare i län {n} med hållbarhetsrapporter.</p>" for n in range(10))
-        return [{"url": "https://nordlys.example/om-oss", "status": 200,
-                 "html": "<html><body><main>" + paragraphs + "</main></body></html>"},
-                {"url": "https://nordlys.example/huge", "status": 200, "html": "<i>" * 70_000}]
-    monkeypatch.setattr(crawl, "crawl_site", fake_crawl)
-
-    home = (FIXTURE_WEB / "nordlys.example" / "index.html").read_text(encoding="utf-8")
-
-    class Proxied(_FakeScraper):
-        async def http(self, url: str, *, stealth: bool = False) -> Fetched:
-            return Fetched(status=200, final_url=url, html=home, content_type="text/html")
-
-        async def egress_proxy_url(self, kind: str = "http") -> str:
-            return "http://127.0.0.1:9"
-    gw = Gateway(settings, store, scraper=Proxied(rendered=Fetched(status=200, final_url="", html="")),
-                 trust_transport=True)
-    gw._robots_allows = _always
-    ctx = _ctx(settings, store, gw=gw, seller_crawl_pages=5)
-    gw.on_fetch = ctx.record_fetch
-    pages = asyncio.run(understand.crawl_seller(ctx, "https://nordlys.example/"))
-    assert [p.final_url for p in pages][:2] == ["https://nordlys.example/", "https://nordlys.example/om-oss"]
-    rows = _rows(store)
-    assert all(r["lane"] == "website" and r["meta"].get("role") == "seller" for r in rows)
-    assert [(r["url"], r["outcome"]) for r in rows] == [("https://nordlys.example/", "ok"),
-                                                        ("https://nordlys.example/om-oss", "ok"),
-                                                        ("https://nordlys.example/huge", "too_large")]
-    assert rows[1]["meta"].get("spider") is True and rows[1]["tier"] == "http"          # the tier it is (review M-9)

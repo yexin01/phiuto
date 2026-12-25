@@ -735,7 +735,7 @@ def test_a_hosted_run_identifies_itself_as_the_operator_named_it_or_else_as_phiu
     client = serve(hosting, settings_=named, engine_factory=spy)
     karin = join(client, KARIN)
     run_id = karin.run_to("awaiting_user", options={"n_leads": 3, "review": True})
-    assert [s.user_agent for s in held] == [own] and held[0].seller_crawl_pages == 1 and held[0].stealth is False
+    assert [s.user_agent for s in held] == [own] and held[0].stealth is False
     assert karin.post(f"/api/runs/{run_id}/cancel").json() == {"ok": True}
 
 

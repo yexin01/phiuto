@@ -51,8 +51,8 @@ from pydantic import ValidationError
 from . import documents, dom, namesafe
 from .config import FAST_MODELS
 from .context import Ctx, UntrustedText, classify_urls, lane, site_map
-from .gateway import FetchResult, front_page, oversized, parse_off_loop
-from .htmltext import MIN_READABLE_CHARS, clip, normalise
+from .gateway import FetchResult, front_page
+from .htmltext import clip, normalise
 from .llm import BudgetExceeded, LLMUnavailable, Meter
 from .models import (
     BuyingRole, Competitor, Criterion, Evidence, GateStop, GoalSpec, Icp, ModelField, ProductModel, RunOptions,
@@ -154,42 +154,6 @@ _LOST_DEALS_NOTE = """
   for who this is not for. A company in it is never a named customer."""
 
 
-async def _spider_crawl(ctx: Ctx, home: FetchResult) -> list[FetchResult]:
-    """The seller's site through Scrapling's Spider framework: two clicks deep, robots obeyed,
-    auto-throttled. The customers and case studies it reaches are the exclusion list and the
-    lookalike seed — worth far more here than on any candidate's site."""
-    from .crawl import crawl_site           # imported here: the fixture web never needs a spider
-    assert ctx.gw.scraper is not None       # the caller checked: the spider is a live tier
-    proxy = await ctx.gw.scraper.egress_proxy_url()      # the spider connects through the same pinning proxy as every tier
-    items = await asyncio.wait_for(
-        crawl_site(home.final_url, isolated_site(home.final_url), user_agent=ctx.s.user_agent,
-                   max_pages=ctx.s.seller_crawl_pages, max_depth=2, timeout_s=ctx.s.fetch_timeout_s, proxy=proxy,
-                   allows=ctx.gw.permits),
-        timeout=ctx.s.seller_crawl_seconds)
-    pages = [home]
-    seen = {normalise_url(home.final_url)}
-    for item in items:
-        url, html = normalise_url(item["url"]), item["html"]
-        if url in seen or not html:
-            continue
-        seen.add(url)
-        # the spider fetches outside the gateway, so the gateway's caps are applied here — the seller's site is
-        # whatever the visitor typed — and each page is told to the provenance record as the gateway tells its own
-        too_large = oversized(html, ctx.s)
-        # recorded as the tier it is — plain HTTP (Scrapling's FetcherSession) — with meta.spider saying who fetched it
-        ctx.gw.report_fetch(url, final_url=item["url"], outcome="too_large" if too_large else "ok", tier="http",
-                            size=len(html), meta={"spider": True})
-        if too_large:
-            continue
-        result = await parse_off_loop(FetchResult(url=url, final_url=item["url"], status=item["status"], html=html,
-                                                  content_type="text/html", fetched_at=home.fetched_at, tier="spider"))
-        # read for this run only, never put in the page cache: the spider reads no AI-use preference, so a cached copy
-        # would answer a later run — where this site may be a candidate — as a page its owner had not refused
-        if len(result.page.main_text) > MIN_READABLE_CHARS:
-            pages.append(result)
-    return pages
-
-
 async def crawl_seller(ctx: Ctx, website: str) -> list[FetchResult]:
     """``site.crawl`` — the seller's own site, then the documents chosen for this run as
     ``upload://`` pages. The site comes first and its home page stays ``pages[0]``: the engine reads
@@ -210,21 +174,12 @@ async def crawl_seller(ctx: Ctx, website: str) -> list[FetchResult]:
 
 
 async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
-    """A bounded crawl of the seller's own site. The homepage always goes through the gateway
-    first, so the domain the spider is then confined to has met the full policy."""
+    """A bounded crawl of the seller's own site: the homepage, the useful pages it links (or its sitemap names), and the
+    case studies one click below a customers page. Every page is asked for through the gateway, like anybody else's."""
     home = await front_page(ctx.gw, website)
     if not home.ok:
         return [home]
     ctx.clear_domain(home.final_url)        # the site the visitor's address sent the scout to is theirs as well
-    if ctx.gw.scraper is not None and ctx.s.seller_crawl_pages > 1:
-        try:
-            pages = await _spider_crawl(ctx, home)
-            if len(pages) > 1:
-                ctx.emit("info", f"Read {len(pages)} pages of the seller's site (spider: 2 clicks deep, robots obeyed)",
-                         pages=len(pages), method="spider")
-                return _rank_for_model(pages)
-        except Exception as exc:            # any spider trouble falls back to the mapped fetch below
-            ctx.emit("warn", f"The site crawl fell back to the simple fetch ({type(exc).__name__}).")
     smap = site_map(home.page)
     if sum(1 for kind in _CRAWL_ORDER if smap.get(kind)) < _SITEMAP_BELOW:
         found = await _sitemap_kinds(ctx, home)
@@ -285,13 +240,6 @@ def _case_links(fetched: list[FetchResult], customer_pages: list[str], seen: set
                 seen.add(key)
                 out.append(url)
     return out[:_CASE_PAGES]
-
-
-def _rank_for_model(pages: list[FetchResult]) -> list[FetchResult]:
-    """The model reads a bounded corpus, so the pages that say what is sold and to whom go first."""
-    from .crawl import link_priority
-    home, rest = pages[0], pages[1:]
-    return [home, *sorted(rest, key=lambda p: link_priority(p.final_url), reverse=True)][: _MAX_PAGES + 6]
 
 
 # ── the documents chosen for this run (spec §7) ──────────────────────────────

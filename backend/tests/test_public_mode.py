@@ -330,10 +330,10 @@ def test_internet_facing_covers_hosted_and_public_while_hosted_still_means_accou
 
 def test_a_public_run_is_forced_into_everything_a_hosted_run_is(tmp_path):
     base = Settings(offline=True, data_dir=tmp_path, stealth=True, stealth_proxies=["http://proxy.example:8080"],
-                    seller_crawl_pages=18, budget_eur=90.0, max_minutes=600.0)
+                    budget_eur=90.0, max_minutes=600.0)
     ceilings = public_config(max_budget_eur=4.0, max_minutes=20.0)
     got = run_settings(base, ceilings, tmp_path / "ws" / ("a" * 12))
-    assert (got.stealth, got.stealth_proxies, got.seller_crawl_pages) == (False, [], 1)
+    assert (got.stealth, got.stealth_proxies) == (False, [])
     assert got.user_agent == f"Phiuto/{__version__} (+https://phiuto.example/bot; respects robots.txt)"
     assert (got.budget_eur, got.max_minutes) == (4.0, 20.0)
     # clamped to the service's ceilings, never widened to the operator's own envelope as local mode is
@@ -345,13 +345,12 @@ def test_only_a_public_run_is_people_free_and_worded_for_a_visitor(tmp_path):
     """Ruling 15 (the founder's "Companies + roles only"): a public scout collects and shows companies and the role
     to reach, never a named person — and the run's own text is written for an anonymous visitor. Hosted and local
     runs get exactly the settings they got before, field by field."""
-    base = Settings(offline=True, data_dir=tmp_path, budget_eur=90.0, max_minutes=600.0, extra={"k": "v"},
-                    seller_crawl_pages=18)
+    base = Settings(offline=True, data_dir=tmp_path, budget_eur=90.0, max_minutes=600.0, extra={"k": "v"})
     ws_dir = tmp_path / "ws" / ("a" * 12)
     product = f"Phiuto/{__version__} (+https://phiuto.example/bot; respects robots.txt)"
     # what each mode's run was given before this change, spelled out
     hosted = dataclasses.replace(base, data_dir=ws_dir, extra={"k": "v"}, stealth=False, stealth_proxies=[],
-                                 seller_crawl_pages=1, user_agent=product, budget_eur=4.0, max_minutes=20.0)
+                                 user_agent=product, budget_eur=4.0, max_minutes=20.0)
     local = dataclasses.replace(base, data_dir=ws_dir, extra={"k": "v"}, stealth_proxies=[])
     for hosting, expected in ((hosted_config(max_budget_eur=4.0, max_minutes=20.0), hosted), (Hosting(), local)):
         got = run_settings(base, hosting, ws_dir)

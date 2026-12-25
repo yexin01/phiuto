@@ -556,7 +556,7 @@ PAGE_KINDS: dict[str, list[str]] = {
                   "referenssit", "kunden", "referenzen", "klanten"],
     "pricing": ["pricing", "price", "prices", "plans", "priser", "pris", "hinnasto", "preise"],
     # who the seller serves, by sector: the page an ICP is read from when there are no case studies. Not fetched for a
-    # candidate (its readers ask for team/contact/about/product/customers by name) — the seller's crawl and the spider only
+    # candidate (its readers ask for team/contact/about/product/customers by name) — the seller's crawl only
     "industries": ["industries", "industry", "sectors", "markets", "verticals", "who-we-serve", "who-we-help",
                    "use-cases", "usecases", "use-case", "branscher", "bransch", "vem-vi-hjalper", "vilka-vi-hjalper",
                    "anvandningsomraden", "branchen", "branche", "einsatzbereiche", "brancher", "bransjer", "bransje",

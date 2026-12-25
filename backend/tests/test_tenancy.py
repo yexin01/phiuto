@@ -402,10 +402,10 @@ def test_a_workspace_without_a_fingerprint_store_reports_nothing_to_remove(setti
 
 def test_hosted_run_settings_force_what_a_client_must_not_reach(tmp_path):
     base = Settings(offline=True, data_dir=tmp_path, openai_api_key=OPERATOR, stealth=True,
-                    stealth_proxies=["http://proxy.example:8080"], seller_crawl_pages=18, budget_eur=90.0,
+                    stealth_proxies=["http://proxy.example:8080"], budget_eur=90.0,
                     extra={"k": "v"})
     got = run_settings(base, hosted(chromium_sandbox=True), tmp_path / "ws" / WS_A)
-    assert (got.stealth, got.stealth_proxies, got.seller_crawl_pages) == (False, [], 1)
+    assert (got.stealth, got.stealth_proxies) == (False, [])
     assert got.user_agent == f"Phiuto/{__version__} (+https://phiuto.example/bot; respects robots.txt)"
     assert got.data_dir == tmp_path / "ws" / WS_A and got.db_path.parent == got.data_dir
     assert got.openai_api_key == OPERATOR and got.budget_eur == 25.0
@@ -414,17 +414,16 @@ def test_hosted_run_settings_force_what_a_client_must_not_reach(tmp_path):
     # the base object is never touched and shares nothing mutable with the copy
     got.stealth_proxies.append("x")
     got.extra["leak"] = "y"
-    assert (base.stealth, base.stealth_proxies, base.seller_crawl_pages, base.extra) == \
-        (True, ["http://proxy.example:8080"], 18, {"k": "v"})
+    assert (base.stealth, base.stealth_proxies, base.extra) == (True, ["http://proxy.example:8080"], {"k": "v"})
     assert OPERATOR not in repr(got)          # Settings.openai_api_key is repr=False regardless of whose key it is
 
 
 def test_local_run_settings_keep_the_operators_choices(tmp_path):
     base = Settings(offline=True, data_dir=tmp_path, openai_api_key=OPERATOR, stealth=True,
-                    stealth_proxies=["http://proxy.example:8080"], seller_crawl_pages=18, budget_eur=90.0)
+                    stealth_proxies=["http://proxy.example:8080"], budget_eur=90.0)
     got = run_settings(base, Hosting(), tmp_path / "elsewhere")
-    assert (got.stealth, got.stealth_proxies, got.seller_crawl_pages, got.budget_eur, got.user_agent) == \
-        (True, ["http://proxy.example:8080"], 18, 90.0, base.user_agent)
+    assert (got.stealth, got.stealth_proxies, got.budget_eur, got.user_agent) == \
+        (True, ["http://proxy.example:8080"], 90.0, base.user_agent)
     assert got.data_dir == tmp_path / "elsewhere" and got.openai_api_key == OPERATOR
 
 

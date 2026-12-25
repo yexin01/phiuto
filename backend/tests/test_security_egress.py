@@ -342,9 +342,12 @@ def test_every_answer_the_proxy_gives_itself_says_who_gave_it():
         bad = _open_proxy()
         malformed = await _via(bad, b"NONSENSE\r\n\r\n")
         unresolved = await _via(bad, b"GET http://nowhere.test/ HTTP/1.1\r\n\r\n")
+        silent = await asyncio.start_server(lambda _reader, writer: writer.close(), "127.0.0.1", 0)
+        hung_up = await _via(bad, f"GET http://shop.test:{silent.sockets[0].getsockname()[1]}/ HTTP/1.1\r\n\r\n".encode())
+        silent.close()
         await bad.aclose()
-        return proxy_says(proxy, busy), proxy_says(bad, malformed), proxy_says(bad, unresolved)
-    assert asyncio.run(go()) == ("busy", "bad", "error")
+        return proxy_says(proxy, busy), proxy_says(bad, malformed), proxy_says(bad, unresolved), proxy_says(bad, hung_up)
+    assert asyncio.run(go()) == ("busy", "bad", "unreachable", "error")       # nobody there, and somebody who hung up
 
 
 # ── one connection is one thing ──────────────────────────────────────────────
@@ -887,37 +890,6 @@ def test_robots_txt_is_read_through_the_pinning_proxy_too(tmp_path):
         gw = gateway(_rebinding_guard(port))
         asyncio.run(twice())
         assert len(site.seen) == before
-    finally:
-        site.close()
-
-
-def test_the_sellers_site_spider_connects_through_the_pinning_proxy_too(tmp_path):
-    """crawl.py is a second fetcher (Scrapling's spider, its own curl session). A sub-domain of the seller's that
-    answers 'public' to the gateway's check and 'internal' to the spider's connection used to be reached."""
-    from phiuto.crawl import crawl_site
-    site = Site({"/": (200, "<html><body><a href='/about'>About</a>" + "Vi tillverkar saker. " * 30 + "</body></html>"),
-                 "/robots.txt": (404, "")})
-    port = int(site.base.rsplit(":", 1)[1])
-
-    def crawl(guard) -> list[dict]:
-        scraper = Scraper(Settings(data_dir=tmp_path), guard)
-        scraper._egress_resolver = _resolver({"rebind.test": ["127.0.0.1"]}, [])           # type: ignore[assignment]
-
-        async def go():
-            proxy = await scraper.egress_proxy_url()
-            try:
-                return await crawl_site(f"http://rebind.test:{port}/", "rebind.test", user_agent="PhiutoTest/0",
-                                        politeness_s=0.0, max_pages=3, proxy=proxy)
-            finally:
-                await scraper.aclose()
-        return asyncio.run(go())
-    try:
-        async def allow(url: str) -> bool:
-            return True
-        assert [p["url"] for p in crawl(allow)][:1] == [f"http://rebind.test:{port}/"]      # positive control
-        before = len(site.seen)
-        assert crawl(_rebinding_guard(port)) == []                                          # the connection-time check says no
-        assert len(site.seen) == before                                                     # not even robots.txt reached it
     finally:
         site.close()
 

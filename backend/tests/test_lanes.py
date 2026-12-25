@@ -619,12 +619,12 @@ def test_company_data_keeps_its_words_and_other_peoples_lanes_keep_no_snippet():
 
 
 def test_a_rows_meta_keeps_the_explorers_keys_and_nothing_else():
-    meta = {"seam": "signals.research", "role": "seller", "spider": True, "repeat": True, "dom_bomb": True,
+    meta = {"seam": "signals.research", "role": "seller", "repeat": True, "dom_bomb": True,
             "http_status": 503, "opened": True, "cited": False, "published": "2026-09-01", "redacted": True,
             "final_url": "https://branschnytt.example/erik-berg-utsedd-till-ny-cfo", "orgnr_present": True,
             "provider": "openai", "query_text": "Erik Berg", "subreddit": "sweden", "score": 12}
     shown = publicview.public_source(_row("news", "", "", engine="openai_web_search", meta=meta))
-    assert set(shown["meta"]) == {"seam", "role", "spider", "repeat", "dom_bomb", "http_status", "opened", "cited",
+    assert set(shown["meta"]) == {"seam", "role", "repeat", "dom_bomb", "http_status", "opened", "cited",
                                   "published", "redacted", "final_url", "subreddit", "score"}
     assert shown["meta"]["final_url"] == "https://branschnytt.example/"
     assert shown["engine"] == "provider_search" and "openai" not in json.dumps(shown).casefold()

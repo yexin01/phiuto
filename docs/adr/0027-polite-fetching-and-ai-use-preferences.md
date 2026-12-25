@@ -9,6 +9,17 @@
 > Out of scope, because they are not pages this system fetched: search-result snippets, the model provider's own web search, and register and API records.
 > Code reads every page as before: technology detection, postings a careers page declares for machines, e-mail and contact routes, the card and mark-up people parsers, a company's name from its own page, the newsroom, timeline, site-facts and job-board readers, and organisation numbers. A number read that way is a checked public register number, and the assessment's hints still state it.
 
+> **Update 2026-12-25, third review: one way to fetch.** The seller spider (`crawl.py`) is removed. It ran in local mode
+> only, a second way to fetch pages beside the gateway: no size limit, its own reading of robots.txt, its own pacing, and
+> no word on AI use. Every mode now reads the seller's site as hosted clients always did, through the gateway: the
+> homepage, the useful pages it links or its sitemap names, and up to three case studies below a customers page. What this
+> record says about the spider, below, is history.
+>
+> The browser's own visit is an answer like any other: "too many requests" there slows the site down or rests it, an error
+> it is given never takes the place of the page the plain request got, and its AI-use headers are read (they were not, see
+> *Not built*). A robots.txt that starts with a byte-order mark is read; its first group used to be lost, and with it every
+> rule of most such files.
+
 > **Update 2026-12-25:** *Decision* 6, `noai` in a header. Two `X-Robots-Tag` lines arrive joined by a comma, so
 > `googlebot: noindex` then `noai` cannot be told from one line that addresses both to Googlebot. The cautious reading is
 > taken: a `noai` with no name of its own counts for every crawler, wherever it stands. `googlebot: noai` still does not.
@@ -85,9 +96,8 @@ No new reason code or public key: the public view carries `not_attempted`, the s
 | Path | Why it matters here |
 |---|---|
 | `backend/phiuto/politeness.py` | `Retry-After`, pacing, the AI-use signals and what they keep from a model, `host_memory` |
-| `backend/phiuto/gateway.py` | retry, revalidation, coalescing, slots, `permits` |
+| `backend/phiuto/gateway.py` | retry, revalidation, coalescing, slots |
 | `backend/phiuto/scraping.py` | `looks_blocked` |
 | `backend/phiuto/qualify.py` | a company set aside for its preference; "not attempted" for 429 and 5xx |
-| `backend/phiuto/crawl.py` | the seller spider's redirects |
 | `backend/phiuto/tables.py` | the `host_memory` entry (ADR-0030) |
 | `backend/tests/test_politeness.py` | every rule above |

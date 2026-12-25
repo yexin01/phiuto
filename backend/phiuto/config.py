@@ -238,8 +238,6 @@ class Settings:
     automation_floor: float = 0.8
     person_floor: float = 0.5
     # ── the scraping layer (Scrapling) ──
-    seller_crawl_pages: int = 18    # Scrapling Spider on the seller's own site
-    seller_crawl_seconds: float = 90.0
     render: bool = True             # run JavaScript in real Chromium when a page is an empty shell
     render_cap: int = 25            # rendered fetches per run — they cost seconds each (identity/13 §5)
     render_tabs: int = 3

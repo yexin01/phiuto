@@ -384,7 +384,6 @@ multicast and NAT64-wrapped forms of them.
 | `find_by_regex` + `find_similar()` | **Deterministic people extraction** from card grids, off the event loop. A testimonial or another organisation's card is not staff, and a grid whose headings give no sign of being people's names (products, partners, offices) is left to the model. A team page whose cards name the role needs no model call. |
 | `mailto:` links inside a card | The contact route: an address belongs to a person only through *their own card*, and only when it names them. A role mailbox is nobody's own. |
 | `save` / `retrieve` / `relocate` (adaptive) | The people **grid** is fingerprinted and re-found after a redesign. Only the grid: Scrapling stores an element's own text. |
-| `Spider` | The **seller-site crawl in local mode**. Hosted mode does not use it: it fetches outside the gateway and would follow an attacker-chosen sub-domain; the gateway-policed fetch path reads the seller's site instead. |
 | `xpath` on XML | **Sitemap discovery.** |
 | `AsyncStealthySession` + `solve_cloudflare`, `impersonate`, `stealthy_headers`, `google_search`, `ProxyRotator` | **The evasion tiers — wired, OFF by default, and unreachable in hosted mode.** |
 
@@ -608,7 +607,6 @@ phiuto/
   gateway.py     the only egress: SSRF rules, deny-list, robots, politeness, caps — policy in front of…
   scraping.py    …Scrapling's fetch tiers (honest http · render · stealth, off by default) + the route guard
   dom.py         Scrapling's parser: card grids, adaptive re-find, sitemaps
-  crawl.py       Scrapling's Spider: the bounded seller-site crawl (local mode)
   llm.py         the provider seam; metering; the hard budget ceiling
   documents.py   upload sniffing, Office/CSV/text extraction, list reduction, PDF transcription
   understand.py  site + documents → Product Model → goal         strategy.py  the go-to-market playbook

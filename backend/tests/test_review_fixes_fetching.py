@@ -267,6 +267,70 @@ def test_a_site_that_asked_us_to_wait_is_not_opened_in_a_browser_either(settings
     assert result.ok and result.tier == "http" and scraper.rendered == 0
 
 
+# ── what a browser may add to an answer ──────────────────────────────────────
+
+
+class _Rendering:
+    """A site whose plain answer is an empty JavaScript shell, and whose answer to the browser is ``rendered``."""
+
+    def __init__(self, rendered: Fetched) -> None:
+        self.resolver, self.rendered = _Names(), rendered
+
+    async def http(self, url, *, stealth=False):
+        return Fetched(status=200, final_url=url, html="<div id=root></div><script src=a.js></script>", content_type="text/html")
+
+    async def browser(self, url, *, stealth=False):
+        return dataclasses.replace(self.rendered, final_url=url, content_type="text/html", tier="render")
+
+
+def _rendered(settings, store, status: int, html: str, **headers: str) -> tuple[Gateway, FetchResult]:
+    async def allowed(url: str) -> bool:
+        return True
+    gw = Gateway(settings, store, scraper=_Rendering(Fetched(status=status, final_url="", html=html, headers=headers)))  # type: ignore[arg-type]
+    gw._robots_allows = allowed                                 # type: ignore[method-assign]
+    return gw, _fetch(gw, "https://shell.example/")[0]
+
+
+@pytest.mark.parametrize("status", [401, 404, 429, 500, 503])
+def test_an_error_the_browser_was_given_never_replaces_the_page_that_was_answered(settings, store, clock, status):
+    """"You have sent too many requests" has more words than an empty shell: it was kept as the company's website for a
+    day, and the company judged on it."""
+    error = "<h1>Sorry</h1>" + "<p>You have sent too many requests in a short time. Please try again later.</p>" * 40
+    gw, page = _rendered(settings, store, status, error)
+    assert page.tier == "http" and page.status == 200 and "requests" not in page.html
+    assert "requests" not in store.get_payload("https://shell.example/")["body"] and gw.renders == 1
+
+
+def test_what_the_browsers_answer_asks_of_the_next_visit_is_kept(settings, store, clock):
+    gw, _page = _rendered(settings, store, 429, PAGE, **{"retry-after": "600"})
+    assert _fetch(gw, "https://shell.example/team")[0].detail == gateway_module._ASKED_TO_WAIT
+
+
+def test_a_page_rendered_after_all_carries_its_own_answers_word_on_ai_use(settings, store, clock):
+    assert _rendered(settings, store, 200, PAGE)[1].tier == "render"
+    assert _rendered(settings, Store(settings.data_dir / "other.sqlite3"), 200, PAGE,
+                     **{"x-robots-tag": "noai"})[1].ai_use == "refused"
+
+
+# ── robots.txt as Windows editors save it ────────────────────────────────────
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
+def test_a_byte_order_mark_does_not_hide_the_first_rules_of_robots_txt(settings, store, encoding):
+    """Left on, it makes the first line "\\ufeffUser-agent: *", a directive nobody knows, and the whole group is dropped:
+    every page of the site was allowed, and its word on AI use lost, for this run and, remembered, for the next ones."""
+    rules = "User-agent: *\r\nDisallow: /private\r\nContent-Signal: ai-input=no\r\n".encode(encoding)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, content=rules, headers={"content-type": "text/plain"})
+        return httpx.Response(200, text=PAGE, headers={"content-type": "text/html"})
+    for _run in ("the rules as they are read", "the rules as they are remembered"):
+        private, public = _fetch(_live(settings, store, httpx.MockTransport(handler)),
+                                 "https://site.example/private/staff", "https://site.example/")
+        assert private.detail == "disallowed by robots.txt" and public.ai_use == "refused"
+
+
 # ── the run's page cache holds what its cap says ─────────────────────────────
 
 _SHAPES = {

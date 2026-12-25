@@ -7,12 +7,11 @@ No key and no network: registers, search and pages are stand-ins. Every company 
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from phiuto import crawl, understand
+from phiuto import understand
 from phiuto.gateway import FetchResult
 from phiuto.registers import RegisterHit
 from phiuto.registers_customers import match_customers
@@ -250,31 +249,3 @@ def test_two_firms_on_one_regional_zone_are_two_companies():
     rows = [("Alfa Metal", "https://alfa-metal.waw.pl/", "", ""), ("Beta Plast", "https://beta-plast.waw.pl/", "", "")]
     got = _accept(_goal(["Poland"]), rows, "search", set(), rejected)
     assert [c.domain for c in got] == ["alfa-metal.waw.pl", "beta-plast.waw.pl"] and rejected == []
-
-
-# ── what the seller's crawl keeps ────────────────────────────────────────────
-
-
-def test_the_sellers_spider_keeps_no_page_without_the_sites_word_on_ai_use(monkeypatch, settings, store):
-    """The spider reads no AI-use preference, so what it read must not answer for that address later, nor replace
-    what the gateway stored with one."""
-    body = ("<html><body><main>" + "".join(f"<p>Nordlys bygger pumpar till verk nummer {n} i Köping.</p>" for n in range(20))
-            + "</main></body></html>")
-    new, refused = "https://nordlys.example/om-oss", "https://nordlys.example/produkter"
-    store.put_payload(refused, refused, 200, "text/html", body, ai_use="refused")
-
-    async def spider(_start: str, _domain: str, **_kw: Any) -> list[dict[str, Any]]:
-        return [{"url": new, "status": 200, "html": body}, {"url": refused, "status": 200, "html": body}]
-
-    async def proxy() -> str:
-        return ""
-
-    monkeypatch.setattr(crawl, "crawl_site", spider)
-    store.create_run("s", "nordlys.example", {})
-    gw = SimpleNamespace(scraper=SimpleNamespace(egress_proxy_url=proxy), permits=None, report_fetch=lambda *a, **k: None)
-    from phiuto.context import Ctx
-    ctx = Ctx(run_id="s", s=settings, store=store, gw=gw, llm=None)  # type: ignore[arg-type]
-    home = _printing("Nordlys.", url="https://nordlys.example/")
-    assert [p.final_url for p in asyncio.run(understand._spider_crawl(ctx, home))] == [home.url, new, refused]
-    assert store.get_payload(new) is None
-    assert store.get_payload(refused)["ai_use"] == "refused"

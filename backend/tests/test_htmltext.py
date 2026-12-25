@@ -81,9 +81,28 @@ def test_a_number_that_is_no_swedish_companys_is_not_taken_for_one(text):
     ("Björn".encode("utf-16"), "text/html", "Björn"),
     ("Björn".encode(), "text/html; charset=no-such-thing", "Björn"),
     (b"\x81\x8d", "text/html; charset=windows-1252", "\N{REPLACEMENT CHARACTER}" * 2),
+    # the other names the web has for the same encodings
+    ("Мы строим мосты".encode("cp1251"), "text/html; charset=x-cp1251", "Мы строим мосты"),
+    ("Zażółć gęślą jaźń".encode("iso8859-2"), "text/html; charset=Latin2", "Zażółć gęślą jaźń"),
+    ("Zażółć".encode("iso8859-2"), "text/html; charset=ISO_8859-2", "Zażółć"),
+    ("สวัสดี".encode("cp874"), "text/html; charset=TIS-620", "สวัสดี"),
+    ("안녕하세요".encode("cp949"), "text/html; charset=ks_c_5601-1987", "안녕하세요"),
+    ("Björn".encode("utf-16-le"), "text/html; charset=utf-16", "Björn"),
+    ("<?xml version='1.0' encoding='windows-1251'?><p>Мы</p>".encode("cp1251"), "text/xml",
+     "<?xml version='1.0' encoding='windows-1251'?><p>Мы</p>"),
 ])
 def test_a_page_is_decoded_as_a_browser_would(body, content_type, text):
     assert decode_page(body, content_type) == text
+
+
+@pytest.mark.parametrize("before", [
+    '<script charset="ISO-8859-1" src="a.js"></script>', '<link href="https://f.example/css?family=X&charset=latin1">',
+    "<!-- <meta charset=windows-1252> -->", '<meta charset="utf-16">'])
+def test_only_the_pages_own_meta_names_its_encoding(before):
+    """A script's, a stylesheet's or a comment's ``charset`` made "GÃ¶teborg" of a page that says it is UTF-8 — and one that
+    is read as ASCII to be found is no UTF-16."""
+    page = before + '<meta charset="utf-8"><p>Vi bygger bryggor i Göteborg</p>'
+    assert decode_page(page.encode(), "text/html") == page
 
 
 def test_a_page_cannot_name_a_codec_that_takes_minutes():

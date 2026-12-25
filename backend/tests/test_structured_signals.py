@@ -14,7 +14,6 @@ import pytest
 
 from phiuto import ats, research, signals, techdetect
 from phiuto.context import classify_urls, site_map
-from phiuto.crawl import link_priority
 from phiuto.extras import ExtrasFlags, ExtrasRun
 from phiuto.gateway import FetchResult
 from phiuto.htmltext import extract, grounds_claim, select_passages
@@ -279,7 +278,6 @@ def test_file_extensions_and_underscores_do_not_hide_a_page():
     got = classify_urls(urls, "acme.example")
     assert set(got["team"]) == {urls[0], urls[2]}
     assert got["contact"] == [urls[1]] and got["about"] == [urls[3]] and got["careers"] == [urls[4]]
-    assert link_priority("https://acme.example/referenser.html") > link_priority("https://acme.example/x.html")
 
 
 def test_an_anchor_may_end_with_a_page_word_but_not_any_phrase_does():

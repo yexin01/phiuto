@@ -82,15 +82,17 @@ _DROPPED_FROM_RESPONSE = frozenset({"connection", "keep-alive", "proxy-connectio
 
 class _Refused(Exception):
     """An answer the proxy gives itself. ``kind`` is what the marker says: refused (the policy), busy, bad (the
-    request is not one it carries), error (it could not carry it)."""
+    request is not one it carries), unreachable (nobody took the connection), error (it could not carry it)."""
 
-    def __init__(self, status: int, reason: str, *, policy: bool = False) -> None:
+    def __init__(self, status: int, reason: str, *, policy: bool = False, unreachable: bool = False) -> None:
         super().__init__(reason)
-        self.status, self.reason, self.policy = status, reason, policy
+        self.status, self.reason, self.policy, self.unreachable = status, reason, policy, unreachable
 
     @property
     def kind(self) -> str:
-        return "refused" if self.policy else "busy" if self.status == 503 else "bad" if self.status < 500 else "error"
+        if self.policy or self.unreachable:
+            return "refused" if self.policy else "unreachable"
+        return "busy" if self.status == 503 else "bad" if self.status < 500 else "error"
 
 
 def _canonical_host(host: str) -> str:
@@ -210,8 +212,8 @@ class EgressProxy:
         return self._url
 
     def verdict(self, marker: str) -> str:
-        """What the proxy itself said in a response's ``X-Phiuto-Egress`` value — ``refused``, ``busy``, ``bad`` or
-        ``error`` — or ``""`` when the value is not this proxy's (an origin's, or absent)."""
+        """What the proxy itself said in a response's ``X-Phiuto-Egress`` value — a :class:`_Refused` ``kind`` — or
+        ``""`` when the value is not this proxy's (an origin's, or absent)."""
         nonce, _, kind = (marker or "").strip().partition(" ")
         return kind if hmac.compare_digest(nonce.encode("utf-8", "replace"), self._nonce.encode()) else ""
 
@@ -386,7 +388,7 @@ class EgressProxy:
         try:
             return await asyncio.wait_for(self._open_vetted(host, port), _OPEN_TIMEOUT_S)
         except asyncio.TimeoutError as exc:
-            raise _Refused(502, "cannot connect") from exc
+            raise _Refused(502, "cannot connect", unreachable=True) from exc
 
     async def _open_vetted(self, host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         """Resolve ``host`` ONCE, require every answer to pass the policy, connect to one of those answers. An
@@ -397,13 +399,13 @@ class EgressProxy:
             try:
                 addresses = await asyncio.wait_for(self._resolver(host, port), _RESOLVE_TIMEOUT_S)
             except (OSError, UnicodeError, ValueError, asyncio.TimeoutError) as exc:
-                raise _Refused(502, "cannot resolve") from exc
+                raise _Refused(502, "cannot resolve", unreachable=True) from exc
         else:
             if getattr(literal, "scope_id", None):
                 raise _Refused(400, "malformed host")
             addresses = [str(literal)]
         if not addresses:
-            raise _Refused(502, "cannot resolve")
+            raise _Refused(502, "cannot resolve", unreachable=True)
         for address in addresses:
             try:
                 ipaddress.ip_address(address)
@@ -424,7 +426,7 @@ class EgressProxy:
                 continue
             self._writers.add(connected[1])
             return connected
-        raise _Refused(502, "cannot connect") from last
+        raise _Refused(502, "cannot connect", unreachable=True) from last
 
     def _refuse(self, host: str, port: int) -> None:
         key = (_canonical_host(host), port)

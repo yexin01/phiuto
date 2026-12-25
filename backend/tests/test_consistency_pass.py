@@ -11,15 +11,14 @@ import dataclasses
 import json
 import sqlite3
 from contextlib import closing
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
 from phiuto import (
-    ats, crawl, deliver, dnsfacts, documents, engine, newsroom, people, places_osm, qualify, registers_fr, research,
-    signals, sitefacts, strategy, timeline, treg, understand,
+    ats, deliver, dnsfacts, documents, engine, newsroom, people, places_osm, qualify, registers_fr, research, signals,
+    sitefacts, strategy, timeline, treg, understand,
 )
 from phiuto.apiclient import ApiClient
 from phiuto.context import Ctx, site_map
@@ -491,25 +490,6 @@ def test_the_visitor_check_reads_only_the_companys_own_legal_pages():
         '<a href="https://annan.wixsite.com/integritetspolicy">Integritetspolicy</a>'
         '<a href="https://acme.wixsite.com/villkor">Villkor</a>'))
     assert engine._own_legal_pages(home.page) == ["https://acme.wixsite.com/villkor"]
-
-
-@pytest.mark.parametrize(("website", "confined_to"), [("https://acme.wixsite.com/", "acme.wixsite.com"),
-                                                      ("https://www.nordlys.example/", "nordlys.example")])
-def test_the_sellers_crawl_stays_on_the_sellers_own_name(monkeypatch, settings, store, website, confined_to):
-    asked: list[str] = []
-
-    async def crawl_site(_start: str, domain: str, **_kw: Any) -> list[dict[str, Any]]:
-        asked.append(domain)
-        return []
-
-    async def proxy() -> str:
-        return ""
-
-    monkeypatch.setattr(crawl, "crawl_site", crawl_site)
-    ctx = _ctx(settings, store)
-    ctx.gw.scraper, ctx.gw.permits = SimpleNamespace(egress_proxy_url=proxy), None    # type: ignore[attr-defined]
-    asyncio.run(understand._spider_crawl(ctx, served(website)))
-    assert asked == [confined_to]
 
 
 def test_the_exploration_may_open_the_companys_own_pages_on_a_platform_and_no_neighbours():

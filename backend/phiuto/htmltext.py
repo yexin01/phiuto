@@ -27,22 +27,39 @@ from html.parser import HTMLParser
 from itertools import chain
 from urllib.parse import unquote, urldefrag, urljoin, urlparse
 
-# The encodings a web page may name, read as browsers read them (WHATWG Encoding Standard: "iso-8859-1" and "ascii" mean
-# windows-1252, whose quotes and dashes such pages carry). The name is a stranger's, so nothing outside this list is handed
-# to Python, which also knows codecs that are no page's: "punycode" takes time quadratic in the page, minutes for one of
-# 2.5 MB, on the event loop every run shares.
+# The encodings a web page may name (WHATWG Encoding Standard, its labels without case or punctuation: "ISO_8859-2" and
+# "iso8859-2" are one), read as browsers read them: "iso-8859-1" and "ascii" mean windows-1252, whose quotes and dashes such
+# pages carry. The name is a stranger's, so nothing outside this list is handed to Python, which also knows codecs that are
+# no page's: "punycode" takes time quadratic in the page, minutes for one of 2.5 MB, on the event loop every run shares.
 _ENCODINGS = {
-    **dict.fromkeys(("utf-8", "utf8"), "utf-8"),
-    **dict.fromkeys(("iso-8859-1", "iso8859-1", "latin1", "latin-1", "ascii", "us-ascii", "windows-1252", "cp1252"), "cp1252"),
-    **{f"iso-8859-{n}": f"iso8859-{n}" for n in (2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16)},
-    **{f"windows-{n}": f"cp{n}" for n in (1250, 1251, 1253, 1254, 1255, 1256, 1257, 1258)}, "iso-8859-9": "cp1254",
-    "koi8-r": "koi8_r", "koi8-u": "koi8_u", "macintosh": "mac_roman", "euc-jp": "euc_jp", "iso-2022-jp": "iso2022_jp",
-    **dict.fromkeys(("shift-jis", "sjis", "x-sjis", "windows-31j"), "cp932"), "euc-kr": "cp949", "big5": "big5hkscs",
-    **dict.fromkeys(("gb2312", "gbk", "gb18030"), "gb18030"),
+    **dict.fromkeys(("utf8", "unicode11utf8"), "utf-8"),
+    **dict.fromkeys(("iso88591", "iso885911987", "latin1", "l1", "ascii", "usascii", "ansix341968", "cp819"), "cp1252"),
+    **{f"iso8859{n}": f"iso8859-{n}" for n in (2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16)},
+    **{f"latin{n}": f"iso8859-{part}" for n, part in ((2, 2), (3, 3), (4, 4), (6, 10), (9, 15))},
+    **{name: f"iso8859-{part}" for name, part in (("cyrillic", 5), ("arabic", 6), ("greek", 7), ("hebrew", 8), ("iso88598i", 8))},
+    **{f"{family}125{n}": f"cp125{n}" for family in ("windows", "cp") for n in range(9)},
+    **dict.fromkeys(("iso88599", "latin5"), "cp1254"),
+    **dict.fromkeys(("windows874", "cp874", "tis620", "iso885911"), "cp874"), **dict.fromkeys(("ibm866", "cp866"), "cp866"),
+    **dict.fromkeys(("koi8r", "koi8"), "koi8_r"), **dict.fromkeys(("koi8u", "koi8ru"), "koi8_u"),
+    **dict.fromkeys(("macintosh", "macroman"), "mac_roman"), "maccyrillic": "mac_cyrillic",
+    "eucjp": "euc_jp", "iso2022jp": "iso2022_jp", **dict.fromkeys(("shiftjis", "sjis", "windows31j", "ms932"), "cp932"),
+    **dict.fromkeys(("euckr", "ksc56011987", "ksc5601", "windows949"), "cp949"),
+    **dict.fromkeys(("big5", "big5hkscs"), "big5hkscs"), **dict.fromkeys(("gb2312", "gbk", "gb18030"), "gb18030"),
+    **dict.fromkeys(("utf16", "utf16le"), "utf-16-le"), "utf16be": "utf-16-be",
 }
 _BYTE_ORDER_MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
-_CHARSET = re.compile(rb"""charset\s*=\s*["']?\s*([A-Za-z0-9_.:+-]{1,40})""", re.I)
-_CHARSET_WITHIN = 4096          # bytes of the page searched for its own ``<meta charset>``
+# Where a page's encoding is stated: the header, its own ``<meta>`` (never a ``charset=`` of a script, a link or a comment),
+# an XML declaration
+_IN_HEADER = re.compile(rb"""charset\s*=\s*["']?\s*([A-Za-z0-9_.:+-]{1,40})""", re.I)
+_IN_META = re.compile(rb"""<meta\b[^<>]*?\bcharset\s*=\s*["']?\s*([A-Za-z0-9_.:+-]{1,40})""", re.I)
+_IN_XML = re.compile(rb"""\A\s*<\?xml\b[^<>]*?\bencoding\s*=\s*["']\s*([A-Za-z0-9_.:+-]{1,40})""", re.I)
+_COMMENT = re.compile(rb"<!--.*?(?:-->|\Z)", re.S)
+_STATED_WITHIN = 4096           # bytes of the page searched for its own statement
+
+
+def _codec(name: str) -> str:
+    """Python's codec for the encoding ``name`` a page states, "" for one that is no page's."""
+    return _ENCODINGS.get(re.sub(r"[^a-z0-9]", "", name.lower()).removeprefix("x"), "")
 
 
 def decode_page(body: bytes, content_type: str = "") -> str:
@@ -51,10 +68,11 @@ def decode_page(body: bytes, content_type: str = "") -> str:
     for mark, codec in _BYTE_ORDER_MARKS:
         if body.startswith(mark):
             return body[len(mark):].decode(codec, "replace")
-    for stated in (content_type.encode("ascii", "replace"), body[:_CHARSET_WITHIN]):
-        name = _CHARSET.search(stated)
-        known = _ENCODINGS.get(name.group(1).decode("ascii").lower().replace("_", "-")) if name else None
-        if known:
+    head = _COMMENT.sub(b"", body[:_STATED_WITHIN])
+    for stated, place in ((_IN_HEADER, content_type.encode("ascii", "replace")), (_IN_META, head), (_IN_XML, head)):
+        found = stated.search(place)
+        known = _codec(found.group(1).decode("ascii")) if found else ""
+        if known and not (place is head and known.startswith("utf-16")):       # read as ASCII a moment ago, so it is not
             return body.decode(known, "replace")
     try:
         return body.decode("utf-8")

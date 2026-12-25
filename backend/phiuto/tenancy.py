@@ -254,10 +254,8 @@ def run_settings(base: Settings, hosting: Hosting, ws_dir: Path, *,
     or dict with the copy.
 
     An internet-facing server (hosted or public) forces what a client must not be able to reach:
-    evasion stays off, the seller crawl stays on the gateway-policed fetch path (the Scrapling spider
-    fetches outside the gateway and follows any sub-domain of an attacker-chosen domain), the default
-    envelope stays under the service's ceilings, and the key is the operator's own from ``Settings``,
-    in every mode. The User-Agent is the operator's ``PHIUTO_USER_AGENT`` when they set one
+    evasion stays off, the default envelope stays under the service's ceilings, and the key is the
+    operator's own from ``Settings``, in every mode. The User-Agent is the operator's ``PHIUTO_USER_AGENT`` when they set one
     (:func:`hosted_user_agent`), else the product string; the demo default never leaves such a run."""
     extra = dict(base.extra)
     if hosting.chromium_sandbox:
@@ -267,7 +265,7 @@ def run_settings(base: Settings, hosting: Hosting, ws_dir: Path, *,
     changes: dict[str, Any] = {"data_dir": ws_dir, "extra": extra, "stealth_proxies": list(base.stealth_proxies)}
     if hosting.internet_facing:
         changes.update(
-            stealth=False, stealth_proxies=[], seller_crawl_pages=1,
+            stealth=False, stealth_proxies=[],
             user_agent=hosted_user_agent(base, hosting),
             budget_eur=_run_budget(base, hosting),
             max_minutes=_run_minutes(base, hosting))

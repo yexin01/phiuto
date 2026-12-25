@@ -199,6 +199,12 @@ def test_text_types_are_decoded_bom_first_then_utf8_then_cp1252():
     assert note.doc_type == "md" and "50–250 anställda" in note.text and note.units == [("document", note.text)]
 
 
+def test_half_a_surrogate_pair_in_an_upload_is_text_that_can_be_stored():
+    """JSON may write one ("\\ud800", an emoji an exporter cut in two); SQLite cannot bind it, so the upload was a 500."""
+    got = extract("kunder.json", b'{"customers": "Acme \\ud800 AB"}')
+    assert got.text.encode("utf-8") and "Acme ? AB" in got.text
+
+
 def test_html_is_read_as_visible_text_and_json_is_flattened_with_verbatim_values():
     html = ("<!DOCTYPE html><html><head><title>Kundcase</title><script>var hemligt='SKRIPT'</script></head><body>"
             "<main><p>Vi hjälper verkstäder att halvera sina plockfel.</p></main></body></html>").encode()

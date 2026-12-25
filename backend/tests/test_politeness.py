@@ -1,17 +1,14 @@
 """The fetcher's manners (docs/adr/0027): what counts as a bot wall, asking again, conditional requests, one read of
 one URL, waiting without holding a slot, remembering a host, and a site's published word about AI use.
 
-No key, no network: ``httpx.MockTransport``, an injected clock and sleep, and for the spider a server on loopback."""
+No key, no network: ``httpx.MockTransport``, an injected clock and sleep."""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
-import http.server
 import socket
-import socketserver
 import sqlite3
-import threading
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -20,13 +17,11 @@ import httpx
 import pytest
 
 from phiuto import config, gateway as gateway_module, politeness, qualify
-from phiuto.config import Settings
 from phiuto.context import Ctx
-from phiuto.crawl import crawl_site
 from phiuto.gateway import FetchResult, Gateway
 from phiuto.models import Company, Rejected
 from phiuto.qualify import _add_from_sitemap, _fetch_gave_out, assess_company
-from phiuto.scraping import Fetched, Scraper, looks_blocked
+from phiuto.scraping import Fetched, looks_blocked
 from phiuto.store import Store
 
 _real_sleep = asyncio.sleep
@@ -272,7 +267,8 @@ def test_robots_wildcard_end_anchor_and_longest_match(settings, store, pattern_p
     robots = "User-agent: *\nDisallow: /*.pdf$\nDisallow: /shop\nAllow: /shop/open\nDisallow: /team*/private\n"
     transport, _asked = _web({}, robots=robots)
     gw = _offline(settings, store, transport)
-    assert asyncio.run(gw.permits("https://acme.example" + pattern_path)) is allowed
+    page = asyncio.run(gw.fetch("https://acme.example" + pattern_path))
+    assert (page.outcome != "robots_refused") is allowed
 
 
 # ── conditional requests ─────────────────────────────────────────────────────
@@ -657,7 +653,7 @@ def test_the_setting_is_on_unless_the_operator_turns_it_off(monkeypatch, tmp_pat
         assert config.get_settings().honour_ai_preferences is honoured
 
 
-# ── a candidate's sitemap, and the seller spider ─────────────────────────────
+# ── a candidate's sitemap ────────────────────────────────────────────────────
 
 
 def _xml(root: str, item: str, *locs: str) -> httpx.Response:
@@ -681,72 +677,3 @@ def test_a_candidates_sitemap_is_found_through_robots_txt(settings, store):
         await _add_from_sitemap(ctx, "acme.example", "https://acme.example/", smap)         # type: ignore[arg-type]
     asyncio.run(body())
     assert smap["team"] == ["https://acme.example/team"] and len(said) == 1
-
-
-def test_permits_is_the_gateways_policy_and_robots(settings, store):
-    transport, asked = _web({}, robots="User-agent: *\nDisallow: /private\n")
-    gw = _offline(settings, store, transport)
-
-    async def body():
-        return [await gw.permits(url) for url in (
-            "https://acme.example/open", "https://acme.example/private/x", "https://www.linkedin.com/company/acme",
-            "http://127.0.0.1/", "mailto:x@acme.example")]
-    assert asyncio.run(body()) == [True, False, False, False, False]
-    assert _pages(asked) == [] and gw.fetches == 0
-
-
-def test_the_spider_follows_a_redirect_through_the_egress_proxy_under_the_same_rules(tmp_path):
-    """curl's "safe" redirect mode judged the proxy's address and refused every one. Each target is now asked for like a
-    link: the same site only, and only what ``allows`` allows."""
-    words = "<p>" + "Vi tillverkar pumpar. " * 30 + "</p>"
-    asked: list[str] = []
-    routes = {
-        "/": (200, "".join(f"<a href='{p}'>{p}</a>" for p in ("/a", "/b", "/c", "/loop", "/no")) + words),
-        "/a": (301, "/a/"), "/a/": (200, "<h1>A</h1>" + words), "/c": (302, "/secret"), "/loop": (302, "/loop"),
-    }
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_GET(self):  # noqa: N802
-            asked.append(self.path)
-            status, body = routes.get(self.path, (404, ""))
-            data = b"" if 300 <= status < 400 else body.encode()
-            self.send_response(status)
-            if 300 <= status < 400:
-                self.send_header("Location", body)
-            self.send_header("Content-Type", "text/html")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    port = server.server_address[1]
-    routes["/b"] = (302, f"http://elsewhere.test:{port}/offsite")
-
-    async def anywhere(url: str) -> bool:
-        return True
-
-    async def names(host: str, port: int | None = None) -> list[str]:
-        return ["127.0.0.1"]
-
-    async def allows(url: str) -> bool:
-        return not url.endswith(("/secret", "/no"))
-
-    async def crawl() -> list[dict]:
-        scraper = Scraper(Settings(data_dir=tmp_path), anywhere)
-        scraper._egress_resolver = names
-        try:
-            return await crawl_site(f"http://seller.test:{port}/", "seller.test", user_agent="PhiutoTest/0",
-                                    politeness_s=0.0, max_pages=8, proxy=await scraper.egress_proxy_url(), allows=allows)
-        finally:
-            await scraper.aclose()
-    try:
-        pages = asyncio.run(crawl())
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert sorted(p["url"].split(f":{port}")[1] for p in pages) == ["/", "/a/"]
-    assert not {"/offsite", "/secret", "/no"} & set(asked) and asked.count("/loop") == 1

@@ -1,5 +1,5 @@
-"""The seller's crawl in hosted/public mode reads the homepage and one click (``seller_crawl_pages`` is forced to 1 there,
-so the Scrapling spider never runs). Review 2026-10-11 found it blind to three cheap things this closes:
+"""The seller's crawl reads the homepage and the pages it links. Review 2026-10-11 found it blind to three cheap things
+this closes:
 
 * a homepage that links few pages (a menu behind a script) — the site's own sitemap, robots.txt's ``Sitemap:`` lines first;
 * the pages that say WHO the seller serves (industries, who we serve, use cases) and who its partners are — kinds the
@@ -96,7 +96,7 @@ class FakeGateway:
 
 
 def _ctx(tmp_path: Path, gateway: FakeGateway) -> Ctx:
-    return Ctx(run_id="r", s=Settings(offline=True, data_dir=tmp_path, seller_crawl_pages=1), store=None,  # type: ignore[arg-type]
+    return Ctx(run_id="r", s=Settings(offline=True, data_dir=tmp_path), store=None,  # type: ignore[arg-type]
                gw=gateway, llm=None)  # type: ignore[arg-type]
 
 

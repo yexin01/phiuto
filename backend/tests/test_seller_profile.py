@@ -4,6 +4,7 @@ reach the search as criteria, and never inflate a fit number. Offline, synthetic
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -11,15 +12,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from phiuto import qualify
+from phiuto import qualify, understand
 from phiuto.config import BACKEND_DIR, Settings
 from phiuto.context import Ctx
 from phiuto.deliver import compute_confidence, draft_approach
-from phiuto.gateway import Gateway, fixture_transport
+from phiuto.gateway import FetchResult, Gateway, fixture_transport
 from phiuto.models import (Company, CriterionResult, Evidence, GoalSpec, Lead, ModelField, Person, ProductModel,
                            RunOptions)
 from phiuto.offline import OfflineLLM
-from phiuto.schemas import CompanyAssessmentOut
+from phiuto.schemas import CompanyAssessmentOut, ProductModelOut
 from phiuto.seed import Exclusions
 from phiuto.store import Store
 from phiuto.strategy import (Claim, Ledger, SearchRecipe, _brief, _plan, _tier_rule, content_key, enrich_model,
@@ -443,3 +444,38 @@ def test_a_correction_approved_over_the_api_is_what_the_next_run_searches(client
     replaced = store.latest_seller_model(status="approved")
     assert replaced["id"] != kept and ADDED not in [a["value"] for a in replaced["qualifying_attributes"]]
     karin.post(f"/api/runs/{fresh}/cancel")
+
+
+def test_criteria_past_the_last_slot_are_counted_out_loud():
+    model = _model()
+    model.qualifying_attributes += [theirs(f"Criterion number {i}") for i in range(9)]
+    goal = compile_goal(model, RunOptions(), default_n=4, max_n=50)
+    assert len([c for c in goal.criteria if c.id.startswith("C-q")]) == 6
+    said = " ".join(goal.assumptions)
+    assert "the next 4 count toward company fit and reject nobody" in said and "The last 3 are not tested" in said
+
+
+def test_one_not_for_line_written_two_unicode_ways_takes_one_slot():
+    lines = ["Caf\u00e9 chains", "Cafe\u0301 chains"]
+    goal = compile_goal(_model(), RunOptions(disqualifiers=lines), default_n=4, max_n=50)
+    assert sum("chains" in c.text for c in goal.criteria) == 1
+
+
+@pytest.mark.parametrize(("lo", "hi"), [(500, 10), (-5, 0), (0, -1)])
+def test_a_size_read_from_the_site_that_is_no_range_is_left_out_and_said(lo, hi):
+    raw = json.loads((Path(__file__).parent / "fixtures" / "llm" / "product_model.json").read_text())
+    raw.update(icp_size_min=lo, icp_size_max=hi)
+    page = FetchResult(url="https://acme.example/", final_url="https://acme.example/", html="<p>Acme.</p>",
+                       fetched_at="2026-12-25T00:00:00Z")
+    model = understand._assemble(ProductModelOut.model_validate(raw), "https://acme.example/", [page],
+                                 understand._Listed(), people=True)
+    assert (model.icp.size_min, model.icp.size_max) == (None, None)
+    assert any(flag.startswith("The company size read from your site is not used") for flag in model.gaps_flagged)
+
+
+def test_a_saved_band_that_is_no_range_filters_nothing_and_says_why():
+    model = _model()
+    model.icp.size_min, model.icp.size_max = 500, 10
+    goal = compile_goal(model, RunOptions(), default_n=4, max_n=50)
+    assert not any(c.id == "C-size" for c in goal.criteria)
+    assert any("Company size is not used as a filter." in a for a in goal.assumptions)

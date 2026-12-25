@@ -1,4 +1,7 @@
 """A customer wall that is only logos still names its customers (docs/PIPELINE-STEP-1-2-UNDERSTAND-PLAN.md C4)."""
+
+import pytest
+
 from phiuto.htmltext import extract
 from phiuto.understand import _Corpus
 
@@ -83,6 +86,33 @@ def test_the_sellers_own_name_is_not_a_customer_even_as_a_longer_or_shorter_form
     model = understand._assemble(ProductModelOut.model_validate(raw), "https://acme.se", [page], understand._Listed(),
                                  people=True)
     assert model.named_customers == ["Volvo"]
+
+
+@pytest.mark.parametrize(("seller", "site", "customer"), [
+    ("Volt", "https://volt.se", "Voltaire Energi AB"), ("Alfa", "https://alfa.se", "Alfa Laval"),
+    ("Nord", "https://nord.se", "Nordea"), ("Nord", "https://nord.se", "Nordic Steel AB"),
+    ("Datakraft", "https://data.se", "Nordic Data AB"), ("Ica", "https://ica.se", "Scandica Hotels"),
+])
+def test_a_customer_whose_name_only_contains_the_sellers_is_still_a_customer(seller, site, customer):
+    assert _customers(seller, site, [customer]) == [customer]
+
+
+@pytest.mark.parametrize("own", ["Volt", "VOLT AB", "Volt Sverige AB", "Volt (United Kingdom) Ltd", "Volt Group"])
+def test_the_sellers_own_name_with_a_form_or_a_country_is_not_a_customer(own):
+    assert _customers("Volt", "https://volt.se", [own]) == []
+    assert _customers("Volt Sweden AB", "https://voltsweden.se", [own]) == []
+
+
+def _customers(seller, site, named):
+    from phiuto.schemas import ProductModelOut
+    from phiuto import understand
+    import json
+    from pathlib import Path
+    raw = json.loads((Path(__file__).parent / "fixtures" / "llm" / "product_model.json").read_text())
+    raw.update(seller_name=seller, named_customers=named)
+    page = _page_at(site, "<h1>Trusted by</h1>" + "".join(f"<p>{name}</p>" for name in named) + "x " * 300)
+    return understand._assemble(ProductModelOut.model_validate(raw), site, [page], understand._Listed(),
+                                people=True).named_customers
 
 
 def test_a_seller_on_a_hosting_platform_is_known_by_its_own_name_there():

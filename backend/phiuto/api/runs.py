@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .. import auth, documents, keycheck, marks, matrix, tenancy, watch
 from ..auth import Principal
 from ..continuation import NotContinuable
-from ..models import ProductModel, RunOptions
+from ..models import ProductModel, RunOptions, size_range_problem
 from ..outcomes import REASONS, reason_allowed
 from ..store import OUTCOME_MARKS, Store
 from ..tenancy import RunRefused
@@ -317,9 +317,12 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
     edits: dict[str, Any] = {}
     if body.model:
         try:
-            edits["model"] = ProductModel.model_validate(body.model).model_dump()
+            edited = ProductModel.model_validate(body.model)
         except ValidationError as exc:
             return invalid(list(exc.errors()), "body.model.")
+        if problem := size_range_problem(edited.icp.size_min, edited.icp.size_max):
+            raise Problem(422, f"{problem} Nothing was saved.", code="validation")
+        edits["model"] = edited.model_dump()
     if body.options:
         try:
             parsed = RunOptions.model_validate(body.options)

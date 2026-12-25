@@ -594,6 +594,14 @@ def test_a_review_is_validated_before_the_run_is_released(client):
         assert parked()["status"] == "awaiting_user", "a refusal releases nothing"
         assert store.latest_strategy(status="approved") is None, "and saves nothing"
 
+    shown = parked()
+    for lo, hi in ((500, 10), (-1, None)):
+        edited = {**shown["model"], "icp": {**shown["model"]["icp"], "size_min": lo, "size_max": hi}}
+        refused = karin.post(f"/api/runs/{run_id}/approve",
+                             json={"stage": "model", "model": edited, "review_token": shown["review_token"]})
+        assert refused.status_code == 422 and "employees" in refused.json()["detail"], refused.text
+        assert parked()["status"] == "awaiting_user" and store.latest_seller_model(status="approved") is None
+
     # the playbook the engine drafted for this pause, with the seller's own edit — or, for an engine
     # that drafts none, one written from scratch: the route's contract is the same either way
     shown = parked()

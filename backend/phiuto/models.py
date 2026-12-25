@@ -165,6 +165,16 @@ class Competitor(BaseModel):
     status: FieldStatus = "inferred"
 
 
+def size_range_problem(lo: int | None, hi: int | None) -> str:
+    """Why ``lo`` to ``hi`` employees is no company-size range, as a sentence for the seller; "" when it is one (either
+    end may be open). It is refused or left out, never swapped: which end was meant is the seller's to say."""
+    if (lo or 0) < 0 or (hi or 0) < 0:
+        return "A company cannot have a negative number of employees."
+    if lo and hi and lo > hi:
+        return f"The smallest size ({lo} employees) is above the largest ({hi})."
+    return ""
+
+
 class Icp(BaseModel):
     sectors: list[str] = []
     size_min: int | None = None

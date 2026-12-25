@@ -52,14 +52,16 @@ from . import documents, dom, namesafe
 from .config import FAST_MODELS
 from .context import Ctx, UntrustedText, classify_urls, lane, site_map
 from .gateway import FetchResult, front_page
-from .htmltext import clip, normalise
+from .geo import ISO
+from .htmltext import clip, grounds_claim, normalise
 from .llm import BudgetExceeded, LLMUnavailable, Meter
 from .models import (
     BuyingRole, Competitor, Criterion, Evidence, GateStop, GoalSpec, Icp, ModelField, ProductModel, RunOptions,
-    ValueProp,
+    ValueProp, size_range_problem,
 )
 from .schemas import FieldOut, ProductModelOut
 from .scoutbrief import NOT_FIT_REASONS, NOT_FOR, SIZE_BANDS
+from .seed import _norm_name
 from .strategy import (
     FALLBACK_MARKET, NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX, GtmStrategy, attribute_segment, choose_mode,
     content_key, derive_strategy, enrich_model, load_strategy, market, recipe_sources, seller_evidence,
@@ -603,9 +605,12 @@ def _evidence(page: FetchResult, quote: str) -> Evidence:
 
 def _ground(field: FieldOut, pages: list[FetchResult] | _Corpus) -> tuple[str, list[Evidence]]:
     """Return the honest status and the evidence. A 'stated' claim whose quote is
-    not on the page is demoted to 'inferred' — the model does not get to vouch for itself."""
+    not on the page is demoted to 'inferred' — the model does not get to vouch for itself. Nor is a fragment
+    every page prints ("ing", "our") evidence of anything: the quote must be long enough to be a claim's
+    (``htmltext.grounds_claim``; where it is printed is the corpus's to say)."""
     corpus = pages if isinstance(pages, _Corpus) else _Corpus(pages)
-    page = corpus.find(field.quote, field.source_url or "") if field.quote else None
+    claim = grounds_claim(field.quote, field.quote)
+    page = corpus.find(field.quote, field.source_url or "") if claim else None
     if page is None:
         return ("inferred" if field.status == "stated" else field.status), []
     return field.status, [_evidence(page, field.quote)]
@@ -1087,12 +1092,26 @@ async def _read_model(ctx: Ctx, website: str, pages: list[FetchResult], options:
     return await asyncio.to_thread(_assemble, out, website, pages, listed, people=ctx.s.people)
 
 
+def _bare_name(name: str) -> str:
+    """``name`` without the legal forms and country words after it: "Volt Sverige AB" is "Volt"."""
+    words = name.split()
+    while words:
+        if not _norm_name(words[-1]) or words[-1].strip("().,").casefold() in ISO:
+            words.pop()
+        elif " ".join(words[-2:]).strip("().,").casefold() in ISO:         # "United Kingdom"
+            del words[-2:]
+        else:
+            break
+    return " ".join(words)
+
+
 def _assemble(out: ProductModelOut, website: str, site_and_documents: list[FetchResult],
               listed: _Listed, *, people: bool = True) -> ProductModel:
     pages = _Corpus(site_and_documents)
     # as discovery keys a company (``Company.domain``): the run's known set starts with it, so a seller whose site is a
     # hosting platform's customer is itself there, and neither the platform nor every other customer of it
     domain = isolated_site(website)
+    inverted = size_range_problem(out.icp_size_min or None, out.icp_size_max or None)
     model = ProductModel(
         seller_name=out.seller_name.strip() or domain,
         seller_domain=domain,
@@ -1106,7 +1125,8 @@ def _assemble(out: ProductModelOut, website: str, site_and_documents: list[Fetch
         disqualifiers=[_mf(f, pages) for f in out.disqualifiers if f.value.strip()][:5],
         icp=Icp(
             sectors=[s.strip() for s in out.icp_sectors if s.strip()][:8],
-            size_min=out.icp_size_min or None, size_max=out.icp_size_max or None,
+            size_min=None if inverted else out.icp_size_min or None,
+            size_max=None if inverted else out.icp_size_max or None,
             geographies=[g.strip() for g in out.icp_geographies if g.strip()][:6],
             company_types=[t.strip() for t in out.icp_company_types if t.strip()][:6],
             status=out.icp_status,
@@ -1134,18 +1154,20 @@ def _assemble(out: ProductModelOut, website: str, site_and_documents: list[Fetch
     # and the lookalike seed. A lost-deals list prints the companies that said NO: it cannot vouch for one.
     buyers = (pages if not any(documents.is_lost_deals(p) for p in site_and_documents)
               else _Corpus([p for p in site_and_documents if not documents.is_lost_deals(p)]))
-    own = {model.seller_name.casefold(), domain.split(".")[0].casefold()}      # its own header logo is not a customer
-    own = {name for name in own if len(name) >= 3}
+    # its own header logo is not a customer: the seller's name or domain, whole — a name that merely contains it
+    # ("Voltaire" for a seller "Volt") is somebody else
+    own = {_norm_name(name) for name in (model.seller_name, _bare_name(model.seller_name), domain.split(".")[0])} - {""}
 
     def is_the_seller(customer: str) -> bool:
-        folded = customer.strip().casefold()
-        return any(folded == name or (len(folded) >= 3 and (folded in name or name in folded)) for name in own)
+        return bool({_norm_name(customer), _norm_name(_bare_name(customer))} & own)
     model.named_customers = [c.strip() for c in out.named_customers
                              if c.strip() and not is_the_seller(c)
                              # a name stands as a word of its own, as a competitor's does: "Ica" is not printed by
                              # "specification", and customers become exclusions and the first lookalike seeds
                              and (buyers.find(c, whole_word=True) is not None or buyers.has_logo(c))][:_SITE_CUSTOMERS]
     _merge_listed_customers(model, listed)
+    if inverted:
+        model.gaps_flagged.append(f"The company size read from your site is not used: {inverted}")
     _flag_gaps(model, people=people)
     return model
 
@@ -1612,8 +1634,12 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
         criteria.append(Criterion(id=f"C-q{i}", kind="hard" if i <= len(hard) else "soft", status=attr.status,
                                   text=attr.value, test_hint="the company's own description of its operations"))
     if extra:
-        assumptions.append(f"You wrote more than {_HARD_ATTRIBUTES} qualifying criteria: the first {_HARD_ATTRIBUTES} "
-                           "filter companies, the others count toward company fit and reject nobody.")
+        untested = len(theirs) - _MAX_ATTRIBUTES
+        assumptions.append(
+            f"You wrote more than {_HARD_ATTRIBUTES} qualifying criteria: the first {_HARD_ATTRIBUTES} filter "
+            f"companies, the {'next ' + str(len(extra)) if untested > 0 else 'others'} count toward company fit and "
+            "reject nobody." + (f" The last {untested} {'is' if untested == 1 else 'are'} not tested: shorten the list "
+                                "to choose which." if untested > 0 else ""))
     # the seller's own "not for" words come first and stand as stated; what the site let the model infer fills the
     # rest, up to the ceiling — every one is tested in the one company.assess call, so a criterion costs no call
     # then what they wrote at a review, then what every playbook segment rules out
@@ -1622,9 +1648,9 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
     shared = [(d.value, d.status) for d in model.playbook_not_for if not seller_written(d.evidence)]
     inferred = [(d.value, d.status) for d in model.disqualifiers if not seller_written(d.evidence)][:2]  # as before: two
     proposed = told + shared + inferred
-    wanted = {value.casefold(): (value, status) for value, status in reversed(proposed)}   # first spelling wins
-    ordered = [pair for pair in dict.fromkeys(proposed) if wanted[pair[0].casefold()] == pair]
-    if len({value.casefold() for value, _status in told if value not in _CHOSEN_NOT_FOR}) > _MAX_DISQUALIFIERS:
+    wanted = {normalise(value): (value, status) for value, status in reversed(proposed)}   # first spelling wins
+    ordered = [pair for pair in dict.fromkeys(proposed) if wanted[normalise(pair[0])] == pair]
+    if len({normalise(value) for value, _status in told if value not in _CHOSEN_NOT_FOR}) > _MAX_DISQUALIFIERS:
         assumptions.append(f"Only the first {_MAX_DISQUALIFIERS} “not for” lines are tested: shorten the list to choose "
                            "which.")
     capped = [pair for pair in ordered if pair[0] not in _CHOSEN_NOT_FOR][:_MAX_DISQUALIFIERS]
@@ -1633,7 +1659,9 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
         criteria.append(Criterion(id=f"{NOT_FOR_PREFIX}{i}", kind="hard", status=status,  # type: ignore[arg-type]
                                   text=f"Is NOT this kind of company: {value}",
                                   test_hint="pass when nothing on the site suggests it; fail only on explicit evidence"))
-    if model.icp.size_min or model.icp.size_max:
+    if problem := size_range_problem(model.icp.size_min, model.icp.size_max):     # a model saved before it was refused
+        assumptions.append(f"{problem} Company size is not used as a filter.")
+    elif model.icp.size_min or model.icp.size_max:
         lo, hi = model.icp.size_min or 1, model.icp.size_max
         band = f"{lo}–{hi}" if hi else f"{lo}+"
         criteria.append(Criterion(id="C-size", kind="soft",

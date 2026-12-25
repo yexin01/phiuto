@@ -753,6 +753,16 @@ def test_understand_grounds_a_quote_from_a_document_like_one_from_a_page():
     assert _ground(invented, [page]) == ("inferred", [])
 
 
+@pytest.mark.parametrize("fragment", ["ing", "and", "our", "planning"])
+def test_a_fragment_any_page_prints_is_no_quote_for_a_claim(fragment):
+    from phiuto.schemas import FieldOut
+    from phiuto.understand import _ground
+
+    page = document_page("d0c1", "blad.txt", "We are planning and building our own line.")
+    claim = FieldOut(value="x", status="stated", quote=fragment, source_url=page.url)
+    assert _ground(claim, [page]) == ("inferred", [])
+
+
 def test_upload_urls():
     assert upload_url("a1b2c3", "Säljdeck 100%?.pdf") == "upload://a1b2c3/Säljdeck 100%25%3F.pdf"
     assert is_upload_url("UPLOAD://a1b2c3/x.pdf") and not is_upload_url("https://nordlys.example/upload://x")

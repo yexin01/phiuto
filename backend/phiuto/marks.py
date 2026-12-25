@@ -1,7 +1,8 @@
 """What the seller said about a lead, kept as history with the facts it was about (docs/adr/0024).
 
 ``mark_events`` is only ever appended to by a mark: a later mark, or taking one back, is another row, and the current mark
-of a lead is its newest row. Each row carries the company-level facts of that moment (numbers, closed words and codes),
+of a lead is its newest row. A visitor's scout is the exception and keeps that newest row alone: nothing there reads
+further back, and a public route must not grow its database with every press. Each row carries the company-level facts of that moment (numbers, closed words and codes),
 never a person's name, title or address and never a sentence a page or a model wrote, so a mark still means something once
 the run's result has been swept. The ``outcomes`` table keeps the current mark beside it, written in the same
 transaction: the run view, the export and calibration read it, and marks made before this history existed are only there.
@@ -181,10 +182,17 @@ def reasons(store: Store, run_id: str) -> dict[str, str]:
     return {event.lead_id: event.reason for event in current(store, run_id) if event.reason}
 
 
-def _append(store: Store, run_id: str, lead_id: str, key: str, mark: str, reason: str, actor: str,
+def _newest(store: Store, run_id: str, lead_id: str) -> MarkEvent | None:
+    row = store.row("SELECT * FROM mark_events WHERE run_id=? AND lead_id=? ORDER BY id DESC LIMIT 1", (run_id, lead_id))
+    return _event(row) if row is not None else None
+
+
+def _append(store: Store, settings: Settings, run_id: str, lead_id: str, key: str, mark: str, reason: str, actor: str,
             facts: dict[str, Any], manifest: str) -> MarkEvent:
     ts = now_iso()
     with store.tx() as db:
+        if settings.visitor:
+            db.execute("DELETE FROM mark_events WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         event_id = db.execute(
             "INSERT INTO mark_events(ts,run_id,lead_id,company_key,mark,reason,actor,facts_json,manifest) "
             "VALUES(?,?,?,?,?,?,?,?,?)",
@@ -194,7 +202,7 @@ def _append(store: Store, run_id: str, lead_id: str, key: str, mark: str, reason
 
 def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: str, *, reason: str = "",
            actor: str = "") -> MarkEvent:
-    """Appends one mark, makes it the lead's current one, and tells the company memory. A lead whose run result has been
+    """Records one mark as a new event, makes it the lead's current one, and tells the company memory. A lead whose run result has been
     swept can still be marked if it was marked before: the company and its facts are carried forward.
     ``ValueError``: not a mark, or not a reason of it. ``UnknownLead``: no such lead."""
     if mark not in MARKS:
@@ -203,15 +211,15 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
         raise ValueError(f"not a reason of the mark {mark}")
     manifest = version_stamp(settings)[0]
     with store.tx():
-        earlier = history(store, run_id=run_id, lead_id=lead_id) if lead_id else []
+        earlier = _newest(store, run_id, lead_id) if lead_id else None
         found = _stored_lead(store, run_id, lead_id)
         if found:
             key, name, facts = _about(store, *found)
         elif earlier:
-            key, name, facts = earlier[-1].company_key, "", earlier[-1].facts
+            key, name, facts = earlier.company_key, "", earlier.facts
         else:
             raise UnknownLead(lead_id)
-        event = _append(store, run_id, lead_id, key, mark, reason, actor, facts, manifest)
+        event = _append(store, settings, run_id, lead_id, key, mark, reason, actor, facts, manifest)
         store.set_outcome(run_id, lead_id, mark)
         if key and memory.remembers(settings):
             memory.note_mark(store, key=key, name=name, run_id=run_id, mark=mark, reason=reason, event_id=event.id,
@@ -232,16 +240,18 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
     with store.tx():
         if lead_id not in store.get_outcomes(run_id):
             return False
-        earlier = history(store, run_id=run_id, lead_id=lead_id)
+        earlier = _newest(store, run_id, lead_id)
         if earlier:
-            key, facts = earlier[-1].company_key, earlier[-1].facts
+            key, facts = earlier.company_key, earlier.facts
         else:                                   # marked before there was a history
             found = _stored_lead(store, run_id, lead_id)
             key, _, facts = _about(store, *found) if found else ("", "", {})
-        event = _append(store, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
+        told = [row["id"] for row in store.rows("SELECT id FROM mark_events WHERE run_id=? AND lead_id=?",
+                                                 (run_id, lead_id))] if key and memory.remembers(settings) else []
+        event = _append(store, settings, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):
-            memory.note_withdrawal(store, key=key, event_ids=[e.id for e in earlier], ts=event.ts)
+            memory.note_withdrawal(store, key=key, event_ids=told, ts=event.ts)
     _repropose(store, settings)
     return True
 

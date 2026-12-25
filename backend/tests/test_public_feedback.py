@@ -18,9 +18,11 @@ import pytest
 from phiuto import auth, extras, marks, publicview, scoutbrief
 from phiuto.auth import RateLimiter
 from phiuto.deliver import to_csv, to_html
-from phiuto.models import Company, Lead, RunResult
+from phiuto.models import Company, Lead, ProductModel, RunOptions, RunResult
 from phiuto.moderation import CHECKED_PATHS, ModerationRun
 from phiuto.scoutbrief import NOT_FIT_REASONS, NOT_FOR, CompanyInputs
+from phiuto.store import Store
+from phiuto.understand import compile_goal
 from tests.conftest import CSRF, SITE, FakeClock
 from tests.test_moderation import HARASS, _client, _fixture, _ok
 from tests.test_public_api import (NEIGHBOUR, NOT_FOUND, VISITOR, events_text, finish, scout,  # noqa: F401
@@ -151,6 +153,50 @@ def test_a_mark_and_its_reason_are_closed_words(scout, tmp_path):
     assert not [p for p in (tmp_path / "ws" / ws_id).rglob("*") if p.is_file() and b"Zelda" in p.read_bytes()]
 
 
+def _mark_rows(client, token: str) -> list[tuple[str, str]]:
+    ws_id, run_id = client.app.state.runs.public_lookup(token)
+    with client.app.state.workspaces.reading(ws_id) as store:
+        return [(m.mark, m.reason) for m in marks.history(store, run_id=run_id)]
+
+
+def test_pressing_a_mark_again_and_again_keeps_one_row_for_the_company(scout):
+    client = scout()
+    token, key, leads = _finished(client)
+    lead = leads[0]["id"]
+    said = ({"mark": "good_fit"}, {"mark": "good_fit"}, {"mark": "bad_fit", "reason": "too_big"}, {"mark": "clear"},
+            {"mark": "bad_fit", "reason": "wrong_geo"})
+    for body in said * 3:
+        assert _feedback(client, token, lead, body, key=key).status_code == 204
+        assert len(_mark_rows(client, token)) == 1, body
+    assert _mark_rows(client, token) == [("bad_fit", "wrong_geo")]
+    assert _feedback(client, token, leads[1]["id"], {"mark": "good_fit"}, key=key).status_code == 204
+    assert len(_mark_rows(client, token)) == 2, "one row per company marked"
+
+
+def test_a_mark_reads_only_the_newest_event_of_the_company(tmp_path, monkeypatch):
+    """A key holder's history is kept whole; a new mark does not read all of it back to add one row."""
+    settings = settings_for(tmp_path)
+    store = Store(tmp_path / "history.db")
+    store.create_run("r1", SITE, {})
+    store.update_run("r1", status="done", result_json=RunResult(leads=[
+        Lead(id="l1", status="company_only",
+             company=Company(id="c1", name="Kund AB", domain="kund.example", website="https://kund.example/"))]).model_dump())
+    lead_id = "l1"
+    for i in range(12):
+        marks.record(store, settings, "r1", lead_id, "good_fit" if i % 2 else "meeting")
+    read: list[int] = []
+    parse = marks._event
+    monkeypatch.setattr(marks, "_event", lambda row: read.append(1) or parse(row))
+    monkeypatch.setattr(marks, "_repropose", lambda *args: None)        # reads the history for the rules it suggests
+    marks.record(store, settings, "r1", lead_id, "good_fit")
+    assert len(read) <= 1
+    read.clear()
+    assert marks.withdraw(store, settings, "r1", lead_id)
+    assert len(read) <= 1
+    monkeypatch.undo()
+    assert len(marks.history(store, run_id="r1")) == 14
+
+
 # ── "scout again" ────────────────────────────────────────────────────────────
 
 
@@ -229,6 +275,50 @@ def test_a_chain_of_scouts_keeps_what_each_one_was_told():
                                      NOT_FOR["resellers"]]
     assert (after.size_band, after.n_leads) == ("10-49", 3)
     assert scoutbrief.again(CompanyInputs(size_band="250+", n_leads=5), before).size_band == "250+"
+
+
+def test_scout_again_scouts_the_address_the_earlier_scout_was_given(scout):
+    """The page shows an address cut to its host when its path reads as a name, and sends back what it shows."""
+    client = scout()
+    typed = SITE.rstrip("/") + "/marcus-lind"
+    first = started(client, website=typed)
+    finish(client, first["id"])
+    stored = _stored(client, first["id"])[1]["website"]
+    assert stored.endswith("/marcus-lind")
+    headers = {"X-Phiuto-Delete": first["delete_token"]}
+    for shown in (SITE, "https://another-company.example/"):
+        again = started(client, based_on=first["id"], headers=headers, website=shown)
+        finish(client, again["id"])
+        assert _stored(client, again["id"])[1]["website"] == stored, shown
+
+
+# ── every ticked "not for" is tested ─────────────────────────────────────────
+
+
+def _not_for_lines(disqualifiers: list[str]) -> tuple[list[str], list[str]]:
+    """The "not for" lines of the goal compiled for a seller whose site has one of its own, and what the goal assumes."""
+    model = ProductModel.model_validate({
+        "seller_name": "Nordlys", "seller_domain": "nordlys.example", "offer": {"value": "reports", "status": "stated"},
+        "category": {"value": "software", "status": "stated"},
+        "disqualifiers": [{"value": "a hobby club", "status": "inferred"}]})
+    goal = compile_goal(model, RunOptions(disqualifiers=disqualifiers), default_n=3, max_n=10)
+    lines = [c.text.removeprefix("Is NOT this kind of company: ") for c in goal.criteria if c.id.startswith("C-d")]
+    return lines, [said for said in goal.assumptions if "not for" in said]
+
+
+def test_every_ticked_not_for_chip_and_marked_reason_is_tested():
+    chosen = CompanyInputs(not_for=tuple(NOT_FOR), not_fit=tuple(NOT_FIT_REASONS)).disqualifiers()
+    assert len(chosen) == len(NOT_FOR) + len(NOT_FIT_REASONS) == 10
+    lines, said = _not_for_lines(chosen)
+    assert lines == [*chosen, "a hobby club"], "and they push out nothing the seller's site says"
+    assert said == []
+
+
+def test_a_sellers_free_lines_still_have_a_ceiling_beside_the_closed_ones():
+    free = [f"a company in trade {i}" for i in range(6)]
+    lines, said = _not_for_lines([NOT_FOR["resellers"], *free])
+    assert lines == [NOT_FOR["resellers"], *free[:4]]
+    assert said == ["Only the first 4 “not for” lines are tested: shorten the list to choose which."]
 
 
 # ── the company-shaped brief ─────────────────────────────────────────────────

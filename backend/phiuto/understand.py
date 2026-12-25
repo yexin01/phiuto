@@ -59,7 +59,7 @@ from .models import (
     ValueProp,
 )
 from .schemas import FieldOut, ProductModelOut
-from .scoutbrief import SIZE_BANDS
+from .scoutbrief import NOT_FIT_REASONS, NOT_FOR, SIZE_BANDS
 from .strategy import (
     FALLBACK_MARKET, NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX, GtmStrategy, attribute_segment, choose_mode,
     content_key, derive_strategy, enrich_model, load_strategy, market, recipe_sources, seller_evidence,
@@ -94,6 +94,8 @@ _LOGO_CHARS = 700                           # the image names one page adds to t
 # footers from crowding out the pages.
 _SIDE_CHARS, _SIDE_TOTAL, _DESCRIPTION_CHARS = 500, 3000, 300
 _MAX_DISQUALIFIERS = 4                       # "not for" in a goal: the seller's, then the playbook's, then the model's
+# a public scout's ticked chips and marked reasons: fixed sentences, each tested beside those and never cut
+_CHOSEN_NOT_FOR = frozenset((*NOT_FOR.values(), *NOT_FIT_REASONS.values()))
 _DISQUALIFIER_CHARS = 200
 _HARD_ATTRIBUTES, _MAX_ATTRIBUTES = 2, 6      # qualifying criteria that filter; the most a goal tests
 _PAGE_FLOOR = 2500                          # what a page gets however many pages there are (as before documents)
@@ -1695,10 +1697,12 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
     proposed = told + shared + inferred
     wanted = {value.casefold(): (value, status) for value, status in reversed(proposed)}   # first spelling wins
     ordered = [pair for pair in dict.fromkeys(proposed) if wanted[pair[0].casefold()] == pair]
-    if len({value.casefold() for value, _status in told}) > _MAX_DISQUALIFIERS:
+    if len({value.casefold() for value, _status in told if value not in _CHOSEN_NOT_FOR}) > _MAX_DISQUALIFIERS:
         assumptions.append(f"Only the first {_MAX_DISQUALIFIERS} “not for” lines are tested: shorten the list to choose "
                            "which.")
-    for i, (value, status) in enumerate(ordered[:_MAX_DISQUALIFIERS], 1):
+    capped = [pair for pair in ordered if pair[0] not in _CHOSEN_NOT_FOR][:_MAX_DISQUALIFIERS]
+    lines = [pair for pair in ordered if pair[0] in _CHOSEN_NOT_FOR or pair in capped]
+    for i, (value, status) in enumerate(lines, 1):
         criteria.append(Criterion(id=f"{NOT_FOR_PREFIX}{i}", kind="hard", status=status,  # type: ignore[arg-type]
                                   text=f"Is NOT this kind of company: {value}",
                                   test_hint="pass when nothing on the site suggests it; fail only on explicit evidence"))

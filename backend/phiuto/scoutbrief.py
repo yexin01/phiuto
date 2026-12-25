@@ -90,15 +90,15 @@ class CompanyInputs:
                              self.n_leads)
 
     def disqualifiers(self) -> list[str]:
-        """The fixed sentences of the codes — what the visitor just said by marking comes first, since a goal tests
-        only the first few."""
+        """The fixed sentences of the codes, what the visitor said by marking first. A goal tests every one of them
+        (``understand.compile_goal``)."""
         return [*(NOT_FIT_REASONS[reason] for reason in self.not_fit), *(NOT_FOR[code] for code in self.not_for)]
 
 
 @dataclass(frozen=True)
 class PreviousScout:
     """What "scout again" reads from the caller's own earlier scout: the domains it showed, what it was already told to
-    leave out, its closed choices and the brief it ran with."""
+    leave out, its closed choices, and the website and brief it ran with."""
 
     shown: tuple[str, ...] = ()
     excluded: tuple[str, ...] = ()
@@ -109,6 +109,7 @@ class PreviousScout:
     market: tuple[str, ...] = ()
     brief: str = ""
     personas: tuple[str, ...] = ()
+    website: str = ""
 
 
 def previous_scout(run: Mapping[str, Any], marks: Iterable[Any]) -> PreviousScout:
@@ -128,7 +129,8 @@ def previous_scout(run: Mapping[str, Any], marks: Iterable[Any]) -> PreviousScou
         n_leads=n_leads if n_leads in LEAD_CHOICES else None,
         market=tuple(options.get("geographies") or ()),
         brief=str(options.get("brief") or ""),
-        personas=tuple(options.get("persona_titles") or ()))
+        personas=tuple(options.get("persona_titles") or ()),
+        website=str(run.get("website") or ""))
 
 
 def again(asked: CompanyInputs, before: PreviousScout) -> CompanyInputs:

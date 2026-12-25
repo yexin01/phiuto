@@ -61,7 +61,9 @@ async def start_scout(request: Request, body: PublicStartBody,
     ``based_on`` ("scout again"): the caller's earlier scout, for the holder of its delete token only — else the one
     404. The SERVER reads what that scout showed and how its companies were marked (``scoutbrief.again``): the shown
     companies are left out, the reasons of the "not a fit" marks become fixed sentences, and the market, brief and
-    choices are kept where this request gives none. Caps, budget and admission are any scout's."""
+    choices are kept where this request gives none. The website is the earlier scout's own, whatever this request
+    says: the page shows an address cut to its host where the path reads as a name, and sends back what it shows.
+    Caps, budget and admission are any scout's."""
     if refused := refuse_unstorable(body.model_dump(), "body"):
         return refused
     website = website_or_400(body.website, public=True)
@@ -75,6 +77,7 @@ async def start_scout(request: Request, body: PublicStartBody,
         plane = deps.get_plane(request)
         if earlier is not None:
             before = await plane.previous(earlier)
+            website = before.website or website
             company = scoutbrief.again(company, before)
             market = list(before.market) if body.market is None else market
             if not (brief or personas or signals):

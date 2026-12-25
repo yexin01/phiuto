@@ -70,6 +70,8 @@ _BANNER_MARKS = ("cookie", "consent", "onetrust", "cybot", "didomi", "usercentri
 _BANNER_TAGS = frozenset({"div", "section", "aside", "dialog", "form", "ul", "ol", "p", "span"})
 _STATE_START = ("has-", "with-", "no-", "is-", "js-")          # a state flag on a page wrapper, not the banner itself
 _STATE_END = ("-accepted", "-enabled", "-given", "-set")
+_CONSENT_TOOLS = ("onetrust", "cybot", "didomi", "usercentrics", "cky-")      # their own elements, never a page's wrapper
+_BANNER_READINGS = 3          # a page whose "banners" wrap it is read again, once for each of two nested wrappers
 _NEVER_IN_A_BANNER = frozenset({"h1", "main", "article"})      # found inside one: it was a wrapper, keep all of it
 _MAX_LIST_LINES = 500
 
@@ -139,8 +141,12 @@ class Page:
 
 
 class _Extractor(HTMLParser):
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, content: set[tuple[int, int]]) -> None:
         super().__init__(convert_charrefs=True)
+        self._content = content                     # where "banners" stand that turned out to hold the page itself
+        self._banner_at, self._sure_banner = (0, 0), False
+        self.banners: list[tuple[tuple[int, int], int]] = []    # each doubtful one that closed: where, and how much it said
+        self.readable = 0                           # characters outside the chrome, banners included
         self.base = base_url
         self.page = Page(url=base_url)
         self._skip = 0
@@ -196,6 +202,8 @@ class _Extractor(HTMLParser):
 
     def _emit(self, s: str) -> None:
         self._all.append(s)
+        if not self._chrome:
+            self.readable += len(s.strip())
         if self._banner_depth:
             self._held.append((s, self._chrome, self._noise))
             return
@@ -261,8 +269,9 @@ class _Extractor(HTMLParser):
                 self._banner_depth += 1
             elif tag in _NEVER_IN_A_BANNER:
                 self._release()
-        elif tag in _BANNER_TAGS and _is_banner(a):
+        elif tag in _BANNER_TAGS and _is_banner(a) and self.getpos() not in self._content:
             self._banner_tag, self._banner_depth = tag, 1
+            self._banner_at, self._sure_banner = self.getpos(), _is_sure_banner(tag, a)
         if tag in {"li", "ul", "ol"}:
             self._item(tag == "li")
         if tag in _CHROME:
@@ -294,6 +303,9 @@ class _Extractor(HTMLParser):
         if self._banner_depth and tag == self._banner_tag:
             self._banner_depth -= 1
             if not self._banner_depth:
+                if not self._sure_banner:
+                    said = sum(len(piece.strip()) for piece, chrome, _noise in self._held if not chrome)
+                    self.banners.append((self._banner_at, said))
                 self._held.clear()                  # closed: its words stay out
         if tag in {"li", "ul", "ol"}:
             self._item(False)
@@ -384,6 +396,13 @@ def _is_banner(attrs: dict[str, str]) -> bool:
                and not name.endswith(_STATE_END) for name in names.split())
 
 
+def _is_sure_banner(tag: str, attrs: dict[str, str]) -> bool:
+    """Is it a banner however much it says: a dialog, or a consent tool's own element?"""
+    names = f"{attrs.get('id', '')[:200]} {attrs.get('class', '')[:500]}".lower()
+    return (tag == "dialog" or attrs.get("role", "").lower() in {"dialog", "alertdialog"}
+            or attrs.get("aria-modal", "").lower() == "true" or any(tool in names for tool in _CONSENT_TOOLS))
+
+
 def _joined(base: str, href: str) -> str:
     """``href`` made absolute against ``base``, without its fragment — or "" when either cannot be parsed. One
     malformed address ("http://[bad", an IPv6 bracket never closed) raises ``ValueError`` in ``urljoin``; raised inside
@@ -427,8 +446,8 @@ def _blocks(parts: list[str]) -> str:
     return "\n".join(out)
 
 
-def extract(html: str, url: str) -> Page:
-    parser = _Extractor(url)
+def _parsed(html: str, url: str, content: set[tuple[int, int]]) -> _Extractor:
+    parser = _Extractor(url, content)
     try:
         parser.feed(html)
         parser.close()
@@ -436,6 +455,19 @@ def extract(html: str, url: str) -> Page:
         pass
     if parser._banner_depth:
         parser._release()
+    return parser
+
+
+def extract(html: str, url: str) -> Page:
+    content: set[tuple[int, int]] = set()
+    parser = _parsed(html, url, content)
+    for _again in range(_BANNER_READINGS - 1):
+        # a "banner" that holds most of the page's text is a wrapper with a cookie word in its class, not a banner
+        most = {at for at, said in parser.banners if said * 2 > parser.readable}
+        if not most:
+            break
+        content |= most
+        parser = _parsed(html, url, content)
     page = parser.page
     page.title = _squash(page.title)
     page.text = _blocks(parser._all)

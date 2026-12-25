@@ -13,6 +13,7 @@ from scrapling.parser import Selector
 
 from phiuto import dom, people, research, signals, understand
 from phiuto.gateway import FetchResult
+from phiuto.htmltext import Page, extract
 from phiuto.qualify import Assessed
 from tests.test_people_extraction import ACME, DOMAIN, GOAL, Model, card, context, grid, page, read, said
 
@@ -283,3 +284,51 @@ def test_a_huge_page_is_read_afresh_and_leaves_the_card_workers_free(settings, r
     jobs = [people._PEOPLE_POOL.submit(free.wait, 2) for _ in range(2)]
     free.wait(2)
     assert all(job.result(2) is not None for job in jobs)
+
+
+# ── a "banner" that holds the page is not one ────────────────────────────────
+
+MENU = "<nav>" + " ".join(f"<a href='/n{i}'>Navigeringslänk nummer {i} i menyn</a>" for i in range(3)) + "</nav>"
+WORDS = "<div><h2>Om oss</h2><p>" + "Vi tillverkar pumpar och ventiler för industrin sedan 1952. " * 8 + "</p></div>"
+FOOT = "<footer>Acme Pumpverk AB, Industrigatan 1, Borås.</footer>"
+
+
+def _extracted(body: str) -> Page:
+    return extract(f"<html><body>{MENU}{body}{FOOT}</body></html>", f"https://{DOMAIN}/")
+
+
+@pytest.mark.parametrize("wrapper", [
+    '<div class="site cookiebar-visible">{}</div>',
+    '<div id="page" class="page-cookie-law">{}</div>',
+    '<div id="cookie-consent-wrapper">{}</div>',
+    '<div class="consent-active">{}</div>',
+    '<div class="content cmplz-optin">{}</div>',
+    '<div class="wp-cookies-blocked">{}</div>',
+    '<section class="product cookies">{}</section>',
+    '<section class="consent-management-features">{}</section>',
+    '<div class="consent-active"><div class="cookies-blocked">{}</div></div>',
+])
+def test_a_wrapper_with_a_cookie_word_keeps_the_pages_text(wrapper):
+    got = _extracted(wrapper.format(WORDS))
+    assert "pumpar" in got.main_text and "Om oss" in got.main_text
+
+
+BANNER_TEXT = "<p>" + "Vi och våra partner lagrar kakor på din enhet för att mäta besök. " * 30 + "</p>"
+
+
+@pytest.mark.parametrize("banner", [
+    '<dialog class="cookie-banner">{}</dialog>',
+    '<div class="cookie-banner" role="dialog">{}</div>',
+    '<div class="consent-box" aria-modal="true">{}</div>',
+    '<div id="onetrust-consent-sdk">{}</div>',
+    '<div id="CybotCookiebotDialog">{}</div>',
+])
+def test_a_long_dialog_of_a_consent_tool_is_left_out_however_much_it_says(banner):
+    got = _extracted(WORDS + banner.format(BANNER_TEXT))
+    assert "pumpar" in got.main_text and "kakor" not in got.main_text and "kakor" in got.text
+
+
+def test_a_banner_inside_a_wrapper_is_still_left_out():
+    inner = '<div class="cookie-notice"><p>Vi använder kakor.</p></div>'
+    got = _extracted(f'<div class="cookiebar-visible">{inner}{WORDS}</div>')
+    assert "pumpar" in got.main_text and "kakor" not in got.main_text

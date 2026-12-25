@@ -7,20 +7,21 @@ import json
 
 import pytest
 
-from phiuto import config, matrix, qualify
-from phiuto.context import site_map
+from phiuto import config, matrix, qualify, understand
+from phiuto.context import Ctx, site_map
 from phiuto.deliver import gap_report, rerank_stored, scrub_rejected
 from phiuto.discover import Discovery
 from phiuto.evalkit import criteria as criteria_report
 from phiuto.evalkit import scorecard
 from phiuto.models import (
-    Company, Criterion, CriterionResult, Evidence, GoalSpec, Lead, ModelField, ProductModel, Rejected,
-    RunResult,
+    Company, Criterion, CriterionResult, Evidence, GoalSpec, Icp, Lead, ModelField, ProductModel, Rejected,
+    RunOptions, RunResult,
 )
 from phiuto.publicview import public_view
 from phiuto.qualify import _second_look, looked_again, page_shares
 from phiuto.schemas import CriterionVerdictOut
-from tests.conftest import CSRF, SITE, await_status
+from phiuto.understand import compile_goal, review_questions, settle_model
+from tests.conftest import CSRF, SITE, await_status, wait_until
 from tests.test_second_look import LLM, Gateway, _ctx as looks_ctx, _page as page
 
 SECTOR, OWN, NOT_FOR = ("Operates in one of these sectors: Manufacturing", "Runs its own production sites",
@@ -379,3 +380,111 @@ def test_the_engine_hands_the_register_count_to_the_estimate(run_engine, monkeyp
     found = result.gap_report.market_estimate
     assert found.register_count == 500 and found.countries == ["SE"] and found.assessed > 0
     assert "500 companies" in found.summary
+
+
+# ── questions instead of guesses ─────────────────────────────────────────────
+
+
+def model_of(**over) -> ProductModel:
+    return ProductModel(seller_name="Nordlys", seller_domain="nordlys.example", offer=ModelField(value="x"),
+                        category=ModelField(value="y"), **over)
+
+
+def fields(model: ProductModel, **options) -> list[tuple[str, str]]:
+    return [(q["field"], q["status"]) for q in review_questions(model, RunOptions(**options))]
+
+
+def test_what_is_unknown_or_inferred_is_asked_in_a_fixed_order():
+    assert fields(model_of()) == [("geography", "unknown"), ("size", "unknown"), ("not_for", "unknown"),
+                                  ("trigger", "unknown")]
+    guessed = model_of(icp=Icp(geographies=["Sweden"], size_min=10, size_max=50),
+                       disqualifiers=[ModelField(value="consultancies")], timing_signals=[ModelField(value="hiring")])
+    assert fields(guessed) == [("geography", "inferred"), ("size", "inferred"), ("not_for", "inferred"),
+                               ("trigger", "inferred")]
+    assert [q["read"] for q in review_questions(guessed, RunOptions())] == ["Sweden", "10–50 employees",
+                                                                            "consultancies", "hiring"]
+
+
+def test_what_is_stated_is_not_asked():
+    stated = model_of(icp=Icp(geographies=["Sweden"], size_min=10, status="stated"),
+                      disqualifiers=[ModelField(value="consultancies", status="stated")],
+                      timing_signals=[ModelField(value="hiring"), ModelField(value="a new law", status="stated")])
+    assert fields(stated) == []
+    assert [f for f, _ in fields(model_of(), geographies=["Norway"], disqualifiers=["banks"])] == ["size", "trigger"]
+
+
+def test_an_answer_becomes_the_sellers_statement_and_no_sector_with_it(settings, store):
+    ctx = Ctx(run_id="r", s=settings, store=store, gw=None, llm=None)           # type: ignore[arg-type]
+    shown = model_of(icp=Icp(sectors=["Manufacturing"]), timing_signals=[ModelField(value="hiring")])
+    posted = shown.model_copy(deep=True)
+    posted.icp.size_min, posted.icp.size_max, posted.icp.geographies = 20, 200, ["Norway"]
+    posted.disqualifiers.append(ModelField(value="banks"))
+    posted.timing_signals.insert(0, ModelField(value="a new production line"))
+    settled = settle_model(ctx, shown, {"model": posted.model_dump()})
+
+    for field in (settled.disqualifiers[0], settled.timing_signals[0]):
+        assert field.status == "stated" and field.evidence[0].source_kind == "seller_edit"
+        assert field.evidence[0].quote == field.value
+    assert settled.icp.status == "inferred" and settled.icp.seller_stated == ["geographies", "size"]
+    assert fields(settled) == []
+    compiled = {c.id: c for c in compile_goal(settled, RunOptions(), default_n=3, max_n=10).criteria}
+    assert compiled["C-size"].status == "stated" and compiled["C-sector"].status == "inferred"
+    assert compiled["C-d1"].text == "Is NOT this kind of company: banks"
+
+    unchanged = settle_model(ctx, shown, {"model": shown.model_dump()})
+    assert unchanged == shown and "seller_stated" not in unchanged.model_dump()["icp"]
+
+
+def test_an_edited_sector_still_makes_the_block_the_sellers(settings, store):
+    ctx = Ctx(run_id="r", s=settings, store=store, gw=None, llm=None)           # type: ignore[arg-type]
+    shown = model_of(icp=Icp(sectors=["Manufacturing"]))
+    posted = shown.model_copy(deep=True)
+    posted.icp.sectors = ["Foundries"]
+    posted.icp.seller_stated = ["size"]                                 # the browser cannot claim an answer
+    settled = settle_model(ctx, shown, {"model": posted.model_dump()})
+    assert settled.icp.status == "stated" and settled.icp.seller_stated == []
+
+
+def test_an_answer_and_a_corrected_playbook_both_count(settings, store, monkeypatch):
+    ctx = Ctx(run_id="r", s=settings, store=store, gw=None, llm=None)           # type: ignore[arg-type]
+    shown = model_of(timing_signals=[ModelField(value="hiring")])
+    folded = model_of(timing_signals=[ModelField(value="hiring"), ModelField(value="from the playbook")],
+                      qualifying_attributes=[ModelField(value="Runs a warehouse")])
+    monkeypatch.setattr(understand, "model_for_approved_playbook", lambda _ctx, _model: folded)
+    posted = shown.model_copy(deep=True)
+    posted.icp.size_min = 20
+    posted.timing_signals.insert(0, ModelField(value="a new production line"))
+    settled = settle_model(ctx, shown, {"model": posted.model_dump(), "strategy": {"any": 1}})
+    assert [s.value for s in settled.timing_signals] == ["a new production line", "hiring", "from the playbook"]
+    assert settled.timing_signals[0].status == "stated" and settled.icp.size_min == 20
+    assert settled.qualifying_attributes == folded.qualifying_attributes           # the playbook's, not the seller's
+
+    posted.qualifying_attributes.append(ModelField(value="Exports"))        # a real correction: the JSON is the word
+    settled = settle_model(ctx, shown, {"model": posted.model_dump(), "strategy": {"any": 1}})
+    assert [a.value for a in settled.qualifying_attributes] == ["Exports"]
+
+
+def test_the_questions_are_asked_at_the_model_pause_only_and_an_answer_goes_through_approval(serve):
+    client = serve()
+    start = {"website": SITE, "options": {"n_leads": 3, "review": True}}
+    run_id = client.post("/api/runs", json=start, headers=CSRF).json()["run_id"]
+    await_status(client, run_id, "awaiting_user")
+    shown = client.get(f"/api/runs/{run_id}").json()
+    asked = [q["field"] for q in shown["questions"]]
+    assert asked and set(asked) <= {"geography", "size", "not_for", "trigger"}
+    model = shown["model"]
+    model["disqualifiers"] = [*model["disqualifiers"], {"value": "Banks and insurers"}]
+    assert client.post(f"/api/runs/{run_id}/approve", headers=CSRF, json={
+        "stage": "model", "model": model, "review_token": shown["review_token"]}).json() == {"ok": True}
+    store = client.app.state.workspaces.store_for("local")
+    wait_until(lambda: (store.get_run(run_id)["status"], store.get_run(run_id)["stage"]) == ("awaiting_user", "plan"))
+    planned = client.get(f"/api/runs/{run_id}").json()
+    assert "questions" not in planned
+    assert "Is NOT this kind of company: Banks and insurers" in [c["text"] for c in planned["goal"]["criteria"]]
+    client.post(f"/api/runs/{run_id}/cancel", json={}, headers=CSRF)
+    await_status(client, run_id, "cancelled")
+
+
+def test_a_run_without_a_review_is_never_held_up_by_a_question(run_engine):
+    run, result = run_engine(n_leads=3)
+    assert "questions" not in run and result.leads

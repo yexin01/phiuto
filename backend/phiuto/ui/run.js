@@ -232,6 +232,7 @@ function reviewPause(run) {
       readOnly = h("div", {}, h("p", { class: "src" }, "This playbook cannot be corrected here (" + (e && e.message ? e.message : "an unexpected shape") + "). Approving keeps it as it is."), shown);
     }
   }
+  const asked = isModel ? reviewQuestions(run.questions) : null;
   const n = h("input", { type: "number", id: "plan-n", inputmode: "numeric", min: "1", max: String(s.limits.max_n_leads), placeholder: String(run.goal ? run.goal.n_leads : "") });
   // role="alert" works for the 422 path, where this element is already in the document when the
   // message is mounted. It does NOT announce the stale-review sentence below, which is mounted before
@@ -255,8 +256,13 @@ function reviewPause(run) {
     if (editor) editor.clearErrors();
     // the browser's own check first: a blank segment name is refused here, not after a round trip
     if (editor && editor.reportValidity && !editor.reportValidity()) return;
+    if (asked && !asked.valid()) return;
     try {
-      if (isModel && modelDirty) body.model = JSON.parse(box.value);
+      if (isModel) {
+        // answers to the questions are edits of the model, laid over the JSON box when that was corrected too
+        const model = JSON.parse(modelDirty ? box.value : JSON.stringify(run.model));
+        if ((asked && asked.apply(model)) || modelDirty) body.model = model;
+      }
       if (editor) { const edited = editor.collect(); if (edited) body.strategy = edited; }
       if (!isModel && n.value.trim()) body.options = { n_leads: Number(n.value) };
       // An edit is approved against the copy it was made FROM: the server refuses (409 review_stale)
@@ -321,12 +327,13 @@ function reviewPause(run) {
       isModel ? "What you correct is used as you write it, and a corrected playbook is saved as a new approved version. Nothing is searched, and nothing more is spent on the key, until you approve."
         : (run.plan && run.plan.preview ? run.plan.preview.narrative : "")),
     isModel ? h("p", { class: "src" }, "The Product Model is laid out in the “What I understood” tab below; the playbook in full is in the “Playbook” tab.") : null,
+    asked ? asked.el : null,
     isModel ? h("details", { class: "edit" }, h("summary", {}, "Correct the Product Model (JSON)"), h("label", { class: "sr", for: "model-json" }, "Product Model as JSON"), box) : h("p", {}, h("label", { class: "f inline", for: "plan-n" }, "Change the number of leads", n)),
     editor ? h("details", { class: "edit", open: true }, h("summary", {}, "Correct the playbook: segment names, criteria, titles and search recipes"),
       // engine.py after the model pause: a model edit is used as posted; otherwise an approved playbook
       // edit is folded into the Product Model again (understand.model_for_approved_playbook). The search
       // reads the run's playbook for its angles, the approach drafts for the segment and its messaging.
-      h("p", { class: "src" }, "What a playbook correction changes in this run: the Product Model the search reads is drawn again from the approved playbook — its job titles, sectors and triggers, and any hard criterion every segment shares — unless you also correct the Product Model JSON above; then your JSON is what the search reads, and the playbook is not folded into it. The search angles are built from the segment names, the search recipes and the criteria a recipe tests against. Segment names and titles decide which segment a lead is matched to and which messaging its approach draft uses."),
+      h("p", { class: "src" }, "What a playbook correction changes in this run: the Product Model the search reads is drawn again from the approved playbook — its job titles, sectors and triggers, and any hard criterion every segment shares — unless you also correct the Product Model JSON above; then your JSON is what the search reads, and the playbook is not folded into it (answers to the questions above are kept either way). The search angles are built from the segment names, the search recipes and the criteria a recipe tests against. Segment names and titles decide which segment a lead is matched to and which messaging its approach draft uses."),
       editor.el) : null,
     readOnly ? h("details", { class: "edit", open: true }, h("summary", {}, "The playbook"), readOnly) : null,
     isModel && !run.strategy ? h("p", { class: "src" }, (run.extras || {}).strategy === "off" ? "No playbook for this run: it was switched off." : "No playbook for this run: the budget was below the playbook's floor, or the stage could not run. The ledger says which.") : null,
@@ -337,6 +344,43 @@ function reviewPause(run) {
   state.pause = { key, el, sync };
   sync();
   return el;
+}
+
+/* The questions of the model pause (understand.review_questions): what the search would otherwise guess. Every one may
+ * be left empty. `apply` writes the answers into a copy of the model, which is then posted like any other correction,
+ * so the server marks each as the seller's own statement. Null when there is nothing to ask. */
+function reviewQuestions(questions) {
+  if (!questions || !questions.length) return null;
+  const inputs = {};
+  const input = (key, attrs) => (inputs[key] = h("input", { id: "ask-" + key, ...attrs }));
+  const value = (key) => (inputs[key] ? inputs[key].value.trim() : "");
+  const hint = (q) => (q.status === "unknown" ? "Nothing in your material says." : "My guess from your material: " + q.read);
+  const rows = questions.map((q) => h("p", {},
+    q.field === "size"
+      ? [h("b", {}, q.question), h("span", { class: "sub src" }, hint(q)),
+        h("label", { class: "f inline" }, "From",
+          input("min", { type: "number", min: "1", inputmode: "numeric", "aria-label": "From how many employees" }),
+          "to", input("max", { type: "number", min: "1", inputmode: "numeric", "aria-label": "Up to how many employees" }))]
+      : h("label", { class: "f" }, q.question, h("small", { class: "sub" }, hint(q)),
+        input(q.field, { type: "text", maxlength: "200", placeholder: q.field === "not_for" ? "separate several with ;" : null }))));
+  return {
+    el: h("div", { class: "questions" }, h("h3", {}, "Before I search: what I would otherwise guess"),
+      h("p", { class: "src" }, "Answer what you know and leave the rest empty. An answer is kept as your own statement."), rows),
+    valid: () => Object.values(inputs).every((i) => i.reportValidity()),
+    apply: (model) => {
+      const icp = model.icp || (model.icp = {});
+      const split = (text, by) => text.split(by).map((x) => x.trim()).filter(Boolean);
+      let any = false;
+      if (value("geography")) { icp.geographies = split(value("geography"), /[,;]/); any = true; }
+      if (value("min") || value("max")) {
+        icp.size_min = Number(value("min")) || null; icp.size_max = Number(value("max")) || null; any = true;
+      }
+      if (value("not_for")) { model.disqualifiers = [...(model.disqualifiers || []), ...split(value("not_for"), ";").map((v) => ({ value: v }))]; any = true; }
+      // first, so the answer is among the signals the search is told about
+      if (value("trigger")) { model.timing_signals = [{ value: value("trigger") }, ...(model.timing_signals || [])]; any = true; }
+      return any;
+    },
+  };
 }
 
 /* ── panels ───────────────────────────────────────────────────────────────── */
@@ -374,8 +418,10 @@ const PANELS = {
           h("dt", {}, "Price band"), h("dd", {}, fld(m.price_band)), h("dt", {}, "Tone"), h("dd", {}, m.tone || "—"))),
       h("div", { class: "card" }, h("h3", {}, "Who it is for"), h("dl", { class: "kv" },
         h("dt", {}, "Sectors"), h("dd", {}, (m.icp.sectors || []).join(", ") || "—", " ", statusChip(m.icp.status)),
-        h("dt", {}, "Size"), h("dd", {}, m.icp.size_min || m.icp.size_max ? `${m.icp.size_min || 1}–${m.icp.size_max || "…"} employees` : "not stated"),
-        h("dt", {}, "Geography"), h("dd", {}, (m.icp.geographies || []).join(", ") || "not stated on the site"),
+        h("dt", {}, "Size"), h("dd", {}, m.icp.size_min || m.icp.size_max ? `${m.icp.size_min || 1}–${m.icp.size_max || "…"} employees` : "not stated",
+          (m.icp.seller_stated || []).includes("size") ? [" ", statusChip("stated")] : null),
+        h("dt", {}, "Geography"), h("dd", {}, (m.icp.geographies || []).join(", ") || "not stated on the site",
+          (m.icp.seller_stated || []).includes("geographies") ? [" ", statusChip("stated")] : null),
         h("dt", {}, "Must be true"), h("dd", {}, m.qualifying_attributes.length ? m.qualifying_attributes.map(fld) : "none on file"),
         h("dt", {}, "Not for"), h("dd", {}, m.disqualifiers.length ? m.disqualifiers.map(fld) : "none on file"))),
       h("div", { class: "card" }, h("h3", {}, "Who owns the problem"), m.buying_group.length ? m.buying_group.map((r) => h("p", {}, h("b", {}, r.function), ", " + rel(r.relation) + " ", statusChip(r.status), h("span", { class: "sub src" }, r.titles.join(", ")))) : h("p", { class: "src" }, "Not found.")),

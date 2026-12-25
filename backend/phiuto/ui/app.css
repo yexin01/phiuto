@@ -1109,6 +1109,22 @@ form .notice {
   transform: translateY(-58%) rotate(var(--stamp-rot));
 }
 
+/* The questions of the model pause. */
+.review .questions {
+  margin-top: 18px;
+  border-top: 1px solid var(--color-hairline);
+  padding-top: 14px;
+}
+.review .questions small {
+  display: block;
+}
+.review .questions input[type="text"] {
+  max-width: 520px;
+}
+.review .questions input[type="number"] {
+  width: 9ch;
+}
+
 /* The playbook editor inside the pause. */
 .editor .card {
   padding: 18px 0 20px;
@@ -1261,6 +1277,13 @@ td .seq {
 }
 
 /* Counts by criterion, and the company-by-criterion grid: criterion text wraps in the head, a cell is one button. */
+.card.tablewrap table.counts {
+  min-width: 0;                                  /* all three counts stay in view on a phone */
+}
+.card.tablewrap table.counts :is(td, th) {
+  padding-inline: 6px;
+  white-space: normal;
+}
 .card.tablewrap table.counts :is(td, th):nth-child(n + 2) {
   text-align: right;
 }

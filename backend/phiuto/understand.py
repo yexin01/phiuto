@@ -1288,9 +1288,14 @@ def settle_model(ctx: Ctx, shown: ProductModel, edits: dict[str, Any]) -> Produc
     ``refresh`` past an earlier approval, what they approve now takes its place."""
     own: SellerRead | None = getattr(ctx, "seller_read", None)
     if edits.get("model"):
-        model = _as_the_sellers(ProductModel.model_validate(edits["model"]), shown)
+        posted = ProductModel.model_validate(edits["model"])
+        model = _as_the_sellers(posted, shown)
         if model != shown or (own is not None and own.reread):       # posted back unchanged, it corrects nothing
             _keep_approved(ctx, own, model, shown)
+        if edits.get("strategy") and _only_answers(posted, shown):
+            # answers to the pause's questions and a corrected playbook both count
+            folded = model_for_approved_playbook(ctx, shown)
+            model = _as_the_sellers(_with_answers(folded, posted, shown), folded)
     else:
         model = model_for_approved_playbook(ctx, shown) if edits.get("strategy") else shown
         if own is not None and own.reread and _still_shown(ctx, shown):
@@ -1340,6 +1345,58 @@ def _keep_playbook(ctx: Ctx) -> None:
         ctx.emit("warn", "Your approval of the playbook could not be saved for later runs.")
 
 
+def review_questions(model: ProductModel, options: RunOptions) -> list[dict[str, str]]:
+    """What the search would otherwise guess, for the seller to answer at the ``model`` pause: the market, the size of
+    a customer, who is not one and what comes before a purchase — in that order, each only while neither the material
+    nor the seller has stated it. ``read`` is what the model holds by inference, "" when it holds nothing. An answer
+    comes back as an edit of the model (:func:`settle_model`), so it stands as the seller's own statement."""
+    asked: list[dict[str, str]] = []
+
+    def ask(field: str, question: str, held: list[str], stated: bool) -> None:
+        if not stated:
+            asked.append({"field": field, "question": question, "status": "inferred" if held else "unknown",
+                          "read": "; ".join(held)})
+
+    icp = model.icp
+    geographies = [g.strip() for g in icp.geographies if g.strip()]
+    ask("geography", "Which countries should the search cover?", geographies,
+        any(g.strip() for g in options.geographies)
+        or bool(geographies) and (icp.status == "stated" or "geographies" in icp.seller_stated))
+    size = ([f"{icp.size_min or 1}–{icp.size_max or 'any number of'} employees"]
+            if icp.size_min or icp.size_max else [])
+    ask("size", "How many employees does a typical customer have?", size,
+        bool(size) and (icp.status == "stated" or "size" in icp.seller_stated))
+    not_for = [*model.disqualifiers, *model.playbook_not_for]
+    ask("not_for", "Who is NOT a customer?", [f.value for f in not_for][:3],
+        any(d.strip() for d in options.disqualifiers) or any(f.status == "stated" for f in not_for))
+    ask("trigger", "What happens at a company just before it buys?", [s.value for s in model.timing_signals][:3],
+        any(s.status == "stated" for s in model.timing_signals))
+    return asked
+
+
+def _only_answers(posted: ProductModel, shown: ProductModel) -> bool:
+    """Is the edit nothing but what :func:`review_questions` asks for: a market, a size, lines added after "not for"
+    and before the timing signals?"""
+    rest = posted.model_copy(deep=True)
+    rest.icp.geographies = shown.icp.geographies
+    rest.icp.size_min, rest.icp.size_max = shown.icp.size_min, shown.icp.size_max
+    rest.disqualifiers = rest.disqualifiers[:len(shown.disqualifiers)]
+    rest.timing_signals = rest.timing_signals[len(rest.timing_signals) - len(shown.timing_signals):]
+    return rest == shown
+
+
+def _with_answers(model: ProductModel, posted: ProductModel, shown: ProductModel) -> ProductModel:
+    """``model`` with the answers in ``posted`` (:func:`_only_answers` of ``shown``) put on top."""
+    out = model.model_copy(deep=True)
+    for part in ("geographies", "size_min", "size_max"):
+        if getattr(posted.icp, part) != getattr(shown.icp, part):
+            setattr(out.icp, part, getattr(posted.icp, part))
+    out.disqualifiers += posted.disqualifiers[len(shown.disqualifiers):]
+    out.timing_signals = posted.timing_signals[:len(posted.timing_signals) - len(shown.timing_signals)] \
+        + out.timing_signals
+    return out
+
+
 def _as_the_sellers(posted: ProductModel, shown: ProductModel) -> ProductModel:
     """Provenance after a review edit, as ``strategy.validate_edited`` does it for a playbook: what the seller left
     alone keeps what the server showed beside it — never what the browser posted — and what they changed or added is
@@ -1369,8 +1426,13 @@ def _as_the_sellers(posted: ProductModel, shown: ProductModel) -> ProductModel:
     mark(out.value_props, shown.value_props, lambda v: f"{v.claim} {v.proof}")
     mark(out.competitors, shown.competitors, lambda c: f"{c.name} {c.angle}")
     mark(out.buying_group, shown.buying_group, lambda r: f"{r.function} {r.relation} {' | '.join(r.titles)}")
-    same_icp = out.icp.model_copy(update={"status": shown.icp.status}) == shown.icp
-    out.icp.status = shown.icp.status if same_icp else "stated"
+    changed = {part for part in ("sectors", "size_min", "size_max", "geographies", "company_types")
+               if getattr(out.icp, part) != getattr(shown.icp, part)}
+    # one status stands for the whole block: a market or a size the seller gave makes that part theirs and says nothing
+    # of sectors and company types they left alone
+    out.icp.status = "stated" if changed & {"sectors", "company_types"} else shown.icp.status
+    given = {"geographies": "geographies" in changed, "size": bool(changed & {"size_min", "size_max"})}
+    out.icp.seller_stated = sorted({*shown.icp.seller_stated, *(part for part, yes in given.items() if yes)})
     out.pages_read = list(shown.pages_read)
     return out
 
@@ -1511,7 +1573,8 @@ def compile_goal(model: ProductModel, options: RunOptions, *, default_n: int, ma
     if model.icp.size_min or model.icp.size_max:
         lo, hi = model.icp.size_min or 1, model.icp.size_max
         band = f"{lo}–{hi}" if hi else f"{lo}+"
-        criteria.append(Criterion(id="C-size", kind="soft", status=model.icp.status,
+        criteria.append(Criterion(id="C-size", kind="soft",
+                                  status="stated" if "size" in model.icp.seller_stated else model.icp.status,
                                   text=f"Has roughly {band} employees",
                                   test_hint="headcount stated on the site; most sites do not state it"))
     else:

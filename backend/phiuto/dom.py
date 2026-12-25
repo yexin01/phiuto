@@ -54,6 +54,10 @@ _MAX_CARD_TEXT = 4_000
 # page has one grid, two or three with a board and a testimonial strip; the model path reads the rest.
 _MAX_TITLE_HITS = 40
 _MAX_GRID_SCANS = 4
+# Relocation compares the saved fingerprint with every element, and each comparison lists that element's siblings:
+# quadratic in a page a stranger wrote (a minute at 29,000 siblings), and the caller's time limit stops only the
+# waiting, not the thread. A page with more elements than this is read afresh instead.
+_MAX_RELOCATE_ELEMENTS = 4_000
 _NAME =re.compile(r"^[^\W\d_a-zåäöæøü][^\W\d_]*(?:[-'’][^\W\d_]+)*"
                    r"(?:\s+(?:[a-zåäöæøü]{2,3}\s+)?[^\W\d_a-zåäöæøü][^\W\d_]*(?:[-'’][^\W\d_]+)*){1,3}$")
 _NOT_A_NAME = re.compile(r"\b(ab|aktiebolag|as|oy|gmbh|ltd|inc|kontakt|contact|team|ledning|om oss|about)\b", re.I)
@@ -224,7 +228,7 @@ def relocate_cards(html: str, url: str, title_re: Pattern[str], *, storage_file:
     page = _selector(html, url, storage_file)
     with _STORAGE_LOCK:
         fingerprint = page.retrieve(identifier)
-    if not fingerprint:
+    if not fingerprint or next(islice(page._root.iter(etree.Element), _MAX_RELOCATE_ELEMENTS, None), None) is not None:
         return []
     voices = None if keep is None else _voice_containers(page._root)
     for candidate in list(page.relocate(fingerprint, selector_type=True) or [])[:3]:

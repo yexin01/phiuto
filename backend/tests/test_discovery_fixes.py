@@ -795,3 +795,22 @@ def test_a_geography_that_opens_nothing_is_said_once(settings, store):
     asyncio.run(go())
     said = [e["message"] for e in store.events_after("d", 0) if "Northern Europe" in e["message"]]
     assert len(said) == 1 and "Sweden" not in said[0]
+
+
+@pytest.mark.parametrize(("ending", "poor"), [("undecidable", True), ("unreadable", False), ("qualifying", False)])
+def test_a_registers_companies_that_could_not_be_decided_came_to_no_fit(settings, store, ending, poor):
+    """One fits and nine end ``ending``: judged without a fit, they count against the register; not read for a fault of
+    ours (a time-out), they say nothing about it."""
+    disc = _discovery(settings, store)
+    companies = [Company(id=f"c{i}", name=f"Firma {i}", domain=f"firma{i}.example",
+                         website=f"https://firma{i}.example/", origin="register") for i in range(20)]
+    leads = [Lead(id=c.id, company=c, status="qualifying") for c in companies[:1]]
+    rest = companies[1:]
+    rejected = []
+    if ending == "unreadable":
+        rejected = [Rejected(company_name=c.name, domain=c.domain, reason_code="not_attempted", stage="fetch_failed",
+                             reason="Their site could not be read just now.") for c in rest]
+    else:
+        leads += [Lead(id=c.id, company=c, status=ending) for c in rest]
+    asyncio.run(disc.adapt(1, companies, leads, rejected))
+    assert disc._register_poor is poor

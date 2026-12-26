@@ -1535,8 +1535,10 @@ class Discovery:
     async def _adapt(self, wave: int, companies: list[Company], leads: list[Lead], rejected: list[Rejected],
                      finishing: bool) -> None:
         fit, missed = judged(leads, rejected)
-        registered = [c.domain in fit for c in companies
-                      if c.origin == "register" and (c.domain in fit or c.domain in missed)]
+        # one its pages could not decide was read and judged too: it came to no fit, so it counts against the register
+        undecided = {lead.company.domain for lead in leads if lead.status == "undecidable"}
+        read = fit.keys() | missed | undecided
+        registered = [c.domain in fit for c in companies if c.origin == "register" and c.domain in read]
         if registered:
             self._register_poor = sum(registered) < len(registered) * _POOR_FIT_SHARE
         fitting: list[Company] = []

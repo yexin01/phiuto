@@ -1,6 +1,8 @@
 # Phiuto security plan — work packages by cluster (detail file)
 
 > **INTERNAL.** Companion to `SECURITY-IMPROVEMENT-PLAN.md`, which holds the decisions, the gate roadmap and the merges. Drafted 2026-10-05 by seven cluster drafters from fact-checked research and skeptic-checked code review. 75 packages overlap on purpose: the main plan merges them (for example C1-05, C2-04, C3-01, C5-04 and C7-01 are one fix). `file:line` references date from 2026-10-05; re-verify before acting. Status of every package: `proposed`.
+>
+> **Update 2026-12-26:** PixelRAG is withdrawn and its adapter removed (`docs/adr/0014`), so no package below has anything left to do for it.
 
 # C1 - Anonymous abuse, spend control and availability of the public scout
 

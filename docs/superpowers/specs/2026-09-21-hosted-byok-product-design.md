@@ -8,6 +8,9 @@ departs from them the departure is listed in §12 and recorded in the ADR that s
 > alone: the brief and persona titles of a signed-in start, the offer and roles of a public one, and the brief, offer
 > and job titles a client types at a review pause.
 
+> **Update 2026-12-26:** nothing about a page's layout is kept any more, so the `adaptive.sqlite3`, the "Scrapling
+> adaptive store" and the layout fingerprints named below no longer exist, and an erasure has none to clear.
+
 ## 1. The ask
 
 The founder's words: a product "deployable and usable for external clients", where the client

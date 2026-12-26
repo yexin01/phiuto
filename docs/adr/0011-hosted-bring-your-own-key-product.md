@@ -27,6 +27,10 @@
 > password reset now forget their oldest bucket instead, as the public scopes do: each takes a 256-bit token, so a
 > fresh allowance buys no guess, and refusing let whoever rotates addresses close both to everyone.
 
+> **Update 2026-12-26:** a workspace holds no Scrapling adaptive store any more (decision 2): page layouts are not
+> remembered in any mode ([ADR-0009](0009-local-single-key-demo-backend.md)), and a store an earlier version left is
+> deleted when its workspace is opened.
+
 **Review trigger:** any of — (1) a feature that needs the client's key while the client is away
 (scheduled or monitored runs): that is the moment decision 3 stops fitting and a server-side vault,
 and therefore the `cryptography` dependency, has to be decided; (2) a second application instance,

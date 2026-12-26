@@ -10,7 +10,7 @@ Until this has been done, no cost, time, yield or quality figure may be quoted a
 - [ ] `backend/.env` holds only `OPENAI_API_KEY=` (no quotes, no inline comment, no spaces around `=`; a trailing comment or a BOM breaks it silently) and `PHIUTO_CONTACT=` (a URL or address you are happy to publish; goes in the User-Agent of open-data requests).
 - [ ] Swedish register index refreshed: `cd backend && cp var/register_se.sqlite3 ~/register_se.backup.sqlite3 && uv run python -m phiuto.registers_se`. Without it Sweden's free tier is off and the run buys paid search instead, which would distort every number.
 - [ ] Chromium present: `uv run scrapling install` (rendering is on by default). Check `PHIUTO_RENDER` is what you want to measure.
-- [ ] Decide what stays off for this run and write it down: SearXNG (unset = no free search tier), Jev (`TYPESAFE_API_KEY` unset), treg (unset), Reddit (unset), PixelRAG (unset). The run then measures the default local path with only the OpenAI key.
+- [ ] Decide what stays off for this run and write it down: SearXNG (unset = no free search tier), Jev (`TYPESAFE_API_KEY` unset), treg (unset), Reddit (unset). The run then measures the default local path with only the OpenAI key.
 - [ ] **Personal data.** The delivered leads name people. Before a run on anyone's behalf but your own, the legitimate-interest assessment must be reviewed (plan track D). For this audit use sellers who know and agree, or your own site, and keep the label sheets local.
 - [ ] A pause switch: you can stop the process (Ctrl-C) and the provider-side limit is the backstop.
 - [ ] Record the code state: `git rev-parse HEAD`, `uv run python -m phiuto.evalkit versions` (prompt, formula and model versions), the register-index build date.

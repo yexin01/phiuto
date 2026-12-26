@@ -254,8 +254,8 @@ kept so that references to §7.6 stay right.*
 your behalf. The service refuses a brief that asks for that. Selling to HR or recruiting teams, as
 your buyers, is not affected.
 *Draft clause, added 2026-09-22. Spec §7 says "the terms state the same rule" as the code's
-refusal (`server.recruiting_refusal`); no text a client accepts said so until now. The code
-refuses only a brief that uses one of a short list of phrases (E6 §1); this clause is what reaches
+refusal (`policy.recruiting_refusal`); no text a client accepts said so until now. The code
+refuses only a brief, a job title or an edit that uses one of a short list of phrases (E6 §1); this clause is what reaches
 the rest. It is placed here because these terms are the only text a client accepts, although they
 cover uploads; where it belongs, and in what words, is for the reviewer (E6 question 25).*
 

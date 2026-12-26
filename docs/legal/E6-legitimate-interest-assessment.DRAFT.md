@@ -56,18 +56,21 @@ purchased or licensed contact data (Phase 3).
 
 **Not intended, and refused only by a phrase list: recruiting-shaped goals.** `identity/12`
 §6.4(9) requires that they are refused at goal compilation. The code refuses them earlier and more
-narrowly: `POST /api/runs` answers 400 (`acceptable_use`) when the brief sent with the run matches
+narrowly: it answers 400 (`acceptable_use`) when what the client typed matches
 a short list of phrases that ask for people *to hire* — in English "candidate(s) to/for hire",
 "find/source candidates", "people to hire", "job seeker(s)", "recruit(ing) for us", "hire for
 us", "talent sourcing", "headhunt"; in Swedish "kandidater att anställa/rekrytera", "hitta/söka
 kandidater", "arbetssökande", "jobbsökande", "rekrytera åt/till/för oss", "kandidatsökning",
-"headhunta" (`server.recruiting_refusal`; `test_api_hosted.py`). It is conservative by design:
-"we sell recruiting software to HR managers" passes, as it should. **What it does not cover:** it
-reads the brief in the start request and nothing else. The persona titles, which decide whose name
-a run looks for, are not checked — whether set at run start or edited at a review pause
-(`POST /api/runs/{id}/approve` accepts edited run options, does not re-check them, and the goal is
-recompiled from them); nor are the website or the documents; and a client that describes a hiring
-goal in other words is not refused. A staffing firm that avoided those
+"headhunta" (`policy.recruiting_refusal`; `test_api_hosted.py`). It is conservative by design:
+"we sell recruiting software to HR managers" passes, as it should.
+*What it reads was widened on 2026-12-25; before that it was the brief in the start request alone.*
+It now reads the brief and the persona titles at run start, the saved ones included; what the client
+types at either review pause — the brief, the persona titles, and what they changed in the offer or
+the personas; a public scout's offer and personas; and a standing search's brief and persona titles
+before each of its runs, which pauses it. The command line checks the brief, the only one of these it
+takes. **What it does not cover:** the website and the documents, and what the engine itself read on
+the site; search questions and criteria a client writes at a review pause; and a client that
+describes a hiring goal in other words. A staffing firm that avoided those
 phrases would still get the person-finding that §4 says is not the purpose. Question 25.
 
 **Not covered and needing its own decision:** target geographies beyond the Nordics (§14).
@@ -252,8 +255,8 @@ marketing by the client. Whether it *is* direct marketing by Phiuto, for the pur
 is question 4.
 
 **What the purpose is not.** Not recruiting (`identity/12` §6.4(9) refuses recruiting-shaped goals;
-the code refuses a brief that asks for people to hire, by a phrase list, and nothing more — §1, §15,
-question 25). Not building a reusable database of people: person data is per client, never shared
+the code refuses a brief or a job title that asks for people to hire, by a phrase list, and nothing
+more — §1, §15, question 25). Not building a reusable database of people: person data is per client, never shared
 across clients, and expires — except where §9 lists what does not. Not sending.
 
 **Not checked.** Whether unsolicited B2B e-mail to a named employee's work address is lawful in
@@ -363,7 +366,7 @@ the results do.
 | Source limits | A deny-list of nine hosts at the gateway, on every redirect hop (no other network is listed — §3); `robots.txt` obeyed; nothing behind a login. The product's own User-Agent names Phiuto and says it respects `robots.txt`; it carries the operator's contact URL **only when `PHIUTO_CONTACT_URL` is set** (`docs/legal/README.md` step 9) — the variable is optional and the service starts without it. An operator who sets `PHIUTO_USER_AGENT` replaces that string with their own, and nothing checks what it says (`tenancy.hosted_user_agent`). | spec §4, §5.5; `gateway.py`, `tenancy.production_user_agent`, `hosting.load_hosting` |
 | Advertising opt-outs honoured — Sweden's register only | A company that SCB's file marks as having declined advertising (`Reklamsparrtyp = 2`) is never written to the local index, so the register tier cannot propose it; if the column ever disappears from the file, the sync refuses to build an index. The ADR's reason: "A lead list is direct marketing; this is a condition of using SCB's register for it." On the file of 2026-09-21 the module records 4,139 opted-out companies among 657,505 trading limited companies. **Limits:** it is a company-level block in one country's register; nothing consults it on the other two tiers, so the same company can still arrive through the metasearch or the model provider's web search; it is as fresh as the last sync — the deployment's `register-sync` service refreshes the index every 7 days and reports itself unhealthy once the index is more than 9 days old, but the web application itself neither runs the sync nor refuses to use a stale index (`backend/DEPLOY.md` "Scheduled jobs", residual risk 11), and the Fly.io alternative has no such service at all (§9); no opt-out register for individuals, and none for any other country, is consulted. Question 26. | `docs/adr/0012` decision 3, read in code: `registers_se.build_index`; `backend/deploy/register-sync.py` |
 | **Hosted mode cannot enable evasion** | The service refuses to start if `PHIUTO_STEALTH` or `PHIUTO_PROXIES` is set, and the per-run settings force stealth off. A site that refuses automated clients is reported as blocked, not circumvented. It also refuses to start with an operator `OPENAI_API_KEY` or any of the twelve other variables listed in `hosting._OPENAI_ENV` — `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_ADMIN_KEY`, `OPENAI_CUSTOM_HEADERS`, `OPENAI_WEBHOOK_SECRET`, `OPENAI_API_TYPE`, `OPENAI_API_VERSION`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_AD_TOKEN`, `OPENAI_LOG` — so no run can be billed to the operator or sent to another endpoint through them. `python -m phiuto serve` runs these checks before it starts. **`OPENAI_LOG` joined the list on 2026-09-22** (0.6): the installed SDK reads it by itself (`openai/_utils/_logs.py`), and at `debug` it logs every request's options at DEBUG level — the prompt included, so page text and people's names — into the container log, which neither the sweep nor an erasure reaches (§9). **The same day, the six proxy variables the HTTP library honours by default** (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and their lower-case spellings) **became their own refusal**: httpx trusts the environment, so one of them would put an operator-chosen endpoint inside every client's OpenAI request and every page fetch. Egress is controlled at the network layer instead, which does not sit inside the TLS session. | spec §4; `hosting.load_hosting` (`_OPENAI_ENV`, `_PROXY_ENV`); `__main__._serve` |
-| Recruiting-shaped briefs refused — by a phrase list | A run whose brief asks for people to hire is refused with a 400 before anything starts. Only the brief, only those phrases (§1). | `server.recruiting_refusal`; `test_api_hosted.py` |
+| Recruiting-shaped briefs refused — by a phrase list | A run whose brief or persona titles ask for people to hire is refused with a 400 before anything starts, and so is such an edit at a review pause. Only what the client typed, only those phrases (§1). | `policy.recruiting_refusal`; `test_api_hosted.py`, `test_watch.py` |
 | Playbook quotes that attribute words to a named person refused | A pattern, not a judgement (§3.1 row 15) | `strategy._PERSON_QUOTE`, `_gate`; `test_strategy.py` |
 | Deleted means gone from the file | Each workspace's `phiuto.sqlite3` and the shared `control.sqlite3` run with `secure_delete`, and an erasure or a sweep folds the write-ahead log back afterwards, so an erased or swept value is not left in free pages — or in a backup taken afterwards (`test_store_hosted.py` checks the bytes of the files and of a backup). **Not covered:** a deleted workspace, whose directory is removed (`shutil.rmtree` in `Workspaces.delete`), not overwritten — its files' blocks stay on the disk until reused. The same holds for the raw register file (§5) | `store.py`, `control.py`, `tenancy.py` |
 | Visible rejected set | Companies that were dropped, and why, are shown — including "person not publicly identifiable". The product does not pressure itself to name someone. | spec §1(6) |
@@ -975,7 +978,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
 | Lawful basis per observation | `lawful_basis_ref` → E6 version on each observation (`12` §6.4(2)) | Not described; the plan shows a basis statement per run | Question 8 |
 | Per-lead notice; tagged exports | Yes (`12` §6.4(7), §4.11) | Not described | §6, §7 |
 | Negative schema after extraction | Yes (`12` §6.4(1)) | Not described; the gates in §3 instead | §3 |
-| Recruiting-shaped goals refused | Yes, at goal compilation (`12` §6.4(9)) | A phrase list on the brief at run start (spec §7 "Acceptable use"; `server.recruiting_refusal`); not at compilation, not on persona titles or edits at a review pause | §1, §4; question 25 |
+| Recruiting-shaped goals refused | Yes, at goal compilation (`12` §6.4(9)) | A phrase list on what the client types — brief, persona titles, edits at a review pause (spec §7 "Acceptable use"; `policy.recruiting_refusal`); not at compilation, and not a hiring goal put in other words | §1, §4; question 25 |
 | Hosting | EU for data at rest (`13` §2) | Recommended in `DEPLOY.md`, not enforced | §11 |
 | Ledger | No event carries a value, name, title or model text (`12` R6) | The operator audit log follows this; a run's event log has a free-text message, scrubbed for secrets only | §9 |
 | Tenant secrets | None before Phase 2 (`12` §6.2) | The client's OpenAI key, never stored (spec §3, §5.3) | `byok-disclosure.md` |
@@ -1106,8 +1109,8 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
     the block on LinkedIn sent to OpenAI's search is dropped when an account rejects it or has only
     the preview tool (row 16). Should the engine-profile decision wait for this answer?
 25. **Recruiting-shaped goals.** `identity/12` §6.4(9) requires that they are refused. The code
-    refuses a brief that uses one of a short list of hiring phrases, at run start, and nothing
-    more (§1): not the persona titles, not a hiring goal put in other words. Is a phrase list an
+    refuses a brief, a persona title or an edit at a review pause that uses one of a short list of
+    hiring phrases, and nothing more (§1): not a hiring goal put in other words. Is a phrase list an
     adequate control, or must a prohibition in the client terms carry the rest? The processor
     terms now carry a draft clause (processor terms §7.6), which says the same and nothing more —
     it needs the reviewer's words, and a home: those terms cover uploads.
@@ -1185,7 +1188,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
 | Deleted values gone from the files | `PRAGMA secure_delete` in `store._SCHEMA` and `ControlPlane.__init__`; `Store._checkpoint`; `shutil.rmtree` in `Workspaces.delete` (`tenancy.py`); `backend/tests/test_store_hosted.py` (`test_erased_and_swept_values_are_gone_from_the_files_not_only_from_the_rows`), `test_api_hosted.py` (`test_a_deleted_account_leaves_nothing_readable_in_the_control_database`) |
 | Hosted mode refuses evasion, an operator key, twelve of the SDK's own variables (`OPENAI_LOG` included) and the six HTTP proxy variables; `serve` checks first | `load_hosting`, `_OPENAI_ENV`, `_PROXY_ENV` in `backend/phiuto/hosting.py`; `_serve` in `backend/phiuto/__main__.py`; `backend/tests/test_hosting.py`; `setup_logging` in the installed `openai/_utils/_logs.py` and `_build_request` in `openai/_base_client.py` |
 | `store=False`, the two exceptions, `safety_identifier` | `OpenAILLM` in `backend/phiuto/llm.py`; `safety_identifier`, `run_settings` in `backend/phiuto/tenancy.py`; `backend/tests/test_llm_contract.py` |
-| Recruiting refusal: the phrases, where it is applied | `_RECRUITING`, `recruiting_refusal`, `start_run` (and its absence in `approve_run`) in `backend/phiuto/server.py`; `backend/tests/test_api_hosted.py` |
+| Recruiting refusal: the phrases, where it is applied | `_RECRUITING`, `recruiting_refusal` in `backend/phiuto/policy.py`; `acceptable_use_or_400` in `api/bodies.py`, called by `start_run`, `approve_run` (`api/runs.py`) and the public brief; `watch._tick`'s own check; `backend/tests/test_api_hosted.py`, `test_watch.py`, `test_public_market.py` |
 | The engines a corroboration query reaches | `backend/searxng/settings.yml` (`keep_only`, `engines`) |
 | Register adapters read company fields only; Brreg and PRH filter by legal form, Wikidata does not | `Brreg._FORMS`, `Prh._page`, the SPARQL in `Wikidata._enumerate` in `backend/phiuto/registers.py`; `docs/adr/0010` |
 | Swedish register: sole traders, non-trading organisations and advertising opt-outs never written; address lines dropped; raw file deleted; refuses to build without the opt-out column | `build_index`, `sync`, `_LIMITED_COMPANIES`, `_OPTED_OUT` in `backend/phiuto/registers_se.py`; `backend/tests/test_sweden.py`; `docs/adr/0012` decisions 2–3 |

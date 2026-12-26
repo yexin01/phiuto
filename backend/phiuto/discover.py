@@ -52,7 +52,7 @@ from .gateway import FetchResult, front_page
 from .htmltext import Page, fold_letters as _fold, is_grounded
 from .jev import decide
 from .llm import BudgetExceeded, LLMFatal, soft
-from .models import Company, CriterionResult, Evidence, GoalSpec, Lead, ProductModel, Rejected
+from .models import Company, CriterionResult, Evidence, GoalSpec, Lead, ProductModel, Rejected, size_range_problem
 from .politeness import model_may_read
 from .provenance import record_capped, record_job_ads, say_capped, say_study
 from .querypacks import PackQuery, language_code, languages_of, pack, places_in
@@ -742,9 +742,16 @@ class Discovery:
                areas: bool = True) -> RegisterQuery:
         """``areas`` False: the whole country — a class is kept or dropped by what the country's register holds."""
         terms = tuple(self.plan.industry_terms[:4]) if self.plan else ()
-        return RegisterQuery(country=country, industry_codes=codes, industry_terms=terms,
-                             size_min=self.model.icp.size_min, size_max=self.model.icp.size_max,
-                             page=page, limit=limit, areas=self.areas if areas and country == "SE" else ())
+        size_min, size_max = self._band()
+        return RegisterQuery(country=country, industry_codes=codes, industry_terms=terms, size_min=size_min,
+                             size_max=size_max, page=page, limit=limit,
+                             areas=self.areas if areas and country == "SE" else ())
+
+    def _band(self) -> tuple[int | None, int | None]:
+        """The plan's head-count band as the registers are asked for it. One whose lowest is above its highest (saved with
+        a run before the engine refused that) is no band, as the goal has it: asked as it stands, nothing could match."""
+        low, high = self.model.icp.size_min, self.model.icp.size_max
+        return (None, None) if size_range_problem(low, high) else (low, high)
 
     def _by_customer_size(self, hits: list[RegisterHit]) -> list[RegisterHit]:
         """A register's page with the companies the size of the seller's customers first, when the seller stated no
@@ -774,9 +781,12 @@ class Discovery:
         _covered, uncovered = self.coverage()
         national = list(dict.fromkeys(reg.name for _c, reg in self.registers if reg.countries))
         if national:
+            every_size = self._any_size()
+            band = ""
+            if any(self._band()):
+                band = f" (companies in {_and(every_size)} are listed at every size)" if every_size else " and size band"
             lines.append(f"open company register — {'; '.join(national)}: every active limited company in your "
-                         "industry classes" + (" and size band" if any(r.filters_size for _c, r in self.registers) else "")
-                         + " — free, complete, the same list on every run"
+                         "industry classes" + band + " — free, complete, the same list on every run"
                          + ("; companies that opted out of advertising are excluded, websites are confirmed by the "
                             "organisation number printed on them, and size is tested on each company's own site "
                             "(the Swedish file holds no head-count)"
@@ -810,23 +820,33 @@ class Discovery:
                          + "fetch leads only, never facts")
         return lines or ["no candidate source is configured — only your own target list can be worked"]
 
+    def _any_size(self) -> list[str]:
+        """The countries whose national register cannot be asked for a head-count: listed and counted at every size."""
+        return list(dict.fromkeys(c for c, reg in self.registers if reg.countries and not reg.filters_size))
+
     def universe_note(self) -> str:
         if not self.register_total:
             return ""
         covered, uncovered = self.coverage()
-        names = " and ".join(dict.fromkeys(reg.name for _c, reg in self.registers if reg.countries))
+        national = [reg for _c, reg in self.registers if reg.countries]
+        names = " and ".join(dict.fromkeys(reg.name for reg in national))
+        # the total is a sum over those registers: it counts the band only where every one of them counted it
+        size_min, size_max = self._band()
+        every_size = self._any_size() if size_min or size_max else []
         band = ""
-        size_min, size_max = self.model.icp.size_min, self.model.icp.size_max
-        if (size_min or size_max) and any(r.filters_size for _c, r in self.registers):
+        if (size_min or size_max) and not every_size:
             band = f" with {size_min or 1}–{size_max or 'any number of'} employees"
+        counted = "registered" if any(getattr(reg, "counts_dissolved", False) for reg in national) else "active"
         where = _and(covered)
         area = " with a postal town in your area" if self.areas and "SE" in covered else ""
-        note = (f"The open register ({names}) lists {self.register_total} active companies in your industry "
+        note = (f"The open register ({names}) lists {self.register_total} {counted} companies in your industry "
                 f"classes ({', '.join(_dotted(c) for c in self.codes)}"
                 + (f", {self._from_customers()}" if self.codes_from_customers else "") + f"){band} in {where}{area} — "
                 + (f"that is the whole universe in {where}, not a sample. " if not area else
                    "Sweden's register is narrowed to the postal towns Phiuto knows in that area, so a company with "
                    "another postal town there is not in that number. "))
+        if every_size:
+            note += f"In {_and(every_size)} companies of every size are counted. "
         # The total is a sum over the registers that exist. Where one does not, the country is not in
         # it at all, and "not a sample" would be a claim about companies nobody enumerated — so the
         # gap is named here rather than left to be inferred from a list of source names.

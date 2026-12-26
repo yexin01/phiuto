@@ -258,7 +258,8 @@ The file needs the columns `id, name, category, confidence, operating_status, we
 `basic_category, hierarchy, alternates, region, locality, postcode, licences` are optional and anything else is ignored.
 E-mail addresses, phone numbers, social links and street addresses are never stored, nor is a place that reads as one
 person's. An import **replaces** the index (for several countries, export them together); a failed one leaves the old
-index. It lives in `PHIUTO_REGISTER_DIR`, and `python -m phiuto doctor` says when it was built. **Neither the query nor
+index, and so does one that would hold less than half of what the index does (delete the index file to force it). The
+register sync above keeps the same rule. It lives in `PHIUTO_REGISTER_DIR`, and `python -m phiuto doctor` says when it was built. **Neither the query nor
 the import has been run against a real extract yet.**
 
 ### Documents
@@ -525,7 +526,8 @@ A 403 or 429 from Google stops the check until Phiuto is restarted. Nothing is r
 - **Keep an uploaded file.** What is kept is the reduced text; list uploads keep company names only.
 - **Get past a bot wall** — unless you set `PHIUTO_STEALTH=1`, which is local mode only.
 - **Use a register that needs an account.** Sweden, Norway and Finland have free, open ones, and
-  Wikidata stands in elsewhere with a recorded bias toward well-known companies. The UK and Denmark
+  Wikidata stands in elsewhere with a recorded bias toward well-known companies, and decides no criterion: each of its
+  companies is checked on its own site. The UK and Denmark
   would need an operator credential; that is a decision, not a patch.
 - **Take a recruiting brief.** A goal that asks for people to hire is refused at run start.
 

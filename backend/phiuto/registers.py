@@ -35,8 +35,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Protocol
 
 from .apiclient import ApiBudgetSpent, ApiClient, ApiUnavailable, expected_shape
@@ -134,6 +137,31 @@ def _site(raw: str) -> str:
     if not rest or " " in rest or "." not in rest or "@" in rest:
         return ""
     return f"{'http' if typed and 'https' not in typed.group().lower() else 'https'}://{rest}"
+
+
+def _head_count(stated: str) -> int | None:
+    try:
+        return int(float(stated))
+    except (ValueError, OverflowError):      # nothing stated, or no finite number
+        return None
+
+
+def swap_refusal(built: sqlite3.Connection, db_path: Path, count_sql: str) -> str:
+    """Why the local index just written on ``built`` must not take the place of the one at ``db_path``, as the sentence the
+    operator is told; "" when it may. An empty or cut file, or one whose publisher respelled a value the filters test, is
+    read without an error: swapped in, it would read as a market that emptied, and be dated today."""
+    fresh = built.execute(count_sql).fetchone()[0]
+    try:
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as old:
+            held = old.execute(count_sql).fetchone()[0]
+    except sqlite3.Error:                    # no index yet, or not one that can be read: there is nothing to lose
+        held = 0
+    if fresh and fresh * 2 >= held:
+        return ""
+    if not held:
+        return "nothing passed the filters, so no index was written"
+    return (f"the new index would hold {fresh:,} and the one in place holds {held:,}, so the old one was kept. If the drop "
+            f"is real, delete {db_path} and run this again")
 
 
 class Register(Protocol):
@@ -329,6 +357,7 @@ class Prh(_Cached):
     licence = "CC BY 4.0"
     countries = frozenset({"FI"})
     filters_size = False
+    counts_dissolved = True       # ``totalResults`` counts every company ever filed in the class: not all are active
 
     async def _page(self, code: str, page: int) -> dict[str, Any]:
         return await self.api.get_json(_PRH, {"mainBusinessLine": code, "companyForm": "OY", "page": page + 1})
@@ -432,6 +461,7 @@ class Wikidata(_Cached):
     licence = "CC0"
     countries: frozenset[str] = frozenset()
     filters_size = False
+    official = False        # anyone can edit it, and nobody has to keep it current: it decides no criterion
     _told_to_wait = False       # it answered 429: nothing more is asked of it by this instance, which lasts one run
 
     async def enumerate(self, q: RegisterQuery) -> RegisterPage:
@@ -463,7 +493,9 @@ class Wikidata(_Cached):
                                            headers={"Accept": "application/sparql-results+json"})
             rows = (data.get("results") or {}).get("bindings") or []
             qid = str(rows[0]["x"]["value"]).rsplit("/", 1)[-1] if rows else ""
-            _WD_COUNTRY[iso] = qid if re.fullmatch(r"Q\d+", qid) else ""
+            if not re.fullmatch(r"Q\d+", qid):
+                return ""            # not kept: a degraded service answers with nothing too
+            _WD_COUNTRY[iso] = qid
         return _WD_COUNTRY[iso]
 
     async def _count(self, q: RegisterQuery) -> int | None:
@@ -493,28 +525,32 @@ class Wikidata(_Cached):
             # walking the subclasses is the dearer question, and this service answers in seconds or not at all: the
             # plain one still finds the companies filed under the class itself
             data = await self._ask(self._sparql(ids, country, q.country, window, q.page, subclasses=False))
-        hits: dict[str, RegisterHit] = {}
         bindings = (data.get("results") or {}).get("bindings") or []
+        # one row per combination of a company's values, so a company is read from all of its rows at once: it states a
+        # head-count for every year it reported one, and nothing here says which of them is today's
+        items: dict[str, list[dict[str, str]]] = {}
         for row in bindings:
             val = {k: str(v.get("value", "")) for k, v in row.items()}
             qid = val.get("c", "").rsplit("/", 1)[-1]
-            if not re.fullmatch(r"Q\d+", qid) or not val.get("name") or val.get("end"):     # dissolved: not a lead
+            if re.fullmatch(r"Q\d+", qid) and val.get("name"):
+                items.setdefault(qid, []).append(val)
+        hits: list[RegisterHit] = []
+        for qid, rows in items.items():
+            if any(val.get("end") for val in rows):                # dissolved: not a lead
                 continue
-            try:
-                employees: int | None = int(float(val["emp"])) if val.get("emp") else None
-            except ValueError:
-                employees = None
+            counts = {_head_count(val.get("emp", "")) for val in rows} - {None}
+            employees = counts.pop() if len(counts) == 1 else None
             if employees is not None and ((q.size_min and employees < q.size_min) or (q.size_max and employees > q.size_max)):
                 continue
-            hits.setdefault(qid, RegisterHit(
-                name=val["name"], orgnr=qid, website=_site(val.get("site", "")), employees=employees,
+            hits.append(RegisterHit(
+                name=rows[0]["name"], orgnr=qid, website=_site(rows[0].get("site", "")), employees=employees,
                 country=q.country, register=self.name, licence=self.licence,
                 source_url=f"https://www.wikidata.org/wiki/{qid}"))
         if bindings and not hits and len(bindings) >= window:
             # Brreg's rule: a full page whose every row was dropped (dissolved, outside the band) is not the end of the
             # list; a short one is. Not cached: it holds no rows.
             return RegisterPage([], None, more=True)
-        page = RegisterPage(list(hits.values()), None)
+        page = RegisterPage(hits, None)
         self._cache_put(key, page)
         return page
 
@@ -554,4 +590,4 @@ def build_registers(api: ApiClient, store: Store | None) -> list[Register]:
 
 
 __all__ = ["ApiUnavailable", "Brreg", "CompanyRecord", "Prh", "REGISTER_HOSTS", "Register", "RegisterHit", "RegisterPage",
-           "RegisterQuery", "Wikidata", "build_registers", "nace_class", "registers_for"]
+           "RegisterQuery", "Wikidata", "build_registers", "nace_class", "registers_for", "swap_refusal"]

@@ -23,6 +23,9 @@ profile-link field — it is new personal data and that assessment does not cove
 > the hosted product string, caps the *inflated* size of the bulk file and never leaves a half-built
 > index on the shared volume.
 
+> **Update 2026-12-26:** a sync that keeps nothing, or fewer than half the companies the index in place holds, is refused:
+> the old index stays, dated as it was, and the command says to delete it where the drop is real.
+
 ## Context
 
 The founder's direction: *focus on Sweden first; exploit scraping of public websites and free

@@ -51,6 +51,10 @@ Denmark) is worth an operator-held key.
 > exception is logged by type and frames only, never its message — an exception's text can quote a
 > person's name, and a container log is outside erasure.
 
+> **Update 2026-12-26:** Wikidata is filed as a lead list, not a register: it decides no criterion and its item id is not a
+> registration number, and a company it states two head-counts for has none. The plan's sentence claims a size band only
+> where every register behind its total filters by size, and names the countries counted at every size.
+
 ## Context
 
 The founder's ask: *clients bring their own API key and nothing else; find the best open-source

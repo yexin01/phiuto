@@ -179,6 +179,15 @@ def test_a_gzip_export_is_read_and_a_second_import_replaces_the_first(tmp_path):
     assert stored(tmp_path) == ["Firma 3 AB"]
 
 
+def test_a_csv_cut_in_the_middle_does_not_replace_the_index(tmp_path):
+    path = export(tmp_path / "places.csv", [place(n) for n in range(1, 6)])
+    build_index(path, tmp_path / DB_NAME)
+    path.write_bytes(path.read_bytes()[: len(path.read_bytes()) // 4])        # reads without an error, one row or so
+    with pytest.raises(ImportRefused, match="delete"):
+        build_index(path, tmp_path / DB_NAME)
+    assert len(stored(tmp_path)) == 5
+
+
 @pytest.mark.parametrize("broken", ["column", "nothing", "truncated", "absent"])
 def test_an_import_that_fails_leaves_the_old_index_and_no_half_of_a_new_one(tmp_path, broken):
     index(tmp_path, [place(1)])
@@ -222,7 +231,7 @@ def test_the_command_imports_into_the_register_directory_and_says_what_it_left_o
 
 def test_every_sector_the_product_names_has_its_categories():
     assert set(CATEGORIES) == {s.label for s in SECTORS}
-    assert set(places_overture._NACE.values()) <= set(CATEGORIES)
+    assert set(places_osm._NACE.values()) <= set(CATEGORIES)
     assert all(places_overture._CATEGORY.fullmatch(c) for ids in CATEGORIES.values() for c in ids)
 
 

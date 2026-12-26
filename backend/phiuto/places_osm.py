@@ -53,7 +53,7 @@ from urllib.parse import urlsplit
 
 from . import namesafe
 from .apiclient import ApiClient, ApiUnavailable
-from .registers import RegisterHit, RegisterPage, RegisterQuery, _Cached, _site
+from .registers import RegisterHit, RegisterPage, RegisterQuery, _Cached, _site, nace_class
 from .store import Store
 from .urls import isolated_site
 
@@ -94,7 +94,8 @@ class Sector:
 
 
 SECTORS: tuple[Sector, ...] = (
-    Sector("restaurant, café or bar", ("restaurant", "cafe", "café", "catering", "hospitality", "dining", "bar", "pub"),
+    Sector("restaurant, café or bar", ("restaurant", "cafe", "café", "coffee", "catering", "hospitality", "dining", "bar",
+                                       "pub"),
            (("amenity", "restaurant|cafe|bar|pub|fast_food"), ("craft", "caterer"))),
     Sector("hotel or lodging", ("hotel", "lodging", "accommodation", "hostel", "hospitality"),
            (("tourism", "hotel|hostel|guest_house|motel|apartment"),)),
@@ -119,7 +120,7 @@ SECTORS: tuple[Sector, ...] = (
                                                  "electric", "hvac", "heating", "painting", "carpent", "joiner"),
            (("craft", "builder|carpenter|roofer|plumber|electrician|hvac|plasterer|painter|tiler|glaziery|joiner|insulator"),
             ("office", "construction_company")), needs_form=True),
-    Sector("manufacturer or workshop", ("manufactur", "industrial", "industry", "factory", "fabricat", "machining", "workshop",
+    Sector("manufacturer or workshop", ("manufactur", "industrial", "factory", "fabricat", "machining", "workshop",
                                         "metalwork", "engineering works", "production"),
            (("industrial", "factory|machine_shop|engineering|metal_processing|manufacturing"),
             ("craft", "metal_construction|machinery|sawmill|brewery|distillery|winery|electronics_repair"))),
@@ -127,7 +128,8 @@ SECTORS: tuple[Sector, ...] = (
            (("office", "logistics|forwarding"), ("industrial", "warehouse|logistics"))),
     Sector("automotive business", ("automotive", "car", "vehicle", "garage", "tyre", "tire", "dealership"),
            (("shop", "car|car_repair|car_parts|tyres|motorcycle|truck"),)),
-    Sector("beauty or hair salon", ("beauty", "hair", "salon", "spa", "barber", "cosmetic"), (("shop", "hairdresser|beauty"),), needs_form=True),
+    Sector("beauty or hair salon", ("beauty", "hair", "hairdress", "salon", "spa", "barber", "cosmetic"),
+           (("shop", "hairdresser|beauty"),), needs_form=True),
     Sector("fitness centre", ("fitness", "gym", "yoga"), (("leisure", "fitness_centre|sports_centre"),)),
     Sector("school or training provider", ("school", "training", "education", "tutor", "academy", "driving"),
            (("amenity", "school|language_school|driving_school|training|music_school"),)),
@@ -141,12 +143,33 @@ SECTORS: tuple[Sector, ...] = (
 )
 
 
+# For a plan whose words name no sector above but whose NACE classes do: class or division → sector label.
+_NACE: dict[str, str] = {
+    **{f"{d:02d}": "manufacturer or workshop" for d in range(10, 34)},
+    **{d: "construction or trade contractor" for d in ("41", "42", "43")},
+    **{d: "logistics or transport company" for d in ("49", "50", "51", "52", "53")},
+    **{d: "insurance or financial firm" for d in ("64", "65", "66")},
+    "35": "energy business", "45": "automotive business", "9531": "automotive business", "55": "hotel or lodging",
+    "56": "restaurant, café or bar", "62": "IT company", "63": "IT company", "68": "real estate agency", "6910": "law firm",
+    "6920": "accounting or tax firm", "70": "consultancy", "71": "architecture or engineering firm",
+    "73": "marketing or advertising agency", "75": "veterinary practice", "78": "recruitment or staffing firm",
+    "79": "travel agency", "85": "school or training provider", "86": "clinic or pharmacy", "8623": "dental clinic",
+    "8891": "childcare", "94": "association or non-profit", "9602": "beauty or hair salon", "9621": "beauty or hair salon",
+    "9622": "beauty or hair salon", "9313": "fitness centre", "1812": "printer or photographer",
+    "7420": "printer or photographer",
+}
+
+# Words of a plan's term that say nothing about which trade is meant: a "software industry" makes software, not things
+GENERIC_WORDS = frozenset({"industry", "industries", "sector", "sectors", "business", "businesses", "company",
+                           "companies", "firm", "firms", "services"})
+
+
 def _means(stem: str, words: list[str], phrase: str) -> bool:
-    """A stem of several words is a phrase of the term. A short stem is a whole word ("bar" is not "barber"); a longer one
-    is the start of one ("restaurant" is "restaurants")."""
+    """A stem of several words is a phrase of the term. A short stem is a whole word or its plural ("bar" is "bars", not
+    "barber"); a longer one is the start of one ("restaurant" is "restaurants")."""
     if " " in stem:
         return f" {stem} " in phrase
-    return any(w == stem or (len(stem) >= 5 and w.startswith(stem)) for w in words)
+    return any(w in (stem, stem + "s") or (len(stem) >= 5 and w.startswith(stem)) for w in words)
 
 
 def sectors_for(terms: tuple[str, ...]) -> list[Sector]:
@@ -155,11 +178,18 @@ def sectors_for(terms: tuple[str, ...]) -> list[Sector]:
     found: list[Sector] = []
     for term in terms:
         words = re.findall(r"[a-zà-ÿ\-]+", term.casefold())
-        phrase = " " + " ".join(words) + " "
+        phrase = " " + " ".join(words) + " "        # whole: a stem of several words may hold a generic one ("it services")
+        telling = [w for w in words if w not in GENERIC_WORDS]
         for sector in SECTORS:
-            if sector not in found and any(_means(stem, words, phrase) for stem in sector.stems):
+            if sector not in found and any(_means(stem, telling, phrase) for stem in sector.stems):
                 found.append(sector)
     return found[:MAX_SECTORS_PER_QUERY]
+
+
+def sectors_of_codes(codes: tuple[str, ...]) -> list[Sector]:
+    """The table's sectors a plan's NACE classes stand for, for a plan whose words name none ("plastics industry")."""
+    labels = [_NACE.get(c) or _NACE.get(c[:2]) for c in (nace_class(code) for code in codes) if c]
+    return [s for s in SECTORS if s.label in labels]
 
 
 def overpass_endpoint(url: str = "") -> tuple[str, str]:
@@ -277,7 +307,7 @@ class OsmPlaces(_Cached):
         return RegisterPage(hits, len(hits) if len(data.get("elements") or []) < self.max_rows else None)   # None: it hit its cap
 
     async def _enumerate(self, q: RegisterQuery) -> RegisterPage:
-        sectors = sectors_for(q.industry_terms)
+        sectors = sectors_for(q.industry_terms) or sectors_of_codes(q.industry_codes)[:MAX_SECTORS_PER_QUERY]
         if not sectors or not _COUNTRY.fullmatch(q.country or ""):
             return RegisterPage([], None)
         whole = await self._all(q.country, sectors)

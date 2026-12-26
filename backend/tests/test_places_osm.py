@@ -84,6 +84,13 @@ def test_a_profession_or_trade_keeps_only_the_rows_whose_name_carries_a_legal_fo
     (("tax advisors",), ["accounting or tax firm", "consultancy"]),
     (("barcode scanners", "bargains", "Barbados"), []),           # "bar" is a whole word, not a prefix
     (("quantum chromodynamics",), []),
+    (("software industry",), ["IT company"]),                     # "industry" says nothing about the trade
+    (("dental industry", "fitness industry"), ["dental clinic", "fitness centre"]),
+    (("IT services",), ["IT company"]),                           # …though a stem of several words may hold such a word
+    (("plastics industry",), []),                                 # left to the plan's industry classes
+    (("gyms",), ["fitness centre"]),
+    (("coffee shops",), ["restaurant, café or bar"]),
+    (("hairdressers",), ["beauty or hair salon"]),
     ((), []),
 ])
 def test_a_plans_terms_map_to_sectors_or_to_nothing(terms, labels):
@@ -247,6 +254,12 @@ def test_terms_the_table_does_not_know_and_countries_that_are_not_codes_ask_nobo
         page = run(osm.enumerate(q))
         assert page.hits == [] and page.total is None
     assert service.seen == []
+
+
+def test_terms_that_name_no_sector_leave_it_to_the_plans_industry_classes(store):
+    service = Overpass()
+    run(OsmPlaces(service.api(), store).enumerate(query(industry_terms=("plastics industry",), industry_codes=("22.21",))))
+    assert len(service.seen) == 1 and '"industrial"~' in service.seen[0][1]["data"]
 
 
 def test_an_answer_that_filled_its_cap_does_not_claim_a_total(store):

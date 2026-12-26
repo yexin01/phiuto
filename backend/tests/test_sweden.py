@@ -92,6 +92,22 @@ def test_a_changed_layout_is_unavailable_and_leaves_the_old_index_alone(index: P
     assert (index / DB_NAME).read_bytes() == before
 
 
+@pytest.mark.parametrize("rows", [ROWS[:1], [], [ROWS[0].replace("25530", "25.530")]],
+                         ids=["a cut file", "an empty one", "codes respelled"])
+def test_a_file_that_would_lose_most_of_the_index_leaves_it_in_place_and_says_how_to_force_it(index: Path, tmp_path: Path, rows):
+    before = (index / DB_NAME).read_bytes()
+    with pytest.raises(ApiUnavailable, match="delete"):
+        build_index(_bulk_zip(tmp_path / "cut.zip", rows), index / DB_NAME)
+    assert (index / DB_NAME).read_bytes() == before and not list(index.glob("*.building"))
+    assert build_index(_bulk_zip(tmp_path / "half.zip", ROWS[:2]), index / DB_NAME).kept == 2        # half is not "most"
+
+
+def test_a_first_sync_that_keeps_nothing_writes_no_index(tmp_path: Path):
+    with pytest.raises(ApiUnavailable, match="no index was written"):
+        build_index(_bulk_zip(tmp_path / "empty.zip", []), tmp_path / DB_NAME)
+    assert not list(tmp_path.glob("*.sqlite*")) and not list(tmp_path.glob("*.building"))
+
+
 def test_an_archive_that_inflates_without_end_is_refused_and_leaves_no_partial_index(index: Path, tmp_path: Path, monkeypatch):
     """The data directory is shared with the application in a hosted deployment: the DOWNLOAD cap bounds
     the zip, so something else has to bound what comes out of it — and a failed build must not leave a

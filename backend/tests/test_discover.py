@@ -804,6 +804,30 @@ def test_a_band_brreg_is_asked_only_widened_is_never_quoted_as_that_band_s_unive
     assert disc.universe_note() == "" and disc.codes == ["2562"]
 
 
+def test_a_band_is_claimed_only_where_every_register_of_the_total_counted_it(settings, store):
+    """Sweden's file holds no head-count and PRH none either: their totals are of every size, and PRH's holds companies
+    that are dissolved too. The plan claimed "active companies with 50–200 employees" for the sum of all of them."""
+    class Unsized(FakeRegister):
+        code, name, countries = "unsized", "Unsized Register (fixture)", frozenset({"FI"})
+        filters_size, counts_dissolved = False, True
+
+    registers = [FakeRegister([], counts={"2562": 17}), Unsized([], counts={"2562": 900})]
+    disc, _found = _waves(settings, store, registers, *_in(["Sweden", "Finland"], 50, 200), waves=0)
+    note, sources = disc.universe_note(), " ".join(disc.describe_sources())
+    assert "lists 917 registered companies" in note and "In FI companies of every size are counted." in note
+    assert "50–200" not in note and "size band" not in sources
+    assert "(companies in FI are listed at every size)" in sources
+
+
+def test_a_band_whose_lowest_is_above_its_highest_reaches_no_register(settings, store):
+    """Saved with a run before the engine refused it: the goal has no size criterion, and a register asked for 500 to 50
+    employees answers with nobody."""
+    register = FakeRegister([], counts={"2562": 17})
+    disc, _found = _waves(settings, store, [register], *_in(["Sweden"], 500, 50), waves=1)
+    assert register.queries and {(q.size_min, q.size_max) for q in register.queries} == {(None, None)}
+    assert "500" not in disc.universe_note() and "size band" not in " ".join(disc.describe_sources())
+
+
 def test_a_page_the_band_empties_does_not_end_the_wave_while_its_allowance_lasts(settings, store):
     """A page every row of which the exact band drops says ``more``: the wave stopped there anyway — one page read where
     it may read three — and handed its shortfall to search."""

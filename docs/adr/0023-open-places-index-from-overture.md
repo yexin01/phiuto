@@ -13,6 +13,9 @@
 > even where their region code puts them in the county. The region code does not help, because the list holds town names
 > and the adapter reads it only for an area written as a code.
 
+> **Update 2026-12-26:** an import that would hold fewer than half the places the index holds is refused as well (a file
+> cut in the middle reads without an error); delete the index to force it.
+
 ## Context
 
 The company registers list limited companies by industry class, and only some hold a website. Wikidata lists the well known. OpenStreetMap (`places_osm.py`) reaches local businesses, through a public service whose usage policy is not written for commercial bulk use, and only as far as volunteers have mapped. The obvious other source, Google's Places API, is paid and its terms restrict keeping what it returns, so it cannot feed a stored lead list.

@@ -48,7 +48,7 @@ import httpx
 
 from .apiclient import ApiUnavailable
 from .namesafe import LEGAL_FORMS, company_key, fold
-from .registers import CompanyRecord, RegisterHit, RegisterPage, RegisterQuery, nace_class
+from .registers import CompanyRecord, RegisterHit, RegisterPage, RegisterQuery, nace_class, swap_refusal
 
 log = logging.getLogger("phiuto.registers_se")
 
@@ -94,9 +94,9 @@ def _format_orgnr(pe_org_nr: str) -> str:
 
 
 def build_index(zip_path: Path, db_path: Path) -> SyncReport:
-    """Stream the bulk file into a fresh index, then swap it in — a failed sync leaves the old
-    index untouched. The filters in this function are the personal-data boundary; see the module
-    docstring before loosening any of them."""
+    """Stream the bulk file into a fresh index, then swap it in — a failed sync, or one that would lose most of what the
+    index holds (:func:`registers.swap_refusal`), leaves the old index untouched and dated as it was. The filters in this
+    function are the personal-data boundary; see the module docstring before loosening any of them."""
     started = time.monotonic()
     report = SyncReport()
     tmp = db_path.with_suffix(".building")
@@ -152,6 +152,9 @@ def build_index(zip_path: Path, db_path: Path) -> SyncReport:
                 con.executemany("INSERT OR REPLACE INTO company VALUES (?,?,?,?)", companies)
                 con.executemany("INSERT INTO sni VALUES (?,?,?)", codes)
                 report.kept += len(companies)
+        # counted by the companies that have a class, which are the only ones a run can be served
+        if why := swap_refusal(con, db_path, "SELECT COUNT(DISTINCT orgnr) FROM sni"):
+            raise ApiUnavailable(f"the SCB bulk file was refused: {why}")
         con.execute("INSERT OR REPLACE INTO meta VALUES ('source_file', ?)", (report.source_file,))
         con.execute("INSERT OR REPLACE INTO meta VALUES ('synced_at', ?)", (time.strftime("%Y-%m-%d"),))
         con.commit()

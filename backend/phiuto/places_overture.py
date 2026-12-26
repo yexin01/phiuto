@@ -76,8 +76,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from . import contact, namesafe
 from .apiclient import ApiUnavailable
-from .places_osm import Sector, SECTORS, sectors_for
-from .registers import RegisterHit, RegisterPage, RegisterQuery, _site, nace_class
+from .places_osm import GENERIC_WORDS, Sector, sectors_for, sectors_of_codes
+from .registers import RegisterHit, RegisterPage, RegisterQuery, _site, swap_refusal
 from .untrusted import instructs
 from .urls import isolated_site
 
@@ -146,22 +146,6 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
                         "b2b_energy_and_utility_service"),
     "association or non-profit": ("charity_organization", "non_governmental_association", "private_association",
                                   "volunteer_association"),
-}
-
-# For a plan whose words name no sector above but whose NACE classes do: class or division → sector label.
-_NACE: dict[str, str] = {
-    **{f"{d:02d}": "manufacturer or workshop" for d in range(10, 34)},
-    **{d: "construction or trade contractor" for d in ("41", "42", "43")},
-    **{d: "logistics or transport company" for d in ("49", "50", "51", "52", "53")},
-    **{d: "insurance or financial firm" for d in ("64", "65", "66")},
-    "35": "energy business", "45": "automotive business", "9531": "automotive business", "55": "hotel or lodging",
-    "56": "restaurant, café or bar", "62": "IT company", "63": "IT company", "68": "real estate agency", "6910": "law firm",
-    "6920": "accounting or tax firm", "70": "consultancy", "71": "architecture or engineering firm",
-    "73": "marketing or advertising agency", "75": "veterinary practice", "78": "recruitment or staffing firm",
-    "79": "travel agency", "85": "school or training provider", "86": "clinic or pharmacy", "8623": "dental clinic",
-    "8891": "childcare", "94": "association or non-profit", "9602": "beauty or hair salon", "9621": "beauty or hair salon",
-    "9622": "beauty or hair salon", "9313": "fitness centre", "1812": "printer or photographer",
-    "7420": "printer or photographer",
 }
 
 _SCHEMA = """
@@ -336,8 +320,9 @@ def _open(path: Path) -> IO[str]:
 
 def build_index(csv_path: Path, db_path: Path, *, countries: Iterable[str] = (),
                 min_confidence: float = MIN_CONFIDENCE) -> ImportReport:
-    """Read the export into a fresh index, then swap it in: a failed import, or one that keeps nothing, leaves the old
-    index untouched. The filters of :func:`_row` are the personal-data boundary."""
+    """Read the export into a fresh index, then swap it in: a failed import, or one that would lose most of what the index
+    holds (:func:`registers.swap_refusal`: a file cut in the middle), leaves the old index untouched. The filters of
+    :func:`_row` are the personal-data boundary."""
     started = time.monotonic()
     report = ImportReport()
     wanted = frozenset(c.upper() for c in countries)
@@ -367,8 +352,8 @@ def build_index(csv_path: Path, db_path: Path, *, countries: Iterable[str] = (),
                 con.executemany("INSERT INTO category VALUES (?,?)", [(c, values[0]) for c in categories])
                 seen_countries.add(values[4])
                 report.kept += 1
-        if not report.kept:
-            raise ImportRefused(f"no place passed the filters ({report.rows_read} rows read): the index was left as it was")
+        if why := swap_refusal(con, db_path, "SELECT COUNT(*) FROM place"):
+            raise ImportRefused(f"{why} ({report.rows_read:,} rows read)")
         con.executescript(_INDEXES)
         con.executemany("INSERT INTO meta VALUES (?,?)", [
             ("built_at", date.today().isoformat()), ("places", str(report.kept)),
@@ -410,13 +395,10 @@ def _wanted(q: RegisterQuery) -> tuple[list[Sector], list[str]]:
     for term in q.industry_terms:
         found = sectors_for((term,))
         sectors += [s for s in found if s not in sectors]
-        phrase = _fold_words(term)
+        phrase = " ".join(w for w in _fold_words(term).split() if w not in GENERIC_WORDS)
         if not found and len(phrase) >= 4:          # shorter is in too many names to mean anything
             phrases.append(phrase)
-    if not sectors:
-        labels = [_NACE.get(c) or _NACE.get(c[:2]) for c in (nace_class(code) for code in q.industry_codes) if c]
-        sectors = [s for s in SECTORS if s.label in labels]
-    return sectors, list(dict.fromkeys(phrases))
+    return sectors or sectors_of_codes(q.industry_codes), list(dict.fromkeys(phrases))
 
 
 def _licence(datasets: str, licences: str) -> str:

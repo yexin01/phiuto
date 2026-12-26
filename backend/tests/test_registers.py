@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from phiuto import registers
 from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.registers import REGISTER_HOSTS, Brreg, Prh, RegisterQuery, Wikidata, _site, nace_class, registers_for
 
@@ -214,6 +215,45 @@ def test_wikidata_is_a_fallback_that_quotes_no_total_and_filters_size_itself(sto
     assert [h.name for h in page.hits] == ["Mittelwerk", "Unbekannt"]      # too big, and dissolved, are dropped
     assert page.total is None and asyncio.run(reg.count(q)) is None
     assert page.hits[0].source_url == "https://www.wikidata.org/wiki/Q1"
+
+
+def _wikidata(store, rows: list[dict], *, countries: list[list[dict]] | None = None) -> Wikidata:
+    """The query service: ``countries`` is what it answers to each country lookup in turn, ``rows`` to the company query."""
+    countries = countries or [[{"x": {"value": "http://www.wikidata.org/entity/Q183"}}]]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "www.wikidata.org":
+            return httpx.Response(200, json={"search": [{"id": "Q880371", "label": "software industry"}]})
+        if "wdt:P297" in request.url.params["query"]:
+            return httpx.Response(200, json={"results": {"bindings": countries.pop(0)}})
+        return httpx.Response(200, json={"results": {"bindings": rows}})
+
+    api, _seen = _client(handler)
+    return Wikidata(api, store)
+
+
+def test_wikidata_reads_a_company_from_all_its_rows_and_decides_nothing(store, monkeypatch):
+    """A head-count is stated once for each year a company reported one, and nothing says which of them is today's."""
+    monkeypatch.setattr(registers, "_WD_COUNTRY", {})
+
+    def row(n: int, emp: str) -> dict:
+        return {"c": {"value": f"http://www.wikidata.org/entity/Q{n}"}, "name": {"value": f"Firma{n}"},
+                "site": {"value": f"https://firma{n}.example/"}, "emp": {"value": emp}}
+
+    reg = _wikidata(store, [row(1, "30"), row(1, "900"), row(2, "30"), row(2, "30.0"), row(3, "1e400"), row(4, "900")])
+    page = asyncio.run(reg.enumerate(RegisterQuery(country="DE", industry_terms=("software industry",),
+                                                   size_min=10, size_max=50)))
+    assert [(h.name, h.employees) for h in page.hits] == [("Firma1", None), ("Firma2", 30), ("Firma3", None)]
+    assert reg.official is False, "a lead list: no verdict, no registration number"
+
+
+def test_wikidata_does_not_remember_a_country_it_could_not_name(store, monkeypatch):
+    monkeypatch.setattr(registers, "_WD_COUNTRY", {})
+    reg = _wikidata(store, [], countries=[[], [{"x": {"value": "http://www.wikidata.org/entity/Q183"}}]])
+
+    async def twice() -> list[str]:
+        return [await reg._country_id("DE"), await reg._country_id("DE"), await reg._country_id("DE")]
+    assert asyncio.run(twice()) == ["", "Q183", "Q183"]
 
 
 def test_national_registers_come_before_the_global_fallback(store):

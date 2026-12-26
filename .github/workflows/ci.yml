@@ -33,18 +33,18 @@ jobs:
     steps:
       # SHA-pinned, not tag-pinned. A git tag is a mutable ref anyone with push
       # rights can move (tj-actions/changed-files, March 2025). Re-resolve with:
-      #   git ls-remote https://github.com/actions/checkout 'refs/tags/v4^{}' refs/tags/v4 | awk 'END{print $1}'
-      # The trailing "# v4" comment is load-bearing: Dependabot parses it.
+      #   git ls-remote https://github.com/actions/checkout 'refs/tags/v7^{}' refs/tags/v7 | awk 'END{print $1}'
+      # The trailing "# v7" comment is load-bearing: Dependabot parses it.
       - name: Check out
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # By default checkout leaves GITHUB_TOKEN in .git/config as an
-          # http.extraheader, readable by every later step including npm.
+          # By default checkout leaves GITHUB_TOKEN on disk (since v6 in a file
+          # under $RUNNER_TEMP), readable by every later step including npm.
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.nvmrc
           # No cache. `cache: npm` would be safe (npm ci verifies every tarball
@@ -154,7 +154,7 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -163,9 +163,10 @@ jobs:
       # the render guard and the browser's environment; unlike production this image keeps Playwright's headless shell
       # (three tests launch with headless=True, which prefers it) and has procps (tests read the process table with `ps`).
       # Source is copied in AFTER the dependency
-      # layers so a code-only change reuses them. The image keeps the repo's LAYOUT (/repo/backend and
-      # /repo/docs): tests locate docs/legal and docs/security through config.REPO_ROOT, which is the
-      # parent of backend/ - in an image holding only backend/ those tests fail on a missing file.
+      # layers so a code-only change reuses them. The image keeps the repo's LAYOUT (/repo/backend,
+      # /repo/docs and so on): tests locate docs/legal and docs/security through config.REPO_ROOT, which is the
+      # parent of backend/, and the handbook tests check that no sentence of identity/, .claude/ or the root
+      # documents reaches a visitor - in an image without those files they fail on a missing file.
       - name: Backend test suite (offline)
         run: |
           set -eu
@@ -173,7 +174,8 @@ jobs:
           UV_IMAGE="$(sed -n 's/^ARG UV_IMAGE=//p' backend/Dockerfile)"
           case "$PYTHON_IMAGE" in *@sha256:*) ;; *) echo "PYTHON_IMAGE is not digest-pinned"; exit 1 ;; esac
           case "$UV_IMAGE" in *@sha256:*) ;; *) echo "UV_IMAGE is not digest-pinned"; exit 1 ;; esac
-          docker build --build-context docs=docs --build-context frontend=frontend/src -t phiuto-backend-test -f - backend <<DOCKERFILE
+          docker build --build-context docs=docs --build-context frontend=frontend/src --build-context repo=. \
+            -t phiuto-backend-test -f - backend <<DOCKERFILE
           FROM ${UV_IMAGE} AS uv
           FROM ${PYTHON_IMAGE}
           COPY --from=uv /uv /bin/uv
@@ -186,6 +188,9 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
           COPY --from=docs . /repo/docs
           COPY --from=frontend . /repo/frontend/src
+          COPY --from=repo AGENTS.md DESIGN.md PRODUCT.md README.md /repo/
+          COPY --from=repo identity /repo/identity
+          COPY --from=repo .claude /repo/.claude
           COPY . .
           CMD ["/repo/backend/.venv/bin/python", "-m", "pytest", "-p", "no:warnings", "-q", "-o", "addopts=", "--basetemp=/tmp/pt"]
           DOCKERFILE
@@ -217,7 +222,7 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

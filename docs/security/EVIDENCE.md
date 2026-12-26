@@ -61,6 +61,11 @@ All decided by the owner on 2026-12-26.
   yet. The package comes in through `scrapling`. Every call was recorded while the tests of fetching, the browser, parsing, the
   API and the public page ran: it reads only data files inside packages the lockfile pins, it is never asked to write, and
   nothing from a website, a provider or a visitor reaches it.
+- **`actions/checkout` 4.4.0 to 7.0.1 and `actions/setup-node` 4.4.0 to 7.2.0**, the tools of the automatic build. The pinned
+  commits are the ones the release tags point to. Their own source was read from version to version: they now run on Node 24,
+  `checkout` keeps its token in a file outside `.git/config` (switched off here) and refuses a tag that was moved, and
+  `setup-node` caches by itself only where a `package.json` at the root of the repository names npm, and there is none. The
+  bundled files they ship were searched for hosts and for ways to run code, not read line by line.
 
 ## In the code, not deployed (account mode)
 

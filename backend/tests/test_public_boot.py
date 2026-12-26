@@ -934,7 +934,7 @@ def test_a_full_store_or_a_full_disk_refuses_new_scouts_for_storage_as_health_sa
         assert runs.admission_state_for("192.0.2.1") == (False, "storage")
         with pytest.raises(RunRefused) as refused:
             runs.start_public(SITE, client_ip="192.0.2.1")
-        assert (refused.value.code, refused.value.message) == ("at_capacity", PUBLIC_VOCAB["storage"])
+        assert (refused.value.code, refused.value.message) == ("storage", PUBLIC_VOCAB["storage"])
         await runs.shutdown()
 
     asyncio.run(scenario())
@@ -952,7 +952,7 @@ def test_health_and_the_start_route_say_storage(settings, serve, monkeypatch):
     health = client.get("/api/health").json()
     assert (health["accepting"], health["reason"]) == (False, "storage")
     started = client.post("/api/public/runs", json={"website": SITE}, headers={"X-Phiuto-Request": "1"})
-    assert (started.status_code, started.json()["code"]) == (429, "at_capacity") and "Retry-After" in started.headers
+    assert (started.status_code, started.json()["code"]) == (429, "storage") and "Retry-After" in started.headers
 
 
 def test_the_boot_sweep_runs_behind_the_open_port_so_a_large_store_cannot_delay_readiness(settings, serve,

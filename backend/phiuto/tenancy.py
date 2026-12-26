@@ -131,7 +131,7 @@ TASKS_PER_SLOT = 2
 PAUSE_FILE = "PAUSED"
 
 RefusalCode = Literal["workspace_busy", "at_capacity", "daily_limit", "no_key", "budget_paused", "visitor_busy",
-                      "visitor_share", "spend_ceiling"]
+                      "visitor_share", "spend_ceiling", "storage"]
 EngineFactory = Callable[[Settings, Store], "Engine"]
 
 # refusal sentences that more than one admission path says; the two a visitor can meet are the public vocabulary's
@@ -145,7 +145,8 @@ _PUBLIC_REFUSALS: dict[str, tuple[RefusalCode, str]] = {
     "visitor_busy": ("visitor_busy", PUBLIC_VOCAB["visitor_busy"]),
     "daily_cap": ("budget_paused", PUBLIC_VOCAB["daily_cap"]),
     "visitor_share": ("visitor_share", PUBLIC_VOCAB["visitor_share"]),
-    "storage": ("at_capacity", PUBLIC_VOCAB["storage"]),
+    # its own code: room frees only as retention removes scouts, so a page must not say "try again in a minute"
+    "storage": ("storage", PUBLIC_VOCAB["storage"]),
     "concurrency": ("at_capacity", _NO_SLOT),
 }
 # the refusals a retry the same day cannot pass: the service's day is spent, or the visitor's share of it

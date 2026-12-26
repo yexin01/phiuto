@@ -115,8 +115,7 @@ const CAPACITY_REASONS: readonly CapacityReason[] = [
 ];
 
 /**
- * The engine's reason in the page's words. `misconfigured` reads as not connected; `storage` as every
- * scout being out, which is what the engine answers a start it refuses for that reason (`at_capacity`).
+ * The engine's reason in the page's words. `misconfigured` reads as not connected.
  * A word this page does not know is never taken for "ok": it gets the page's generic "try again in a
  * minute" answer, the one the entry already gives an engine that is not accepting and names no reason.
  * An engine that sends no reason at all has not said no.
@@ -124,7 +123,7 @@ const CAPACITY_REASONS: readonly CapacityReason[] = [
 function healthReason(raw: unknown): HealthReason {
   if (raw === undefined) return "ok";
   const known = CAPACITY_REASONS.find((r) => r === raw);
-  if (known === undefined || known === "storage") return "concurrency";
+  if (known === undefined) return "concurrency";
   return known === "misconfigured" ? "not_configured" : known;
 }
 

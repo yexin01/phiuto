@@ -41,6 +41,8 @@ function sentence(reason: BannerReason, counting: boolean): string {
     case "concurrency":
     case "at_capacity":
       return "Every scout is out right now. Try again in a minute.";
+    case "storage":
+      return "There is no room for new scouts right now. Try again later.";
     case "rate_limited":
       return counting ? RATE_LIMITED : `${RATE_LIMITED} Try again in a moment.`;
     case "visitor_busy":

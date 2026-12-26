@@ -719,10 +719,9 @@ export type CapacityReason =
 
 /**
  * A capacity reason in the page's words (`engineClient.parseHealth`): `misconfigured` is said as the
- * scout not being connected, which is all a visitor can do anything with; `storage` as every scout
- * being out, the sentence a start refused for it (`at_capacity`) gets.
+ * scout not being connected, which is all a visitor can do anything with.
  */
-export type HealthReason = Exclude<CapacityReason, "misconfigured" | "storage"> | "not_configured";
+export type HealthReason = Exclude<CapacityReason, "misconfigured"> | "not_configured";
 
 /** The part of `GET /api/health` the scout reads. Never money. */
 export type Health = {
@@ -736,7 +735,7 @@ export type Health = {
  * Why `POST /api/public/runs` said no (HTTP 429, always with Retry-After). A 404 is never among
  * them: every public 404 has one shape, whatever its cause, and is never told apart.
  */
-export type RefusalCode = "rate_limited" | "budget_paused" | "at_capacity" | "visitor_busy" | "visitor_share";
+export type RefusalCode = "rate_limited" | "budget_paused" | "at_capacity" | "visitor_busy" | "visitor_share" | "storage";
 
 export const REFUSAL_CODES: readonly RefusalCode[] = [
   "rate_limited",
@@ -744,6 +743,7 @@ export const REFUSAL_CODES: readonly RefusalCode[] = [
   "at_capacity",
   "visitor_busy",
   "visitor_share",
+  "storage",
 ];
 
 // ── the ledger (SSE) ─────────────────────────────────────────────────────────

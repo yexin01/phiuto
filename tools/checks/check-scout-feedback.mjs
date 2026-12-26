@@ -46,6 +46,7 @@ const memory = await import(`${scout}/briefMemory.ts`);
 const { fitWords, isStrongFit, stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
 const filters = await import(`${scout}/workflow/leadFilters.ts`);
+const { REFUSAL_CODES } = await import(`${scout}/types.ts`);
 const source = (file) => readFileSync(new URL(`${scout}/${file}`, import.meta.url), "utf8");
 
 // ── company inputs: only what was chosen leaves the form, and a domain list stays a domain list ──
@@ -322,5 +323,12 @@ for (const route of [null, { kind: "email", value: "  " }, { kind: "email", valu
   assert.deepEqual(routeAndSource(bare), ["", "", ""], JSON.stringify(route));
   assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([bare]), /Contact route|Source:|data:/);
 }
+
+// ── the run page's own words ──
+// a full store is not "every scout is out": storage frees only as older scouts are removed
+answers.push([200, { mode: "public", accepting: false, reason: "storage" }]);
+assert.equal((await client.probeCapacity()).data.reason, "storage");
+assert.ok(REFUSAL_CODES.includes("storage"));
+assert.match(source("RunStatusBanner.tsx"), /case "storage":\s+return "There is no room for new scouts right now\. Try again later\.";/);
 
 console.log("ok: scout feedback, company inputs, set-aside words, scout again, attribution, fit words and downloads");

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from phiuto.config import Settings
+from phiuto.config import USD_TO_EUR, Settings
 from phiuto.context import Ctx
 from phiuto.deliver import compute_confidence
 from phiuto.engine import Engine
@@ -422,6 +422,16 @@ def test_a_lookup_that_found_nobody_is_still_booked_when_the_provider_charged_fo
 
 
 # ── the run's ceiling holds before a lookup is sent ──────────────────────────
+
+
+def test_a_lookup_that_may_have_been_billed_and_said_no_figure_is_booked_at_what_was_held(settings):
+    """A time-out or a 5xx booked one hit, or nothing, though the provider bills every row and every child it tried."""
+    lost = RuntimeError("no answer")
+    lost.served = True                                  # type: ignore[attr-defined]  # as treg marks it
+    ctx, _c, booked = _ctx(settings, FakeProvider(boom=lost), eur_per_hit=0.0083)
+    assert _find(ctx) == (None, [], [])
+    (args, _kwargs), = booked
+    assert args[3] == pytest.approx(max(settings.treg_max_cost_usd * USD_TO_EUR, 5 * settings.people_eur_per_hit))
 
 
 def test_a_lookup_holds_its_price_before_it_is_sent_and_books_it_after(settings):

@@ -2,6 +2,11 @@
 
 **Status:** Accepted in principle (founder, 2026-10-04) — **built, and inert by default: no run changes unless an operator names a provider *and* holds its token** (`PHIUTO_PEOPLE_PROVIDER=treg` and `TREG_TOKEN`). The treg adapter was written from treg's own published catalog (`GET /catalog/endpoints/treg.people.search`, `/llms.txt`, read 2026-10-04) and has **never made a live call** — there is no token in this repository. Before the first live run: `identity/01` is amended (see "Amendment this needs"), the mapping of treg's rows is checked against a real answer, and the documents listed under "Documents that say otherwise" are brought into line.
 **Decided:** 2026-10-04
+
+> **Update 2026-12-26:** decision 8: a lookup that failed after it may have been served (no answer, a 5xx, an answer
+> that cannot be read) and states no charge is booked at what was held for it (`PHIUTO_TREG_MAX_COST_USD`, or five
+> hits where that is more), not at one hit and not at nothing. A charge the provider states is read on an error answer
+> too. A request that was never sent, or that a 4xx refused, books nothing.
 **Review trigger:** the first live run with a provider wired. Everything below about *cost* and *yield* is the provider's published price list (about $0.009 per verified lead, and a miss is free on most providers but billed by some — a vendor and third-party claim, not read from the provider's own terms), not a measurement.
 
 ## Context

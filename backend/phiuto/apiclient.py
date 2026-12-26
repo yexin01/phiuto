@@ -148,10 +148,10 @@ class ApiClient:
             # streamed, and cut off as it INFLATES: ``request()`` read and decompressed the whole body before the cap
             # looked at it (a 194 KB gzip became 200 MB in memory first). An answer that is not a 200 is never read.
             async with self._client.stream(method, url, **request) as resp:
+                if headers_into is not None:            # before the status: a charge is stated on an error answer too
+                    headers_into.update({k.lower(): v for k, v in resp.headers.items()})
                 if resp.status_code != 200:
                     raise ApiUnavailable(f"{host}: HTTP {resp.status_code}", status=resp.status_code)
-                if headers_into is not None:
-                    headers_into.update({k.lower(): v for k, v in resp.headers.items()})
                 chunks: list[bytes] = []
                 size = 0
                 async for chunk in resp.aiter_bytes():

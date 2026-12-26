@@ -46,11 +46,12 @@ class PersonHit:
 class Answer:
     """One lookup's outcome. ``answered`` is False only when the lookup was not made or failed — an empty ``hits``
     with ``answered`` True is the provider's own "nobody", which the caller does not retry. ``billed_eur`` is what THIS
-    call cost: nothing for a cache hit, so a company asked about twice is paid for once."""
+    call cost: nothing for a cache hit, so a company asked about twice is paid for once; None for a failed lookup that
+    may have been billed with no figure said, which the caller books at what it held for it."""
 
     hits: list[PersonHit]
     answered: bool
-    billed_eur: float = 0.0
+    billed_eur: float | None = 0.0
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,7 @@ class RunPeople:
     ``eur_per_hit`` is what the operator's contract says one returned person costs; the caller books each answer's
     ``billed_eur`` on the run's meter, so the run's ceiling bounds this spend too — a miss included, which a provider may
     bill, and a lookup that failed after it may have been served; the operator's price per hit is only the fallback when
-    the provider does not state its charge. The ceiling on a run is then ``cap`` lookups at whatever the provider's own
+    an answered lookup states no charge. The ceiling on a run is then ``cap`` lookups at whatever the provider's own
     per-call limit allows; ADR-0013 states it."""
 
     backend: PeopleSearch
@@ -118,9 +119,9 @@ class RunPeople:
             log.warning("people lookup failed (%s of %s before the circuit opens): %s",
                         self._consecutive, _CIRCUIT_OPENS_AFTER, self.last_error)
             billed = getattr(exc, "charged_eur", None)         # what the adapter still read of a charge (treg.py)
-            if billed is None:
-                billed = self.eur_per_hit if getattr(exc, "served", False) else 0.0
-            return Answer([], False, round(max(0.0, billed), 5))
+            if billed is None and not getattr(exc, "served", False):
+                billed = 0.0                                    # never sent, or refused
+            return Answer([], False, None if billed is None else round(max(0.0, billed), 5))
         self._consecutive = 0
         charged = found.charged_eur if isinstance(found, Found) else None
         hits = list(found.hits if isinstance(found, Found) else found)[:limit]

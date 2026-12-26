@@ -252,6 +252,8 @@ class JevClient:
                     # offending field are named; the state, which may be a page's text, is not.
                     raise JevError(f"HTTP {status}: {scrub(resp.text[:160])}")
                 else:
+                    if status >= 500:           # it may have run before it failed: booked, as a lost answer is
+                        self._book({}, payload, meter)
                     last_exc = httpx.HTTPStatusError(f"HTTP {status}: {scrub(resp.text[:120])}", request=resp.request,
                                                      response=resp)
                     try:

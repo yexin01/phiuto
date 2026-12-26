@@ -174,11 +174,13 @@ class Treg:
                                       require_company=served_by.split(".")[0] in _NOT_COMPANY_SCOPED)
                 charged = _charged_eur(headers_in.get("x-treg-cost-micro"), meta.get("charged_micro"))
         except Exception as exc:
-            # a lookup that failed may still be billed, and the caller books it: what the header said where the 200
-            # arrived (before any body was read), and that it may have been served where it was sent and no status
-            # refused it
+            # a lookup that failed may still be billed, and the caller books it: what the header said where an answer
+            # arrived, an error one too (before any body was read), and that it may have been served where it was sent
+            # and no 4xx refused it
             exc.charged_eur = _charged_eur(headers_in.get("x-treg-cost-micro"))
-            exc.served = bool(headers_in) or (isinstance(exc.__cause__, httpx.HTTPError)
-                                              and not never_sent(exc.__cause__))
+            status = getattr(exc, "status", 0)          # 0: not answered, or answered 200 and then unreadable
+            sent = bool(headers_in) or status > 0 or (isinstance(exc.__cause__, httpx.HTTPError)
+                                                      and not never_sent(exc.__cause__))
+            exc.served = sent and not 400 <= status < 500
             raise
         return Found(hits, charged)

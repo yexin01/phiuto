@@ -1010,7 +1010,10 @@ async def find_via_broker(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> tuple
     try:
         answer = await people.find(company.name, company.domain, titles,
                                    country=company.register_country or company.country, limit=_BROKER_LIMIT)
-        billed = answer.billed_eur  # what the provider charged for THIS call — a miss included — whatever is kept below
+        # what the provider charged for THIS call — a miss included — whatever is kept below. None: it failed after it
+        # may have been served and said no figure, so what was held stands
+        if answer.billed_eur is not None:
+            billed = answer.billed_eur
     finally:
         meter.release(ticket)
         if billed > 0:

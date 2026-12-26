@@ -246,16 +246,24 @@ def _charged(**kw):
     (lambda r: _charged(json=[]), 90000 / 1_000_000 * 0.92),                     # not an object
     (lambda r: _charged(json={"output": ["x"]}), 90000 / 1_000_000 * 0.92),      # the wrong shape inside
     (lambda r: _charged(content=b"<html>"), 90000 / 1_000_000 * 0.92),           # not JSON
-    (lambda r: httpx.Response(200, content=b"<html>"), 0.0083),                  # served, and no figure anywhere
-    (_lost(httpx.ReadTimeout), 0.0083),                                          # sent, never answered
+    (lambda r: httpx.Response(200, content=b"<html>"), None),                    # served, and no figure anywhere
+    (_lost(httpx.ReadTimeout), None),                                            # sent, never answered
+    (_lost(httpx.ReadError), None),
     (_lost(httpx.ConnectError), 0.0),                                            # never sent
-    (lambda r: httpx.Response(500, headers={"X-Treg-Cost-Micro": "90000"}), 0.0),       # refused: no answer to pay for
-], ids=["list", "shape", "not-json", "no-figure", "read-timeout", "never-sent", "refused"])
+    (lambda r: httpx.Response(500), None),                                       # a 5xx refuses nothing
+    (lambda r: httpx.Response(502, text="bad gateway"), None),
+    (lambda r: httpx.Response(504, headers={"X-Treg-Cost-Micro": "90000"}), 90000 / 1_000_000 * 0.92),
+    (lambda r: httpx.Response(429), 0.0),                                        # refused: nothing was bought
+    (lambda r: httpx.Response(402, headers={"X-Treg-Cost-Micro": "90000"}), 90000 / 1_000_000 * 0.92),
+], ids=["list", "shape", "not-json", "no-figure", "read-timeout", "read-error", "never-sent", "500", "502",
+        "504-stated", "429", "402-stated"])
 def test_a_lookup_that_failed_after_treg_may_have_billed_it_is_still_booked(handler, billed):
-    """The meter booked nothing for an answer it could not read, though the charge header had arrived with it."""
+    """What treg states is booked, on an error answer too. None: it may have charged and said nothing, so the caller
+    books what it held for the lookup (``people.find_via_broker``)."""
     run = RunPeople(_treg(handler), eur_per_hit=0.0083)
     answer = asyncio.run(run.find("Co", DOMAIN, ["VD"]))
-    assert answer.answered is False and answer.hits == [] and answer.billed_eur == pytest.approx(billed, abs=1e-5)
+    assert answer.answered is False and answer.hits == []
+    assert answer.billed_eur is None if billed is None else answer.billed_eur == pytest.approx(billed, abs=1e-5)
 
 
 def test_a_token_is_required():

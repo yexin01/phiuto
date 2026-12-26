@@ -179,6 +179,16 @@ def test_a_request_that_was_sent_and_never_answered_is_booked_at_the_estimate(lo
     assert (line.calls, line.est_eur > 0) == (billed, True) if billed else line is None
 
 
+@pytest.mark.parametrize(("status", "billed"), [(500, 3), (503, 3), (529, 3), (429, 0)])
+def test_a_server_error_is_booked_as_a_lost_answer_is_and_a_rate_limit_is_not(status: int, billed: int):
+    meter = Meter(budget_eur=5.0, settings=Settings())
+    client = _client(lambda r: httpx.Response(status, headers={"retry-after": "0"}))
+    with pytest.raises(JevUnavailable):
+        asyncio.run(client.evaluate("a short state", {"p": {"type": "noul", "instructions": "x"}}, meter=meter))
+    line = meter.lines.get("jev.evaluate")
+    assert (line.calls if line else 0) == billed
+
+
 def test_one_request_asks_every_proposition_and_each_comes_back_under_its_id():
     asked: list[dict] = []
 

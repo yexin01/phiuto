@@ -181,6 +181,63 @@ def test_the_rows_a_going_run_keeps_elsewhere_lose_the_name_too(store):
     assert len(kept) == 2 and absent(PERSON, kept)
 
 
+def test_a_going_run_goes_through_its_own_companies_only(store, monkeypatch):
+    """A writer once applied the erasure to every company of every run, holding the write lock over all of them."""
+    settings = Settings(offline=True, data_dir=store.path.parent)
+    earlier = Company(id="e", name="Plåt AB", domain="plat.example", website="https://plat.example/")
+    named = Company(id="n", name="Fogar AB", domain="fogar.example", website="https://fogar.example/",
+                    description=f"Founded by {PERSON}.")
+    continuation.found(store, settings, "0123456789ab", [earlier])
+    store.run_started(RUN)
+    _running(store)
+    store.erase_person(PERSON, "syntetbygg.example")
+    # written by a hand that knew nothing of the erasure: only the run's own rows are gone through for the name
+    store.write("UPDATE run_candidates SET company_json=?", (json.dumps(named.model_dump()),))
+    continuation.found(store, settings, RUN, [named])
+    kept = {row["run_id"]: row["company_json"] for row in store.rows("SELECT run_id, company_json FROM run_candidates")}
+    assert absent(PERSON, kept[RUN]) and not absent(PERSON, kept["0123456789ab"])
+
+
+@pytest.mark.parametrize("name", [PERSON, "Bo Ek", "Åsa Öl", "Å Ö", "李 伟"])
+def test_an_erasure_finds_the_name_in_every_table_and_reads_no_row_that_cannot_hold_it(store, monkeypatch, name):
+    settings = Settings(offline=True, data_dir=store.path.parent)
+    others = [Company(id=str(n), name=f"Fjord {n} AS", domain=f"fjord{n}.example", website=f"https://fjord{n}.example/")
+              for n in range(30)]
+    hidden = name[:1] + "\u00ad" + name[1:]                  # a soft hyphen nobody sees parts the name's first word
+    holders = [Company(id=f"h{n}", name="Fogar AB", domain=f"fogar{n}.example", website=f"https://fogar{n}.example/",
+                       description=f"Founded by {spelt}.") for n, spelt in enumerate((name, name.upper(), hidden))]
+    continuation.found(store, settings, RUN, [*others, *holders])
+    facts = json.dumps({"title": f"Chef, {name}"}, ensure_ascii=False)
+    for key, said in [(c.domain, "{}") for c in others] + [("fogar.example", facts)]:
+        store.write("INSERT INTO mark_events(ts,run_id,lead_id,company_key,mark,facts_json) VALUES('2026-12-01',?,'l',?,'won',?)",
+                    (RUN, key, said))
+    memory.remember_delivery(store, settings, RUN, [
+        Lead(id=c.id, status="company_only", rank=1, company=c)
+        for c in [*others, Company(id="m", name=f"{name} Sällskapet", domain="sallskapet.example", website="")]])
+
+    read_ = []
+    real = store_module._scrubber
+
+    def counting(names):
+        scrub = real(names)
+
+        def scrubbed(value):
+            read_.append(value)
+            return scrub(value)
+
+        scrubbed.__dict__.update(scrub.__dict__)
+        return scrubbed
+
+    monkeypatch.setattr(store_module, "_scrubber", counting)
+    store.erase_person(name, "somebody.example")
+    kept = [[dict(row) for row in store.rows(f"SELECT * FROM {table}")]
+            for table in ("run_candidates", "mark_events", "company_memory")]
+    said = store_module._read(json.dumps(kept, ensure_ascii=False))
+    assert store_module._read(name) not in said and [len(rows) for rows in kept] == [33, 31, 31]
+    if store_module._needles(store_module._fold(name)):
+        assert len(read_) == 5                              # the three companies, the mark and the remembered name
+
+
 def test_a_run_that_has_ended_is_forgotten_with_what_it_was_handed(store):
     _running(store, run_id="left")          # a row that says "running", which no task works on
     store.run_started(RUN)

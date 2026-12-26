@@ -9,6 +9,7 @@ but for a pointer to its continuation. A public scout keeps no candidates and is
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import math
@@ -110,7 +111,8 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
                 continue
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
                         "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
-        store.erase_since(db, run_id, erase)            # a name erased while the run was going, wherever it was
+        # a name erased while the run was going, out of this run's rows: the erasure itself went through the others
+        store.erase_since(db, run_id, functools.partial(erase, run_id=run_id))
 
 
 def found(store: Store, settings: Settings, run_id: str, companies: list[Company]) -> None:
@@ -579,11 +581,13 @@ def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:
                                       or store.is_erased(lead.company.name, lead.company.domain)))]
 
 
-def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
-    """``run_candidates``' erasure hook (``tables``). A record loses the erased person's name; a company that IS that
-    person (its own domain names them) is dropped whole."""
+def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str], run_id: str = "") -> int:
+    """``run_candidates``' erasure hook (``tables``), for every run or for ``run_id`` alone. A record loses the erased
+    person's name; a company that IS that person (its own domain names them) is dropped whole."""
     changed = 0
-    for row in db.execute("SELECT run_id,domain,company_json FROM run_candidates").fetchall():
+    named, args = scrub.where("domain", "company_json")
+    of_run, args = (" AND run_id=?", (*args, run_id)) if run_id else ("", args)
+    for row in db.execute(f"SELECT run_id,domain,company_json FROM run_candidates WHERE {named}{of_run}", args).fetchall():
         held = json.loads(row["company_json"])
         cleaned = scrub(held)
         key = (row["run_id"], row["domain"])

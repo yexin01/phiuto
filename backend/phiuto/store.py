@@ -207,7 +207,7 @@ _ERASING = "erasing:"             # the meta key of an erasure that has started 
 # free-text lines of a lead that can spell a person's name out (deliver.explain writes one)
 _NARRATIVE_FIELDS = ("why", "why_not", "raise_confidence")
 _SCAN_CHUNK = 20        # cached pages looked at per lock hold while searching for a name; a page can be a megabyte
-_NEEDLE_MIN, _NEEDLE_MAX = 3, 4
+_NEEDLE_MIN, _NEEDLE_MAX = 2, 4
 _NAME_WORDS = 12            # the longest name looked for inside what a run writes, in words ("Anna-Karin von Ek Öberg")
 _NAME_ENDING = 4             # the longest ending taken off such a name: "Juha Salon", "Matti Virtanenille"
 # in place of a name, the index entry saying SOMEBODY was erased at a company: no folded name holds a line break
@@ -431,10 +431,10 @@ def _needles(folded_name: str) -> list[str]:
     cannot hold the person are never read into Python. SQL's ``lower()`` folds ASCII only, and a
     stored result escapes everything that is not ASCII — so a stretch is ASCII letters and digits,
     and it never spans an "ss", which is what "ß" casefolds to. A row must hold ALL of them: one
-    word alone is weak ("nobody" is in every result). Empty when the name has no stretch of three
-    characters: every row is then read. (A page that spells a name with compatibility letters — a
-    ligature, full-width forms — is outside what this pre-filter sees; the Python check that follows
-    it is form-insensitive.)"""
+    word alone is weak ("nobody" is in every result), and even two of two letters together leave few
+    rows ("Bo Ek"). Empty when the name has no stretch of two characters: every row is then read. (A
+    page that spells a name with compatibility letters — a ligature, full-width forms — is outside
+    what this pre-filter sees; the Python check that follows it is form-insensitive.)"""
     runs = {run for run in re.findall(r"[a-z0-9]+", folded_name.replace("ss", " ")) if len(run) >= _NEEDLE_MIN}
     return sorted(runs, key=lambda run: (-len(run), run))[:_NEEDLE_MAX]
 
@@ -462,6 +462,19 @@ def _holds(needles: list[str], *columns: str) -> str:
     that is missing. Its parameters are the needles, once a column."""
     every = " OR ".join("(" + " AND ".join(f"instr(lower({column}), ?)>0" for _ in needles) + ")" for column in columns)
     return f"({every} OR hides({', '.join(columns)}))"
+
+
+def _may_name_sql(names: list[str], *columns: str) -> tuple[str, tuple[str, ...]]:
+    """SQL, with its parameters, for "one of ``names`` can be in one of ``columns``": every row where a name has no stretch
+    SQLite could look for (``_needles``)."""
+    asked, args = [], []
+    for name in names:
+        needles = _needles(name)
+        if not needles:
+            return "1", ()
+        asked.append(_holds(needles, *columns))
+        args += needles * len(columns)
+    return f"({' OR '.join(asked)})", tuple(args)
 
 
 _GENITIVE = r"(?:[':]?[sn])?"       # on folded text: "s", ":s", "'s", and the Finnish "n"
@@ -773,9 +786,10 @@ def _row_without(words: dict[str, str], meta: dict[str, Any],
 def _scrubber(names: list[str]) -> tables.Scrub:
     """``tables.Scrub`` for these folded names. Its attributes are what a hook needs besides the words of a text:
     ``options``, for what a run was asked, where a list entry that names the person goes whole; ``is_company``, whether a
-    company's name is the person (``names_company``); ``full``, whether every name is more than one word; and ``slugs``,
+    company's name is the person (``names_company``); ``full``, whether every name is more than one word; ``slugs``,
     each name's words as written and as ASCII, to compare a name letter by letter (``memory.spells_name`` on a
-    domain)."""
+    domain); and ``where``, SQL and its parameters for the rows whose given columns can hold a name at all: the hook holds
+    the file's write lock while it reads, so in a table that grows with every run SQLite passes over the others."""
     def scrub(value: Any) -> Any:
         return _without_names(value, names)
 
@@ -783,6 +797,7 @@ def _scrubber(names: list[str]) -> tables.Scrub:
     scrub.is_company = lambda company: any(names_company(company, n) for n in names)  # type: ignore[attr-defined]
     scrub.full = all(" " in name for name in names)  # type: ignore[attr-defined]
     scrub.slugs = frozenset(run for name in names for run in _slug_runs(name))  # type: ignore[attr-defined]
+    scrub.where = functools.partial(_may_name_sql, names)  # type: ignore[attr-defined]
     return scrub
 
 
@@ -1412,7 +1427,8 @@ class Store:
         if target:
             # read as the payload cache is: the name as a reader sees it, folded the way the pages' are — SQLite's own
             # lower() folds ASCII only, and a proposal is stored with its accents as written
-            rows = self._all("SELECT key, json FROM assessments")
+            may_name, args = _may_name_sql([target], "json")
+            rows = self._all(f"SELECT key, json FROM assessments WHERE {may_name}", args)
             doomed = [row["key"] for row in rows if _prints_name(row["json"], target)]
             for start in range(0, len(doomed), 200):
                 chunk = doomed[start:start + 200]

@@ -411,7 +411,8 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     (their own domain, named after them: a sole trader) is forgotten whole, and its mark history loses the domain and
     the facts: there is no company left to remember once the person is out of it."""
     changed = 0
-    for row in db.execute("SELECT company_key, name FROM company_memory").fetchall():
+    named, args = scrub.where("company_key", "name")
+    for row in db.execute(f"SELECT company_key, name FROM company_memory WHERE {named}", args).fetchall():
         key, name = row["company_key"], row["name"]
         cleaned = scrub(name)
         # ``domains`` are registrable domains (the store's reading); a platform's customer is under the platform's

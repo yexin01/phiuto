@@ -402,7 +402,10 @@ def _carry(store: Store, old_id: str, new_id: str, customers: Sequence[str]) -> 
         model = {**model, "named_customers": list(dict.fromkeys([*(model.get("named_customers") or []), *customers]))}
     store.update_run(new_id, model_json=model, goal_json=old["goal"], plan_json=old["plan"],
                      strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
-    _keep(store, new_id, unfinished(store, old))
+    # every company the stopped run found is kept, judged or not — a rejection does not say which source its company came
+    # from, the found record does — and then the unread ones that run only listed
+    rows = store.rows("SELECT company_json FROM run_candidates WHERE run_id=? ORDER BY rowid", (old_id,))
+    _keep(store, new_id, [*(_unpacked(row["company_json"]) for row in rows), *unfinished(store, old)])
     # the open registers' count, which a continuation asks for again only if it searches: kept beside the run, where no
     # snapshot writes over it, for a continuation that is itself stopped before it wrote anything
     estimate = (result.get("gap_report") or {}).get("market_estimate")
@@ -531,7 +534,9 @@ class Resume:
         state.named = sum(1 for lead in self.leads if lead.person)
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
-        count_candidates(state.source_candidates, [lead.company for lead in self.leads])
+        turned = {entry.domain for entry in self.rejected}      # by source: what was delivered, and what turned away
+        count_candidates(state.source_candidates, [lead.company for lead in self.leads]
+                         + [company for company in self.candidates if company.domain in turned])
         # the market card is carried; its one sentence about the stopped run's own counts is not
         state.market = {key: value for key, value in self.market.items() if key != "market_scout"}
         # the company-page study is built again from the leads the result holds: the carried pages, their titles and

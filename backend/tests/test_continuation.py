@@ -30,6 +30,7 @@ from phiuto.models import Company, CriterionResult, Evidence, Lead, Rejected, Ru
 from phiuto.schemas import DiscoveryPlanOut, SearchQueryOut
 from phiuto.searchapis import KeyedSearch
 from phiuto.sources import Sources
+from phiuto.sourceyield import candidates_in
 from phiuto.store import Store
 from phiuto.tenancy import RunRefused, Runs, Workspaces
 from phiuto.websearch import RunSearch, WebResult
@@ -986,8 +987,8 @@ class _NothingFound:
         return []
 
 
-@pytest.mark.parametrize("free", [True, False], ids=["beside a free search", "alone"])
-def test_a_query_a_keyed_provider_answered_is_not_bought_again(one_at_a_time, monkeypatch, free):
+def _with_a_keyed_provider(monkeypatch, *, free: bool = False) -> _Searches:
+    """Every run from here on searches with a keyed provider, and a free search beside it if ``free``."""
     real = offline.OfflineLLM.structured
 
     async def structured(self, seam, system, user, schema, **kw):
@@ -1001,6 +1002,12 @@ def test_a_query_a_keyed_provider_answered_is_not_bought_again(one_at_a_time, mo
     keyed = _Searches()
     monkeypatch.setattr(engine_module, "make_sources", lambda *_a: Sources(
         web=RunSearch(_NothingFound()) if free else None, keyed=KeyedSearch([(keyed, 0.005)])))
+    return keyed
+
+
+@pytest.mark.parametrize("free", [True, False], ids=["beside a free search", "alone"])
+def test_a_query_a_keyed_provider_answered_is_not_bought_again(one_at_a_time, monkeypatch, free):
+    keyed = _with_a_keyed_provider(monkeypatch, free=free)
 
     async def body():
         s = Session(one_at_a_time)
@@ -1014,6 +1021,60 @@ def test_a_query_a_keyed_provider_answered_is_not_bought_again(one_at_a_time, mo
         await s.runs.shutdown()
         assert bought and keyed.asked and not set(bought) & set(keyed.asked)
         assert {f"keyed: {q}" for q in bought + keyed.asked} <= set(run["plan"]["asked"])
+
+    asyncio.run(body())
+
+
+def test_a_continued_runs_sources_add_up_to_its_candidates(one_at_a_time, monkeypatch):
+    """Candidates per source count what the funnel counts, what an earlier run of the chain turned away with what it
+    delivered. Only what the search itself turned away is nobody's candidate, in a new run as in a continued one."""
+    _with_a_keyed_provider(monkeypatch)
+
+    def adds_up(result: RunResult) -> bool:
+        at_the_search = sum(r.stage == "seed" for r in result.rejected)
+        per_source = candidates_in(result.gap_report.source_yield)
+        return sum(per_source.values()) == result.gap_report.funnel[0].count - at_the_search
+
+    async def body():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=6)
+        run_id = s.runs.start(LOCAL, SITE, RunOptions(n_leads=30))
+        _run, result = await s.finish(run_id)
+        assert adds_up(result)
+        for stop_after in (5, None):
+            _reading(monkeypatch, stop_after=stop_after)
+            run_id = s.runs.continue_run(LOCAL, run_id)
+            _run, result = await s.finish(run_id)
+            assert any(r.carried and r.stage != "seed" for r in result.rejected) and adds_up(result)
+        await s.runs.shutdown()
+
+    asyncio.run(body())
+
+
+def test_what_a_goal_already_met_leaves_unread_is_still_listed(settings, monkeypatch):
+    real = offline.OfflineLLM.structured
+
+    async def body():
+        s = Session(settings)
+        stop: list[str] = []
+
+        async def structured(self, seam, *args, **kwargs):
+            if seam == "approach.draft" and stop:       # the goal is met and the drafts are being written
+                s.runs.cancel(LOCAL, stop.pop())
+                await asyncio.sleep(0)
+            return await real(self, seam, *args, **kwargs)
+
+        monkeypatch.setattr(offline.OfflineLLM, "structured", structured)
+        first = s.runs.start(LOCAL, SITE, RunOptions(n_leads=3))
+        stop.append(first)
+        await s.runs.wait(first)
+        assert s.store.get_run(first)["status"] == "cancelled"
+        _run, result = await s.finish(s.runs.continue_run(LOCAL, first))
+        await s.runs.shutdown()
+        held = [r for r in result.rejected if r.stage == "queue" and "goal was already satisfied" in r.reason]
+        assert held and {r.reason_code for r in held} == {"not_attempted"}
+        listed = len(result.leads) + sum(r.stage != "memory" for r in result.rejected)
+        assert result.gap_report.funnel[0].count == listed
 
     asyncio.run(body())
 

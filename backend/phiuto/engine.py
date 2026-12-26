@@ -904,7 +904,12 @@ class Engine:
                         else list(disc.angles_sent))
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked_angles]
         goal_carried = resume is not None and state.counted >= goal.n_leads     # nothing left to read or look for
-        if goal_carried:
+        if goal_carried:        # what was found and is not read is still listed, and counted where it came from
+            held = self._not_erased(queue)
+            count_candidates(state.source_candidates, held)
+            why = f"Not attempted — {self._why_not(ctx, state)}."
+            state.rejected.extend(Rejected(company_name=c.name, domain=c.domain, reason_code="not_attempted",
+                                           stage="queue", reason=why) for c in held)
             queue = []
         avoid: list[str] = []           # D5: what the previous wave got wrong, for this wave's paid search brief
         policy = self._policy(ctx, plan, goal, state.carried)

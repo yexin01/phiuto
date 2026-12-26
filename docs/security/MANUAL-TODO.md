@@ -15,9 +15,7 @@ Details live in the linked files. This file replaces nothing; it points.
 
 ## 2. On 2026-10-15 (the cooldown ends 2026-10-14)
 
-- [ ] **Bump `next` 15.5.27, `react` and `react-dom` 19.1.9 together.** Commands are in `docs/security/PATCH-LANE.md`.
-  - Tell me and I run it. I need `.claude/.deps-approved` from you first.
-  - Then the two `react` lines in `tools/guard/patch-ack.txt` go, and `SHA256SUMS` is regenerated.
+- [x] **Bump `next`, `react` and `react-dom`.** Done: `next` 15.5.31 on 2026-12-25, `react` and `react-dom` 19.1.10 on 2026-12-26, with the two `react` lines in `tools/guard/patch-ack.txt` deleted.
 - [ ] **Confirm `verify` is green on `main`.**
 
 ## 3. After `verify` is green

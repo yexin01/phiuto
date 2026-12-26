@@ -86,7 +86,7 @@ wasted time or a false "the site is down" on a cold one. If the loop ends withou
 ```bash
 PID=$(lsof -ti tcp:3000 | head -1)
 [ -z "$PID" ] && echo free
-[ -n "$PID" ] && ps -o command= -p "$PID"    # → "next-server (v15.5.25)" | "next dev" | other
+[ -n "$PID" ] && ps -o command= -p "$PID"    # → "next-server (v15.5.31)" | "next dev" | other
 ```
 
 **Never kill a listener you did not start.** Identify it first:

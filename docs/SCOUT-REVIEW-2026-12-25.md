@@ -269,7 +269,7 @@ indexes. **[S]** below means an official page was read; **[T]** a secondary sour
 - The guard in the automatic build stops when a dependency in `package.json` changes version, so each upgrade push is
   red there. The next push without such a change runs the site checks again.
 
-**Still needs your approval**
+**Still needs your approval** (since 26 December only the commit hooks do; the rest is done)
 
 - **Python advisories in `backend/uv.lock`.** Update `certifi`, which still trusts a root certificate with compromised
   keys under it? The four against `orjson` (it comes in through `scrapling`) have no fixed release: record them as

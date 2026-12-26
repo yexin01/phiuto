@@ -14,7 +14,7 @@ external clients in `PHIUTO_MODE=hosted`; this skill does not cover it — read 
 
 ## The stack, exactly
 
-- **Next.js 15.5.25 App Router**, **React 19.1.1** / react-dom 19.1.1 — those three are the
+- **Next.js 15.5.31 App Router**, **React 19.1.10** / react-dom 19.1.10 — those three are the
   *entire* runtime dependency list in `frontend/package.json`.
 - **TypeScript ^5.8**, `strict: true`, `noEmit`. Path alias `@/*` → `frontend/src/*`
   (`frontend/tsconfig.json`).

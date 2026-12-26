@@ -57,6 +57,12 @@ All decided by the owner on 2026-12-26.
   Buypass and QuoVadis, one of Certigna) and gained none: a website that still depends on one of them is no longer read.
 - **`pytest` 8.4.2 to 9.1.1** (published 2026-06-19). For CVE-2025-71176. Used for testing only: the production image installs
   no development packages. The lockfile changes in nothing else, and the whole suite passes with it.
+- **`react` and `react-dom` 19.1.1 to 19.1.10** (published 2026-10-14). The weekly check had reported them as nine releases
+  behind since its two exceptions ran out; those are deleted. The lockfile changes in nothing else, its hashes are the published
+  files', and npm's provenance names React's own release workflow. Apart from version numbers and the address of React's
+  repository, only `react-dom`'s server files changed. The site's pages run on the copy of React inside `next`; the two packages
+  only reach the file for its older page system, which this site does not use. Seven pages at two widths show the same in a
+  browser before and after, with no new errors.
 - **Four notices about `orjson` 3.12.0, accepted until 2027-01-31** (`tools/guard/advisory-ack.txt`). No release is free of them
   yet. The package comes in through `scrapling`. Every call was recorded while the tests of fetching, the browser, parsing, the
   API and the public page ran: it reads only data files inside packages the lockfile pins, it is never asked to write, and

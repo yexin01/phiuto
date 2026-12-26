@@ -5,8 +5,4 @@
 # It is valid through the expiry date (UTC), then patchage.mjs goes red again; it stops matching the moment the pin
 # changes. A line here is a reviewed change (this file is in SHA256SUMS), never a flag on a command line.
 #
-# Two time-boxed lines, decided 2026-10-06 (docs/security/PATCH-LANE.md, "State on 2026-10-06"): every react patch since 19.1.1 is
-# React Server Components hardening, this site is a static export with no server runtime, and all three runtime packages are
-# bumped together once next 15.5.27 leaves its cooldown (2026-10-14). Delete both lines in the bump commit.
-react@19.1.1 2026-10-21 RSC-only patches since 19.1.1 (changelog read 2026-10-06), static export; bump with next 15.5.27 on 2026-10-15
-react-dom@19.1.1 2026-10-21 same as react@19.1.1
+# None today.

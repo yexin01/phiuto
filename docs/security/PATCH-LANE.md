@@ -33,9 +33,11 @@ react@19.1.1 2026-12-31 static export, no RSC server code shipped, reviewed 2026
 - It names one exact pin; it stops matching the day the pin changes.
 - It is valid through the date, then `STALE` returns: an accepted risk is revisited, never forgotten. Ninety days is a sensible ceiling.
 - The file is in `SHA256SUMS`, so adding a line is a reviewed commit and shows in `git log -p tools/guard/patch-ack.txt`.
-- Today's two lines (`react` and `react-dom` 19.1.1, until 2026-10-21) are in the staged file; see below for why.
+- There is no line today. The two for `react` and `react-dom` 19.1.1 were deleted with the update of 2026-12-26.
 
 ## State on 2026-10-06 (measured against the registry, the changelog and three scratch builds)
+
+> **Done since:** `next` 15.5.31 on 2026-12-25, `react` and `react-dom` 19.1.10 on 2026-12-26 ([`EVIDENCE.md`](EVIDENCE.md)). What follows is the state of 2026-10-06.
 
 | Pin | Newer stable patches in the same minor | Reading |
 |---|---|---|

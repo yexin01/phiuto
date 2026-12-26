@@ -260,6 +260,21 @@ def test_a_wave_whose_searches_all_failed_is_no_finding_about_the_market(setting
     assert result.gap_report.termination == "error" and "failed on our side" in result.gap_report.narrative
 
 
+def test_a_news_study_that_failed_is_never_read_as_no_signal(settings, store, monkeypatch):
+    _failing_search(monkeypatch, "signals.research")
+    _row, result = _go(settings, store, n_leads=4)
+
+    marked = [one for one in result.leads if "timing_not_checked" in one.gaps]
+    assert marked and result.gap_report.source_failures["signals.research"] >= 1
+    assert "Timing was not checked for" in result.gap_report.narrative
+    for one in marked:
+        said = " ".join([*one.why_not, *one.confidence.basis, *one.raise_confidence, one.routing.reason])
+        assert "Timing was not checked" in said, one.company.domain
+        assert "no evidence that now" not in said and "No dated buying signal" not in said and "no live signal" not in said
+        assert "re-check in 30 days" not in said
+        assert one.signals or one.routing.route != "hold_for_signal" or one.status == "company_only"
+
+
 def test_searches_that_failed_do_not_make_the_market_look_small(settings, store, monkeypatch):
     _failing_search(monkeypatch, "seed.search")
     _row, result = _go(settings, store, n_leads=4)

@@ -5,7 +5,7 @@ import pytest
 from phiuto.config import Settings
 from phiuto.context import UntrustedText
 from phiuto.deliver import (
-    _PRESS_STEP, OUTSIDE_SIZE_BAND, apply_capacity, compute_confidence, explain, gap_report, outside_size_band,
+    _PRESS_STEP, OUTSIDE_SIZE_BAND, TIMING_NOT_CHECKED, apply_capacity, compute_confidence, explain, gap_report, outside_size_band,
     raise_confidence, rank, recommend_route, to_html,
 )
 from phiuto.models import (
@@ -510,3 +510,16 @@ def test_nobody_is_said_to_be_unidentifiable_when_nobody_was_looked_for():
     assert "No person was looked for: the company's fit was not established." in lead.why_not
     page = to_html("https://seller.example", {}, {}, RunResult(leads=[lead]))
     assert "<em>not looked for</em>" in page and "publicly identifiable" not in page
+
+
+def test_nothing_is_routed_or_said_on_the_absence_of_a_study_that_did_not_run():
+    lead = Lead(id="l", status="qualifying", company=CO, person=_person(), criteria=[_crit("pass")],
+                gaps=[TIMING_NOT_CHECKED])
+    lead.confidence = compute_confidence(lead, True, False)
+    explain(lead, [])
+    said = " ".join([*lead.why_not, *lead.confidence.basis, *raise_confidence(lead)])
+    assert "Timing was not checked" in said and "No dated buying signal" not in said and "re-check" not in said
+    for settings in (Settings(), Settings(people=False)):
+        routing = recommend_route(lead, settings)
+        assert routing.route == "personal_standard" and not routing.automation_allowed
+        assert "no live signal" not in routing.reason

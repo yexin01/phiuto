@@ -88,6 +88,10 @@ NOBODY_IDENTIFIABLE = "person identification (nobody publicly identifiable)"
 # a finding nobody made
 NOT_LOOKED_FOR = "person identification (not looked for: the fit was not established)"
 _NOT_LOOKED_WHY_NOT = "No person was looked for: the company's fit was not established."
+TIMING_NOT_CHECKED = "timing_not_checked"         # a lead's gap: the study of its news did not run, so no signal and
+#                                                   no absence of one is known
+_TIMING_NOT_CHECKED = "Timing was not checked: the search for recent news about them did not complete."
+_CHECK_TIMING_STEP = "Run again, or look for recent news yourself: timing was not checked."
 PEOPLE_SEARCH_FAILED = "people_search_failed"     # a lead's gap: the search for its person failed, so nothing is known
 _NO_ROUTE_WHY_NOT = "No work contact route is published for this person — reach them via the switchboard or a colleague."
 _NO_PERSON_WHY_NOT = "No person in the target function is publicly identifiable — company-only lead."
@@ -169,7 +173,9 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
 
     reasons = _reasons(lead.signals)
     timing = round(max((s.strength for s in reasons), default=0.1), 2)
-    if not reasons:
+    if TIMING_NOT_CHECKED in lead.gaps:
+        basis.append(_TIMING_NOT_CHECKED)
+    elif not reasons:
         basis.append("No dated buying signal found — timing is unknown, not bad.")
 
     if lead.person:
@@ -213,7 +219,9 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
         why_not.append(_NOT_LOOKED_WHY_NOT if lead.status == "undecidable" else _NO_PERSON_WHY_NOT)
     if lead.person and not lead.person.contact_route:
         why_not.append(_NO_ROUTE_WHY_NOT)
-    if not _reasons(lead.signals):
+    if TIMING_NOT_CHECKED in lead.gaps:
+        why_not.append(_TIMING_NOT_CHECKED)
+    elif not _reasons(lead.signals):
         why_not.append("No dated buying signal was found; there is no evidence that now is the moment.")
     if bad := next((s for s in lead.signals if s.summary.startswith(newsroom.BAD_NEWS)), None):
         why_not.append(f"{bad.summary} This is no reason to get in touch. Source: {bad.evidence[0].url}")
@@ -245,7 +253,8 @@ def raise_confidence(lead: Lead) -> list[str]:
     if any(x.verdict == "undecidable" for x in lead.criteria if x.kind == "hard"):
         steps.append("Their annual report or a register extract would settle the criteria the website does not state.")
     if c.timing < 0.3:
-        steps.append("Hold and re-check in 30 days: a job post or press mention would change the timing dial.")
+        steps.append(_CHECK_TIMING_STEP if TIMING_NOT_CHECKED in lead.gaps else
+                     "Hold and re-check in 30 days: a job post or press mention would change the timing dial.")
     return steps
 
 
@@ -400,8 +409,9 @@ def scrub_rejected(rejected: list[Rejected], model: ProductModel, goal: GoalSpec
 def recommend_route(lead: Lead, s: Settings) -> Routing:
     c = lead.confidence
     automation_ok = c.headline >= s.automation_floor
+    unchecked = TIMING_NOT_CHECKED in lead.gaps
     if not s.people and lead.status != "undecidable":
-        return _account_route(c)
+        return _account_route(c, unchecked)
     if lead.status == "company_only":
         return Routing(route="hold_for_signal" if c.company_fit >= 0.7 else "skip", automation_allowed=False,
                        reason=COMPANY_ONLY_REASON)
@@ -415,6 +425,9 @@ def recommend_route(lead: Lead, s: Settings) -> Routing:
     if c.headline >= _PROVEN_HEADLINE and c.timing >= 0.3:
         return Routing(route="personal_standard", automation_allowed=automation_ok,
                        reason="Good fit and a reason to call; worth a personal note when there is room.")
+    if c.headline >= _PROVEN_HEADLINE and unchecked:
+        return Routing(route="personal_standard", automation_allowed=False,
+                       reason="Right company and person, timing not checked: find a reason to call before you write.")
     if c.headline >= _PROVEN_HEADLINE:
         return Routing(route="hold_for_signal" if c.timing < 0.2 else "sequence_candidate",
                        automation_allowed=automation_ok,
@@ -433,7 +446,8 @@ _MORE_CAREFUL = {"personal_standard": "worth a personal note when there is room"
 
 async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -> Routing:
     """Optionally calibrates workflow routing via Jev categorical choice."""
-    if not (ctx.jev and ctx.s.use_jev and lead.status not in ("company_only", "undecidable")):
+    if not (ctx.jev and ctx.s.use_jev and lead.status not in ("company_only", "undecidable")
+            and TIMING_NOT_CHECKED not in lead.gaps):      # a second reading of signals nobody looked for reads nothing
         return default_routing
     try:
         options = ["personal_priority", "personal_standard", "sequence_candidate", "hold_for_signal", "skip"]
@@ -468,7 +482,7 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
     return default_routing
 
 
-def _account_route(c: Confidence) -> Routing:
+def _account_route(c: Confidence, unchecked: bool) -> Routing:
     """Routing for a run that collects no names (``Settings.people`` off): every fitting company is
     ``company_only`` by design, so ``COMPANY_ONLY_REASON`` would hold back every lead for a person nobody
     looked for. It is routed on what was assessed — company fit and timing — and the reason speaks about
@@ -479,6 +493,9 @@ def _account_route(c: Confidence) -> Routing:
     if fit >= 0.6 and timing >= 0.3:
         return Routing(route="personal_standard",
                        reason="Good fit and a reason to get in touch: work this account when there is room.")
+    if fit >= 0.6 and unchecked:
+        return Routing(route="personal_standard",
+                       reason="Right kind of company. Timing was not checked: look for a reason to get in touch first.")
     if fit >= 0.6:
         return Routing(route="hold_for_signal" if timing < 0.2 else "sequence_candidate",
                        reason="Right kind of company, but no live signal: watch it, or nurture rather than chase.")
@@ -981,6 +998,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     named = q + u
     unread = sum(1 for r in rejected if r.stage == "internal_error")     # companies our own fault kept from being read
     unsearched = sum(1 for l in leads if PEOPLE_SEARCH_FAILED in l.gaps)
+    untimed = sum(1 for l in leads if TIMING_NOT_CHECKED in l.gaps)
     unfetched = any(r.stage == "fetch_failed" for r in rejected)        # ours as well (engine.Engine._mostly_ours)
     refused = sum(1 for r in rejected if r.stage == "ai_preference")    # the site asks not to be read by AI systems
     # "rule" is a judgement too (rules.RULE_STAGE): the company was looked at and turned away
@@ -1003,6 +1021,9 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     else:
         parts = [f"Found {_plural(co, 'company', 'companies')} that {'fits' if co == 1 else 'fit'} your profile, "
                  f"{goal.n_leads} asked for."]
+    if untimed:
+        parts.append(f"Timing was not checked for {_plural(untimed, 'company', 'companies')}: the search for recent "
+                     "news did not complete.")
     if und:
         parts.append(f"{und} could not be tested against your criteria from public pages.")
     ruled = sum(1 for r in rejected if r.stage == "rule")   # ``rules.RULE_STAGE``: counted apart from the criteria

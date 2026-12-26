@@ -21,7 +21,9 @@ from typing import Any
 
 from . import documents, memory, rules
 from .config import Settings
-from .deliver import OUTSIDE_SIZE_BAND, compute_confidence, explain, raise_confidence, recommend_route
+from .deliver import (
+    OUTSIDE_SIZE_BAND, TIMING_NOT_CHECKED, compute_confidence, explain, raise_confidence, recommend_route,
+)
 from .gleif import GroupEntry
 from .models import Company, GoalSpec, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
 from .redact import without_personnummer
@@ -358,7 +360,8 @@ def _contact_now(lead: Lead, settings: Settings, ruled: rules.Applied) -> Lead:
     lead.confidence = compute_confidence(lead, owner.corroborated, False)
     explain(lead, [said])
     lead.raise_confidence = raise_confidence(lead)
-    lead.gaps = ([g for g in lead.gaps if g == OUTSIDE_SIZE_BAND]          # their size did not change with the contact
+    # neither their size nor what was looked for about their news changed with the contact
+    lead.gaps = ([g for g in lead.gaps if g in (OUTSIDE_SIZE_BAND, TIMING_NOT_CHECKED)]
                  + (["contact_route_not_published"] if lead.status == "unreachable" else []))
     lead.routing = recommend_route(lead, settings)
     return lead

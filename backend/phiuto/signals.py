@@ -80,6 +80,8 @@ class SignalResult:
     # last net (``extras.FACT_KEYS``, JSON-plain), and the GLEIF group result the deliver-time roll-up joins on
     extra_facts: dict[str, Any] = field(default_factory=dict)
     group_result: Any = None
+    # the study of the company's news did not run: nothing is known about what it would have found
+    unchecked: bool = False
 
 
 def _age_days(iso: str) -> int | None:
@@ -723,6 +725,7 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
     if free is None and ctx.sources is not None:
         _web, paid_ok = ctx.sources.company_search()        # the one free-or-paid answer (Q1 REVISION 4)
         if not paid_ok:
+            result.unchecked = True
             return result
 
     def paid() -> Awaitable[tuple[ResearchOut, list[SearchHit]]]:
@@ -736,6 +739,7 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
             ResearchOut, options=search_options(goal, max_tool_calls=RESEARCH_SEARCHES))
     found = free or await soft(ctx, "Signal research failed for one company and was skipped: {kind}", paid, None)
     if found is None:
+        result.unchecked = True
         return result
     out, hits = found
     if free is None:

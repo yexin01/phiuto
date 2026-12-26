@@ -176,7 +176,7 @@ function renderRun() {
         run.result ? ["csv", "json", "html"].map((fmt) => h("a", { class: "btn ghost small", href: `/api/runs/${run.id}/export/${fmt}`, download: true }, fmt.toUpperCase())) : null)),
     h("ol", { class: "rail", "aria-label": "Stages" }, STAGES.map(([key, name, sub], i) => h("li", { class: i < at ? "done" : i === at ? "on" : "", "aria-current": i === at ? "step" : null }, name,
       h("small", {}, key === "playbook" && i < at && !run.strategy ? "skipped, no playbook this run" : sub)))),
-    run.extras && run.extras.watch_id ? h("p", { class: "src" }, chip("Standing scout run"), " Started on its schedule. It holds only companies you did not already have.") : null,
+    run.extras && run.extras.watch_id ? h("p", { class: "src" }, chip("Standing scout run"), " It holds only companies you did not already have.") : null,
     state.keep && state.keep.runId === run.id && run.status === "done" ? state.keep.el : null,
     run.status === "failed" ? h("div", { class: "notice", role: "alert" }, h("b", {}, "The run stopped. "), run.error_help ? run.error_help.message : run.error || "") : null,
     run.status === "cancelled" ? h("div", { class: "notice" }, h("b", {}, "Cancelled. "), run.result ? "What it found before it was stopped is below." : "It was stopped before it found anything.") : null,

@@ -1030,6 +1030,8 @@ def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_
     assert not domains(third)
     assert second["extras"]["watch_id"] == watch_id and second["options"]["review"] is False
     assert any(e["message"].startswith("Standing scout") for e in second["events"])
+    # "Run now" comes this way too, so the line claims no schedule
+    assert not any("on its schedule" in e["message"] for e in second["events"])
     assert not any(e["message"].startswith("Standing scout") for e in first["events"])
     assert not any("changed since you approved" in e["message"] for e in second["events"])
 

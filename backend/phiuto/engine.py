@@ -640,7 +640,7 @@ class Engine:
         resume = continuation.load(store, run_id)
         standing = watch.standing_id(store, run_id)     # the standing scout that started this run, "" for any other
         if standing:
-            ctx.emit("info", "Standing scout: started on its schedule, under the ceilings you approved.")
+            ctx.emit("info", "Standing scout run, under the ceilings you approved.")
         ctx.emit("stage", f"Continuing run {resume.continues} — its approved model and plan are used again" if resume
                  else "Understanding the seller — reading their own website", stage="understand")
         pages, cut = ([], False) if resume else await _in_time(ctx, crawl_seller(ctx, website), [])

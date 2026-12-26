@@ -64,6 +64,12 @@ def test_the_ui_sends_no_openai_key():
         assert "x-openai-key" not in script.read_text(encoding="utf-8").lower(), script.name
 
 
+def test_a_standing_scouts_run_is_not_said_to_have_been_started_on_its_schedule():
+    """"Run now" starts one too, and nothing stored with the run says which way it was started."""
+    for script in SCRIPTS:
+        assert "on its schedule" not in script.read_text(encoding="utf-8"), script.name
+
+
 def through(tenant):
     """Every request of the page is answered by the app itself, as this signed-in client; no port is opened."""
     def handle(route) -> None:

@@ -270,7 +270,8 @@ def test_an_erasure_reaches_the_models_and_playbooks_a_later_run_would_reuse(set
     store.update_run("r1", status="done", model_json=model, strategy_json=playbook, result_json={"leads": []})
     assert PLANTED in json.dumps(store.export_all(), ensure_ascii=False)       # the control
 
-    assert store.erase_person_report(PLANTED, HALLSTA) == {"runs_rewritten": 1, "people_removed": 0, "payloads_purged": 0}
+    assert store.erase_person_report(PLANTED, HALLSTA) == {
+        "runs_rewritten": 1, "people_removed": 0, "payloads_purged": 0, "versions_rewritten": 2}
     assert store.events_after(WORKSPACE_LEDGER, 0)[-1]["data"]["versions_rewritten"] == 2
     for stored in (store.latest_strategy("key-a"), store.get_run("r1")["strategy"]):
         segment = stored["segments"][0]
@@ -1228,6 +1229,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.erased_scrub([KARIN], HALLSTA) and store.erased_scrub(["Nobody"], HALLSTA) is None
     assert store.holds_erased([KARIN], HALLSTA) and not store.holds_erased(["Nobody"], HALLSTA)
     assert store.erase_person_report("Nobody Atall-Testperson", "nowhere.example")["runs_rewritten"] == 0
+    assert store.unfinished_erasures() == []
     assert len(store.company_entries(HALLSTA)) == 2
     handed: list[frozenset[str]] = []
     with store.tx() as db:      # the run that was going is handed both erasures
@@ -1333,4 +1335,100 @@ def test_one_cached_page_can_be_dropped_the_moment_an_erased_person_is_found_on_
     assert store.get_payload(asked) is None
     assert store.drop_payload(answered) == 0 and store.drop_payload("https://never-fetched.example/") == 0
     assert store.get_payload("https://dalarna-mekan.example/") is not None, "only that one page"
+    store.close()
+
+
+# ── one rule for "this text names this person" ───────────────────────────────
+
+@pytest.mark.parametrize("name", ["a", ".", " ", "1-2", "\u200bA"])
+def test_a_name_too_short_to_tell_from_a_text_is_refused_and_nothing_is_written(store, name):
+    with pytest.raises(ValueError, match="at least two letters"):
+        store.erase_person_report(name, HALLSTA)
+    assert store._one("SELECT 1 FROM erasure_index") is None and store.events_after(WORKSPACE_LEDGER, 0) == []
+
+
+def test_a_short_name_takes_no_word_that_only_holds_its_letters(store):
+    playbook = {"summary": "Sell quality lighting to hotels in Linköping", "segments": [{
+        "name": "Hotel chains", "why": "Marie-Li's Li-ion fittings", "evidence": [
+            {"url": "https://seller.example/li-ion-batteries", "quote": "Johan Lindberg, COO, liked our quality"}]}]}
+    store.save_strategy("key-a", playbook, status="approved")
+    page = "https://seller.example/cases"
+    store.put_payload(page, page, 200, "text/html", '<ul class="x"><li>Alima Hotels</li></ul><style>li {}</style>')
+    before = store.latest_strategy("key-a")
+    for name in ("Li", "An Li"):
+        assert store.erase_person_report(name, "x.example") == {
+            "runs_rewritten": 0, "people_removed": 0, "payloads_purged": 0}
+    assert store.latest_strategy("key-a") == before and store.get_payload(page) is not None
+
+
+@pytest.mark.parametrize(("name", "text", "left"), [
+    ("Li", "Ask Li—today.", "Ask [erased on request]—today."),
+    ("Karin Lindqvist", "Ny vd—Karin Lindqvists val", "Ny vd—[erased on request]s val"),
+    ("Karin Lindqvist", "Ansvarig utgivare: Lindqvist, Karin.", "Ansvarig utgivare: [erased on request]."),
+    ("Karin Lindqvist", "Anna Lindqvist, Karin Berg", "Anna Lindqvist, Karin Berg"),
+    ("Matti Virtanen", "Kysy Matti Virtanenille.", "Kysy [erased on request]ille."),
+    ("Sinéad O’Prov", "Sinéad O'Prov, vd", "[erased on request], vd"),
+    ("Anna-Karin Provberg", "Anna\u2011Karin Provberg, vd", "[erased on request], vd"),
+    ("Anna Provberg", "Anna Prov\u00adberg, vd", "[erased on request], vd"),
+    ("Karin Lindqvist", "Ring Karin Lindqvist 070-123 45 67 (k.lindqvist@x.example). Öppet 08.00–17.00.",
+     "Ring [erased on request] [erased on request] ([erased on request]). Öppet 08.00–17.00."),
+    ("Karin Lindqvist", "Mejla karin.lindqvist@x.example eller info@x.example",
+     "Mejla [erased on request] eller info@x.example"),
+    ("Karin Lindqvist", "https://linkedin.example/in/karin-lindqvist-1a2b", ""),
+])
+def test_what_names_the_person_goes_and_the_rest_stays_as_written(store, name, text, left):
+    store.save_strategy("key-a", {"summary": text})
+    report = store.erase_person_report(name, HALLSTA)
+    assert store.latest_strategy("key-a")["summary"] == left
+    assert report.get("versions_rewritten", 0) == (text != left), "the report says whether anything changed"
+
+
+def test_an_unseen_character_in_a_name_hides_it_from_no_search(store):
+    store.create_run("r1", "https://nordlys.example", {})
+    store.update_run("r1", result_json={"leads": [{"company": {"domain": HALLSTA},
+                                                   "person": {"name": "Anna Prov\u00adberg"}}]})
+    page = "https://branschnytt.example/a"
+    store.put_payload(page, page, 200, "text/html", "<p>Anna Prov&shy;berg</p>")
+    report = store.erase_person_report("Anna Provberg", HALLSTA)
+    assert (report["people_removed"], report["payloads_purged"]) == (1, 1)
+
+
+def test_an_index_entry_made_before_apostrophes_were_one_still_holds(store):
+    old = "sinéad o’prov"                                   # as it was folded then: the typographic apostrophe kept
+    store._run("INSERT INTO erasure_index(hash,created_at) VALUES(?,'')", (store._digest(store._pepper, old, HALLSTA),))
+    assert store.is_erased("Sinéad O’Prov", HALLSTA) and store.holds_erased(["Sinéad O’Prov"], HALLSTA)
+
+
+def test_the_report_counts_the_ledger_and_the_search_record_too(store):
+    store.create_run("r1", "https://nordlys.example", {})
+    store.add_event("r1", "info", f"{KARIN}: looked at")
+    store.add_source("r1", "fetch", lane="web_search", title=f"{KARIN} vd")
+    assert store.erase_person_report(KARIN, HALLSTA) == {
+        "runs_rewritten": 0, "people_removed": 0, "payloads_purged": 0, "events_rewritten": 1, "sources_blanked": 1}
+
+
+@pytest.mark.parametrize("fails", ["a later step", "the shared index"])
+def test_an_erasure_that_stops_half_way_is_named_until_it_is_filed_again(settings, monkeypatch, fails):
+    told: list[str] = []
+
+    def locked(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    store = Store(settings.db_path, on_erase=locked if fails == "the shared index" else told.append)
+    store.create_run("r1", "https://nordlys.example", {})
+    store.update_run("r1", result_json={"leads": [{"company": {"domain": HALLSTA}, "person": {"name": KARIN}}]})
+    if fails == "a later step":
+        monkeypatch.setattr(store, "_erase_from_versions", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        store.erase_person_report(KARIN, HALLSTA)
+    assert store.unfinished_erasures() == [HALLSTA] and store.is_erased(KARIN, HALLSTA)
+    if fails == "a later step":
+        assert told == [store.person_hash(KARIN, HALLSTA)], "the shared index was told before the slow part"
+    else:
+        assert store.get_run("r1")["result"]["leads"][0]["person"] is None, "the local erasure still happened"
+    assert "Karin" not in str([tuple(row) for row in store.rows("SELECT key, value FROM meta")])     # never the name
+    monkeypatch.undo()
+    store._on_erase = told.append
+    store.erase_person_report(KARIN, HALLSTA)
+    assert store.unfinished_erasures() == [] and store.get_run("r1")["result"]["leads"][0]["person"] is None
     store.close()

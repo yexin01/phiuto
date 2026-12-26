@@ -207,8 +207,8 @@ about a person's health, that sentence sits in the page cache like any other.
 The basis is the client's, under `processor-terms.DRAFT.md` (§12 below). "Kept" is what is written
 to the workspace's database, decided by `documents.storable_text` and the upload route
 (`server._keep_upload`), never the text as extracted. Refusals are answered before anything is
-kept. The uploads themselves (P1–P5) and the saved defaults (P9) are never swept and never searched
-by an erasure; what a run took from them (P6–P8) goes with that run's result at 180 days, and the
+kept. The uploads themselves (P1–P5) are never swept and never searched by an erasure, and the saved
+defaults (P9) are never swept; what a run took from them (P6–P8) goes with that run's result at 180 days, and the
 seller-model and playbook quotes (P7) are reached by an erasure like any other quote.
 
 | # | Field | What exactly is kept | Retention and deletion |
@@ -221,7 +221,7 @@ seller-model and playbook quotes (P7) are reached by an erasure like any other q
 | P6 | What a run takes from a list | *Targets* and *exclusions* are merged into the run's own options (up to 500 each) and stored in the run row (P8); up to 25 named targets are put into a web-search request that resolves their websites; *customers* become the seller model's named customers — excluded from the search, and the lookalike seed: up to 6 in one search angle, up to 25 in the playbook prompts (`plan.py`, `strategy.py`). **And every seed-search request to OpenAI with web search attached** (`seed.seed_wave`, and the opt-in thorough search `seed.deep_seed`), and the discovery prompts (`discover.py`), carry a line "NEVER RETURN (seller, customers, competitors): …" with up to 40 entries of one combined list, in this order: the seller's name and domain, the named customers (from the site and the uploaded list), the competitors, then the client's exclusions, typed and uploaded (`understand.compile_goal`, `seed._brief`). With many customers the 40 are filled before the exclusions are reached; with few, do-not-contact and open-deal entries go to OpenAI. Company names, not people — unless a company carries a person's name, or a headerless exclusions list held people (P4) (processor terms §5.4). | With the run (P8) and the seller model (P7). **Deleting the document takes its entries out** of every run that chose it — its options, model, goal, plan and playbook, and its result where an entry is a whole value (`Store._forget_document`). Not its event ledger, where a warning or a `rejected` event can name an entry (§3.1 row 22). |
 | P7 | Quotes from documents in the seller model and playbook | Verbatim quotes, labelled `seller_document` (`…_transcript` for a PDF); their independence group is `seller`, so **a document can never corroborate a person** (`documents.source_kind_for`, `understand.py`) | Deleting the document deletes every seller-model and playbook version read from it and removes its quotes from every run that chose it (spec §15; `test_understand_documents.py`). Otherwise as row 15 of §3.1. |
 | P8 | **Run inputs typed by the client** | The brief (up to 4,000 characters), target list, exclusions, competitors, persona titles, geographies; the goal and plan compiled from them; what the server attached (document ids, the user and workspace ids); the run's error text | **Emptied by the sweep** 180 days after the run: options become `{}`, goal, plan, extras and error are removed; the row keeps its id, dates, status, stage and the client's website (`Store.sweep`; `test_store_hosted.py`). Erasure rewrites the error text only. |
-| P9 | **Saved default run options** | The same fields as P8, saved by the client as the workspace's defaults (`PATCH /api/workspace`), in the shared control database (`workspaces.profile_json`) | **Not swept, and not reached by erasure** — a default brief or target list that names a person keeps naming them (ADR-0011; question 30). Exported with the workspace; deleted with it, zeroed in the file (`secure_delete`). |
+| P9 | **Saved default run options** | The same fields as P8, saved by the client as the workspace's defaults (`PATCH /api/workspace`), in the shared control database (`workspaces.profile_json`) | **Not swept.** Since 2026-12-25 an erasure in that workspace (or `admin erase`) takes the name out of them. Exported with the workspace; deleted with it, zeroed in the file (`secure_delete`). |
 
 ## 4. Purpose test
 
@@ -576,8 +576,11 @@ One primitive (`Store.erase_person_report`), two entry points, as read on 2026-0
   6. a workspace-level `erasure_applied` event records the counts, including how many versions
      were rewritten, even when nothing matched;
   7. the write-ahead log is folded back, so the removed values do not linger in it;
-  8. last, the hash goes to the control database's **global** index; the audit log gets a
-     `person.erased` row with the counts.
+  8. the audit log gets a `person.erased` row with the counts.
+
+  Since 2026-12-25 the hash goes to the control database's **global** index straight after step 1, the
+  workspace's saved default run options are rewritten with the rest, and the erasure is noted as started (hash and
+  domain) until it has finished, so that one which died is reported and can be filed again.
 - **`admin erase --name … --domain …`** (the operator): writes the global hash first, then applies
   steps 1–7 to **every** workspace — a workspace whose database cannot be read is skipped and
   named, and the command exits 1 — and writes one audit row with the totals and no workspace id.
@@ -673,18 +676,18 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
    customer's press release — keeps the name until the result expires. So do the result's gap
    report, the run's options (brief, target list, exclusions), goal, plan and extras, and its event
    messages (none of which is meant to hold a person).
-9. **Name matching is by form, not by person.** A name is compared after case, runs of whitespace
-   and Unicode form are normalised; a Swedish genitive ("Karins") is caught. **Corrected
+9. **Name matching is by form, not by person.** A name is compared after case, runs of whitespace,
+   Unicode form, apostrophes, dashes and invisible characters are normalised; a Swedish genitive ("Karins"), a short
+   case ending, "Last, First" and an e-mail or web address that spells the name are caught. **Corrected
    2026-09-22:** a cached page is now matched twice — on its stored HTML, and on the text a reader
    sees, with tags removed and HTML entities resolved — so `<strong>Gunnar</strong> Påhittsson` and
    `P&aring;hittsson` are caught. What is still missed is a page that prints the person
    *differently*: initials, a middle name, another transliteration. Such a page is not purged
    unless it is on the employer's domain, and it expires at 2 days.
-10. **Not reached at all:** the workspace's saved default run options in the control database
-    (§3.2 P9), the container logs (§9), the `error` event of a run that failed (§3.1 row 22 — which
+10. **Not reached at all:** the container logs (§9), the `error` event of a run that failed (§3.1 row 22 — which
     since 2026-09-22 holds the exception's type and nothing it quoted),
     SearXNG's and OpenAI's own records (§13), and the page cache and results of any workspace other
-    than the caller's (limit 1). ADR-0011 leaves the first two as a decision for this review
+    than the caller's (limit 1). ADR-0011 leaves the logs as a decision for this review
     (question 30).
 11. **Suppression does not reach pages, and reaches free text only in part.** **Corrected
     2026-12-25.** After an erasure, any client's later run that looks at the employer fetches its
@@ -967,7 +970,7 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
 | Profiles | Read "within platform terms" to confirm a role (`08`); `profile.confirm` (`14` §3.4) | Never requested (`docs/adr/0009`). A LinkedIn profile's **search result** is read and its link stored (row 16), by decision 6 of `docs/adr/0012`, whose own review trigger says this assessment "does not cover it yet"; on by default in hosted mode (ADR-0011) | Stricter on fetching; row 16 is not assessed — questions 24 and 31 |
 | Company universe | `register.enumerate`: companies by SNI × size × region, from a shared register source (`14` §3.2; `12`) | Free open data: the SCB/Bolagsverket bulk file with advertising opt-outs and sole traders left out at ingestion; Brreg; PRH; Wikidata; the open job-ads API (`docs/adr/0010`, `docs/adr/0012`) | §5, §6, §13.3; question 26 |
 | Erasure key | (name, organisation number), normaliser-pinned (`12` §6.4(6)) | (name, company domain) | §10 limit 2 |
-| Erasure reach | Observations, roles, leads, drafts, list rows, exports, model I/O, person pages (`12` §6.4(6)) | The caller's workspace: results (person, buying group, and every string about that company), error text, the runs' and the stored seller-model and playbook versions, cached pages of the domain or naming the person, fingerprints. Not: uploaded documents, run options, saved defaults, other companies' leads, the ledger, logs, backups, other clients' workspaces unless `admin erase`. Suppression afterwards: new person and buying-group records, and the name in what a run stores where it has written about the employer — not re-fetching, re-caching or prompts | §10, limits 1 and 4–11 |
+| Erasure reach | Observations, roles, leads, drafts, list rows, exports, model I/O, person pages (`12` §6.4(6)) | The caller's workspace: results (person, buying group, and every string about that company), error text, the runs' and the stored seller-model and playbook versions, cached pages of the domain or naming the person, fingerprints, saved defaults. Not: uploaded documents, run options, other companies' leads, the ledger, logs, backups, other clients' workspaces unless `admin erase`. Suppression afterwards: new person and buying-group records, and the name in what a run stores where it has written about the employer — not re-fetching, re-caching or prompts | §10, limits 1 and 4–11 |
 | Erasure target | One working day, verifiable from the ledger | `erasure_applied` events and a `person.erased` audit row, with counts; no time target | §8 |
 | Erasure attribution | The global index carries no tenant attribution (`12:349`) | **Departed from, deliberately** (`docs/adr/0011`): the global table is `erasure_global(hash, created_at, workspace_id)` — empty for the operator's own `admin erase`, `INSERT OR IGNORE` so the first asker is kept — because an entry blanks a person in every other workspace and so may not be anonymous; the operator reads it with `admin erasures` and lifts it with `admin unerase`. After a row is lifted, the requesting workspace's own index, the audit row and the matching timestamps still attribute it | §10; question 12 |
 | Retention classes | Days / months / long | 2 days (page bodies) / 7 days (cached register answers, company data) / 180 days (run results) | §9 |
@@ -1136,11 +1139,11 @@ draft analyses no national law — not Sweden's, not anyone's. Question 3.
     an address that already has an account is told so (`409 email_taken`). That tells them the
     owner of that address uses Phiuto. A generic answer would hide it, at the cost of a client not
     knowing why sign-up failed. Does the answer have to be generic?
-30. **What erasure does not reach: saved defaults and container logs** (ADR-0011). A workspace's
-    saved default run options (a default brief or target list could name a person; §3.2 P9) and
-    the container logs (§9) are not reached by erasure; ADR-0011 says "the E6 draft decides only
-    documents and playbooks" and leaves these to this review. Must erasure reach them, or is it
-    enough that the logs rotate (10 MB × 5) and the defaults go with the workspace?
+30. **What erasure does not reach: container logs** (ADR-0011). The container logs (§9) are not
+    reached by erasure; ADR-0011 says "the E6 draft decides only documents and playbooks" and
+    leaves them to this review. Must erasure reach them, or is it enough that they rotate
+    (10 MB × 5)? (The saved default run options, asked about here before, are reached since
+    2026-12-25.)
 31. **The profile-link default in hosted mode** (ADR-0011). `PHIUTO_LINKEDIN_LOOKUP` defaults to
     on, also when hosted, while question 24 is unanswered. ADR-0011 records "whether hosted mode
     should default it off until the review" as a founder decision. Separately from the answer to

@@ -220,7 +220,7 @@ def test_long_names_and_case_endings_do_not_come_back(store, name, text, going):
 
 def test_a_short_name_does_not_take_an_entry_that_only_holds_its_letters(store):
     kept = {"exclusions": ["Roman Lindberg AB", "An Linder AB"], "competitors": ["Nordli Navigation", "Li Navigation"]}
-    theirs = ["Li Na Konsult", "An Lis Bygg", "Karin Lindqvistbyggen"]
+    theirs = ["Li Na Konsult", "An Lis Bygg", "Karin Lindqvists Bygg"]
     options = {key: [*value] for key, value in kept.items()}
     options["target_list"] = theirs
     store.create_run("r1", "https://nordlys.example", options)

@@ -35,6 +35,12 @@ def read(settings: Settings) -> dict[str, Any]:
     return merged
 
 
+def save(settings: Settings, workspace: dict[str, Any]) -> None:
+    """Writes the local workspace's file from ``workspace``: the three keys ``read`` takes back."""
+    blob = json.dumps({k: workspace[k] for k in ("name", "website", "profile")}, ensure_ascii=False, allow_nan=False)
+    write_private(workspace_file(settings), blob.encode("utf-8"))
+
+
 def write_private(path: Path, data: bytes) -> None:
     """Atomically, owner-only from the first byte: the parent 0700, the file created 0600 under a
     temporary name and renamed into place. A reader never sees half a file, and nobody else one at all."""

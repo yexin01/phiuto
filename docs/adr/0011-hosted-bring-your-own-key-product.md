@@ -3,6 +3,11 @@
 **Status:** Accepted — built, **not yet run for a real client** (see "What this does not settle")
 **Decided:** 2026-09-21
 
+> **Update 2026-12-25:** an erasure changed in four ways. A name is matched from a word's start to its end, and a
+> one-word name only as a whole word. It reaches the saved default run options, which "What erasure does not reach"
+> below says it does not. The global index is written before the workspace is rewritten, not after. And it is noted as
+> started (hash and domain) until it has finished, so one that died is reported and can be filed again.
+
 > **Update 2026-12-25:** the review token of decision 9 did not by itself keep an erased person out: the server held its
 > own copies from before a pause and wrote them after it. What a run read before a pause now comes from the store again
 > before it is used or written (the run's row, and the stored Product Model version it was built on), and a run saves no

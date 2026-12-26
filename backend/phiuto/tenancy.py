@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import hashlib
 import hmac
 import json
@@ -79,7 +80,7 @@ from .models import RunOptions
 from .publicplane import AdmissionReason, PublicScout
 from .publicview import PUBLIC_VOCAB
 from .scoutbrief import CompanyInputs
-from .store import LOST_ERROR, LOST_MESSAGE, TERMINAL, WORKSPACE_LEDGER, Store
+from .store import LOST_ERROR, LOST_MESSAGE, TERMINAL, WORKSPACE_LEDGER, Store, without_named
 from .store import fingerprint_keys
 
 try:
@@ -506,7 +507,8 @@ class Workspaces:
                  is_globally_erased: Callable[[str], bool] | None = None,
                  on_erase: Callable[[str, str], None] | None = None,
                  previous_peppers: Sequence[str] = (),
-                 globally_erased_among: Callable[[list[str]], set[str]] | None = None) -> None:
+                 globally_erased_among: Callable[[list[str]], set[str]] | None = None,
+                 profiles: ControlPlane | None = None) -> None:
         """``pepper`` is the control plane's erasure pepper (derived from ``PHIUTO_SECRET`` when
         hosted). ``previous_peppers`` are the ones derived from the secrets before a rotation: only
         hashes are kept, so without them a rotated secret silently forgets every erasure.
@@ -514,8 +516,10 @@ class Workspaces:
         ``on_erase`` is called ``(hash, workspace_id)``. A ``Store`` reports the hash alone — it
         knows nothing of workspaces — so the id is bound here, per workspace: the global index
         suppresses a person for every tenant, and it must record which one asked
-        (``ControlPlane.add_erasure_hash``)."""
+        (``ControlPlane.add_erasure_hash``). ``profiles`` is the control plane again, as where a hosted workspace's saved
+        options are (``erase_saved_profile``)."""
         self.base, self.hosting = base, hosting
+        self._profiles = profiles
         self._root = base.data_dir / "ws"
         self._pepper, self._is_globally_erased, self._on_erase = pepper, is_globally_erased, on_erase
         self._previous_peppers = tuple(previous_peppers)
@@ -745,7 +749,8 @@ class Workspaces:
                 before = _fingerprints_for(ws_dir, company_domain)
                 # asked before and after: one that started meanwhile may have read what was not yet rewritten
                 elsewhere = searched_elsewhere(store)
-                report = store.erase_person_report(name, company_domain)
+                report = store.erase_person_report(name, company_domain,
+                                                   functools.partial(self.erase_saved_profile, ws_id, name))
                 report.update(_fingerprint_note(ws_id, ws_dir, company_domain, before))
                 elsewhere |= searched_elsewhere(store)
                 if elsewhere:
@@ -781,6 +786,24 @@ class Workspaces:
         work.add_done_callback(over)        # the task ends only once the thread has returned
         return await asyncio.shield(work)
 
+    def erase_saved_profile(self, ws_id: str, name: str) -> int:
+        """The options a workspace saved for its later runs name people too: an erasure reaches them by the rules it
+        uses for a run's own (``store.without_named``). The local workspace's are in ``workspace.json``, the others' in
+        the control plane. Returns how many profiles were rewritten."""
+        if ws_id == LOCAL:
+            from . import localprofile          # here: it reads ``LOCAL`` from this module as it is imported
+            saved = localprofile.read(self.base)
+            cleaned = without_named(saved["profile"], name)
+            if cleaned == saved["profile"]:
+                return 0
+            localprofile.save(self.base, {**saved, "profile": cleaned})
+            return 1
+        workspace = self._profiles.get_workspace(ws_id) if self._profiles else None
+        if workspace is None or (cleaned := without_named(workspace.profile, name)) == workspace.profile:
+            return 0
+        self._profiles.update_workspace(ws_id, profile=cleaned)
+        return 1
+
     def erasing(self, ws_id: str) -> bool:
         """Whether an erasure started through :meth:`erase_person` is still rewriting this workspace."""
         with self._lock:
@@ -812,7 +835,7 @@ def open_tenancy(base: Settings, hosting: Hosting, *,
     return control, Workspaces(base, hosting, pepper=control.erasure_pepper(),
                                is_globally_erased=control.is_erased_hash, on_erase=control.add_erasure_hash,
                                previous_peppers=previous_erasure_peppers(hosting),
-                               globally_erased_among=control.erased_among)
+                               globally_erased_among=control.erased_among, profiles=control)
 
 
 # ── removing an anonymous scout ──────────────────────────────────────────────
@@ -1925,6 +1948,8 @@ class Runs:
                 keep = alive if self.hosting.internet_facing else alive | {
                     run_id for run_id in store.active_run_ids() if claimed_elsewhere(store.path.parent, run_id)}
                 closed += store.reconcile_interrupted(keep=keep)
+                for domain in store.unfinished_erasures():      # no name is kept: only filing it again finishes it
+                    log.warning("an erasure at %s in workspace %s is not finished; file it again", domain, ws_id)
             except Exception as exc:  # noqa: BLE001 — see each_store: the next workspace still gets its turn
                 _skipped(ws_id, "could not be reconciled at boot", exc, None)
         return closed

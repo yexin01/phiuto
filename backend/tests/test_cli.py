@@ -1582,3 +1582,24 @@ def test_a_backup_root_created_by_keep_days_is_owner_only_like_one_made_without_
         code, _out, err = cli("admin", "backup", str(root), *extra)
         assert code == 0, err
         assert root.stat().st_mode & 0o077 == 0, (name, oct(root.stat().st_mode))
+
+
+def test_erase_refuses_one_letter_names_what_never_finished_and_rewrites_saved_profiles(cli, env, tmp_path):
+    code, _out, err = cli("admin", "erase", "--name", "A", "--domain", PERSON_DOMAIN)
+    assert code == 1 and "at least two letters" in err
+
+    control, workspaces = open_tenancy(Settings(offline=True, data_dir=tmp_path), load_hosting(env))
+    ws, fresh = control.create_workspace("Nordlys AB"), control.create_workspace("Dalarna Mekan AB")
+    workspaces.store_for(ws.id).write("INSERT INTO meta(key,value) VALUES('erasing:abc','gotland-glas.example')")
+    control.update_workspace(fresh.id, profile={"brief": f"Never contact {PERSON}."})       # no database of its own yet
+    workspaces.close_all()
+    control.close()
+
+    code, out, _err = cli("admin", "sweep")
+    assert code == 0 and "gotland-glas.example" in out and "is not finished; file it again" in out
+    code, out, _err = cli("admin", "erase", "--name", PERSON, "--domain", PERSON_DOMAIN)
+    assert code == 0 and "1 saved profile(s) rewritten" in out and "gotland-glas.example" in out
+    assert PERSON not in out
+    control = control_plane(tmp_path)
+    assert control.get_workspace(fresh.id).profile == {"brief": "Never contact [erased on request]."}
+    control.close()

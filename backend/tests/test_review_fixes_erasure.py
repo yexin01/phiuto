@@ -134,8 +134,8 @@ def test_a_quote_that_names_the_person_does_not_come_back_though_nothing_else_sp
 @pytest.mark.parametrize("domain, company, quote", [
     # the name runs on into another word, so only the company's name, or its address, offers it whole
     ("klbygg.example", "Karin Lindqvistbygg AB", "Vi bygger hus."),
-    ("karinlindqvist.example", "KL Bygg", "Karin Lindqvistgården har öppnat."),
-    ("lindqvistkarin.wixsite.com", "KL Bygg", "Karin Lindqvistgården har öppnat."),
+    ("karinlindqvist.example", "KL Bygg", "Ansvarig utgivare: Lindqvist, Karin."),
+    ("lindqvistkarin.wixsite.com", "KL Bygg", "Ansvarig utgivare: Lindqvist, Karin."),
 ])
 def test_a_companys_name_and_address_are_offered_as_company_memory_offers_them(store, domain, company, quote):
     left, stored = _erased_then_written_again(store, {"leads": [_lead(domain, company, quote=quote)]}, domain)

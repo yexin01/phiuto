@@ -802,13 +802,14 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
             value, preview = json.loads(row["value_json"]), json.loads(row["preview_json"])
         except ValueError:                      # nothing can read it: it does not stay
             value, preview = None, {}
-        # named on word edges only (``scrub.named``): the same letters inside other words must not switch a rule off
-        if value is None or scrub.named(value) != value or theirs(str(value.get("domain") or "")):
+        # a competitor rule's ``name`` is a company's: it names the person only as a company's name does
+        read = {k: v for k, v in (value or {}).items() if k != "name" or scrub.is_company(str(v))}
+        if value is None or scrub(read) != read or theirs(str(value.get("domain") or "")):
             db.execute("DELETE FROM rules WHERE id=?", (row["id"],))
             changed += 1
             continue
         kept = [g for g in preview.get("marked_good") or [] if not theirs(str(g.get("company") or ""))]
-        cleaned = scrub.named({**preview, "marked_good": kept})
+        cleaned = scrub({**preview, "marked_good": kept})
         if cleaned != preview:
             db.execute("UPDATE rules SET preview_json=? WHERE id=?",
                        (json.dumps(cleaned, ensure_ascii=False, sort_keys=True), row["id"]))
@@ -818,7 +819,7 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
             goal = json.loads(row["goal_json"])
         except ValueError:
             continue
-        cleaned = scrub.named(goal)
+        cleaned = scrub.options(goal)
         if cleaned != goal:
             db.execute("UPDATE runs SET goal_json=? WHERE id=?", (json.dumps(cleaned), row["id"]))
             changed += 1

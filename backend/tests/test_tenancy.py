@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 import pytest
 
-from phiuto import __version__
+from phiuto import __version__, localprofile
 from phiuto.config import Settings
 from phiuto.engine import Engine, RunHandle
 from phiuto.hosting import Hosting
@@ -911,3 +911,36 @@ def test_a_provider_error_that_echoes_the_key_cannot_land_it_on_disk(settings, t
     for file in tmp_path.rglob("*"):
         if file.is_file():
             assert ("A1b2C3d4" * 2).encode() not in file.read_bytes(), file.name
+
+
+def test_an_erasure_reaches_the_options_a_workspace_saved_for_later_runs(settings):
+    kept = {"exclusions": ["Roman Lindberg AB"], "n_leads": 4}
+    named = {**kept, "target_list": [PERSON], "brief": f"Never contact {PERSON}."}
+    left = {**kept, "target_list": [], "brief": "Never contact [erased on request]."}
+
+    async def body() -> None:
+        control, ws = open_tenancy(settings, hosted())
+        acme = control.create_workspace("Acme AB")
+        control.update_workspace(acme.id, profile=named)
+        assert (await ws.erase_person(acme.id, PERSON, PERSON_DOMAIN))["profiles_rewritten"] == 1
+        assert control.get_workspace(acme.id).profile == left
+        ws.close_all()
+        control.close()
+
+        localprofile.save(settings, {"name": "Acme", "website": "", "profile": named})
+        here = Workspaces(settings, Hosting())
+        assert (await here.erase_person(LOCAL, PERSON, PERSON_DOMAIN))["profiles_rewritten"] == 1
+        assert localprofile.read(settings) == {**localprofile.DEFAULT, "name": "Acme", "profile": left}
+        assert "profiles_rewritten" not in await here.erase_person(LOCAL, PERSON, PERSON_DOMAIN)
+        here.close_all()
+
+    asyncio.run(body())
+
+
+def test_a_boot_names_an_erasure_that_never_finished(settings, caplog):
+    ws = Workspaces(settings, hosted())
+    ws.store_for(WS_A).write("INSERT INTO meta(key,value) VALUES('erasing:abc', ?)", (PERSON_DOMAIN,))
+    with caplog.at_level(logging.WARNING, logger="phiuto.tenancy"):
+        Runs(ws, settings, hosted()).reconcile_on_boot()
+    assert f"an erasure at {PERSON_DOMAIN} in workspace {WS_A} is not finished; file it again" in caplog.text
+    ws.close_all()

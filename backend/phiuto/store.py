@@ -65,6 +65,7 @@ import threading
 import time
 import unicodedata
 import uuid
+from bisect import bisect_left, bisect_right
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -72,8 +73,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import unquote_plus
 
-from . import tables
+from . import namesafe, tables
 from .booking import MAX_REPORTED_INVITEES
+from .htmltext import _INVISIBLE
 from .lanes import LANE_POLICY
 from .models import now_iso
 from .outcomes import MARKS
@@ -201,6 +203,7 @@ _ERASED_TEXT = "[erased on request]"
 # Not a run id — those are twelve hex characters. Read it with events_after(WORKSPACE_LEDGER, 0).
 WORKSPACE_LEDGER = "workspace"
 _DOCUMENT_COLUMNS = "id,name,kind,doc_type,bytes,sha256,status,provenance,chars,warnings_json,created_at"
+_ERASING = "erasing:"             # the meta key of an erasure that has started and not finished, then its hash
 # free-text lines of a lead that can spell a person's name out (deliver.explain writes one)
 _NARRATIVE_FIELDS = ("why", "why_not", "raise_confidence")
 _SCAN_CHUNK = 20        # cached pages looked at per lock hold while searching for a name; a page can be a megabyte
@@ -249,12 +252,51 @@ def _squash_line(line: str) -> str:
     return " ".join(line.split())
 
 
+# An apostrophe and a hyphen are each written with several characters, and pages, phones and request forms pick
+# differently: they are one character each wherever names are compared. A long dash is as often punctuation
+_APOSTROPHES = re.compile("[\u2018\u2019\u201a\u201b\u2032\u02b9\u02bc\u00b4\uff07]")
+_DASHES = re.compile("[\u2010-\u2012\u2212\ufe63\uff0d]")
+_LONG_DASHES = re.compile("[\u2013-\u2015\ufe58]")
+
+
+def _one_form(text: str, long_dash: str = "-") -> str:
+    """``text`` as names are compared: case and Unicode form folded, one apostrophe, one dash, and none of the characters
+    nobody can see (a soft hyphen, a zero-width space: ``htmltext``'s). NFKC runs twice because casefolding can leave a
+    string denormalised. A text that names are looked for in keeps a long dash apart (``long_dash``): "vd—Karin" is two
+    words where "Anna-Karin" is one."""
+    if text.isascii():
+        return text.casefold()
+
+    def plain(value: str) -> str:
+        return _LONG_DASHES.sub(long_dash, _DASHES.sub("-", _APOSTROPHES.sub("'", value)))
+
+    text = plain(_INVISIBLE.sub("", text))
+    return plain(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold()))
+
+
+_read = functools.partial(_one_form, long_dash="\u2013")       # a text that names are looked for in
+
+
 def _fold(text: str) -> str:
-    """Same person, different bytes: case, runs of whitespace (a no-break space included) and the
-    Unicode form. A page authored on macOS carries decomposed å/ä/ö; a request form submits them
-    composed. NFKC runs twice because casefolding can leave a string denormalised."""
-    folded = unicodedata.normalize("NFKC", text).casefold()
-    return " ".join(unicodedata.normalize("NFKC", folded).split())
+    """Same person, different bytes: ``_one_form``, and runs of whitespace (a no-break space included) as one space."""
+    return " ".join(_one_form(text).split())
+
+
+def folds(text: str) -> tuple[str, ...]:
+    """``_fold`` of ``text``, and where it differs how a name was folded before apostrophes, dashes and unseen characters
+    were: an index entry made then still holds."""
+    older = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold())
+    return tuple(dict.fromkeys((_fold(text), " ".join(older.split()))))
+
+
+def can_erase(name: str) -> bool:
+    """Whether ``name`` can be told from the text around it. A single letter, or a full stop, is in almost everything,
+    and erasing "it" would take the seller's own work apart."""
+    return sum(c.isalpha() for c in _fold(name)) >= 2
+
+
+NAME_TOO_SHORT = ("A person's name needs at least two letters: anything shorter is found in almost every text. Give "
+                  "the name as it is written, in full.")
 
 
 _CALIBRATION_WINDOW = 50     # finished runs looked at, newest first, before the ones that ran their course are picked
@@ -363,14 +405,22 @@ def _page_row(row: Mapping[str, Any]) -> dict[str, Any]:
 _TAG = re.compile(r"<[^>]*>")
 
 
+# a page's tags, attribute names and style sheet are not words of it: "<li>" does not print anybody called Li
+_STYLE = re.compile(r"<style\b.*?</style>", re.IGNORECASE | re.DOTALL)
+_MARKUP = re.compile(r"</?[A-Za-z][\w:-]*|\s[\w:-]+=")
+
+
 def _prints_name(body: str, folded_name: str) -> bool:
     """Whether a cached page prints the name — in its HTML as stored, or as a reader sees it: a page
     writes "P&aring;hittsson", "P&#229;hittsson", "Gunnar&nbsp;Påhittsson" or
     "<strong>Gunnar</strong> Påhittsson", and every one of them is the name on the screen. The SQL
     pre-filter (``_needles``) still narrows the rows: its ASCII stretches survive entities and tags."""
-    if folded_name in _fold(body):
+    names = [folded_name]
+    body = _STYLE.sub(" ", body)
+    if _mentions(html.unescape(_TAG.sub(" ", body)), names):
         return True
-    return folded_name in _fold(html.unescape(_TAG.sub(" ", body)))
+    # inside a tag: an image's description, a meta tag, a structured-data block
+    return _mentions(body, names) and _mentions(_MARKUP.sub(" ", body), names)
 
 
 def _needles(folded_name: str) -> list[str]:
@@ -386,30 +436,217 @@ def _needles(folded_name: str) -> list[str]:
     return sorted(runs, key=lambda run: (-len(run), run))[:_NEEDLE_MAX]
 
 
-def _holds(column: str, needles: list[str]) -> str:
-    """SQL for "``column`` holds every needle"; AND stops at the first one that is missing."""
-    return " AND ".join(f"instr(lower({column}), ?)>0" for _ in needles)
+# A name may be written with a character nobody sees inside it, which parts the stretches SQLite looks for: a column
+# that holds one is read all the same — as written, as a stored result escapes it, and as a page writes it.
+_UNSEEN = "\u00ad\u200b\u200c\u200d\u2060\ufeff"
+_UNSEEN_WRITTEN = (*(f"\\u{ord(c):04x}" for c in _UNSEEN), "&shy;")
+
+
+def _hides(*texts: Any) -> bool:
+    """SQL's ``hides(column, …)``. In Python because SQLite's own search is many times slower over a long column."""
+    for text in texts:
+        if not isinstance(text, str):
+            continue
+        if not text.isascii() and any(c in text for c in _UNSEEN):
+            return True
+        if ("\\u" in text or "&" in text) and any(written in text for written in _UNSEEN_WRITTEN):
+            return True
+    return False
+
+
+def _holds(needles: list[str], *columns: str) -> str:
+    """SQL for "one of ``columns`` holds every needle, or a character that could hide one"; AND stops at the first needle
+    that is missing. Its parameters are the needles, once a column."""
+    every = " OR ".join("(" + " AND ".join(f"instr(lower({column}), ?)>0" for _ in needles) + ")" for column in columns)
+    return f"({every} OR hides({', '.join(columns)}))"
+
+
+_GENITIVE = r"(?:[':]?[sn])?"       # on folded text: "s", ":s", "'s", and the Finnish "n"
+_ENDING_AFTER = 4                   # letters the last word of a name must have before a case ending may follow it
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")     # from a run's start: else a long run is quadratic
+_URL = re.compile(r"""https?://[^\s<>"'\[\]]*[^\s<>"'\[\].,;:!?)]""", re.IGNORECASE)
+# a telephone number as pages write one: from "+" or a leading 0, then digits with spaces and the usual marks; not a
+# date ("01.03.2024") or opening hours ("08.00-17.00")
+_PHONE = re.compile(r"(?<![\w+/=.:])(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))(?!\d{1,2}[.:]\d{2}\s?[\u2013-])"
+                    r"(?:\+|\(?0)\d(?:[ \u00a0./()\u2013-]{0,2}\d){5,14}(?!\w)")
+_SENTENCE_END = re.compile(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÅÄÖÆØÜÉ])")
+
+
+def _sets_words_apart(char: str) -> bool:
+    """Whether the script of ``char`` separates words, so that a name can be asked to start and end at a word's edge
+    (Chinese and Japanese run a name into what follows it)."""
+    return ord(char) < 0x530 or unicodedata.name(char, "").startswith(("LATIN", "GREEK", "CYRILLIC"))
+
+
+def _starts(word: str) -> str:
+    # not inside a word, nor after the hyphen or apostrophe that joins one: "Li" is not in "Marie-Li" or "O'Li"
+    return r"(?<![^\W_])(?<![^\W_]['-])" if _sets_words_apart(word[0]) else ""
+
+
+@functools.lru_cache(maxsize=1024)
+def _name_pattern(folded_name: str) -> re.Pattern[str]:
+    """Where folded text names ``folded_name``. It starts at a word's beginning. After its last word comes a genitive, or
+    — a name of two words or more whose last word has at least four letters — up to ``_NAME_ENDING`` letters of a case
+    ending ("Matti Virtanenille"). A one-word name has to be the whole word, a hyphenated compound counting as one, and
+    so is not in "lighting", "Li-ion" or "li@firm.example". "Last, First" names the person as well."""
+    words = folded_name.split()
+    single = len(words) == 1
+
+    def spelled(parts: list[str]) -> str:
+        return r"\s+".join(re.escape(part).replace(r"\-", "[-\u2013]") for part in parts)
+
+    def ends(word: str) -> str:
+        if not _sets_words_apart(word[-1]):
+            return ""
+        return r"(?!['.@_-]?[^\W_])" if single else r"(?![^\W_])"
+
+    ending = _GENITIVE
+    if not single and sum(c.isalpha() for c in words[-1]) >= _ENDING_AFTER:
+        ending = rf"(?:{_GENITIVE}|[^\W\d_]{{1,{_NAME_ENDING}}})"
+    # what follows the name is looked at and not matched: a cut takes the name and leaves "Karins" its "s"
+    ways = [_starts(words[0]) + spelled(words) + f"(?={ending}{ends(words[-1])})"]
+    for i in range(1, len(words)):
+        turned = _starts(words[i]) + spelled(words[i:]) + r"\s*,\s*" + spelled(words[:i])
+        turned += f"(?={_GENITIVE}{ends(words[i - 1])})"
+        # not where words stand on both sides: in "Anna Lindqvist, Karin Berg" that is two other people
+        ways += [r"(?<![^\W_] )" + turned, turned + rf"(?!{_GENITIVE}\s+[^\W\d_])"]
+    return re.compile("|".join(ways))
+
+
+def _url_names(url: str, runs: set[tuple[str, ...]]) -> bool:
+    """Whether an address spells the name out: two words or more as consecutive words of it (a profile slug
+    ``linkedin.com/in/karin-lindqvist-1a2b``, a press article ``/ny-vd-karin-lindqvist``); one word only as a whole
+    part of its path or query, or "/li-ion-batteries" would name everybody called Li."""
+    if not url:
+        return False
+    folded = _fold(unquote_plus(url))
+    words = _WORDS.findall(folded)
+    if any(tuple(words[i:i + len(run)]) == run for run in runs if len(run) > 1 for i in range(len(words) - len(run) + 1)):
+        return True
+    parts = re.split(r"[/?&=#]+", re.sub(r"^[a-z]+://[^/?#]*", "", folded))
+    return any((part,) in runs for part in parts)
+
+
+def _email_names(address: str, runs: set[tuple[str, ...]], abbreviated: bool = False) -> bool:
+    """Whether an address's local part spells the name: its words run together, in either order. In a sentence that
+    lost the name (``abbreviated``) an initial and the surname, or either name alone, is the same person."""
+    spelt = "".join(c for c in _fold(address.split("@")[0]).split("+")[0] if c.isalpha())
+    for run in runs:
+        forms = {"".join(run[i:] + run[:i]) for i in range(len(run))}
+        first, last = run[0], run[-1]
+        if len(run) > 2:
+            forms |= {first + last, last + first}
+        if abbreviated and len(run) > 1:
+            forms |= {first, last, first[0] + last, last + first[0], first + last[0]}
+        if spelt in forms:
+            return True
+    return False
+
+
+def _addressed(folded: str, names: list[str]) -> bool:
+    """Whether an e-mail address or a web address in ``folded`` spells one of ``names``."""
+    if "@" not in folded and "://" not in folded:
+        return False
+    seen = _fold(unquote_plus(folded)) if "%" in folded else folded
+    # only the names whose words are in the text at all: most texts that hold an address name nobody
+    runs = {run for name in names for run in _slug_runs(name) if all(word in seen for word in run)}
+    if not runs:
+        return False
+    return any(_email_names(found, runs) for found in _EMAIL.findall(folded)) \
+        or any(_url_names(found, runs) for found in _URL.findall(folded))
 
 
 def _mentions(line: Any, names: list[str]) -> bool:
-    folded = _fold(str(line))
-    return any(name and name in folded for name in names)
+    """Whether ``line`` names one of the folded ``names``: in words (``_name_pattern``) or in an address. The one rule
+    for "this text names this person"."""
+    read = _read(str(line))             # spaces stay as they are: the pattern takes any run of them
+    held = read.replace("\u2013", "-") if "\u2013" in read else read
+    for name in names:
+        for word in name.split():
+            if word not in held:        # by far the most texts: the pattern is not asked
+                break
+        else:
+            if name and _name_pattern(name).search(read):
+                return True
+    return _addressed(read, names)
 
 
-def _name_pattern(folded_name: str) -> re.Pattern[str]:
-    # no right-hand boundary: a Swedish genitive is the name plus "s"
-    return re.compile(r"(?<!\w)" + r"\s+".join(re.escape(part) for part in folded_name.split()), re.IGNORECASE)
+def _found(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
+    """Where ``pattern``, written for folded text, matches ``text`` as written: each character of the folded reading is
+    traced back to the one it came from, so that a name is cut out and nothing else changes."""
+    if text.isascii():
+        return [match.span() for match in pattern.finditer(text.casefold())]
+    folded: list[str] = []
+    origin: list[tuple[int, int]] = []
+    start = 0
+    while start < len(text):
+        end = start + 1
+        while end < len(text) and unicodedata.combining(text[end]):     # a letter and its marks fold together
+            end += 1
+        piece = _read(text[start:end])
+        folded.append(piece)
+        origin += [(start, end)] * len(piece)
+        start = end
+    return [(origin[m.start()][0], origin[m.end() - 1][1]) for m in pattern.finditer("".join(folded)) if m.group()]
+
+
+def _replaced(text: str, spans: list[tuple[int, int]], with_text: str) -> str:
+    """``text`` with every span replaced, spans that overlap as one."""
+    out, at = [], 0
+    for start, end in sorted(spans):
+        if start >= at:
+            out += [text[at:start], with_text]
+        at = max(at, end)
+    return "".join(out) + text[at:]
+
+
+def _cut(text: str, names: list[str]) -> str:
+    """``text`` without what spells one of ``names``, and without the telephone numbers and shortened addresses of the
+    sentences that did."""
+    runs = set().union(*map(_slug_runs, names))
+    spans = [span for name in names for span in _found(text, _name_pattern(name))]
+    spans += [m.span() for m in _URL.finditer(text) if _url_names(m.group(), runs)]
+    spans += [m.span() for m in _EMAIL.finditer(text) if _email_names(m.group(), runs)]
+    edges = [0, *(m.end() for m in _SENTENCE_END.finditer(text)), len(text)]
+    named = {i for first, last in spans for i in range(bisect_right(edges, first) - 1, bisect_left(edges, last))}
+    for i in sorted(named):
+        start, sentence = edges[i], text[edges[i]:edges[i + 1]]
+        spans += [(start + m.start(), start + m.end()) for m in _PHONE.finditer(sentence)]
+        spans += [(start + m.start(), start + m.end()) for m in _EMAIL.finditer(sentence)
+                  if _email_names(m.group(), runs, abbreviated=True)]
+    return _replaced(text, spans, _ERASED_TEXT)
+
+
+_COMPANY_WORDS = re.compile(r"[^\W_]+(?:/[^\W_]+)*")          # "A/S" is one form
+
+
+@functools.lru_cache(maxsize=4096)
+def _bare(company: str) -> str:
+    """A company's name without its legal form (``namesafe``'s list, and "(publ)"), folded as erased names are."""
+    return " ".join(word for word in _COMPANY_WORDS.findall(_fold(company))
+                    if namesafe.fold(word) not in namesafe.LEGAL_FORMS and namesafe.fold(word) != "publ")
+
+
+def names_company(company: str, name: str) -> bool:
+    """Whether a company called ``company`` is the person ``name`` (folded). A sole trader's firm goes by their full name,
+    and more ("Karin Lindqvist Redovisning"). A single word is in many companies' names ("Berg Industri"), so one has to
+    be all of the name but its legal form."""
+    if " " in name:
+        return _mentions(company, [name])
+    word = _bare(name)
+    return bool(word) and re.fullmatch(re.escape(word) + r"(?: ?[sn])?", _bare(company)) is not None
 
 
 def _without_names(value: Any, names: list[str]) -> Any:
-    """Every string under ``value`` that spells one of ``names`` out loses it — an evidence quote, a
-    signal summary, an error text. When the name cannot be cut out cleanly the whole string goes."""
+    """Every string under ``value`` that names one of ``names`` (``_mentions``) loses it — an evidence quote, a signal
+    summary, an error text — and a string that is such a person's web address is blanked. When the name cannot be cut out
+    cleanly the whole string goes. A string that names nobody is returned as it was."""
     if isinstance(value, str):
         if not _mentions(value, names):
             return value
-        text = unicodedata.normalize("NFKC", value)
-        for name in names:
-            text = _name_pattern(name).sub(_ERASED_TEXT, text)
+        if _URL.fullmatch(value) and _url_names(value, set().union(*map(_slug_runs, names))):
+            return ""
+        text = _cut(value, names)
         return _ERASED_TEXT if _mentions(text, names) else text
     if isinstance(value, dict):
         return {key: _without_names(item, names) for key, item in value.items()}
@@ -434,15 +671,6 @@ def _slug_runs(folded_name: str) -> set[tuple[str, ...]]:
     plain = "".join(c for c in unicodedata.normalize("NFKD", folded_name.translate(_URL_LETTERS))
                     if not unicodedata.combining(c))
     return {words for words in (tuple(_WORDS.findall(folded_name)), tuple(_WORDS.findall(plain))) if words}
-
-
-def _url_names(url: str, runs: set[tuple[str, ...]]) -> bool:
-    """Whether an address spells the name out as consecutive words of its path or query — a profile slug
-    (``linkedin.com/in/karin-lindqvist-1a2b``), a press article (``/ny-vd-karin-lindqvist``)."""
-    if not url:
-        return False
-    words = _WORDS.findall(_fold(unquote_plus(url)))
-    return any(tuple(words[i:i + len(run)]) == run for run in runs for i in range(len(words) - len(run) + 1))
 
 
 def _studies_without(studies: dict[str, Any], name: str) -> dict[str, Any]:
@@ -474,12 +702,20 @@ def _offered(value: Any) -> set[str]:
         return set().union(*map(_offered, value))
     if not isinstance(value, str):
         return set()
-    texts = [_fold(value)]
+    texts = list(folds(value))
     if "://" in value:
         texts.append(" ".join(_WORDS.findall(_fold(unquote_plus(value)))))
+    if "@" in value:
+        texts += [" ".join(_WORDS.findall(_fold(found.split("@")[0]))) for found in _EMAIL.findall(value)]
     names: set[str] = set()
     for text in texts:
         words = [match.span() for match in _WORDS.finditer(text)]
+        for index in range(len(words) - 1):
+            if text[words[index][1]:words[index + 1][0]].strip() != ",":
+                continue
+            for before in range(max(0, index - 2), index + 1):              # "Last, First", read the other way round
+                for _, end in words[index + 1:index + 4]:
+                    names.add(f"{text[words[index + 1][0]:end]} {text[words[before][0]:words[index][1]]}")
         for index, (start, _) in enumerate(words):
             for last, end in words[index:index + _NAME_WORDS]:
                 names.add(text[start:end])
@@ -506,9 +742,10 @@ def _strings(value: Any) -> Iterator[str]:
 def _name_forms(name: str) -> tuple[str, ...]:
     """The foldings of ``name`` an index entry may have been made under (``Store.is_erased``), ``_norm_name``'s first.
     Most of what is offered was cut from folded text, which is seen without folding it again."""
-    if name.casefold() == name and unicodedata.is_normalized("NFKC", name):
+    if name.casefold() == name and unicodedata.is_normalized("NFKC", name) \
+            and (name.isascii() or not (_APOSTROPHES.search(name) or _DASHES.search(name) or _INVISIBLE.search(name))):
         return (" ".join(name.split()),)
-    return tuple(dict.fromkeys((_norm_name(name), " ".join(name.casefold().split()))))
+    return tuple(dict.fromkeys((*folds(name), " ".join(name.casefold().split()))))
 
 
 def _sites(version: dict[str, Any]) -> list[str]:
@@ -531,21 +768,17 @@ def _row_without(words: dict[str, str], meta: dict[str, Any],
 
 
 def _scrubber(names: list[str]) -> tables.Scrub:
-    """``tables.Scrub`` for these folded names. ``slugs`` is each name's words, as written and as ASCII, for a rule that
-    has to compare a name letter by letter rather than as words in a text (``memory.spells_name`` on a domain).
-    ``named`` touches only the strings that name the person on word edges (``_names_entry``): for what somebody typed or
-    switched on — a list, a rule, a goal — where the same letters inside another company's name must change nothing."""
+    """``tables.Scrub`` for these folded names. Its attributes are what a hook needs besides the words of a text:
+    ``options``, for what a run was asked, where a list entry that names the person goes whole; ``is_company``, whether a
+    company's name is the person (``names_company``); ``full``, whether every name is more than one word; and ``slugs``,
+    each name's words as written and as ASCII, to compare a name letter by letter (``memory.spells_name`` on a
+    domain)."""
     def scrub(value: Any) -> Any:
         return _without_names(value, names)
 
-    def named(value: Any) -> Any:
-        if isinstance(value, str):
-            return scrub(value) if _names_entry(value, names) else value
-        if isinstance(value, dict):
-            return {key: named(item) for key, item in value.items()}
-        return [named(item) for item in value] if isinstance(value, list) else value
-
-    scrub.named = named  # type: ignore[attr-defined]
+    scrub.options = lambda value: _rewrite(value, **_erasing_column("options_json", names))[0]  # type: ignore[attr-defined]
+    scrub.is_company = lambda company: any(names_company(company, n) for n in names)  # type: ignore[attr-defined]
+    scrub.full = all(" " in name for name in names)  # type: ignore[attr-defined]
     scrub.slugs = frozenset(run for name in names for run in _slug_runs(name))  # type: ignore[attr-defined]
     return scrub
 
@@ -676,19 +909,6 @@ def _own_words(item: dict[str, Any]) -> list[str]:
     return [v for k, v in item.items() if isinstance(v, str) and k != "fetched_at"]
 
 
-def _names_entry(entry: str, names: list[str]) -> bool:
-    """Whether an entry of a list of companies names one of ``names``: a word of it begins the name ("Karin Lindqvist
-    Bygg"). Where the name ends in a word so short that many longer ones begin with it, the entry's word must end there
-    too, a genitive aside — "Li Na" is in neither "Nordli Navigation" nor "Li Navigation", "An Li" not in "An Linder"."""
-    folded = _fold(entry)
-    for name in filter(None, names):
-        last = name.split()[-1]
-        end = r"(?:['’:]?[sn])?(?![^\W_])" if len(last) < 4 and last[-1] < "\u0530" else ""
-        if re.search(r"(?<![^\W_])" + re.escape(name) + end, folded):
-            return True
-    return False
-
-
 def _erasing(names: list[str]) -> dict[str, Callable[..., Any]]:
     """``_rewrite``'s rules for an erasure: whatever spells the person out goes, wherever it was read."""
     def mentions(item: dict[str, Any]) -> bool:
@@ -696,7 +916,7 @@ def _erasing(names: list[str]) -> dict[str, Callable[..., Any]]:
 
     return {"evidence_gone": mentions, "item_gone": mentions,
             "string_gone": lambda value: _fold(value) in names, "text": lambda value: _without_names(value, names),
-            "entry_named": lambda value: _names_entry(value, names)}
+            "entry_named": lambda value: any(names_company(value, name) for name in names)}
 
 
 _ASKED = ("goal_json", "plan_json", "options_json")     # what a run was asked for, and what it planned
@@ -705,13 +925,16 @@ _ASKED = ("goal_json", "plan_json", "options_json")     # what a run was asked f
 def _erasing_column(column: str, names: list[str]) -> dict[str, Callable[..., Any]]:
     """``_erasing`` for one column of a run. In what the run was asked and planned, a list entry that names the person
     goes whole: what would be left of it is nothing to exclude by, and a changed entry on the seller's own list is
-    searched for as a newly named company. There a string names the person only on word edges (``_names_entry``): an
-    erasure of "An Li" must not take "urban lighting" out of a goal."""
+    searched for as a newly named company."""
     rules = _erasing(names)
     if column in _ASKED:
-        rules["string_gone"] = lambda value: _names_entry(value, names)
-        rules["text"] = lambda value: _without_names(value, names) if _names_entry(value, names) else value
+        rules["string_gone"] = lambda value: _mentions(value, names)
     return rules
+
+
+def without_named(options: Any, name: str) -> Any:
+    """``options`` — a run's, or the ones a workspace saved for its later runs — as an erasure of ``name`` leaves them."""
+    return _scrubber([_norm_name(name)]).options(options)  # type: ignore[attr-defined]
 
 
 _REMOVED_TEXT = "[removed with a deleted document]"
@@ -728,7 +951,6 @@ def _forgetting(doc_id: str, entries: list[str], *, inside_text: bool = True) ->
     holds thousands of strings: there an entry goes where it is a whole value (a rejected company)."""
     prefix = f"upload://{doc_id}/"
     folded = {_fold(entry) for entry in entries if len(_fold(entry)) >= 2}
-    ordered = sorted(folded, key=len, reverse=True)
     patterns: dict[str, re.Pattern[str]] = {}
 
     def rewrite(value: str) -> str:
@@ -737,15 +959,15 @@ def _forgetting(doc_id: str, entries: list[str], *, inside_text: bool = True) ->
         low = _fold(value)
         if low in folded:
             return _REMOVED_TEXT
-        hits = [entry for entry in ordered if entry in low] if inside_text else []
+        hits = [entry for entry in folded if entry in low] if inside_text else []
         if not hits:
             return value
-        text = unicodedata.normalize("NFKC", value)
+        spans = []
         for entry in hits:
             pattern = patterns.setdefault(entry, re.compile(
-                r"(?<!\w)" + r"\s+".join(re.escape(part) for part in entry.split()) + r"(?!\w)", re.IGNORECASE))
-            text = pattern.sub(_REMOVED_TEXT, text)
-        return text
+                r"(?<!\w)" + r"\s+".join(re.escape(part) for part in entry.split()) + r"(?!\w)"))
+            spans += _found(value, pattern)
+        return _replaced(value, spans, _REMOVED_TEXT)
 
     return {"evidence_gone": lambda e: str(e.get("url", "")).startswith(prefix), "item_gone": lambda _item: False,
             "string_gone": lambda value: value.startswith(prefix) or _fold(value) in folded, "text": rewrite}
@@ -798,6 +1020,7 @@ class Store:
         self._path = path
         self._file = os.path.realpath(path)         # the key of ``_going`` and ``_since``
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self._db.create_function("hides", -1, _hides, deterministic=True)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._closed = False
@@ -1484,9 +1707,9 @@ class Store:
     def is_erased(self, name: str, company_domain: str) -> bool:
         """Fails closed: if the control plane's lookup raises, so does this — the caller then does
         not collect the person, which is the safe side of not knowing."""
-        # the second form is how a name was folded before Unicode forms were: an index entry written
-        # then still holds. Almost always the two are the same string, and one hash is asked.
-        forms = dict.fromkeys((_norm_name(name), " ".join(name.casefold().split())))
+        # the later forms are how a name was folded before: an index entry written then still holds. Almost always they
+        # are one string, and one hash is asked.
+        forms = _name_forms(name)
         # likewise the company's domain as it was read before the public-suffix table (_legacy_domain)
         domains = dict.fromkeys((_norm_domain(company_domain), _legacy_domain(company_domain)))
         hashes = [self._digest(pepper, form, domain)
@@ -1504,7 +1727,7 @@ class Store:
         writer offers every name its values could spell; ``names`` is not read while nobody is erased."""
         if self._is_globally_erased is None and not self._one("SELECT 1 FROM erasure_index LIMIT 1"):
             return None
-        found = [n for n in dict.fromkeys(map(_norm_name, names)) if n and self.is_erased(n, company_domain)]
+        found = [n for n in dict.fromkeys(map(_norm_name, names)) if can_erase(n) and self.is_erased(n, company_domain)]
         return _scrubber(found) if found else None
 
     def holds_erased(self, names: Iterable[str], company_domain: str) -> bool:
@@ -1603,7 +1826,8 @@ class Store:
                 forms = folded.get(name)
                 if forms is None:
                     forms = folded[name] = _name_forms(name)
-                if forms[0]:
+                # not one an earlier version let through: scrubbing every "a" would take the text apart
+                if can_erase(forms[0]):
                     asked.append((name, forms[0], [_index_hash(pepper, form, company) for pepper in peppers
                                                    for form in forms for company in companies]))
             shared: set[str] = set()
@@ -1840,7 +2064,7 @@ class Store:
         rest = [p["id"] for p in pages if p["id"] not in gone] if target else []
         needles = _needles(target)
         sql = ("SELECT rowid AS id, body FROM payloads WHERE rowid BETWEEN ? AND ?"
-               + (f" AND {_holds('body', needles)}" if needles else ""))
+               + (f" AND {_holds(needles, 'body')}" if needles else ""))
         for start in range(0, len(rest), _SCAN_CHUNK):
             chunk = rest[start:start + _SCAN_CHUNK]
             rows = self._all(sql, (chunk[0], chunk[-1], *needles))
@@ -1854,7 +2078,7 @@ class Store:
         """A plain read: a run that cannot hold the name is never parsed, and never takes the write lock."""
         if not needles:
             return True
-        holds = " OR ".join("(" + _holds(f"COALESCE({column},'')", needles) + ")" for column in _ERASABLE)
+        holds = _holds(needles, *(f"COALESCE({column},'')" for column in _ERASABLE))
         sql = f"SELECT 1 FROM runs WHERE id=? AND ({holds})"
         return self._one(sql, (run_id, *needles * len(_ERASABLE))) is not None
 
@@ -1902,7 +2126,7 @@ class Store:
         reuses. A row that no longer parses but holds the name is deleted: nothing can read it."""
         rewritten = 0
         for table in ("seller_models", "strategies"):
-            where = f" WHERE {_holds('json', needles)}" if needles else ""
+            where = f" WHERE {_holds(needles, 'json')}" if needles else ""
             for version in self._all(f"SELECT id FROM {table}{where} ORDER BY rowid", tuple(needles)):
                 with self._tx() as db:
                     row = db.execute(f"SELECT json FROM {table} WHERE id=?", (version["id"],)).fetchone()
@@ -1933,7 +2157,7 @@ class Store:
         needles = _needles(target)
         runs = _slug_runs(target)
         columns = ("title", "snippet", "query", "url", "meta_json")
-        holds = " OR ".join(f"({_holds(column, needles)})" for column in columns) if needles else "1"
+        holds = _holds(needles, *columns) if needles else "1"
         bounds = self._one("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM sources")
         if bounds is None or bounds["lo"] is None:
             return 0
@@ -1957,15 +2181,17 @@ class Store:
             time.sleep(_HANDOVER_S)
         return blanked
 
-    def _erase_from_events(self, target: str) -> None:
+    def _erase_from_events(self, target: str) -> int:
         """Every ledger entry that spells the name out — a stage line about a sole trader carries their name — loses it,
-        in its message and its data; the entry stays. Read as ``_erase_from_sources`` reads the provenance rows."""
+        in its message and its data; the entry stays. Read as ``_erase_from_sources`` reads the provenance rows.
+        Returns how many entries changed."""
         needles = _needles(target)
         columns = ("message", "data_json")
-        holds = " OR ".join(f"({_holds(column, needles)})" for column in columns) if needles else "1"
+        holds = _holds(needles, *columns) if needles else "1"
         bounds = self._one("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM events")
+        rewritten = 0
         if bounds is None or bounds["lo"] is None:
-            return
+            return rewritten
         sql = f"SELECT rowid AS id, message, data_json FROM events WHERE rowid BETWEEN ? AND ? AND ({holds})"
         for start in range(int(bounds["lo"]), int(bounds["hi"]) + 1, _SOURCES_CHUNK):
             doomed: list[tuple[str, str, int]] = []
@@ -1977,7 +2203,9 @@ class Store:
             if doomed:
                 with self._tx() as db:
                     db.executemany("UPDATE events SET message=?, data_json=? WHERE rowid=?", doomed)
+                rewritten += len(doomed)
             time.sleep(_HANDOVER_S)
+        return rewritten
 
     def _erase_from_features(self, target: str, domains: frozenset[str]) -> int:
         """The registered tables that can carry somebody's words (``tables.FeatureTable.erase``): each takes the name
@@ -1992,16 +2220,21 @@ class Store:
             time.sleep(_HANDOVER_S)
         return changed
 
-    def erase_person_report(self, name: str, company_domain: str) -> dict[str, int]:
-        """``_erase_report``, with every run that starts before it has returned handed the name too (``_open``)."""
+    def erase_person_report(self, name: str, company_domain: str,
+                            erase_profile: Callable[[], int] | None = None) -> dict[str, int]:
+        """``_erase_report``, with every run that starts before it has returned handed the name too (``_open``).
+        ``ValueError`` (``NAME_TOO_SHORT``) on a name that cannot be told from the text around it."""
+        if not can_erase(name):
+            raise ValueError(NAME_TOO_SHORT)
         opened: list[_Since] = []
         try:
-            return self._erase_report(name, company_domain, opened)
+            return self._erase_report(name, company_domain, erase_profile, opened)
         finally:
             for since in opened:
                 self._close_hand_over(since)
 
-    def _erase_report(self, name: str, company_domain: str, opened: list[_Since]) -> dict[str, int]:
+    def _erase_report(self, name: str, company_domain: str, erase_profile: Callable[[], int] | None,
+                      opened: list[_Since]) -> dict[str, int]:
         """Tombstone every stored value about one person, block re-collection, and say what was
         done — in counts, which is all an audit row may carry.
 
@@ -2010,13 +2243,19 @@ class Store:
         playbook each run worked from, the stored model and playbook versions a later run reuses
         (a playbook quotes pages somebody else wrote: a trade-press sentence naming a prospect's
         head of sustainability is on nobody's company domain), the cached pages, the adaptive
-        fingerprints, and the provenance record with the studies' posts (a search result's title, a
-        profile address). NOT searched: the seller's own uploaded documents — that is the seller's
-        material, and taking a name out of it is the seller's decision (``delete_document``).
+        fingerprints, the provenance record with the studies' posts (a search result's title, a
+        profile address), and the options the workspace saved for later runs (``erase_profile``, which
+        is kept outside this database). NOT searched: the seller's own uploaded documents — that is the
+        seller's material, and taking a name out of it is the seller's decision (``delete_document``).
 
-        The counts returned are the ones the API and the audit row have always carried; how many
-        model and playbook versions were rewritten, and how many provenance rows were blanked, is in
-        the workspace ledger's entry as well.
+        The counts returned always carry the three the API has had from the start; whatever else
+        was rewritten is counted beside them, so that a report of zeroes and nothing more means
+        nothing changed.
+
+        It is several transactions, not one, and only the person who asked knows the name again. So it is
+        noted as started (by its hash and the company's domain) before the first change and struck off after
+        the last: one that died or met a locked database is named by ``unfinished_erasures`` until it is
+        filed again. What was done by then stays done.
 
         It reads a lot. A server calls it through ``asyncio.to_thread`` (``Workspaces.erase_person``
         does) and rate-limits the route; the lock is held for one row at a time."""
@@ -2028,21 +2267,32 @@ class Store:
         domains = frozenset((_norm_domain(company_domain), _legacy_domain(company_domain)))
         with self._tx():
             self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?),(?,?)", (h, ts, mark, ts))
-            if target:      # a run that is going writes from copies read before this: it is handed the name, in memory only
-                opened.append(self._open_hand_over(name=target, domains=domains))
+            self._run("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_ERASING + h, _norm_domain(company_domain)))
+            # a run that is going writes from copies read before this: it is handed the name, in memory only
+            opened.append(self._open_hand_over(name=target, domains=domains))
+        unshared: Exception | None = None
+        try:
+            # the shared index before the slow part, so that no other workspace collects the person meanwhile
+            if self._on_erase:
+                self._on_erase(h)
+                if self._is_globally_erased:        # a shared index that is read: other workspaces look for the name too
+                    for entry in self.company_entries(company_domain):
+                        self._on_erase(entry)
+        except Exception as exc:  # noqa: BLE001 — the local erasure still happens; the caller then hears of this
+            unshared = exc
         self._forget_adaptive(company_domain)
         purged = self._purge_payloads(name, company_domain)
-        self._purge_assessments(name, company_domain)
+        assessed = self._purge_assessments(name, company_domain)
         needles = _needles(target)
-        versions = self._erase_from_versions(target, needles) if target else 0
-        sources = self._erase_from_sources(target) if target else 0
-        if target:
-            self._erase_from_events(target)
-        featured = self._erase_from_features(target, domains) if target else 0
+        versions = self._erase_from_versions(target, needles)
+        sources = self._erase_from_sources(target)
+        events = self._erase_from_events(target)
+        featured = self._erase_from_features(target, domains)
+        profiles = erase_profile() if erase_profile else 0
         run_ids = [str(r["id"]) for r in self._all(
             "SELECT id FROM runs WHERE " + " OR ".join(f"{column} IS NOT NULL" for column in _ERASABLE) + " ORDER BY rowid")]
         touched = people = 0
-        for index, run_id in enumerate(run_ids if target else []):     # one at a time: one result in memory
+        for index, run_id in enumerate(run_ids):     # one at a time: one result in memory
             if index % _SCAN_CHUNK == _SCAN_CHUNK - 1:
                 time.sleep(_HANDOVER_S)
             if not self._may_name(run_id, needles):
@@ -2055,19 +2305,27 @@ class Store:
             self.add_event(run_id, "erasure_applied", _ERASED_MESSAGE,
                            {"people_removed": removed, "payloads_purged": purged})
         # the versions once more: one copied from a run between the first pass and that run's rewrite still holds them
-        versions += self._erase_from_versions(target, needles) if target else 0
+        versions += self._erase_from_versions(target, needles)
         report = {"runs_rewritten": touched, "people_removed": people, "payloads_purged": purged}
+        also = {key: count for key, count in (
+            ("versions_rewritten", versions), ("events_rewritten", events), ("sources_blanked", sources),
+            ("feature_rows", featured), ("assessments_purged", assessed), ("profiles_rewritten", profiles)) if count}
         self.add_event(WORKSPACE_LEDGER, "erasure_applied", _ERASED_NOTE,
-                       {**report, "versions_rewritten": versions, **({"sources_blanked": sources} if sources else {}),
-                        **({"feature_rows": featured} if featured else {})})
+                       {**report, "versions_rewritten": versions, **also})
+        if unshared:
+            self._checkpoint()
+            raise unshared
+        noted = [_ERASING + self._digest(pepper, _norm_name(name), company_domain)     # one filed before a rotation too
+                 for pepper in (self._pepper, *self._older_peppers)]
+        self._run(f"DELETE FROM meta WHERE key IN ({','.join('?' * len(noted))})", tuple(noted))
         self._checkpoint()
-        if self._on_erase:
-            # last, so a control-plane failure surfaces to the caller with the local erasure done
-            self._on_erase(h)
-            if self._is_globally_erased:        # a shared index that is read: other workspaces look for the name too
-                for entry in self.company_entries(company_domain):
-                    self._on_erase(entry)
-        return report
+        return {**report, **also}
+
+    def unfinished_erasures(self) -> list[str]:
+        """The company domains of the erasures that were started and never finished (the process died, a database was
+        locked). No name is kept, so only filing one again finishes it."""
+        return [str(r["value"]) for r in self._all("SELECT value FROM meta WHERE key LIKE ? ORDER BY value",
+                                                   (_ERASING + "%",))]
 
     def erase_person(self, name: str, company_domain: str) -> int:
         """``erase_person_report`` for a caller that only wants the number of runs that were rewritten."""

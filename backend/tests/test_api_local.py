@@ -8,6 +8,7 @@ control-plane file, accounts, a pepper of its own."""
 from __future__ import annotations
 
 import json
+import sqlite3
 import stat
 
 import pytest
@@ -97,7 +98,8 @@ def test_erasing_a_person_rewrites_the_run_and_keeps_the_pepper_the_file_already
     assert PERSON in json.dumps(client.get(f"/api/runs/{finished}").json(), ensure_ascii=False)
     erased = client.post("/api/erase", json={"name": PERSON, "domain": PERSON_DOMAIN}, headers=CSRF)
     assert erased.status_code == 200 and erased.json()["runs_rewritten"] == 1          # the key the first UI reads
-    assert set(erased.json()) == {"runs_rewritten", "people_removed", "payloads_purged"}
+    # the three the report has always carried, and whatever else it rewrote
+    assert set(erased.json()) == {"runs_rewritten", "people_removed", "payloads_purged", "feature_rows"}
     assert "Karin" not in json.dumps(client.get(f"/api/runs/{finished}").json(), ensure_ascii=False)
     assert client.post("/api/erase", json={"name": " ", "domain": PERSON_DOMAIN}, headers=CSRF).status_code == 400
     # the same hash every other opener of var/phiuto.sqlite3 computes: `python -m phiuto run` must not re-collect her
@@ -259,3 +261,16 @@ def test_uvicorn_still_finds_the_app_at_the_module_level(monkeypatch, settings):
     assert isinstance(app, FastAPI) and server.app is app and app.state.settings is settings
     with pytest.raises(AttributeError):
         server.no_such_thing
+
+
+def test_an_erasure_is_refused_for_one_letter_and_says_to_file_again_when_a_database_is_locked(client, monkeypatch):
+    refused = client.post("/api/erase", json={"name": "A", "domain": PERSON_DOMAIN}, headers=CSRF)
+    assert refused.status_code == 400 and "at least two letters" in refused.json()["detail"]
+
+    def locked(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Store, "erase_person_report", locked)
+    said = client.post("/api/erase", json={"name": PERSON, "domain": PERSON_DOMAIN}, headers=CSRF)
+    assert said.status_code == 503 and said.json()["code"] == "erasure_unfinished"
+    assert "File it again" in said.json()["detail"]

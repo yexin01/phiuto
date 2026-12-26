@@ -368,3 +368,29 @@ def test_no_memory_route_is_public(serve):
     assert client.get("/api/memory").json() == {"enabled": True, "companies": []}      # local mode: this machine's own
     assert client.post("/api/runs", json={"website": SITE, "options": {"include_seen": "maybe"}},
                        headers=CSRF).status_code == 422
+
+
+# ── which company is an erased person ────────────────────────────────────────
+
+@pytest.mark.parametrize(("person", "company", "domain"), [
+    ("Li", "Linde Gas AB", "lindegas.example"),
+    ("Ek", "Ekman Smide AB", "ekman-smide.example"),
+    ("Berg", "Berg Industri AB", "berg-industri.example"),
+    ("Hall", "Hallsta Verkstad", "hallsta-verkstad.example"),
+])
+def test_a_short_name_makes_no_company_that_person(store, settings, person, company, domain):
+    _remember(store, settings, domain, company)
+    store.erase_person(person, domain)
+    assert not memory.is_erased_find(store, company, domain) and _row(store, domain)
+
+
+@pytest.mark.parametrize(("person", "company", "domain"), [
+    ("Lindqvist", "Lindqvist AB", "smide.example"),
+    ("Lindqvist", "Smide", "lindqvist.example"),
+    ("Karin Lindqvist", "Karin Lindqvist Redovisning", "kl-redovisning.example"),
+    ("Karin Lindqvist", "Karin Lindqvists Bygg", "klbygg.example"),
+])
+def test_a_sole_trader_named_after_the_person_stays_dropped(store, settings, person, company, domain):
+    _remember(store, settings, domain, company)
+    store.erase_person(person, domain)
+    assert memory.is_erased_find(store, company, domain) and memory.companies(store) == []

@@ -585,9 +585,12 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     changed = 0
     for row in db.execute("SELECT run_id,domain,company_json FROM run_candidates").fetchall():
         held = json.loads(row["company_json"])
-        cleaned = scrub.named(held)
+        cleaned = scrub(held)
         key = (row["run_id"], row["domain"])
-        if registrable_domain(row["domain"]) in domains and (cleaned != held or memory.spells_name(row["domain"], scrub)):
+        # a full name anywhere in the record makes it that person's; a single word only where it names the company
+        theirs = (scrub.full and cleaned != held) or scrub.is_company(str(held.get("name") or "")) \
+            or memory.spells_name(row["domain"], scrub)
+        if registrable_domain(row["domain"]) in domains and theirs:
             db.execute("DELETE FROM run_candidates WHERE run_id=? AND domain=?", key)
         elif cleaned != held:
             db.execute("UPDATE run_candidates SET company_json=? WHERE run_id=? AND domain=?",

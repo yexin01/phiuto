@@ -325,8 +325,7 @@ What we cannot do, and say so now rather than later:
 - rewrite every place a client's results may print your name. Step 3 covers what is stored about
   **your employer**. A news item or quote stored about **another** company that names you — your
   former employer, a customer's press release — keeps your name until that client's results
-  expire (B.5). So do the words a client typed into its own search (a brief, a target list), and
-  the defaults it saved for later searches;
+  expire (B.5);
 - search a client's own uploaded documents for your name. That is the client's own material; we
   have no tool that does, on purpose. Ask the client;
 - reach our server's logs, which can hold the address of a page we failed to read, or the text of

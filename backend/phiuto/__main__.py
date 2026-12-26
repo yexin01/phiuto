@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import errno
+import functools
 import json
 import logging
 import os
@@ -540,15 +541,18 @@ def _admin_delete(args: argparse.Namespace, settings: Settings, hosting: Hosting
          "The audit rows stay (identifiers and counts only). Backups made earlier still contain it.")
 
 
-def _versions_rewritten(store) -> int:
-    """How many stored Product Model and playbook versions the erasure just made in ``store`` rewrote.
-    ``erase_person_report`` returns the counts the API has always carried; this one it writes into the
-    workspace ledger's ``erasure_applied`` entry, the last one of which is that erasure's."""
-    from .store import WORKSPACE_LEDGER
+# what an erasure's report counts beside the four figures always said, each said only when it is not zero
+_ALSO_ERASED = {"events_rewritten": "ledger line(s) rewritten", "sources_blanked": "search record(s) blanked",
+                "feature_rows": "remembered, marked or watched row(s) changed",
+                "assessments_purged": "kept site assessment(s) removed", "profiles_rewritten": "saved profile(s) rewritten"}
 
-    entries = [e for e in store.events_after(WORKSPACE_LEDGER, 0) if e["kind"] == "erasure_applied"]
-    count = (entries[-1]["data"] or {}).get("versions_rewritten", 0) if entries else 0
-    return count if isinstance(count, int) and not isinstance(count, bool) else 0
+
+def _say_unfinished(found: list[tuple[str, str]]) -> None:
+    """Erasures that were started and never finished (``Store.unfinished_erasures``). No name is kept, so only whoever
+    has it can file one again."""
+    for ws_id, domain in found:
+        _say(f"An erasure at {domain} in workspace {ws_id} is not finished; file it again: "
+             f"python -m phiuto admin erase --name <their name> --domain {domain}")
 
 
 def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting, control, workspaces) -> None:
@@ -561,13 +565,15 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
     (``tenancy._fingerprints_for``); a workspace that kept any is named and the command exits
     non-zero, because an operator handling a data subject request — or a script reading the exit
     code — must never be told an erasure finished when part of it did not."""
-    from .store import Store
+    from .store import NAME_TOO_SHORT, Store, can_erase
     from .tenancy import _fingerprint_note, _fingerprints_for, searched_elsewhere
 
     name, domain = args.name.strip(), args.domain.strip()
     if not name or not domain:
         raise _AdminFailed("Both --name and --domain are required: a person is identified by their name and their "
                            "company's domain.")
+    if not can_erase(name):
+        raise _AdminFailed(NAME_TOO_SHORT)
     if control is not None:
         # The global index first, so the person is blocked everywhere even if no workspace exists yet.
         # The hash is computed by the one implementation (Store), on the control plane's pepper.
@@ -577,32 +583,51 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
                 control.add_erasure_hash(hasher.person_hash(name, domain))
                 for entry in hasher.company_entries(domain):    # so that a workspace opened later looks for it too
                     control.add_erasure_hash(entry)
+            except sqlite3.Error as exc:
+                raise _AdminFailed(f"The global erasure index could not be written ({type(exc).__name__}). Nothing was "
+                                   "erased: run the same command again.") from None
             finally:
                 hasher.close()
     total = {"workspaces": 0, "runs_rewritten": 0, "people_removed": 0, "payloads_purged": 0, "versions_rewritten": 0}
     failures: list[tuple[str, str]] = []
     incomplete: list[tuple[str, int]] = []      # workspaces whose fingerprint rows are still there
     searching: list[tuple[str, int]] = []       # workspaces where a search is still going, in the server or a terminal
+    unfinished: list[tuple[str, str]] = []      # earlier erasures that never finished, by the company's domain
+    seen: set[str] = set()
     for ws_id, store in workspaces.each_store(failures):
+        seen.add(ws_id)
         try:
             ws_dir = store.path.parent
             before = _fingerprints_for(ws_dir, domain)
             # asked before and after: one that started meanwhile may have read what was not yet rewritten
             elsewhere = searched_elsewhere(store)
-            report = store.erase_person_report(name, domain)
+            report = store.erase_person_report(name, domain,
+                                               functools.partial(workspaces.erase_saved_profile, ws_id, name))
             report.update(_fingerprint_note(ws_id, ws_dir, domain, before))
             elsewhere |= searched_elsewhere(store)
         except Exception as exc:  # noqa: BLE001 — one damaged file must not leave the person in every other workspace
             failures.append((ws_id, type(exc).__name__))
             continue
         total["workspaces"] += 1
-        for key in ("runs_rewritten", "people_removed", "payloads_purged"):
-            total[key] += report[key]
-        total["versions_rewritten"] += _versions_rewritten(store)
+        for key, count in report.items():
+            if not key.startswith("fingerprints_"):
+                total[key] = total.get(key, 0) + count
+        unfinished += [(ws_id, noted) for noted in store.unfinished_erasures()]
         if report.get("fingerprints_failed"):
             incomplete.append((ws_id, report["fingerprints_failed"]))
         if elsewhere:
             searching.append((ws_id, len(elsewhere)))
+    if control is not None:
+        for workspace in control.list_workspaces():     # one with no database yet may still have saved its options
+            if workspace.id in seen:
+                continue
+            try:
+                rewritten = workspaces.erase_saved_profile(workspace.id, name)
+            except sqlite3.Error as exc:
+                failures.append((workspace.id, type(exc).__name__))
+                continue
+            if rewritten:
+                total["profiles_rewritten"] = total.get("profiles_rewritten", 0) + rewritten
     left = sum(count for _ws_id, count in incomplete)
     if control is not None:                                  # counts only — never the name
         detail = {**total, "failed": len(failures)}
@@ -613,7 +638,8 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
         control.audit("", "operator", "person.erased", detail)
     _say(f"Erased across {total['workspaces']} workspace(s): {total['runs_rewritten']} stored run(s) rewritten, "
          f"{total['people_removed']} person record(s) removed, {total['payloads_purged']} cached page(s) purged, "
-         f"{total['versions_rewritten']} stored Product Model or playbook version(s) rewritten.")
+         f"{total['versions_rewritten']} stored Product Model or playbook version(s) rewritten"
+         + "".join(f", {total[key]} {said}" for key, said in _ALSO_ERASED.items() if total.get(key)) + ".")
     _say("The person is in the global erasure index: no workspace will collect them again."
          if control is not None else "The person is in this machine's erasure index and will not be collected again.")
     # what Store.erase_person_report reaches, said as it is: the stored models and playbooks ARE searched
@@ -631,6 +657,7 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
         _say(f"NOT finished in {len(searching)} workspace(s): {still}. A search that was going during this erasure may "
              "write the person back. Run the same command again when it has ended; one waiting for the seller's review "
              "ends when it is approved or cancelled, when its wait runs out, or when the server restarts.")
+    _say_unfinished(unfinished)
     _left_out(failures, "searched for the person")
     if searching and not incomplete:
         raise _AdminFailed(f"The erasure is not finished in {len(searching)} workspace(s): {still}. Do not report it as "
@@ -709,6 +736,7 @@ def _admin_sweep(args: argparse.Namespace, settings: Settings, hosting: Hosting,
         deleted = asyncio.run(runs.sweep_public(failures=failures))
         _say(f"{deleted} anonymous scout(s) older than {hosting.anon_retention_days} days deleted, each recorded as "
              "public_run.deleted (retention).")
+    _say_unfinished([(ws_id, noted) for ws_id, store in workspaces.each_store() for noted in store.unfinished_erasures()])
     _left_out(failures, "swept")
 
 

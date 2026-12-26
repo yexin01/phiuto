@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
+import sqlite3
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -14,6 +14,7 @@ from .. import auth, localprofile, tenancy
 from ..auth import Principal
 from ..control import ControlError
 from ..models import RunOptions
+from ..store import NAME_TOO_SHORT, can_erase
 from ..tenancy import RunRefused
 from .accounts import check_password
 from .bodies import DeleteWorkspaceBody, EraseBody, WorkspacePatch, invalid, refuse_unstorable, website_or_400
@@ -36,6 +37,8 @@ def install(app: FastAPI) -> None:
 EXPORTS_AT_ONCE = 2
 _EXPORT_BUSY = "An export of this workspace is already being prepared. Wait for it to finish, then try again."
 _EXPORTS_BUSY = "Phiuto is preparing other exports at the moment. Try again in a minute."
+_ERASURE_UNFINISHED = ("The erasure did not finish: something could not be written. What it had removed stays removed. "
+                       "File it again to complete it.")
 
 
 # ── the workspace (spec §5.6) ────────────────────────────────────────────────
@@ -70,9 +73,7 @@ def patch_workspace(request: Request, body: WorkspacePatch,
         # only what the client set: a default that is stored stops following the service's default
         changes["profile"] = {name: getattr(clamped, name) for name in sorted(parsed.model_fields_set)}
     if principal.local or state.control is None:
-        merged = {**localprofile.read(state.settings), **changes}
-        blob = json.dumps({k: merged[k] for k in ("name", "website", "profile")}, ensure_ascii=False, allow_nan=False)
-        localprofile.write_private(localprofile.workspace_file(state.settings), blob.encode("utf-8"))
+        localprofile.save(state.settings, {**localprofile.read(state.settings), **changes})
     elif changes:
         try:
             state.control.update_workspace(principal.workspace_id, **changes)
@@ -151,6 +152,8 @@ async def erase(request: Request, body: EraseBody, principal: Principal = Depend
     name, domain = body.name.strip(), body.domain.strip()
     if not name or not domain:
         raise Problem(400, "The person's name and their company's domain are both required.", code="bad_erasure")
+    if not can_erase(name):
+        raise Problem(400, NAME_TOO_SHORT, code="bad_erasure")
     enforce(request, "erase.workspace", principal.workspace_id)
     # a day's allowance too: the hash suppresses the person for EVERY workspace. The index does record
     # which workspace asked — a departure from identity/12:349, so the operator can lift an entry
@@ -162,6 +165,9 @@ async def erase(request: Request, body: EraseBody, principal: Principal = Depend
         give_back(request, "erase.workspace", principal.workspace_id)
         raise
     # off the event loop: it reads every cached page and stored result that could hold the name
-    report = await request.app.state.workspaces.erase_person(principal.workspace_id, name, domain)
+    try:
+        report = await request.app.state.workspaces.erase_person(principal.workspace_id, name, domain)
+    except (sqlite3.Error, OSError):
+        raise Problem(503, _ERASURE_UNFINISHED, code="erasure_unfinished") from None
     audit(request, principal.workspace_id, principal.user_id, "person.erased", dict(report))   # counts, never the name
     return report

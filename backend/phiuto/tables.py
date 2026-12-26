@@ -40,8 +40,8 @@ from typing import Any, Callable, Mapping
 # kept until they delete it or the workspace goes.
 RETENTIONS = frozenset({"run", "result", "payload", "days", "standing"})
 
-# A JSON value in, the same value out with the erased person's name taken out of every string under it. Its ``named``
-# does the same only for strings that name the person on word edges (``store._scrubber``).
+# A JSON value in, the same value out with the erased person's name taken out of every string under it. What else it
+# can tell a hook is in its attributes (``store._scrubber``).
 Scrub = Callable[[Any], Any]
 # (the connection, inside the store's transaction; the scrubber; the erased person's company domains) -> rows changed
 EraseHook = Callable[[sqlite3.Connection, Scrub, frozenset[str]], int]

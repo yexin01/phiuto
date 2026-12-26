@@ -202,6 +202,37 @@ def test_a_company_our_own_fault_stopped_is_not_written_off_as_unresolvable(sett
     assert "1 company could not be assessed because of a fault on our side." in result.gap_report.narrative
 
 
+def test_a_company_read_twice_is_counted_once(settings, store, monkeypatch):
+    real_assess, real_signals = engine_module.assess_company, engine_module.finish_signals
+    real_snapshot = Engine._snapshot
+    read: list[str] = []
+    failed: list[str] = []
+    final: list[Any] = []
+
+    async def assess(ctx: Any, goal: Any, model: Any, company: Any, excl: Any) -> Any:
+        read.append(company.domain)
+        return await real_assess(ctx, goal, model, company, excl)
+
+    async def signals(ctx: Any, goal: Any, model: Any, assessed: Any, owner: Any, partial: Any) -> Any:
+        if not failed:
+            failed.append(assessed.company.domain)
+            raise TimeoutError("passes")            # after its assessment: the company is read once more
+        return await real_signals(ctx, goal, model, assessed, owner, partial)
+
+    def snapshot(self: Engine, ctx: Any, state: Any, **kwargs: Any) -> None:
+        final[:] = [state]
+        real_snapshot(self, ctx, state, **kwargs)
+    monkeypatch.setattr(engine_module, "assess_company", assess)
+    monkeypatch.setattr(engine_module, "finish_signals", signals)
+    monkeypatch.setattr(Engine, "_snapshot", snapshot)
+
+    _row, result = _go(settings, store, n_leads=10)     # enough that every company is read, and the one read again
+
+    assert read.count(failed[0]) == 2 and failed[0] in [one.company.domain for one in result.leads]
+    # where the leads came from, and the yield the next wave and the next run are sized by
+    assert sum(final[0].source_candidates.values()) == final[0].assessed == final[0].supply.seen == len(set(read))
+
+
 def test_a_failed_people_search_keeps_the_company_without_a_person(settings, store, monkeypatch):
     real_people, real_explore = engine_module.find_people, engine_module.explore_for_person
 

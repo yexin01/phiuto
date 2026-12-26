@@ -5,6 +5,9 @@ A second look at everything the scout does: the work recorded in
 feature it answers: is the idea right, was it built correctly, is it needed, and what was done about it. How the scout
 runs and what each part is for is in the older record; where the two disagree, this one holds.
 
+Later the same day the whole history was put into one straight line under the owner's account. The files did not change, the
+commit numbers did: this record and the other documents give the new ones.
+
 **Nothing in this record has been run live.** No keyed service was called, the product read no live site and no real
 model was used. "Fixed" means that the fix is in the code and its test fails without it, not that it was seen working on
 real companies.
@@ -15,21 +18,21 @@ real companies.
 - Six rounds of review found 299 things: 24 critical, 125 major, 150 minor. All are fixed except those named in
   section 5.
 - Five things were wrong, double or without effect, and are gone (section 4).
-- What is left for you is in section 6: six parts that work but that nobody needs today, and six changes to protected
+- What is left for you is in section 6: six parts that work but that nobody needs today, and three changes to protected
   files.
 
 ## 1. Session by session
 
 | When, and by whom | What it brought | Right? | Needed? |
 |---|---|---|---|
-| September, no session named (`ab5f7b7` to `bd4e7df`) | The site, the safety tool, the design documents, the first demo of the engine | Yes | Yes |
-| 4 October, no session named (`7c83bd0` to `7670b0f`) | The scout's pages, the example pages, a separate crawler for your own site, the memory of page layouts, a pipeline check | Partly | The scout's pages, yes. The crawler, the layout memory and the check were wrong or without effect and are gone. Some examples show things the engine does not do |
-| 4 October, `8929cad` | The core: understand the seller, plan, find, re-plan, deliver | Yes | Yes: this is the scout |
-| 5 October, `e8f3137` | Wikipedia page search (PixelRAG) | No | No. Gone |
-| 5 October, `1c1c3b0` | Jev as a second checker, planning each round from the last, a place for bought people data | Yes | Planning each round, yes. The other two are nice to have and off without a key |
-| 10 October, no session named (`4669d45` to `f0cce82`) | Stricter safety tool and automatic build, server set-up, the site's routes and design checks, "Ask Phiuto" | Mostly | All but "Ask Phiuto", which no page reaches. Some of its documents contradict the code |
-| 12 October, `f07cf81` to `8f41e6f` | Reading your whole page, Swedish annual reports, official size classes, OpenStreetMap, two job boards | Yes | Annual reports and job boards, yes. Size classes are nice to have. OpenStreetMap does the same job as Overture |
-| 25 December, this session (155 commits) | Standing searches, memory of companies and marks, learned rules, continuing a run, Overture, the Google Maps check, paid search, the quality check, and much repair | Ideas mostly yes; many faults in the building | Mostly. Pricing from unit costs was wrong and is gone. This was the largest and newest part, and most of the faults below were in it |
+| September, no session named (`ab5f7b7` to `8a6ed59`) | The site, the safety tool, the design documents, the first demo of the engine | Yes | Yes |
+| 4 October, no session named (`90742d8` to `959f687`) | The scout's pages, the example pages, a separate crawler for your own site, the memory of page layouts, a pipeline check | Partly | The scout's pages, yes. The crawler, the layout memory and the check were wrong or without effect and are gone. Some examples show things the engine does not do |
+| 4 October, `f33b21a` | The core: understand the seller, plan, find, re-plan, deliver | Yes | Yes: this is the scout |
+| 5 October, `396f900` | Wikipedia page search (PixelRAG) | No | No. Gone |
+| 5 October, `6eb1309` | Jev as a second checker, planning each round from the last, a place for bought people data | Yes | Planning each round, yes. The other two are nice to have and off without a key |
+| 10 October, no session named (`51dc498` to `cc15d3c`) | Stricter safety tool and automatic build, server set-up, the site's routes and design checks, "Ask Phiuto" | Mostly | All but "Ask Phiuto", which no page reaches. Some of its documents contradict the code |
+| 12 October, `a12e9e0` to `a15f7e1` | Reading your whole page, Swedish annual reports, official size classes, OpenStreetMap, two job boards | Yes | Annual reports and job boards, yes. Size classes are nice to have. OpenStreetMap does the same job as Overture |
+| 25 December, this session (111 commits) | Standing searches, memory of companies and marks, learned rules, continuing a run, Overture, the Google Maps check, paid search, the quality check, and much repair | Ideas mostly yes; many faults in the building | Mostly. Pricing from unit costs was wrong and is gone. This was the largest and newest part, and most of the faults below were in it |
 | 26 December, this session (124 commits) | The fixes in this record | Each set was attacked by reviewers who had not written it; what the last of them found is in section 3 | Yes |
 
 ## 2. Feature by feature
@@ -230,12 +233,14 @@ recognising a name is new, and only the person who asked knows the name.
 
 | What | Why |
 |---|---|
-| Update `certifi` in `backend/uv.lock` to 2026.11.20 | A published security notice about the version in use keeps the automatic build red. |
-| Accept the four notices about `orjson` 3.12.0 until a date, in `tools/guard/advisory-ack.txt` | The same, and there is no version without them to take yet. |
-| Copy the handbook files into the engine's build job, in `.github/workflows/ci.yml` | Three tests read files that job does not have, so it is red whatever the code does. |
-| Renew or act on the notes for `react` and `react-dom` in `tools/guard/patch-ack.txt` | They ran out on 21 October. Two for `pytest` run out on 31 December. |
+| Renew or act on the notes for `react` and `react-dom` in `tools/guard/patch-ack.txt` | They ran out on 21 October, so the weekly check reports them. |
 | Close two gaps in `.claude/hooks/safety-guard.sh` | It lets `git worktree add <path>` and `rm -rf ./` through. |
 | Correct `AGENTS.md` and `.claude/CLAUDE.md` | Both still say that the site never calls the engine and has no form. The scout page does and has. |
+
+*Made with your yes, later the same day,* because the automatic build was red for reasons outside the code: `certifi`
+2026.11.20 and `pytest` 9.1.1 instead of versions with a published fault; the four notices about `orjson` accepted until
+31 January 2027, as no version without them exists; the files three tests need copied into the engine's build job; and
+newer versions of the two tools the build itself uses. What was checked is in [`security/EVIDENCE.md`](security/EVIDENCE.md).
 
 **The older record's section 6 still holds** for Google Maps terms, paid search, open map data, who pays when hosted, the
 legal drafts, and what is kept for how long.
@@ -247,7 +252,7 @@ legal drafts, and what is kept for how long.
 - The engine's whole test suite on a clean copy. One test cannot run on this machine: it starts the browser in its own
   sandbox, which the machine does not allow. Everything else passes.
 - The site: types, lint, production build, and every check in `tools/checks` with its tests. The safety tool on every
-  change. No protected file was touched.
+  change. Protected files were changed only as section 6 says.
 - One workspace's life from the first search to an erasure: searches, marks, rules, a cut and its continuation, a standing
   search. The counts on the page, in the files and in the spending add up.
 - The server killed at 60 random moments and started again: nothing lost, nothing delivered twice, all spending booked.

@@ -1,6 +1,6 @@
 # Frontend, copy and render review — 2026-10-06 (v0.1)
 
-Three independent read-only passes over the uncommitted frontend work (HEAD 34d1aa1; several sessions were editing it while the passes ran): a TypeScript review, a product-truth pass over the copy (against ADR-0020, PRODUCT.md, identity/01-02 and the engine), and a rendered-page audit in a real browser (private snapshot, 9 routes, 320 to 1440 px). **Nothing here was fixed by the reviewing session**: the files are being edited by peer sessions, and a copy or design line is the founder's. Each item is what a reviewer reproduced; I did not re-run the browser evidence. Verify the line before you change it (files moved while the passes ran).
+Three independent read-only passes over the uncommitted frontend work (HEAD 396f900; several sessions were editing it while the passes ran): a TypeScript review, a product-truth pass over the copy (against ADR-0020, PRODUCT.md, identity/01-02 and the engine), and a rendered-page audit in a real browser (private snapshot, 9 routes, 320 to 1440 px). **Nothing here was fixed by the reviewing session**: the files are being edited by peer sessions, and a copy or design line is the founder's. Each item is what a reviewer reproduced; I did not re-run the browser evidence. Verify the line before you change it (files moved while the passes ran).
 
 Gates at the time: `npm run typecheck`, `lint` and `build` green; token parity passes; `package.json` and the lockfile unchanged; no `<form>` outside /scout; every nav and footer link resolves.
 

@@ -107,7 +107,7 @@ One message from v1 to itself, one line per brief:
   - No `playwright install` and no `scrapling install`.
   - The job reports rather than gates (`ci.yml:6-9`).
   - ADR-0003 gets amended.
-- **(b)** Delete `app/internal/lead-engine-demo` (FE-14; recoverable from `bd4e7df`) rather than gating it on env. Ruling 69 already flags it.
+- **(b)** Delete `app/internal/lead-engine-demo` (FE-14; recoverable from `8a6ed59`) rather than gating it on env. Ruling 69 already flags it.
 - **(c)** Permission for a `test` script in `frontend/package.json` (FE-11), or approval of a `tools/checks/*.mjs` runner instead.
 - **(d)** fly.toml: keep it or drop it (X14).
 - **Owner:** security session drafts; founder decides.

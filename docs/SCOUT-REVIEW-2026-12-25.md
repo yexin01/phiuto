@@ -16,12 +16,12 @@
 > - Section 7: the fixes made after the second review have now been reviewed.
 
 The record of one round of work on the scout: how it runs now, what was found and what became of it, what was built,
-what was not built, and what only you can decide. The work is `8f41e6f..04d3324`, plus this record and, afterwards,
+what was not built, and what only you can decide. The work is `a15f7e1..ddb7dff`, plus this record and, afterwards,
 the protected-file fixes in section 6. The old code was read first, then built on, then two adversarial reviews tried to
 break what was built.
 
 **Nothing in this record has been run live.** No keyed service was called, the product read no live site and no real
-model was used. "Fixed" means the fix is in the code at `04d3324` and the tests pass on a development machine. It does
+model was used. "Fixed" means the fix is in the code at `ddb7dff` and the tests pass on a development machine. It does
 not mean it was seen working on real companies.
 
 **In short**
@@ -59,7 +59,7 @@ The cost breakdown in `docs/PIPELINE-REVIEW-2026-10-11.md` was not measured agai
 
 ## 2. Findings and what became of each
 
-Every status in 2.1 and 2.2 was checked against the code at `f5fe90e`, by reading it or by re-running a reviewer's test
+Every status in 2.1 and 2.2 was checked against the code at `8ab8424`, by reading it or by re-running a reviewer's test
 case. Section 3 is what changed after that.
 
 ### 2.1 The first reading of the old code (82 findings)
@@ -156,7 +156,7 @@ Reviewers attacked the new work twice: once after the first set of features (45 
 
 ## 3. Second adversarial review (19 findings)
 
-Six reviewers attacked the whole change again at `f5fe90e`: privacy and erasure, money and time, security, the public
+Six reviewers attacked the whole change again at `8ab8424`: privacy and erasure, money and time, security, the public
 site in a browser, the product end to end without a network, and the claims made for it with the upgrade from the old
 version. Together: **1 critical, 5 major, 13 minor**.
 
@@ -192,7 +192,7 @@ monthly money ledger starts at zero; rule proposals use only marks made from now
 
 ## 4. What was built
 
-Checked at `04d3324`: the engine's whole test suite ran with 18,389 passed, 1 failed (it needs a browser sandbox this
+Checked at `ddb7dff`: the engine's whole test suite ran with 18,389 passed, 1 failed (it needs a browser sandbox this
 machine does not have), 57 skipped and 17 marked as expected to fail. Before the work: 16,356 passed and the same
 failure (not run again). The website type-checks, lints and builds, and no page address was added. The repo's own
 checks pass except the document-link check, which reports the same 203 broken links as before the work. The agent

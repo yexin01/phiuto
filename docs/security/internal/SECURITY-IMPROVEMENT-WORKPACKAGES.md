@@ -205,7 +205,7 @@ Draft 2026-10-05. Read-only review; nothing implemented, nothing run live. Statu
 | Gate | Priority | Effort | Impact | Owner | Gated by |
 |---|---|---|---|---|---|
 | A | P0 | S | high | agent-session | none (backend/phiuto is not a HARD STOP path) |
-**Why.** `_LOGO_SUFFIX` in htmltext.py:60 (verified in code) is quadratic on a long run of dashes or colons in an `<img alt>`: 1.0 s at 10k chars, 7.6 s at 40k, page cap 2.5 MB; sre holds the GIL so the event loop and the wall-clock watchdog stall for every run (egress-01, skeptic confirmed, high). The 2026-09-29 ReDoS fix covered only dom._SPLIT, so this is the same class arriving again with commit 8929cad.
+**Why.** `_LOGO_SUFFIX` in htmltext.py:60 (verified in code) is quadratic on a long run of dashes or colons in an `<img alt>`: 1.0 s at 10k chars, 7.6 s at 40k, page cap 2.5 MB; sre holds the GIL so the event loop and the wall-clock watchdog stall for every run (egress-01, skeptic confirmed, high). The 2026-09-29 ReDoS fix covered only dom._SPLIT, so this is the same class arriving again with commit f33b21a.
 **Do.**
 1. In htmltext.py `_logo`, slice the attribute to a small bound (for example 4x `_MAX_LOGO`) before any regex and skip longer values; rewrite the suffix match without the leading unbounded class (strip trailing separators first, then test the ending).
 2. Add a class-level guard: a single test that feeds a 200k-character hostile string (dashes, colons, spaces, repeated tags, nested brackets) to every regex-using function in htmltext.py, dom.py, deliver.py and publicview/namesafe, each under a time budget (say 50 ms).
@@ -898,7 +898,7 @@ Shape of the cluster: the guard machinery is good but it is (a) half-applied (th
 |---|---|---|---|---|---|
 | A | P0 | S | high | founder + agent-session | HARD STOP (tools/guard/**, .github/workflows/**); approval flow |
 
-**Why.** The bundle approved 2026-09-29 (Python advisory feed, backend tests and image build in CI, guard hardening) has not landed: `apply.sh` refuses because commit 7c83bd0 changed `tools/guard/allowlist.txt` and `tools/guard/SHA256SUMS`, so two BASE hashes are stale (sc-02, supplychain-no-backend-vuln-intake, supplychain-backend-not-in-ci, supplychain-allowlist-disables-secret-scan, supplychain-uv-cooldown-skipped-in-ci, supplychain-env-secret-shapes-unguarded). Two register rows labelled STAGED (supplychain-bundle-check-wrong-bundle, supplychain-action-pins-behind) have no staged fix at all, and `apply.sh` is not atomic (sc-08).
+**Why.** The bundle approved 2026-09-29 (Python advisory feed, backend tests and image build in CI, guard hardening) has not landed: `apply.sh` refuses because commit 90742d8 changed `tools/guard/allowlist.txt` and `tools/guard/SHA256SUMS`, so two BASE hashes are stale (sc-02, supplychain-no-backend-vuln-intake, supplychain-backend-not-in-ci, supplychain-allowlist-disables-secret-scan, supplychain-uv-cooldown-skipped-in-ci, supplychain-env-secret-shapes-unguarded). Two register rows labelled STAGED (supplychain-bundle-check-wrong-bundle, supplychain-action-pins-behind) have no staged fix at all, and `apply.sh` is not atomic (sc-08).
 **Do.**
 1. Agent (allowed, it lives under docs/): in `docs/security/staged-hardstop/` rebuild the staged `allowlist.txt` from the current one minus the six workflow/hook lines, refresh the two BASE.sha256 entries, make `apply.sh` use `mktemp` + `trap` and print the `git checkout --` restore command on failure (sc-08).
 2. Agent: either stage the missing fixes (bundle-destination check needs the final API domain in `tools/guard/build-output-hosts.txt`; action pins need an ls-remote comparison, see SEC-C5-06) or relabel the two register rows "open" in the register so nothing claims they are handled.
@@ -1356,7 +1356,7 @@ Drafted 2026-10-05. Read-only pass: nothing implemented. Evidence labels: **code
 2. **Where do trust documents live** without breaking the two-page rule: a link to the repository documents, a section of `/privacy`, or a third page? (ADR-0002; SEC-C6-08)
 3. **Deputy**: who gets revoke-only rights, and are they reachable at 3am? (ops-06)
 4. **Counsel budget**: DPIA, ROPA, notice, breach runbook sec. 3 and any safe-harbour sentence need a professional; unreviewed status is the largest honesty risk in the pack.
-5. **Hard-stop approvals** (propose, blast radius, wait): backend job and advisories in `ci.yml` (every CI run), manifest refresh and `apply.sh` (guard tooling: the staged bundle's BASE hashes drifted after commit 7c83bd0), secret-pattern additions (sc-04). `.github/CODEOWNERS` and the ruleset need the paid GitHub plan.
+5. **Hard-stop approvals** (propose, blast radius, wait): backend job and advisories in `ci.yml` (every CI run), manifest refresh and `apply.sh` (guard tooling: the staged bundle's BASE hashes drifted after commit 90742d8), secret-pattern additions (sc-04). `.github/CODEOWNERS` and the ruleset need the paid GitHub plan.
 6. **Mail provider** for the role mailboxes (a cost and another processor).
 7. **Evidence I could not find**: no verified source on what Nordic buyers actually ask (the `buyer-expectations` note failed); no verified OpenAI alert percentages; no pricing quote from any pen-test vendor; Canarytoken alert contents (attacker IP) unchecked; TypeSafe terms unread.
 

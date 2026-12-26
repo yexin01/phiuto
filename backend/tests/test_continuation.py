@@ -1041,11 +1041,14 @@ def test_a_continued_runs_sources_add_up_to_its_candidates(one_at_a_time, monkey
         run_id = s.runs.start(LOCAL, SITE, RunOptions(n_leads=30))
         _run, result = await s.finish(run_id)
         assert adds_up(result)
-        for stop_after in (5, None):
+        # one of the companies it did not come to is excluded before the first continuation: listed, never read
+        unread = next(r.company_name for r in result.rejected if r.reason_code == "not_attempted" and r.domain)
+        for stop_after, excluded in ((5, [unread]), (None, [])):
             _reading(monkeypatch, stop_after=stop_after)
-            run_id = s.runs.continue_run(LOCAL, run_id)
+            run_id = s.runs.continue_run(LOCAL, run_id, saved_exclusions=excluded)
             _run, result = await s.finish(run_id)
             assert any(r.carried and r.stage != "seed" for r in result.rejected) and adds_up(result)
+            assert any(r.company_name == unread and r.reason_code == "excluded_by_seller" for r in result.rejected)
         await s.runs.shutdown()
 
     asyncio.run(body())

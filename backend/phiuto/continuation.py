@@ -534,7 +534,8 @@ class Resume:
         state.named = sum(1 for lead in self.leads if lead.person)
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
-        turned = {entry.domain for entry in self.rejected}      # by source: what was delivered, and what turned away
+        # by source: what was delivered, and what is turned away, by an earlier run or by what the seller excludes now
+        turned = {entry.domain for entry in state.rejected}
         count_candidates(state.source_candidates, [lead.company for lead in self.leads]
                          + [company for company in self.candidates if company.domain in turned])
         # the market card is carried; its one sentence about the stopped run's own counts is not

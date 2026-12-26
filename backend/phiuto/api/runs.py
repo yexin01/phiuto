@@ -225,6 +225,10 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
                                                                     _saved_exclusions(request, principal))
     run["outcome_reasons"] = marks.reasons(store, run_id)        # beside ``outcomes``: why, where the seller said
     run["earlier_marks"] = earlier_marks(store, run)                # a continuation's carried leads, marked before
+    if (run.get("extras") or {}).get("continues"):
+        # for a new search made from this one: its own ceilings are only what the stopped run had left (ui/run.js)
+        own = watch.first_of(store, run).get("options") or {}
+        run["first_ceilings"] = {name: own.get(name) for name in ("budget_eur", "max_minutes")}
     if (run["status"], run.get("stage")) == ("awaiting_user", "model") and run.get("model"):
         run["questions"] = review_questions(ProductModel.model_validate(run["model"]),
                                             RunOptions.model_validate(run.get("options") or {}))

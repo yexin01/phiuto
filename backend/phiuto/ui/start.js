@@ -337,7 +337,7 @@ async function runAgain(runId) {
   try {
     const run = await api(`/api/runs/${runId}`);
     const ex = run.extras || {};
-    const options = { ...(run.options || {}) };
+    const options = newSearchOptions(run);
     const ids = Array.isArray(ex.document_ids) ? ex.document_ids : null;
     let taken = 0, gone = 0;
     if (ids && ids.length) {

@@ -433,7 +433,7 @@ def _check_terms(settings: Settings, terms: Terms) -> None:
                                             f"({name}), so this scout could never run. Lower its budget.")
 
 
-def _first_of(store: Store, run: Mapping[str, Any] | None) -> Mapping[str, Any]:
+def first_of(store: Store, run: Mapping[str, Any] | None) -> Mapping[str, Any]:
     """The run a chain of continuations began with, {} where it is gone: a continuation's own ceilings are what the
     stopped run had left, not what the seller gives one search."""
     seen: set[str] = set()
@@ -448,7 +448,7 @@ def default_terms(store: Store, settings: Settings, run: Mapping[str, Any] | Non
                   month_cap_eur: float | None = None) -> Terms:
     """The terms asked for, with what was left out filled in: the ceilings the search was first given, weekly, and a
     month's worth of runs within the ceiling for all scouts."""
-    own = _first_of(store, run).get("options") or {}
+    own = first_of(store, run).get("options") or {}
     cadence = cadence_days if cadence_days is not None else 7
     budget = budget_eur if budget_eur is not None else own.get("budget_eur") or settings.budget_eur
     minutes = max_minutes if max_minutes is not None else own.get("max_minutes") or settings.max_minutes

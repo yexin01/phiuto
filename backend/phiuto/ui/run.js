@@ -623,6 +623,10 @@ function keepCard(run) {
     h("div", { class: "actions" }, ask), err, terms);
 }
 
+/* What a new search takes from a run's options. A continuation's ceilings are what the run before it had left, so the
+ * server sends the first run's for it (null where that run is gone: the service's default). */
+function newSearchOptions(run) { return { ...(run.options || {}), ...run.first_ceilings }; }
+
 async function findMore(run, button) {
   button.disabled = true;
   try {
@@ -632,7 +636,7 @@ async function findMore(run, button) {
       const here = new Set((await api("/api/documents")).map((d) => d.id));
       ids = ids.filter((id) => here.has(id));
     }
-    const body = { website: run.website, options: { ...(run.options || {}), include_seen: false }, document_ids: ids,
+    const body = { website: run.website, options: { ...newSearchOptions(run), include_seen: false }, document_ids: ids,
       strategy: ex.strategy || "auto", refresh: false };
     const { run_id } = await api("/api/runs", { method: "POST", body });
     go("#/run/" + run_id);

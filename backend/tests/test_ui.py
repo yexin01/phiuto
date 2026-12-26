@@ -238,3 +238,39 @@ def test_a_continuation_says_which_leads_are_from_the_earlier_run_and_what_they_
         assert "marked wrong person there" in page.locator(".dossier-head").inner_text()
         assert errors == []
         browser.close()
+
+
+def test_a_new_search_made_from_a_continuation_has_the_first_runs_ceilings(serve, store):
+    """A continuation's ceilings are what the run before it had left, and both buttons took them for a search's own."""
+    finished_run(store, "1" * 12, options=RunOptions(budget_eur=1.5, max_minutes=20))
+    finished_run(store, "b" * 12, options=RunOptions(budget_eur=0.3, max_minutes=2), extras={"continues": "1" * 12})
+    finished_run(store, "c" * 12, options=RunOptions(budget_eur=0.2, max_minutes=1), extras={"continues": "b" * 12})
+    store.update_run("c" * 12, status="interrupted")
+    client = Tenant(serve())
+    asked: list[dict] = []
+
+    def handle(route) -> None:
+        request = route.request
+        if request.method == "POST" and urlsplit(request.url).path == "/api/runs":
+            asked.append(request.post_data_json)
+            route.fulfill(status=409, json={"detail": "not this time", "code": "no"})
+        else:
+            through(client)(route)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", handle)
+        page.goto(f"{BASE_URL}/#/run/" + "b" * 12)
+        page.get_by_role("button", name="Find more like this run").click()
+        page.wait_for_selector("text=not this time")
+        assert (asked[0]["options"]["budget_eur"], asked[0]["options"]["max_minutes"]) == (1.5, 20)
+        page.goto(f"{BASE_URL}/#/run/" + "c" * 12)
+        page.get_by_role("button", name="Run again").click()
+        page.wait_for_selector("#website")
+        assert page.get_by_label("Budget ceiling, €").input_value() == "1.5"
+        assert page.get_by_label("Time ceiling, minutes").input_value() == "20"
+        assert errors == []
+        browser.close()

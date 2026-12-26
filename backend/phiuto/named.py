@@ -12,9 +12,12 @@ of a stored result comes back with the next one:
 A person is their given names, run together, and their surname. The marks on the letters, what stands between the given
 names and, in a longer name, which comes first make no difference: "Åsa Öberg", "Asa Oberg", "Öberg, Åsa", "asa.oberg@" and
 "/in/aasa-oeberg-1a2b" are one, and "Anna-Karin Berg" is "Annakarin Berg". Not "Anna Berg", who is not Anna Åberg; not
-"Erika Berg", who has the letters of Erik Åberg; and not a longer surname. Only an address that runs a name together does not
-say where it is parted: "erikaberg@" may be either's, and counts for both. A record of a person may give more names than
-they go by (:func:`recorded`); in a running text a middle name or an initial makes another name, and is filed as well.
+"Erika Berg", who has the letters of Erik Åberg; and not a surname written on into a longer word ("Anna Berglund"). A surname
+that goes on after a space or a hyphen ("Anna Berg-Lind") does count as Anna Berg: it is often the same person after a
+marriage. A trailing "s" cannot be told from a genitive, so "Marco Ferraris" counts as Marco Ferrari. Only an address that
+runs a name together does not say where it is parted: "erikaberg@" may be either's, and counts for both. A record of a person
+may give more names than they go by (:func:`recorded`); in a running text a middle name or an initial makes another name, and
+is filed as well.
 
 Pure functions over strings: no store, no network, no model.
 """
@@ -74,25 +77,36 @@ _read = functools.partial(_one_form, long_dash="\u2013")       # a text that nam
 # text is read a second time, with a seam there. An inner capital can also stand in one name: "MaryAnn Smith" is not Ann
 # Smith, nor "Sarah LeBlanc" Sarah Le. At such a seam a name may go on, and none begins there (:func:`_names_from`)
 _SEAM, _INNER = "\x1f", "\x1e"
+_TWIN = _SEAM * 2           # a small letter before a capital that begins no new name: the two may yet be one surname
 _LAST_LETTERS = re.compile(r"[^\W\d_]+\Z")
+# First halves of double names that are neither short nor on the list of given names: "RoseAnn", "AbdelKader"
+_FIRST_HALVES = frozenset("abdel abdur billy bobby bonnie brook brooke brookl carrie connie debbie dolly donnie eddie fitz holly "
+                          "jocel johnny kathy kimber laurie lynn patty penny polly ronnie rose saint sherry shelley tammy teddy "
+                          "trish".split())
 
 
 class _Kinds(dict[int, str]):
-    """For ``str.translate``: "A" for a capital, "a" for a small letter, "o" for any other, "1" for a figure and the like."""
+    """For ``str.translate``: "A" for a capital, "a" for a small letter, "c" for a letter of a script without case, "o" for
+    any other, "1" for a figure and the like, "m" for a mark on a letter."""
 
     def __missing__(self, code: int) -> str:
         char = chr(code)
         kind = "A" if char.isupper() else "a" if char.islower() else "1" if char.isdigit() or char in "\u2122\u2120\u200b" \
-            else "o" if char.isalpha() else " "
+            else "o" if char.isalpha() else "m" if unicodedata.category(char)[0] == "M" else " "
+        # a letter from Hebrew on, not the second or third part of a Korean syllable; and Japan's signs for a long sound
+        if kind == "o" and code >= 0x590 and not 0x1160 <= code < 0x1200 \
+                and (unicodedata.category(char) == "Lo" or 0x3000 <= code < 0x3100 or char == "\uff70"):
+            kind = "c"
         if code < 0x3000:               # not each of the ideographs a page may have
             self[code] = kind
         return kind
 
 
 _KINDS = _Kinds()
-_WORDS_MEET = re.compile("(?<=[Aa]a)(?=A)|(?<=A)(?=Aa)|(?<=[Aao]{2})(?=1)|(?<=1)(?=A)")
-# A line ends what stands on it, and so does a seam (:func:`_names_from`)
-_BREAKS = f"\n\r\v\f\x1c\x1d\x1e{_SEAM}\x85\u2028\u2029"
+# The last two: a Latin name written on to a script without case ("担当者Karin Lindqvist氏")
+_WORDS_MEET = re.compile("(?<=[Aa]a)(?=A)|(?<=A)(?=Aa)|(?<=[Aaoc]{2})(?=1)|(?<=1)(?=A)|(?<=[Aa])(?=c)|(?<=c)(?=[Aa])")
+# A line ends what stands on it, and so does a seam (:func:`_names_from`); an inner capital does not
+_BREAKS = f"\n\r\v\f\x1c\x1d{_SEAM}\x85\u2028\u2029"
 _BROKEN = re.compile(f"[{_BREAKS}]")
 
 
@@ -101,15 +115,20 @@ def _begins_a_name(written: str) -> bool:
     ("MaryAnn"), or a syllable or two ("DeAndre", "MacKenzie", "LiDAR")."""
     word = _LAST_LETTERS.search(written)
     return word is not None and word[0][0].isupper() and word[0].casefold() not in _BEFORE_A_NAME \
-        and (len(word[0]) <= 3 or namesafe.is_given_name(word[0]))
+        and (len(word[0]) <= 3 or word[0].casefold() in _FIRST_HALVES or namesafe.is_given_name(word[0]))
 
 
 def _seams(text: str) -> dict[int, str]:
     """Where in ``text`` as written two words meet with nothing between them, or may, and the seam to set there."""
     kinds, seams, begun = text.translate(_KINDS), {}, 0
-    for at in (seam.start() for seam in _WORDS_MEET.finditer(kinds)):
-        inner = kinds[at - 1] == "a" and kinds[at] == "A" and _begins_a_name(text[max(begun, at - _WORD_MAX):at])
-        seams[at], begun = _INNER if inner else _SEAM, at
+    # a mark is part of its letter and hides no seam ("वर्मा¹", a decomposed "Lindé¹")
+    places: Sequence[int] = range(len(kinds))
+    if "m" in kinds:
+        places, kinds = [at for at, kind in enumerate(kinds) if kind != "m"], kinds.replace("m", "")
+    for i in (seam.start() for seam in _WORDS_MEET.finditer(kinds)):
+        at, capital = places[i], kinds[i - 1] == "a" and kinds[i] == "A"
+        inner = capital and _begins_a_name(unicodedata.normalize("NFC", text[max(begun, at - _WORD_MAX):at]))
+        seams[at], begun = _INNER if inner else _TWIN if capital else _SEAM, at
     return seams
 
 
@@ -334,7 +353,7 @@ def forms(name: str, turns: int | None = None) -> tuple[str, ...]:
     if " " not in whole:
         return tuple(dict.fromkeys((entry(whole), folded, *older)))
     words = _name_words(whole)
-    if _BROKEN.search(name):
+    if _BROKEN.search(name) or (_INNER in name and " " not in name):        # "MaryAnne" is no Anne Mary
         turns = 1
     read = [f"2{marked}:{one}" for marked in ("", "~") for one in itertools.islice(_orders(words), turns)]
     if _MARKED.search(whole):           # the entry may have been made from the two-letter way of writing it
@@ -364,9 +383,21 @@ def recorded(name: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(one for part in some for one in turned(" ".join(part))))
 
 
+def _as_cut(name: str) -> Iterator[str]:
+    """The names of two words or more that the rule reads in a record's ``name`` where something ran into it, as whole words
+    of it: the rewrite would cut them out, so the record is theirs ("VDKarin Lindqvist", "Karin Lindqvist¹")."""
+    if not _seams(name):
+        return
+    for read in _readings(name):
+        words = [word.span() for word in _WORDS.finditer(read)]
+        ends = {end for _start, end in words}
+        for index in range(len(words)):
+            yield from (said for _start, end, said in _names_from(read, words, index) if end in ends and " " in fold(said))
+
+
 def record_forms(name: str) -> tuple[str, ...]:
-    """``forms`` of a person's or a company's name as a record has it (:func:`recorded`)."""
-    return tuple(dict.fromkeys(form for one in (name, *recorded(name)) for form in forms(one)))
+    """``forms`` of a person's or a company's name as a record has it (:func:`recorded`, :func:`_as_cut`)."""
+    return tuple(dict.fromkeys(form for one in (name, *recorded(name), *_as_cut(name)) for form in forms(one)))
 
 
 def same_person(written: str, name: str) -> bool:
@@ -487,6 +518,9 @@ _MARKUP = re.compile(r"</?[A-Za-z][\w:-]*|\s[\w:-]+=")
 _OWN_LINK = re.compile(r"(?<![\w/:.])/(?=\w)")       # where a page's link to its own site begins ("/team/karin-lindqvist-1a2b")
 _STYLE = re.compile(r"<style\b.*?</style>", re.IGNORECASE | re.DOTALL)
 _STYLE_END = re.compile("</style>", re.IGNORECASE)
+# a tag that ends a block ends a line: the items of a list are not one name, and the cells of a table have lines to themselves
+_BLOCK = re.compile(r"<(?=[/a-z])/?(?:address|article|aside|blockquote|br|caption|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|"
+                    r"hr|li|main|nav|ol|option|p|section|table|tbody|td|th|thead|tr|ul)(?=[\s/>])[^<>]*>", re.IGNORECASE)
 
 
 def _printed(body: str) -> Iterator[str]:
@@ -497,7 +531,7 @@ def _printed(body: str) -> Iterator[str]:
     # up to the last sheet that ends: from every one that does not, a search to the page's end would take minutes
     closed = max((end.end() for end in _STYLE_END.finditer(body)), default=0)
     body = _STYLE.sub(" ", body[:closed]) + body[closed:]
-    yield html.unescape(_TAG.sub(" ", body))
+    yield html.unescape(_TAG.sub(" ", _BLOCK.sub("\n", body)))
     yield html.unescape(_OWN_LINK.sub(" https://own/", _MARKUP.sub(" ", " ".join(_TAG.findall(body)))))
 
 
@@ -519,16 +553,28 @@ _CASE_AFTER, _IN_AFTER = 4, 6       # letters the last word must have before a c
 _NEN = re.compile(r"(?<=\w\w)nen$")
 _NEN_CASE = r"s(?:en|een|e(?:ll[eaä]|lt[aä]|ss[aä]|st[aä]|n[aä]|ksi)|t[aä])"
 _VOWELS = "aeiouyåäö"
+# Given names that a case ending would make of a shorter one, and that the shared list does not hold: "Paulina" is not Paul
+_ALSO_GIVEN = frozenset("adelina albertina angelina antonina augusta augustin augustina bernardin bernardina celestina "
+                        "clarissa clementina constantin daniella ernestina estelle eugenia fiorella florentina gabrielle "
+                        "henrietta josefina josephina justina larissa leopoldina marcella marielle noelle ornella paulina "
+                        "rafaella raffaella rosella rossella severin valentin wilhelmina".split())
 _ENDING_MAX = 5             # letters of the longest ending taken off a name ("Virtaselle")
 _GOES_ON = re.compile(r"['.@_-]?[^\W_]")            # what makes one word a part of another: "Li-ion", "li@firm.example"
 _SPACED = str.maketrans("-\u2013._", "    ")
-_THEN_A_WORD = re.compile(rf"{_GENITIVE}[^\S{_BREAKS}]+[^\W\d_]")
+_PAST_A_SEAM = re.compile(f"[{_SEAM}{_INNER}]+([^\\W\\d_]+)")          # the word that a seam parts from the one before it
+_AFTER_A_NAME = _TITLES | {"tel", "mob"}             # what runs on behind a name and is none of it
+_THEN_A_WORD = re.compile(rf"{_GENITIVE}[^\S{_BREAKS}{_INNER}]+[^\W\d_]")           # "KarinVD" is not followed by a word
 # What stands between two words of one name, in folded text: a space, a line's end, a hyphen, an apostrophe, one mark of an
-# account's name ("karin.lindqvist"); a full stop and a space only after an initial or a short form ("Jr. Berg", "J.-P."), not
-# where a sentence ends. A text folded as earlier versions did keeps its own apostrophes and dashes
+# account's name ("karin.lindqvist"); a full stop and a space only after one or two letters or a listed short form ("Jr. Berg",
+# "J.-P.", "Fred."), not where a sentence ends ("Bo Lind. Karin Berg"). A text folded as earlier versions did keeps its own
+# apostrophes and dashes
 _HYPHEN, _QUOTE = f"[-\u2013{_DASHES.pattern[1:]}", f"['`{_APOSTROPHES.pattern[1:]}"
 _BETWEEN = re.compile(rf"\s*|{_HYPHEN}\s*|{_QUOTE}\s*|\s+{_QUOTE}|[._{_DOTS}]")
 _AFTER_SHORT, _SHORT = re.compile(rf"\.(?:\s*|{_HYPHEN})"), 4
+# given names cut short, and the degrees and titles that a name may have been filed with ("Dr. med. …")
+_SHORT_FORMS = frozenset("abd alb alex aug benj chas chr edv edw ferd fred geo gust henr herm joh johs jos jas moh mohd muh mhd "
+                         "robt thos vilh wilh "
+                         "adj civ dipl doc ekon fil ing jur leg lic mag med mrs nat phil rer rev tekn teol univ".split())
 # Words of the sentence that lean on the next one, in a text only before a vowel: "la nomination d'Anna Berg", "all'Anna Berg"
 _ELISION = re.compile("(?:[cdjlmnst]|(?:jus|lors|puis|quoi)?qu|(?:[ds]?a|de|ne|su)ll|quest|un)'")
 _ELIDED = re.compile(f"{_ELISION.pattern}(?=[aeiouyh\u00e0-\u00ff])")
@@ -538,10 +584,11 @@ _WITHIN = re.compile(rf"(?<=[\w{_MARKS}]['`-])|(?<=l[{_DOTS}])(?=l)")
 
 def _endings(word: str) -> str:
     """What may follow ``word``, the last of a name of several words, and leave it the same name."""
-    letters, more = sum(c.isalpha() for c in word), ""
+    letters, genitive, more = sum(c.isalpha() for c in word), _GENITIVE_ALONE, ""      # "Wei Lin" is not Wei Li's "n"
     if letters >= _CASE_AFTER:
+        genitive = _GENITIVE
         more = f"|{_CASE}" + (f"|{word[-1]}n" if word[-1] in _VOWELS else "")           # "ota yhteyttä Juha Saloon"
-    return f"(?:{_GENITIVE}{more}{'|in' if letters >= _IN_AFTER else ''})"
+    return f"(?:{genitive}{more}{'|in' if letters >= _IN_AFTER else ''})"
 
 
 @functools.lru_cache(maxsize=4096)
@@ -549,22 +596,54 @@ def _uninflected(word: str, alone: bool) -> tuple[str, ...]:
     """What the last word of a name may be without its ending. ``alone``: it is the whole name."""
     found = [stem for stem in (word[:cut] for cut in range(len(word) - 1, max(0, len(word) - 1 - _ENDING_MAX), -1))
              if re.fullmatch(_GENITIVE_ALONE if alone else _endings(stem), word[len(stem):])]
-    changed = None if alone else re.fullmatch(rf"(\w\w+?){_NEN_CASE}", word)
-    return (*found, f"{changed[1]}nen") if changed else tuple(found)
+    changed = None if alone else re.fullmatch(rf"(\w+?[{_VOWELS}]){_NEN_CASE}", word)       # "Hansen" is no Hannen
+    stems = (*found, f"{changed[1]}nen") if changed else tuple(found)
+    last = word.rsplit("-", 1)[-1]
+    if stems and (last in _ALSO_GIVEN or namesafe.is_given_name(last)):     # a name as it stands takes no case; "s" may be either
+        return tuple(stem for stem in stems if word[len(stem):].lstrip("':") == "s")
+    return stems
 
 
-def _one_name(gap: str, before: int) -> bool:
-    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long.
-    Swedish writes a colon for what it leaves out: "S:t Cyr", "S:son Berg"."""
-    return _BETWEEN.fullmatch(gap) is not None or (before <= _SHORT and _AFTER_SHORT.fullmatch(gap) is not None) \
-        or (before == 1 and gap == ":")
+def _one_name(gap: str, word: str) -> bool:
+    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``word``. Swedish writes a
+    colon for what it leaves out: "S:t Cyr", "S:son Berg"."""
+    if _BETWEEN.fullmatch(gap) is not None:
+        return True
+    if _AFTER_SHORT.fullmatch(gap) is not None:      # two letters, the marks on them apart ("J.", "Jr.", "ஆர்.")
+        return len(word) <= 2 or len(word) <= _SHORT and sum(map(str.isalpha, word)) <= 2 or word in _SHORT_FORMS
+    return gap == ":" and len(word) == 1
+
+
+@functools.lru_cache(maxsize=4096)
+def _closed_too(said: str) -> tuple[str, ...]:
+    """``said``, which has a seam at an inner capital, and with those closed up again: the last one, and all of them. A surname
+    with one may have run into what stands beside it: "erik fitz\x1egerald" may be "erik fitzgerald"."""
+    at = max(said.rfind(_TWIN), said.rfind(_INNER))
+    after = at + (1 if said[at] == _INNER else 2)
+    if not said[after + 1:after + 2].isalpha():         # one letter is no half of a surname ("AAaAAa")
+        return (said,)
+    return tuple(dict.fromkeys((said, said[:at] + said[after:], said.replace(_TWIN, "").replace(_INNER, ""))))
+
+
+def _own_lines(text: str, before: int, start: int, end: int, after: int) -> bool:
+    """Whether only spaces and tabs stand beside ``text[start:end]`` on its lines, as beside an indented cell, or a title that
+    ran on behind it ("KarinVD"). ``before`` and ``after``: where the word before it ends and the next one begins."""
+    left = text[before:start].rstrip(" \t")
+    if not (left[-1] in _BREAKS if left else before == 0):
+        return False
+    right = text[end:after].lstrip(" \t")
+    if right[0] in _BREAKS if right else after == len(text):
+        return True
+    title = _PAST_A_SEAM.match(text, end)
+    return title is not None and title[1] in _AFTER_A_NAME
 
 
 def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iterator[tuple[int, int, str]]:
     """Every name that folded ``text`` could say from its word at ``index`` on, and where: each run of ``words`` that one
     name can hold, as written and without an ending, and "Last, First" read the other way round. Where nothing sets
     words apart, every few letters. A name that runs over a line's end keeps it, and is read as it stands (:func:`forms`):
-    "Anna Lindqvist⏎Karin Berg" are two other people. Not where it has those lines to itself, as in the cells of a table."""
+    "Anna Lindqvist⏎Karin Berg" are two other people. Not where it has those lines to itself, as in the cells of a table.
+    A name with an inner capital beside a seam is given closed up as well (:func:`_closed_too`)."""
     start, stop = words[index]
     for i in (letter.start() for letter in _RUN_ON.finditer(text, start, stop)):
         yield from ((i, j, text[i:j]) for j in range(i + 2, min(i + _RUN_ON_MAX, stop) + 1))
@@ -584,34 +663,45 @@ def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iter
             gap = text[end:begins]
             if gap == " ":
                 last_word = begins
-            elif not _one_name(gap, end - words[i - 1][0]):
+            elif not _one_name(gap, text[words[i - 1][0]:end]):
                 break
             elif gap[0].isspace() or gap[-1].isspace():
                 last_word, broken = begins, broken or _BROKEN.search(gap) is not None
         end = ends
         said = text[start:end]
-        if broken and text[start - 1:start] in _BREAKS and text[end:end + 1] in _BREAKS:
-            said = " ".join(said.split())
+        ways = _closed_too(said) if _INNER in said or _TWIN in said else (said,)
+        # alone on its lines, over a line's end or written together ("LindqvistKarin" in a cell): read without the break
+        if (broken or _INNER in said) and (
+                text[start - 1:start] in _BREAKS and text[end:end + 1] in _BREAKS        # mostly so, and quickly seen
+                or _own_lines(text, words[index - 1][1] if index else 0, start, end,
+                              words[i + 1][0] if i + 1 < len(words) else len(text))):
+            ways = [" ".join(said.split()) for said in ways]
         alone = last_word == start
         if alone and i > index and end - start > _LONG:            # "karin-lindqvist.jpg"
-            yield start, end, said.translate(_SPACED)
+            for said in ways:
+                yield start, end, said.translate(_SPACED)
         if alone and (leaned_on or _GOES_ON.match(text, end)):
             continue
         seam = text[end:end + 1]                                    # "LiDAR" is not Li, nor "Sarah LeBlanc" Sarah Le
-        if (alone and seam == _INNER) or (seam in (_SEAM, _INNER) and text[begins:end] in _PARTICLES):
-            continue
-        yield start, end, said
-        if end - begins <= 3 and text.startswith(".", end):         # an earlier version filed "Jr." with its full stop
-            yield start, end, f"{said}."
+        if seam == _SEAM or seam == _INNER:
+            # a particle before a title or a figure is a surname ("Minh Le¹")
+            onward = _PAST_A_SEAM.match(text, end) if text[begins:end] in _PARTICLES else None
+            if (alone and seam == _INNER) or (onward and onward[1][0].islower() and onward[1] not in _AFTER_A_NAME):
+                continue
+        for said in ways:
+            yield start, end, said
+            if end - begins <= 3 and text.startswith(".", end):     # an earlier version filed "Jr." with its full stop
+                yield start, end, f"{said}."
         for stem in _uninflected(text[last_word:end], alone):
             cut = last_word + len(stem) if text.startswith(stem, last_word) else end        # what follows a name stays
-            yield start, cut, said[:len(said) - (end - last_word)] + stem
+            for said in ways:
+                yield start, cut, said[:len(said) - (end - last_word)] + stem
     # Not where words stand on both sides: in "Anna Lindqvist, Karin Berg" that is two other people
     led_up_to = start > 1 and text[start - 1].isspace() and text[start - 1] not in _BREAKS and text[start - 2].isalnum()
 
     def together(place: int) -> bool:
-        gap, before = text[words[place - 1][1]:words[place][0]], words[place - 1][1] - words[place - 1][0]
-        return _one_name(gap, before) and not _BROKEN.search(gap)
+        gap = text[words[place - 1][1]:words[place][0]]
+        return gap == " " or (_one_name(gap, text[words[place - 1][0]:words[place - 1][1]]) and not _BROKEN.search(gap))
 
     for i in range(index, min(index + 3, len(words) - 1)):
         if i > index and not together(i):
@@ -622,7 +712,9 @@ def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iter
             if j > i + 1 and not together(j):
                 break
             if not (led_up_to and _THEN_A_WORD.match(text, words[j][1])):
-                yield start, words[j][1], f"{text[words[i + 1][0]:words[j][1]]} {text[start:words[i][1]]}"
+                said = f"{text[words[i + 1][0]:words[j][1]]} {text[start:words[i][1]]}"
+                for way in _closed_too(said) if _INNER in said or _TWIN in said else (said,):
+                    yield start, words[j][1], way
 
 
 def _begins(read: str, words: Sequence[tuple[int, int]], wanted: Iterable[bytes]) -> set[int]:
@@ -667,8 +759,11 @@ def _in_words(read: str, names: Sequence[str]) -> Iterator[tuple[int, int]]:
 
 # from a run's start, else a long run is quadratic; an apostrophe only between letters ("sean.o'brien@")
 _EMAIL = re.compile(r"(?<![\w.+-])(?<![\w.+-]['\u2019])[\w.+-]+(?:['\u2019][\w.+-]+)*@[\w-]+(?:\.[\w-]+)+")
-_URL = re.compile(r"""https?://(?:[^\s<>"'\[\]]|'(?=\w))*[^\s<>"'\[\].,;:!?)]""", re.IGNORECASE)
-_HOST = re.compile(r"^[a-z]+://[^/?#]*")
+# one written without "http" begins "www." or is a host and a path ("linkedin.com/in/…"): "och/eller" and "24/7" have no dot
+_URL = re.compile(r"(?:https?://|(?<![\w.@+-])(?=www\.\w|(?:[\w-]+\.)+[a-z]{2,}/))"
+                  r"""(?:[^\s<>"'\[\]]|'(?=\w))*[^\s<>"'\[\].,;:!?)]""", re.IGNORECASE)
+_HANDLE = re.compile(r"(?<![\w.@+-])@[\w.-]*\w")           # an account's name, "@karinlindqvist"; not the end of an address
+_HOST = re.compile(r"^(?:[a-z]+://|(?=www\.|(?:[\w-]+\.)+[a-z]{2,}/))[^/?#]*")
 _PATH_PARTS = re.compile(r"[/?&=#]+")
 _FILE_ENDING = re.compile(r"\.[a-z]{2,5}$")
 _NUMBER = re.compile(r"\d.*")          # what a word of an address has from its first digit on ("karinlindqvist2")
@@ -683,11 +778,11 @@ def run_together(letters: str) -> Iterator[str]:
     yield from (f"{letters[:i]} {letters[i:]}" for i in range(1, len(letters)))
 
 
-def _among(words: list[str]) -> Iterator[str]:
+def _among(words: list[str], joined: Iterable[int] = ()) -> Iterator[str]:
     """What some of the ``words`` of an address could spell: each run of two or more that one name can hold, and each word
-    that is long enough to be a name run together ("cv-karinlindqvist.pdf")."""
+    that is long enough to be a name run together ("cv-karinlindqvist.pdf"). No run begins at one of the ``joined``."""
     for start in range(len(words) - 1):
-        for end in range(start + 2, min(start + _NAME_WORDS, len(words)) + 1):
+        for end in range(start + 2, min(start + _NAME_WORDS, len(words)) + 1) if start not in joined else ():
             said = " ".join(words[start:end])
             yield from dict.fromkeys((said, _LETTER_APART.sub(r"\1", said)))
     for word in (_NUMBER.sub("", word) for word in words):
@@ -705,14 +800,18 @@ def _whole(words: list[str], shortest: int = 0) -> Iterator[str]:
         yield from turned(said) if sum(map(len, words)) < _LONG else (said,)
 
 
-def _from_email(address: str) -> Iterator[str]:
-    """The names an e-mail address could spell: before the "@", less a "+tag" and digits."""
+def _from_email(address: str, shortest: int = 0) -> Iterator[str]:
+    """The names an e-mail address could spell: before the "@", less a "+tag" and digits. A handle is read the same way,
+    less its "@"; one word of it shorter than ``shortest`` can only be one name."""
     box = fold(address.split("@")[0]).split("+")[0]
     elided = _ELISION.match(box)            # a word of the sentence that ran into it: "d'anna.berg@"
     for said in dict.fromkeys((box, box[elided.end():] if elided else box)):
-        words = re.findall(r"[^\W\d_]+", said.translate(_NOT_INSIDE))
-        yield from _whole(words)
-        yield from _among(words)
+        found = list(re.finditer(r"[^\W\d_]+", said.translate(_NOT_INSIDE)))
+        words, dotted = [word[0] for word in found], "." in said
+        # where full stops set the parts apart, a hyphen joins two of them: "anna-karin.lind@" is not Karin Lind
+        joined = {i for i, word in enumerate(found) if dotted and word.start() and word.string[word.start() - 1] == "-"}
+        yield from _whole(words, shortest)
+        yield from _among(words, joined)
         if 1 < len(words) <= _NAME_WORDS and len(words[-1]) <= _WORD_MAX:
             *given, last = words        # a double surname is often one word here: "anna.berglind@", but not "erik.aberg@"
             yield from (" ".join((*given, last[:i], last[i:])) for i in range(_DOUBLE, len(last) - _DOUBLE + 1))
@@ -738,11 +837,6 @@ def url_names(url: str, names: Sequence[str]) -> bool:
     return bool(url) and may_hold(url, bones(names)) and _spells(_from_url(url), names)
 
 
-def _email_names(address: str, names: Sequence[str]) -> bool:
-    """Whether an e-mail address spells one of the folded ``names``."""
-    return may_hold(address, bones(names)) and _spells(_from_email(address), names)
-
-
 @functools.lru_cache(maxsize=1024)
 def _short_forms(name: str) -> frozenset[str]:
     """An initial and the surname, either name alone, or a longer name's first and last: the same person only where a
@@ -760,12 +854,18 @@ def _email_shortens(address: str, names: Iterable[str]) -> bool:
     return any(not _short_forms(name).isdisjoint((letters, *_paired(letters))) for name in names)
 
 
-def _in_addresses(text: str, names: Sequence[str]) -> Iterator[tuple[int, int]]:
-    """Where an e-mail address or a web address in ``text`` spells one of ``names``."""
-    if "://" in text:
-        yield from (found.span() for found in _URL.finditer(text) if url_names(found.group(), names))
+def _spelt_in(text: str) -> Iterator[tuple[re.Match[str], Iterator[str]]]:
+    """Each web address, e-mail address and handle in ``text``, and what it could spell (read only when asked for)."""
+    if "/" in text or "www." in text.lower():
+        yield from ((found, _from_url(found[0])) for found in _URL.finditer(text))
     if "@" in text:
-        yield from (found.span() for found in _EMAIL.finditer(text) if _email_names(found.group(), names))
+        yield from ((found, _from_email(found[0])) for found in _EMAIL.finditer(text))
+        yield from ((found, _from_email(found[0][1:], _SLUG_MIN)) for found in _HANDLE.finditer(text))
+
+
+def _in_addresses(text: str, names: Sequence[str]) -> Iterator[tuple[int, int]]:
+    """Where an address or a handle in ``text`` spells one of ``names``."""
+    yield from (found.span() for found, spelt in _spelt_in(text) if may_hold(found[0], bones(names)) and _spells(spelt, names))
 
 
 # ── the rule ─────────────────────────────────────────────────────────────────
@@ -787,10 +887,7 @@ def offered(value: Any) -> set[str]:
     words, and in the e-mail and web addresses they hold."""
     names: set[str] = set()
     for text in strings(value):
-        if "://" in text:
-            names.update(name for url in _URL.findall(text) for name in _from_url(url))
-        if "@" in text:
-            names.update(name for address in _EMAIL.findall(text) for name in _from_email(address))
+        names.update(name for _found, spelt in _spelt_in(text) for name in spelt)
         for read in dict.fromkeys((*_readings(text), _folded_before(text))):
             words = [word.span() for word in _WORDS.finditer(read)]
             names.update(name for index in range(len(words)) for _start, _end, name in _names_from(read, words, index))

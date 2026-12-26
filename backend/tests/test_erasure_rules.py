@@ -42,7 +42,21 @@ THEIRS = {
     "Jan van den Berg": ["Berg, Jan van den", "jan.vandenberg@firm.example", "van den Berg, Jan"],
     "Jan van 't Hof": ["Jan van 't Hof, directeur", "Jan van ’t Hof", "Hof, Jan van 't", "jan.vanthof@firm.example", f"{SITE}/jan-van-t-hof"],
     "Gerrit in 't Veld": ["Gerrit in ’t Veld", "gerrit.intveld@firm.example"],
-    "Erik McDonald": ["Erik Mc Donald", "erik.mcdonald@firm.example"],
+    # an inner capital is no line's end, and a surname with one may have run into what stands beside it
+    "Erik McDonald": ["Erik Mc Donald", "erik.mcdonald@firm.example", "Ny vd: McDonald Erik¹", "Kontakt McDonald ErikVD"],
+    "Lars LeBlanc": ["Styrelse: LeBlanc Lars2, VD"],
+    "Erik FitzGerald": ["Erik FitzGerald¹", "VDErik FitzGerald", "Erik FitzGerald070-111 22 33", "Erik FitzGeraldVD", "ErikFitzGerald"],
+    "Erik AberCrombie": ["VDErik AberCrombie", "Erik AberCrombie¹", "AberCrombie ErikVD"],
+    "Anna StClair": ["VDAnna StClair"], "Anna LoBianco": ["Anna LoBianco1"], "Sara AbdelRahman": ["Sara AbdelRahman¹"],
+    # a surname that is also a particle, before what is no part of it
+    "Minh Le": ["Minh Le¹", "Minh LeVD", "Minh Le070-111 22 33"], "Wei Du": ["Wei Du2, VD"], "Anh Van": ["Anh VanTel: 070"],
+    # a mark on the last letter before a figure or a title, composed or not
+    "अनीता वर्मा": ["अनीता वर्मा¹", "अनीता वर्मा98765 43210"], "Tuva Kvarnström": ["Tuva Kvarnstro\u0308mVD"],
+    "Åke Östby": ["VDA\u030ake O\u0308stby"], "Karin Lindé": ["Karin Linde\u0301¹"],
+    # a full stop after an initial or a short form joins; a degree that a name was filed with
+    "Chr. Hansson": ["Chr. Hansson svarar"], "Wilh. Bergsson": ["Wilh. Bergsson, vd"], "ஆர். ராஜா": ["ஆர். ராஜா"],
+    "med. Kajsa Provsson": ["Dr. med. Kajsa Provsson svarar"],
+    "Wei Li": ["Wei Li's team", "Wei Li:n kanssa"],
     "Anna Berg-Lind": ["Anna Berg Lind", "anna.berg-lind@firm.example", "anna.berglind@firm.example"],
     "María García López": ["Maria Garcia Lopez", "maria.garcialopez@firm.example"],
     "Karin Lindqvist": [
@@ -58,7 +72,10 @@ THEIRS = {
         "karin.lindqvist (at) firm.example", "@karin_lindqvist", "VD·Karin Lindqvist", "karin83lindqvist@firm.example",
         # a line's end: a list of a board, the cells of a table, a line that was only broken
         "Ny styrelse\n\nLindqvist, Karin ledamot", "Berg, Anna\nLindqvist, Karin\nEk, Bo", "Namn\nLindqvist\nKarin\nLedamot",
-        "Kontakta Karin\nLindqvist i dag"],
+        "Kontakta Karin\nLindqvist i dag", "  Lindqvist\n  Karin", "Lindqvist \nKarin ",
+        # an address written without "http", an account's name, and a script without case written on to it
+        "linkedin.com/in/karinlindqvist", "Se www.firm.example/team/karinlindqvist.", "Följ @karinlindqvist",
+        "担当者Karin Lindqvist氏", "マネージャーKarin Lindqvist", "Karin Lindqvistさんが就任"],
     "Søren Møller": ["Soren Moller", "Soeren Moeller", "soeren.moeller@firm.example", "sorenmoller@firm.example"],
     "Matti Virtanen": ["Matti Virtasen mukaan", "Kysy Matti Virtaselta", "Matti Virtanenille"],
     "Juha Salo": ["Juha Salon yritys", "Juha Salolla", "ota yhteyttä Juha Saloon"],
@@ -128,9 +145,20 @@ OTHERS = {
     "Li Na": ["Lina Berg, vd", "Nordli Navigation"],
     "Bo Lund": ["Bolund Industri", "Anders Bolund"],
     "Karin Lindqvist": ["Anna Lindqvist, Karin Berg", "Karin. Lindqvist Bygg", "k.lindqvist@firm.example",
-                        "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg"],
+                        "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg", "och/eller 24/7 AC/DC"],
+    # no case of a shorter name: two letters before an "n", a given name as it stands, "-sen" after a consonant
+    "Wei Li": ["Wei Lin, VD"], "Yi Su": ["Yi Sun is our buyer"], "Anna Paul": ["Anna Paulina Holm"],
+    "Maria Anton": ["Maria Antonia Berg"], "Anna Victor": ["Anna Victoria Berg"], "Anna Kari": ["Anna Karin Holm"],
+    "Anna Hannen": ["Anna Hansen"],
+    # a sentence ends there
+    "Karin Lind": ["Ordförande är Bo Lind. Karin Berg är vd.", "anna-karin.lind@firm.example"],
+    "Karin Lund": ["Vi bor i Lund. Karin Berg svarar."], "Anders May": ["We met in May. Anders Holm joined."],
+    "Sam Nilsson": ["@samnilssonsson"], "Anne Mary": ["Kontakta MaryAnne i dag"], "Marie Ann": ["AnnMarie Holm"],
     # an inner capital that is part of a name, or of a word
-    "Ann Smith": ["MaryAnn Smith, 070-111 22 33", "KellyAnn Smith"], "Andre Jordan": ["CEO DeAndre Jordan"],
+    "Ann Smith": ["MaryAnn Smith, 070-111 22 33", "KellyAnn Smith", "RoseAnn Smith", "BrookAnn Smith", "TrishAnn Smith",
+                  "SherryAnn Smith", "ShelleyAnn Smith", "CarrieAnn Smith"], "Andre Jordan": ["CEO DeAndre Jordan"],
+    "Kader Haddad": ["AbdelKader Haddad"], "Gerald Smith": ["FitzGerald Smith"], "Pierre Martin": ["SaintPierre Martin"],
+    "Jo Park": ["BillyJo Park"], "Lee Wong": ["KimberLee Wong"], "Minh Le": ["Minh LeBlanc"],
     "Kenzie Scott": ["MacKenzie Scott"], "Sarah Le": ["Sarah LeBlanc"], "Gerrit Van": ["Gerrit VanDyke"], "Karin": ["AnnaKarin Ek"],
     "Golo Kantin": ["N'Golo Kantin"], "Angelo": ["Luca D'Angelo"], "Ayan Levi": ["Ma'ayan Levi"],
     "राम कुमार": ["रमा कुमार"], "はな さくら": ["ばな さくら"],
@@ -272,7 +300,10 @@ def test_an_accepted_name_finds_itself_and_no_other_is_accepted():
     ("J.R. Strand", "J. R. Strand"),
     # a register gives every given name, and a page a title
     ("Karin Lindqvist", "Karin Maria Lindqvist"), ("Karin Lindqvist", "Eva Karin Maria Lindqvist"),
-    ("Karin Lindqvist", "Dr. Karin Lindqvist"), ("Karin Lindqvist", "Lindqvist, Eva Karin")])
+    ("Karin Lindqvist", "Dr. Karin Lindqvist"), ("Karin Lindqvist", "Lindqvist, Eva Karin"),
+    # what ran into the name in the record is cut from it by the rewrite: the record is theirs
+    ("Karin Lindqvist", "Karin Lindqvist¹"), ("Karin Lindqvist", "Karin Lindqvist1"), ("Karin Lindqvist", "VDKarin Lindqvist"),
+    ("Karin Lindqvist", "Karin LindqvistCFO"), ("Erik FitzGerald", "VDErik FitzGerald")])
 def test_the_record_of_the_person_goes_however_it_spells_them(store, filed, recorded):
     """Their title, telephone number and address stayed on the lead, and the report said that nobody was removed."""
     lead = {"id": "l1", "company": {"domain": FIRM, "name": "Firma AB"}, "why": [f"{recorded} leder inköpen."],
@@ -292,6 +323,30 @@ def test_the_record_of_the_person_goes_however_it_spells_them(store, filed, reco
     for run_id in ("r1", "r2"):
         [left] = store.get_run(run_id)["result"]["leads"]
         assert left["person"] is None and left["why"] == [], run_id
+
+
+@pytest.mark.parametrize(("filed", "recorded"), [
+    ("Ann Smith", "MaryAnn Smith¹"), ("Ann Smith", "VDRoseAnn Smith"), ("Marco Ferrari", "Marco Ferraris¹"),
+    ("Sarah Le", "Sarah LeBlanc¹"), ("Gerrit Dyke", "Gerrit VanDyke¹"), ("Karin Lindqvist", "VDKarin Lindgren")])
+def test_the_record_of_somebody_else_is_not_theirs(store, filed, recorded):
+    store.erase_person_report(filed, FIRM)
+    assert not store.is_erased(recorded, FIRM)
+
+
+@pytest.mark.parametrize("page", [
+    "<tr>\n <td>Lindqvist</td>\n <td>Karin</td>\n</tr>", "<ul>\n\t<li>Lindqvist</li>\n\t<li>Karin</li>\n</ul>",
+    "<p>Lindqvist<br>\nKarin</p>", "<tr><td>Lindqvist</td> <td>Karin</td></tr>", "<h1>Karin<br>Lindqvist</h1>",
+    "<tr><td>Karin</td><td>Lindqvist</td></tr>", "<b>Karin</b> <i>Lindqvist</i>", "<p>Ledning</p><p>Lindqvist, Karin vd</p>",
+    "<p>Se linkedin.com/in/karinlindqvist</p>"])
+def test_a_page_keeps_a_name_together_over_the_end_of_a_block(page):
+    assert named.may_print(page, named.bones(["karin lindqvist"])) and named.prints_name(page, ["karin lindqvist"])
+
+
+@pytest.mark.parametrize("page", [
+    "<ul><li>Anna Lindqvist</li><li>Karin Berg</li></ul>", "<tr><td>Anna Lindqvist</td><td>Karin Berg</td></tr>",
+    "<h3>Anna Lindqvist</h3><p>Karin Berg svarar.</p>", "<div>Anna Lindqvist</div><DIV class=x>Karin Berg</DIV>"])
+def test_a_page_that_lists_two_other_people_is_not_taken_for_one(page):
+    assert not named.prints_name(page, ["karin lindqvist"])
 
 
 def test_the_neighbour_with_a_longer_surname_keeps_everything(store):

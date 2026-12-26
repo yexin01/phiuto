@@ -26,9 +26,10 @@ import html
 import itertools
 import json
 import re
+import types
 import unicodedata
 from bisect import bisect_left, bisect_right
-from typing import Any, Callable, Collection, Iterable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import unquote, unquote_plus
 
 from . import namesafe
@@ -45,8 +46,8 @@ _WORD_MAX = 40              # and in the letters of one of them
 #
 # An apostrophe and a hyphen are each written with several characters, and pages, phones and request forms pick
 # differently: they are one character each wherever names are compared. A long dash is as often punctuation
-_APOSTROPHES = re.compile("[\u2018\u2019\u201a\u201b\u2032\u02b9\u02bc\u00b4\uff07]")
-_DASHES = re.compile("[\u2010-\u2012\u2212\ufe63\uff0d]")
+_APOSTROPHES = re.compile("[\u2018\u2019\u201a\u201b\u2032\u02b9\u02bc\u00b4\u055a\u05f3\uff07]")
+_DASHES = re.compile("[\u058a\u05be\u2010-\u2012\u2212\u30a0\ufe63\uff0d\uff1d]")        # and "ジャン＝ポール"
 _LONG_DASHES = re.compile("[\u2013-\u2015\ufe58]")
 _NOT_ONE_FORM = re.compile("|".join(one.pattern for one in (_APOSTROPHES, _DASHES, _INVISIBLE)))
 
@@ -70,8 +71,10 @@ _read = functools.partial(_one_form, long_dash="\u2013")       # a text that nam
 
 # Words can meet with nothing between them: at a footnote's number ("Karin Lindqvist¹"), where the elements of a page ran
 # together ("VDKarin Lindqvist"), at a space nobody sees. Case and figures show where, and folding loses both, so such a
-# text is read a second time, with a seam there
-_SEAM = "\x1f"
+# text is read a second time, with a seam there. An inner capital can also stand in one name: "MaryAnn Smith" is not Ann
+# Smith, nor "Sarah LeBlanc" Sarah Le. At such a seam a name may go on, and none begins there (:func:`_names_from`)
+_SEAM, _INNER = "\x1f", "\x1e"
+_LAST_LETTERS = re.compile(r"[^\W\d_]+\Z")
 
 
 class _Kinds(dict[int, str]):
@@ -93,16 +96,29 @@ _BREAKS = f"\n\r\v\f\x1c\x1d\x1e{_SEAM}\x85\u2028\u2029"
 _BROKEN = re.compile(f"[{_BREAKS}]")
 
 
-def _seams(text: str) -> list[int]:
-    """Where in ``text`` as written two words meet with nothing between them."""
-    return [seam.start() for seam in _WORDS_MEET.finditer(text.translate(_KINDS))]
+def _begins_a_name(written: str) -> bool:
+    """Whether the letters that ``written`` ends in, before an inner capital, are the first of one name or word: a given name
+    ("MaryAnn"), or a syllable or two ("DeAndre", "MacKenzie", "LiDAR")."""
+    word = _LAST_LETTERS.search(written)
+    return word is not None and word[0][0].isupper() and word[0].casefold() not in _BEFORE_A_NAME \
+        and (len(word[0]) <= 3 or namesafe.is_given_name(word[0]))
+
+
+def _seams(text: str) -> dict[int, str]:
+    """Where in ``text`` as written two words meet with nothing between them, or may, and the seam to set there."""
+    kinds, seams, begun = text.translate(_KINDS), {}, 0
+    for at in (seam.start() for seam in _WORDS_MEET.finditer(kinds)):
+        inner = kinds[at - 1] == "a" and kinds[at] == "A" and _begins_a_name(text[max(begun, at - _WORD_MAX):at])
+        seams[at], begun = _INNER if inner else _SEAM, at
+    return seams
 
 
 def _readings(text: str) -> Iterator[str]:
     """``text`` as names are looked for in it, and once more parted where words of it meet."""
+    text = text.replace(_INNER, _SEAM)
     yield _read(text)
     if seams := _seams(text):
-        yield _read(_SEAM.join(text[start:end] for start, end in itertools.pairwise((0, *seams, len(text)))))
+        yield _read("".join(seams.get(start, "") + text[start:end] for start, end in itertools.pairwise((0, *seams, len(text)))))
 
 
 def fold(text: str) -> str:
@@ -127,6 +143,7 @@ _ASKED_FOR = re.compile(f"(?<=[{_NO_SPACES}\uac00-\ud7a3]) (?=[{_NO_SPACES}\uac0
 # Titles that stand with a name and are nobody's own: before it, and the offices and degrees behind it as well
 _OFFICES = frozenset("vd vvd ceo cfo coo cto cmo cio cpo cso chro phd msc".split())       # not "MBA": some are called Mba
 _TITLES = _OFFICES | frozenset("dr prof professor docent doktor mr mrs ms herr frau fru".split())
+_BEFORE_A_NAME = _TITLES | frozenset("av af by von vom van par tel mob".split())      # short words that may have run into it
 
 
 def _comma_parts(folded: str) -> list[str]:
@@ -171,7 +188,7 @@ NAME_TOO_SHORT = ("Give the person's name as it is written, in full: at least tw
 NAME_NOT_ALONE = ("Give the person's name alone, first name first, for example \"Karin Lindqvist\": without a title, a "
                   "company, a telephone number or an address beside it. With them nothing stored would be found.")
 # On folded text: what is in no name, and a dash with spaces around it
-_BESIDE = re.compile("[()<>\\[\\]{}_/\\\\;:@|&+*=#\"\u201c-\u201f\u00ab\u00bb\\d]|\\s-\\s")
+_BESIDE = re.compile("[()<>\\[\\]{}_/\\\\;@|&+*=#\"\u201c-\u201f\u00ab\u00bb\\d]|\\s-\\s|(?<!\\b\\w):|:(?!\\w)")
 
 
 def refusal(name: str) -> str:
@@ -239,7 +256,7 @@ def _plain(folded: str) -> str:
     return _LEFT_OUT.sub("", unicodedata.normalize("NFKD", folded.translate(_NO_MARK)))
 
 
-_DOTS = "\u00b7\u2027\u30fb"            # "Gal·la", and between the words of a foreign name in Japanese
+_DOTS = "\u00b7\u2027\u30fb\u0f0b"      # "Gal·la", between the words of a foreign name in Japanese, the syllables of a Tibetan
 _NOT_INSIDE = str.maketrans("", "", f"'`{_DOTS}")          # what stands between two letters of one word: "O'Brien"
 
 
@@ -537,8 +554,10 @@ def _uninflected(word: str, alone: bool) -> tuple[str, ...]:
 
 
 def _one_name(gap: str, before: int) -> bool:
-    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long."""
-    return _BETWEEN.fullmatch(gap) is not None or (before <= _SHORT and _AFTER_SHORT.fullmatch(gap) is not None)
+    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long.
+    Swedish writes a colon for what it leaves out: "S:t Cyr", "S:son Berg"."""
+    return _BETWEEN.fullmatch(gap) is not None or (before <= _SHORT and _AFTER_SHORT.fullmatch(gap) is not None) \
+        or (before == 1 and gap == ":")
 
 
 def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iterator[tuple[int, int, str]]:
@@ -549,6 +568,8 @@ def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iter
     start, stop = words[index]
     for i in (letter.start() for letter in _RUN_ON.finditer(text, start, stop)):
         yield from ((i, j, text[i:j]) for j in range(i + 2, min(i + _RUN_ON_MAX, stop) + 1))
+    if text[start - 1:start] == _INNER:
+        return
     leaned_on = False                       # the rest of "d'Amico" is nobody, that of "d'Anna Berg" is
     if _WITHIN.match(text, start):
         elided = _ELIDED.match(text, words[index - 1][0]) if index else None
@@ -575,6 +596,9 @@ def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iter
         if alone and i > index and end - start > _LONG:            # "karin-lindqvist.jpg"
             yield start, end, said.translate(_SPACED)
         if alone and (leaned_on or _GOES_ON.match(text, end)):
+            continue
+        seam = text[end:end + 1]                                    # "LiDAR" is not Li, nor "Sarah LeBlanc" Sarah Le
+        if (alone and seam == _INNER) or (seam in (_SEAM, _INNER) and text[begins:end] in _PARTICLES):
             continue
         yield start, end, said
         if end - begins <= 3 and text.startswith(".", end):         # an earlier version filed "Jr." with its full stop
@@ -610,6 +634,8 @@ def _begins(read: str, words: Sequence[tuple[int, int]], wanted: Iterable[bytes]
         meets = bone[:1] == b"s" == joined[-1:]             # two of them are one (``_bones``)
         starts.append(len(joined) - meets)
         joined += bone[meets:]
+    # a word without a bone ("12") before one whose "s" is shared begins no later than that does, or no place could be looked up
+    starts = list(itertools.accumulate(reversed(starts), min))[::-1]
     found: set[int] = set()
     for one in wanted:
         at = joined.find(one)
@@ -808,22 +834,23 @@ _SENTENCE_END = re.compile(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÅÄÖÆØÜÉ])")
 _PIECE = re.compile(f"(?s:.)(?:[{_MARKS}\u1160-\u11ff\uff9e\uff9f]|(?!\u200b){_INVISIBLE.pattern})*")
 
 
-def _traced(text: str, seams: Collection[int]) -> tuple[str, list[tuple[int, int]] | None]:
+def _traced(text: str, seams: Mapping[int, str]) -> tuple[str, list[tuple[int, int]] | None]:
     """``text`` folded, with these ``seams`` in it, and where each character of that came from: a name is cut out of the text
     as it is written. None: from the same place."""
+    text = text.replace(_INNER, _SEAM)
     if text.isascii() and not seams:
         return text.casefold(), None
     folded: list[str] = []
     origin: list[tuple[int, int]] = []
-    parted = frozenset(seams)
     for piece in _PIECE.finditer(text):
-        read = (_SEAM if piece.start() in parted else "") + _read(piece[0])
+        read = seams.get(piece.start(), "") + _read(piece[0])
         folded.append(read)
         origin += [piece.span()] * len(read)
     return "".join(folded), origin
 
 
-def spans(text: str, find: Callable[[str], Iterable[tuple[int, int]]], seams: Collection[int] = ()) -> list[tuple[int, int]]:
+def spans(text: str, find: Callable[[str], Iterable[tuple[int, int]]],
+          seams: Mapping[int, str] = types.MappingProxyType({})) -> list[tuple[int, int]]:
     """Where in ``text`` as written stands what ``find`` finds in it folded."""
     folded, origin = _traced(text, seams)
     found = [span for span in find(folded) if span[1] > span[0]]

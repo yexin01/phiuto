@@ -53,6 +53,8 @@ THEIRS = {
         "Kysy Karin Lindqvistilta", "Karin Lindqvistin nimitys", "Karin\u00a0Lindqvist", "Ka\u00adrin Lindqvist",
         # words that ran together, and what an account or a hidden address is called
         "Karin Lindqvist1, VD", "Karin Lindqvist¹, VD", "¹Karin Lindqvist", "VDKarin LindqvistCFO", "#KarinLindqvist", "Karin Lindqvist\u200bVD",
+        "KarinLindqvist, VD", "InköpschefKarin LindqvistStockholm", "avKarin Lindqvist", "AvKarin Lindqvist", "VdKarin Lindqvist",
+        "FotoKarin Lindqvist", "a\x1eKarin Lindqvist",
         "karin.lindqvist (at) firm.example", "@karin_lindqvist", "VD·Karin Lindqvist", "karin83lindqvist@firm.example",
         # a line's end: a list of a board, the cells of a table, a line that was only broken
         "Ny styrelse\n\nLindqvist, Karin ledamot", "Berg, Anna\nLindqvist, Karin\nEk, Bo", "Namn\nLindqvist\nKarin\nLedamot",
@@ -71,7 +73,11 @@ THEIRS = {
     # letters that are often two for one, in a name that has them as they are
     "Kari Saari": ["https://linkedin.example/in/karisaari-9b1", f"{SITE}/team/karisaari.html", "kari.saari@firm.example"],
     "Ragnhild Provsson Jr.": ["Ragnhild Provsson Jr. svarar", "Ragnhild Provsson Jr svarar"],
-    "Bo Ek": ["Bo Eks val", "bo.ek@firm.example", f"{SITE}/team/bo-ek"],
+    "Bo Ek": ["Bo Eks val", "bo.ek@firm.example", f"{SITE}/team/bo-ek", "Bo EkSäljare"],
+    # a word without a consonant between one that ends in "s" and one that begins with it
+    "Sara Berg": ["Vi ses 12 Sara Berg", "Jonas 070-111 22 33 Sara Berg", "Hos oss 2 Sara BergInköpschef", "Oss e a Sara Berg"],
+    "Mary Ann Smith": ["MaryAnn Smith, CFO"], "Stephen James": ["Stephen JamesDirector"],
+    "Erik S:son Berg": ["Erik S:son Berg, vd"], "Maria S:t Cyr": ["Maria S:t Cyrs post"],
     "Anna Ek": [f"{SITE}/in/annaek1", f"{SITE}/in/anna-ek1", "La nomination d'Anna Ek", "qu’Anna Ek dirige", "un messaggio all'Anna Ek"],
     "Fred. Olsson": ["Fred. Olsson svarar", "Fred Olsson"],
     "Kajsa Provsson": [f"{SITE}/files/cv-KajsaProvsson.pdf", f"{SITE}/img/2024_kajsaprovsson.jpg"],
@@ -84,6 +90,9 @@ THEIRS = {
     "สมชาย ใจดี": ["คุณ สมชาย ใจดี ผู้จัดการ"],
     "דָּוִד לֵוִי": ["דוד לוי מנהל", "דָּוִד לֵוִי מנהל"],
     "Анна Берг": ["Анна Берг, директор", "АННА БЕРГ"],
+    # what other scripts write as a hyphen, an apostrophe, and between syllables
+    "מיכל בן־חיים": ["מיכל בן־חיים מנהלת", "מיכל בן-חיים"], "ג׳קי לוי": ["ג'קי לוי מנהל"],
+    "ジャン゠ポール・デュポン": ["社長 ジャン＝ポール・デュポン"], "བསྟན་འཛིན": ["བསྟན་འཛིན་རྒྱ"],
     # one name alone counts as written: with its mark in a text, without it in an address
     "Pär": ["Pär svarar", "par@firm.example"],
     "Li": ["Ask Li today", "li@firm.example", f"{SITE}/team/li"],
@@ -120,12 +129,15 @@ OTHERS = {
     "Bo Lund": ["Bolund Industri", "Anders Bolund"],
     "Karin Lindqvist": ["Anna Lindqvist, Karin Berg", "Karin. Lindqvist Bygg", "k.lindqvist@firm.example",
                         "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg"],
+    # an inner capital that is part of a name, or of a word
+    "Ann Smith": ["MaryAnn Smith, 070-111 22 33", "KellyAnn Smith"], "Andre Jordan": ["CEO DeAndre Jordan"],
+    "Kenzie Scott": ["MacKenzie Scott"], "Sarah Le": ["Sarah LeBlanc"], "Gerrit Van": ["Gerrit VanDyke"], "Karin": ["AnnaKarin Ek"],
     "Golo Kantin": ["N'Golo Kantin"], "Angelo": ["Luca D'Angelo"], "Ayan Levi": ["Ma'ayan Levi"],
     "राम कुमार": ["रमा कुमार"], "はな さくら": ["ばな さくら"],
     "Matti Virta": ["Matti Virtanen"],
     "Pär": ["ett par skor"],
     "Due": ["vad vill du", "du@firm.example"],
-    "Li": ["Li-ion batteries", "lighting", "Marie-Li", "O'Li", f"{SITE}/li-ion-batteries"],
+    "Li": ["Li-ion batteries", "lighting", "Marie-Li", "O'Li", f"{SITE}/li-ion-batteries", "LiDAR", "LiFePO4"],
     # one name in a script that has no capitals, inside a longer word
     "علي": ["وعليهم أن يقرروا"], "דן": ["ירדן היא מדינה"], "김민": ["김민수 대표"], "Տեր": ["Տերյան փողոց"],
 }
@@ -251,7 +263,7 @@ def test_an_accepted_name_finds_itself_and_no_other_is_accepted():
             made = named.entry(named.person_name(name))
             assert named.mentions(text, [named.person_name(name)]), (name, text)
             assert any(made in named.forms(one) for one in named.offered(text)), (name, text)
-    assert named.refusal("བསྟན་འཛིན") == NAME_NOT_ALONE           # its syllables are parted by a mark this rule does not know
+    assert named.refusal("አበበ፡ቢቂላ") == NAME_NOT_ALONE           # its words are parted by a mark this rule does not know
 
 
 @pytest.mark.parametrize(("filed", "recorded"), [
@@ -403,7 +415,7 @@ def test_a_title_beside_the_name_is_no_part_of_it(store, filed):
 @pytest.mark.parametrize("name", [
     "Karin Lindqvist (VD)", "Karin Lindqvist - VD", "Karin Lindqvist, inköpschef", "Karin Lindqvist <karin.lindqvist@firm.example>",
     "karin.lindqvist@firm.example", "Karin Lindqvist 070-111 22 33", "Karin Lindqvist & Anna Berg", "Karin Lindqvist, Anna Berg",
-    "Berg Lund, Anna", "karin_lindqvist", "Karin Lindqvist som leder inköpen på Hallsta Verkstad i Stockholm"])
+    "VD: Karin Lindqvist", "Berg Lund, Anna", "karin_lindqvist", "Karin Lindqvist som leder inköpen på Hallsta Verkstad i Stockholm"])
 def test_more_than_a_name_is_refused_and_not_reported_as_an_erasure_of_nobody(store, name):
     with pytest.raises(ValueError) as refused:
         store.erase_person_report(name, FIRM)

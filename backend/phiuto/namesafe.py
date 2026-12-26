@@ -399,6 +399,11 @@ def _given(folded: str) -> bool:
     return folded in _GIVEN or (len(parts) > 1 and all(p in _GIVEN for p in parts))
 
 
+def is_given_name(word: str) -> bool:
+    """Is ``word`` a given name this module knows?"""
+    return _given(fold(word))
+
+
 def _surname_like(folded: str) -> bool:
     return folded not in _NOT_A_SURNAME and not all(p in _NOT_A_SURNAME for p in _parts(folded))
 

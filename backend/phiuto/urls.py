@@ -274,6 +274,17 @@ def on_company_site(url_or_host: str, domain: str) -> bool:
     return registrable_domain(url_or_host) == domain
 
 
+# Where a company states who it legally is: an imprint or a privacy notice names the data controller, a terms page the
+# contracting party. Not what it does.
+_LEGAL_PAGE = re.compile(r"impressum|imprint|legal|privacy|integritet|personuppgift|personvern|privatliv|tietosuoja|"
+                         r"gdpr|villkor|terms|juridisk|cookie", re.I)
+
+
+def is_legal_page(url: str, label: str = "") -> bool:
+    """Whether a link's path, or the text it is written under, says that it leads to a legal notice."""
+    return bool(_LEGAL_PAGE.search(f"{urlparse(url).path} {label}"))
+
+
 def page_key(url: str) -> str:
     """One page, however it is spelled: scheme, host case, ``www.``, a fragment and a trailing slash do not make a
     different page; a query does (it is a different request)."""

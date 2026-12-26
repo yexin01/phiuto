@@ -149,10 +149,12 @@ WORDS = "".join(f"<p>We build docks and piers for marina number {n}.</p>" for n 
     '<a href="/sv/">Svenska</a> <a href="/en/">English</a>',
     '<a href="/">Acme</a> <a href="https://partner.test/">Partner</a> <a href="/empty">x</a> <a href="/sv/">Enter</a>',
     '<head><meta http-equiv="Refresh" content="0; URL=\'/sv/\'"></head>',
-], ids=["a choice of language", "a splash", "sent on by the page"])
+    '<a href="/cookies">Cookies</a> <a href="/om/integritet">Så behandlar vi uppgifter</a> <a href="/sv/">Till sidan</a>',
+], ids=["a choice of language", "a splash", "sent on by the page", "its legal notices first"])
 def test_a_front_page_that_says_nothing_is_read_one_page_further(splash):
     """These companies were turned away as "Website fetched but unreadable"."""
-    pages = {"https://acme.test/": splash, "https://acme.test/sv/": WORDS, "https://acme.test/en/": WORDS}
+    pages = {"https://acme.test/": splash, "https://acme.test/sv/": WORDS, "https://acme.test/en/": WORDS,
+             "https://acme.test/cookies": WORDS, "https://acme.test/om/integritet": WORDS}
     asked: list[str] = []
 
     class Site:

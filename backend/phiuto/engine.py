@@ -78,7 +78,7 @@ from .understand import (
     GATE_WARNINGS, as_stored, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
     model_without_playbook, playbook_angles, playbook_sources, soft_fetch,
 )
-from .urls import isolated_site, normalise_url, on_company_site
+from .urls import is_legal_page, isolated_site, normalise_url, on_company_site
 from .yields import SourceBandit, YieldEstimator
 
 log = logging.getLogger("phiuto.engine")
@@ -91,10 +91,6 @@ _ORIGIN_PRIORITY = {"seller_list": 0, "signal_first": 1, "lookalike": 2, "regist
 # an anonymous visitor's scout names its own limits (progress Ruling 20 — no money words at the source).
 _CEILINGS = {False: ("the budget ceiling", "the wall-clock ceiling"),
              True: ("this scout's limit", "this scout's time limit")}
-# Where a company states who it legally is, besides its home page (progress Ruling 61): an imprint or a privacy
-# notice names the data controller, a terms page the contracting party.
-_LEGAL_PAGE = re.compile(r"impressum|imprint|legal|privacy|integritet|personuppgift|personvern|privatliv|tietosuoja|"
-                         r"gdpr|villkor|terms|juridisk|cookie", re.I)
 # The most one company may take (Q1 item 11): the run's wall clock was checked only between companies and waves, so one
 # company whose pages or model calls never answered held the whole run past its ceiling. Each company gets the smaller
 # of this and the run's time left, and so does each discovery wave (the run's time left).
@@ -270,7 +266,7 @@ def _own_legal_pages(page: Page) -> list[str]:
     """The about, contact and legal page a home page links to on its own site — at most one of each."""
     own = isolated_site(page.url)
     legal = [link.url for link in page.links
-             if on_company_site(link.url, own) and _LEGAL_PAGE.search(f"{urlparse(link.url).path} {link.text}")]
+             if on_company_site(link.url, own) and is_legal_page(link.url, link.text)]
     smap = site_map(page)
     urls = smap.get("about", [])[:1] + smap.get("contact", [])[:1] + legal[:1]
     return [u for u in dict.fromkeys(urls) if u.rstrip("/") != page.url.rstrip("/")]

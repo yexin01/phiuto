@@ -63,7 +63,7 @@ from .store import Store
 # ``normalise_url`` and ``registrable_domain`` moved to phiuto.urls (2026-09-29); ``gateway.normalise_url`` stays importable
 # until 2026-10-13, for code another session is still editing
 from .urls import (  # noqa: F401
-    ascii_host, isolated_site, normalise_url, on_company_site, page_key, registrable_domain,
+    ascii_host, is_legal_page, isolated_site, normalise_url, on_company_site, page_key, registrable_domain,
 )
 
 log = logging.getLogger("phiuto.gateway")
@@ -234,12 +234,14 @@ async def front_page(gw: Any, url: str) -> FetchResult:
 
 
 def _ways_in(page: FetchResult) -> list[str]:
-    """The first pages of its own that a page with nothing to read links to."""
+    """The first pages of its own that a page with nothing to read links to, its legal notices aside: those say nothing of
+    what the company does, and would stand as its front page."""
     if not page.ok or len(page.page.text) >= MIN_READABLE_CHARS:
         return []
     site = isolated_site(page.final_url)
     seen = {page_key(page.final_url)}
     return [link.url for link in page.page.links if on_company_site(link.url, site)
+            and not is_legal_page(link.url, link.text)
             and not (page_key(link.url) in seen or seen.add(page_key(link.url)))][:_WAYS_IN]
 
 

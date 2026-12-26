@@ -31,7 +31,8 @@ export function CalmProgressBar({
   const rejectedCount = counts.rejected;
   const failed = state.phase === "failed";
   const unfinished = done && couldNotFinish(state.run?.result);
-  const statusMsg = deriveFriendlyStatus(state.stage, leadCount, counts.hits, done, gated, unfinished);
+  const listed = state.run?.result?.leads.length ?? 0;
+  const statusMsg = deriveFriendlyStatus(state.stage, leadCount, counts.hits, done, gated, unfinished, listed);
 
   return (
     <section className="op-run" aria-label="Scout progress summary">

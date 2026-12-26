@@ -22,13 +22,16 @@ export function deriveFriendlyStatus(
   hits: number,
   terminal: boolean,
   stoppedBeforeSearching = false,
-  couldNotFinish = false
+  couldNotFinish = false,
+  listed = 0
 ): string {
   if (stoppedBeforeSearching) {
     return "Stopped before searching.";
   }
   if (terminal) {
     if (leadCount > 0) return `Finished. ${leadCount} ${leadCount === 1 ? "company fits" : "companies fit"}, each with the public sources behind it.`;
+    // companies can be on the list without one that fits: each was checked and none settled
+    if (listed > 0) return "Finished. No company is settled as a fit.";
     return couldNotFinish
       ? "The scout could not finish the search, so this says nothing about your market."
       : "Finished. No company fit closely enough to show.";

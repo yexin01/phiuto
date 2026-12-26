@@ -11,7 +11,7 @@ import { StillProof, fits, items } from "./LeadDossier";
 import { LeadViews, type LeadViewsHandle } from "./LeadViews";
 import { OwnedScout, ScoutForNewCompanies } from "./OwnerActions";
 import { RejectedSet } from "./RejectedSet";
-import { couldNotFinish } from "./rejections/groups.ts";
+import { assessedAny, couldNotFinish } from "./rejections/groups.ts";
 import { ResultSummary } from "./ResultSummary";
 import { ScoutAgainLink } from "./ScoutAgainLink";
 import { StudiesPanel, hasStudies, studyShown } from "./StudiesPanel";
@@ -115,7 +115,8 @@ export function Results({ run }: { run: PublicRun }) {
   // in the order they are laid out: the first one shown that a model wrote into carries the disclosure
   const shown: Record<Section, boolean> = {
     gate: gate !== null,
-    start: listed && (leads.some(fits) || rejected.length > 0),
+    // with no company that fits it points at what was checked, so only where something was
+    start: listed && (leads.some(fits) || (rejected.length > 0 && assessedAny(leads, rejected))),
     learned: learned.length > 0,
     leads: listed,
     model: Boolean(model),

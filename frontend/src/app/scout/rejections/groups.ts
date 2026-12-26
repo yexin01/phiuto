@@ -120,6 +120,11 @@ const ONE_CAUSE: Readonly<Partial<Record<GroupKey, (other: string) => string>>> 
 /** A company the scout came as far as assessing. */
 const judged = (rejected: Rejected) => rejected.stage === "website" || rejected.stage === "criteria";
 
+/** Whether the scout came as far as assessing any company: a listed one was, and a set-aside one may have been. */
+export function assessedAny(leads: readonly unknown[], rejected: readonly Rejected[]): boolean {
+  return leads.length > 0 || rejected.some(judged);
+}
+
 /**
  * Why a scout that kept no company kept none, where the ending's own words would not say it: one cause
  * for every company set aside, or sites that ask not to be read by AI among companies none of which was

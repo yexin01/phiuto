@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 
-import { FramedText, QuoteFrame, ReadFrom, anySource, checkedSource, hostOf, reasonToCall, roleName, roleToReach, signalLabel, text } from "../LeadDossier";
+import { FramedText, QuoteFrame, ReadFrom, anySource, checkedSource, fits, hostOf, reasonToCall, roleName, roleToReach, signalLabel, text } from "../LeadDossier";
 import type { GoalSpec, Lead } from "../types";
 import { buttonClass } from "../ui";
 
@@ -17,6 +17,8 @@ export function PrioritySpotlight({
   goal: GoalSpec | null;
   onWorkLead: (id: string) => void;
 }) {
+  // the card names a company to work: one the scout could not settle is not that
+  if (!fits(lead)) return null;
   const company = lead.company;
   const targetRole = roleName(roleToReach(goal)) || "Role not settled";
   const call = reasonToCall(lead);

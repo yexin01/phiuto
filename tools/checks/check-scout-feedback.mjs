@@ -41,7 +41,7 @@ globalThis.fetch = async (url, init) => {
 const scout = "../../frontend/src/app/scout";
 const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
-const { couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
+const { assessedAny, couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
 const { fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
@@ -329,6 +329,15 @@ const unread = { ...bankrupt, signals: [{ type: "funding", summary: "Raised a ro
 assert.equal(timed(unread), 0);
 assert.match(exports_.exportLeadsToCsv([unread]), /"Raised a round \(not confirmed\)"/);
 assert.equal(timed({ ...unread, signals: [{ ...unread.signals[0], verified: true }] }), 1);
+
+// a company that is not settled gets no "top company" card asking to be worked
+assert.match(source("dashboard/PrioritySpotlight.tsx"), /if \(!fits\(lead\)\) return null;/);
+// with no company that fits, "Start here" points at what was checked: not there when the scout assessed none
+assert.equal(assessedAny([], [set("ai_preference"), set("queue"), set("plan", "excluded_by_seller")]), false);
+assert.equal(assessedAny([], [set("queue"), set("criteria", "failed_hard_criterion")]), true);
+assert.equal(assessedAny([], [set("website", "unresolvable_entity")]), true);
+assert.equal(assessedAny(unsettled, []), true);
+assert.match(source("Results.tsx"), /start: listed && \(leads\.some\(fits\) \|\| \(rejected\.length > 0 && assessedAny\(leads, rejected\)\)\),/);
 
 // ── a scout that could not do the work is no finding about the market ──
 const ended = (termination, rejected = [], more = {}) => ({ leads: [], rejected, gap_report: { termination }, ...more });

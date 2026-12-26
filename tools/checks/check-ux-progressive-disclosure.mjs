@@ -69,6 +69,13 @@ assert.match(stuck, /could not finish.*says nothing about your market/);
 assert.doesNotMatch(stuck, /fit closely enough/);
 // companies found before such a stop are counted as ever
 assert.equal(deriveFriendlyStatus("deliver", 2, 24, true, false, true), deriveFriendlyStatus("deliver", 2, 24, true));
+// companies on the list and none that fits (each "Not settled"): the headline may not say there is none to show
+assert.equal(deriveFriendlyStatus("deliver", 0, 24, true, false, false, 2), "Finished. No company is settled as a fit.");
+assert.equal(deriveFriendlyStatus("deliver", 0, 24, true, false, false, 0), "Finished. No company fit closely enough to show.");
+assert.equal(deriveFriendlyStatus("deliver", 2, 24, true, false, false, 3), deriveFriendlyStatus("deliver", 2, 24, true));
+const bar = readFileSync(new URL("../../frontend/src/app/scout/run/CalmProgressBar.tsx", import.meta.url), "utf8");
+assert.match(bar, /const listed = state\.run\?\.result\?\.leads\.length \?\? 0;/);
+assert.match(bar, /deriveFriendlyStatus\(state\.stage, leadCount, counts\.hits, done, gated, unfinished, listed\)/);
 // one long unbroken word from a web page must not push the whole page sideways
 const css = readFileSync(new URL("../../frontend/src/app/globals.css", import.meta.url), "utf8");
 assert.match(css, /\.op-board,\s*\.op-head\s*\{[^}]*overflow-wrap:\s*anywhere/);

@@ -25,7 +25,7 @@ from phiuto.gateway import Gateway
 from phiuto.gleif import GroupEntry
 from phiuto.keycheck import explain_error_text
 from phiuto.llm import BudgetExceeded, LLMFatal, LLMUnavailable, OutOfTime
-from phiuto.models import GapReport, GoalSpec, RunOptions, RunResult
+from phiuto.models import GapReport, GoalSpec, Rejected, RunOptions, RunResult
 from phiuto.offline import OfflineLLM
 from phiuto.publicview import public_view
 from phiuto.registers import RegisterHit
@@ -269,6 +269,30 @@ def test_a_company_read_twice_is_counted_once(settings, store, monkeypatch):
     # where the leads came from, and the yield the next wave and the next run are sized by
     assert sum(final[0].source_candidates.values()) == final[0].assessed == final[0].supply.seen == len(set(read))
     assert final[0].supply.counted == final[0].counted      # the lead the second reading gave is in the yield
+
+
+def test_a_company_that_failed_and_is_never_read_again_stays_in_the_yield(settings, store, monkeypatch):
+    real_assess, real_snapshot = engine_module.assess_company, Engine._snapshot
+    final: list[Any] = []
+
+    async def assess(ctx: Any, goal: Any, model: Any, company: Any, excl: Any) -> Any:
+        if company.domain == TARGET:
+            return Rejected(company_name=company.name, domain=company.domain, reason_code="not_attempted",
+                            stage="fetch_failed", reason="Not attempted — their site could not be read just now.")
+        return await real_assess(ctx, goal, model, company, excl)
+
+    def snapshot(self: Engine, ctx: Any, state: Any, **kwargs: Any) -> None:
+        final[:] = [state]
+        real_snapshot(self, ctx, state, **kwargs)
+    monkeypatch.setattr(engine_module, "assess_company", assess)
+    monkeypatch.setattr(Engine, "_snapshot", snapshot)
+    monkeypatch.setattr(Gateway, "forget_passing_failure", lambda self, url: False)    # its site is left to rest
+
+    _row, result = _go(settings, store, n_leads=10)
+
+    assert [r.stage for r in result.rejected if r.domain == TARGET] == ["fetch_failed"]
+    # one reading, one candidate seen: left out, the next wave is sized as if it had never been tried
+    assert final[0].supply.seen == final[0].assessed
 
 
 def test_a_failed_people_search_keeps_the_company_without_a_person(settings, store, monkeypatch):

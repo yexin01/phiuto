@@ -11,6 +11,10 @@ departs from them the departure is listed in §12 and recorded in the ADR that s
 > **Update 2026-12-26:** nothing about a page's layout is kept any more, so the `adaptive.sqlite3`, the "Scrapling
 > adaptive store" and the layout fingerprints named below no longer exist, and an erasure has none to clear.
 
+> **Update 2026-12-26:** "talent sourcing" is no longer in the §7 list: it names a function, not a request. An offer
+> says what somebody sells, so it is held only to the phrases that ask for people to hire or to recruit for the
+> client; a brief and the job titles to reach are held to the whole list.
+
 ## 1. The ask
 
 The founder's words: a product "deployable and usable for external clients", where the client

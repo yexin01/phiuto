@@ -367,13 +367,27 @@ def test_the_visitors_free_text_is_held_to_roles_not_people_or_instructions(scou
     nothing_started_or_charged(client)
 
 
-@pytest.mark.parametrize("body", [{"offer": "We find candidates to hire"}, {"personas": ["CFO", "job seekers"]}])
+@pytest.mark.parametrize("body", [{"offer": "We find candidates to hire"}, {"personas": ["CFO", "job seekers"]},
+                                  {"offer": "Find candidates to hire"}, {"personas": ["find candidates to hire"]}])
 def test_a_visitor_who_asks_for_people_to_hire_is_refused_as_a_signed_in_client_is(scout, body):
     client = scout(limiter=RateLimiter(clock=FakeClock()))
     read_back = client.post("/api/public/brief", json={"website": SITE, **body}, headers=CSRF)
     for answer in (start(client, **body), read_back):
         assert (answer.status_code, answer.json()["code"]) == (400, "acceptable_use"), answer.text
     nothing_started_or_charged(client)
+
+
+@pytest.mark.parametrize("body", [
+    {"offer": "Applicant tracking software that helps teams find candidates"},
+    {"offer": "A job board that connects employers with job seekers"},
+    {"personas": ["Talent Sourcing Manager"]},
+])
+def test_a_visitor_who_sells_recruiting_tools_can_say_what_they_sell_and_to_whom(scout, body):
+    client = scout(engine_factory=held())
+    read_back = client.post("/api/public/brief", json={"website": SITE, **body}, headers=CSRF)
+    assert read_back.status_code == 200, read_back.text
+    answer = start(client, **body)
+    assert answer.status_code == 201, answer.text
 
 
 def test_public_brief_readback_is_safe_and_does_not_start_or_charge(scout):

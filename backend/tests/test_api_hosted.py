@@ -544,7 +544,7 @@ def test_the_workspace_can_be_read_changed_exported_and_deleted(client):
 
 @pytest.mark.parametrize("brief", [
     "Find candidates to hire for our sales team", "We need job seekers in Gothenburg", "Please recruit for us",
-    "Talent-sourcing in the Nordics", "Headhunt senior engineers", "Hitta kandidater att anställa åt oss",
+    "Find candidates to hire", "Headhunt senior engineers", "Hitta kandidater att anställa åt oss",
     "Lista arbetssökande ingenjörer", "Rekrytera åt oss i Västerås", "headhunta en ny VD"])
 def test_a_brief_that_asks_for_people_to_hire_is_refused(brief):
     assert recruiting_refusal(brief) and "does not look for people to hire" in recruiting_refusal(brief)
@@ -553,9 +553,26 @@ def test_a_brief_that_asks_for_people_to_hire_is_refused(brief):
 @pytest.mark.parametrize("brief", [
     "", "We sell recruiting software to HR managers at manufacturers", "Our buyers are headhunting firms and staffing agencies",
     "Vi säljer rekryteringssystem till HR-chefer", "Companies that are hiring sustainability staff are a good sign",
-    "Talent management suites for the public sector"])
+    "Talent management suites for the public sector", "Talent-sourcing software in the Nordics",
+    "Talent Sourcing Manager"])
 def test_selling_to_hr_is_an_ordinary_goal(brief):
     assert recruiting_refusal(brief) is None
+
+
+@pytest.mark.parametrize("offer", [
+    "Applicant tracking software that helps teams find candidates",
+    "A job board that connects employers with job seekers", "We headhunt and source candidates for manufacturers",
+    "Vi hjälper företag att hitta kandidater"])
+def test_an_offer_says_what_is_sold_and_is_held_only_to_requests_for_people_to_hire(offer):
+    assert recruiting_refusal(offers=[offer]) is None
+    assert recruiting_refusal(offer), "the same words as a brief or a role still ask for people"
+
+
+@pytest.mark.parametrize("offer", [
+    "Find candidates to hire", "We have people to hire", "Recruit for us", "Hire for us",
+    "Kandidater att rekrytera", "Rekrytera till oss"])
+def test_an_offer_that_asks_phiuto_to_recruit_is_refused(offer):
+    assert recruiting_refusal(offers=["ESG software", offer]) and recruiting_refusal(offer)
 
 
 def test_the_acceptable_use_refusal_is_a_400_and_starts_nothing(client):
@@ -572,7 +589,7 @@ def test_the_acceptable_use_rule_holds_for_the_personas_and_for_what_an_approval
     asked = karin.post("/api/runs", json={"website": SITE, "options": {"persona_titles": ["CFO", "Job seekers"]}})
     assert (asked.status_code, asked.json()["code"]) == (400, "acceptable_use") and karin.get("/api/runs").json() == []
 
-    run_id = karin.run_to("awaiting_user", options=PARKED)
+    run_id = karin.run_to("awaiting_user", options={**PARKED, "persona_titles": ["Talent Sourcing Manager"]})
     store = client.app.state.workspaces.store_for(karin.workspace_id)
     before = store.get_run(run_id)
     shown = karin.get(f"/api/runs/{run_id}").json()
@@ -591,12 +608,28 @@ def test_the_acceptable_use_rule_holds_for_the_personas_and_for_what_an_approval
         ("awaiting_user", before["options"], before["model"], before["strategy"]), "nothing saved, nothing released"
 
     # what the engine read is not the client's brief: the page posts the whole model back with the one edit made
-    store.update_run(run_id, model_json={**model, "offer": {**model["offer"], "value": "Talent sourcing software"}})
+    store.update_run(run_id, model_json={**model, "offer": {**model["offer"], "value": "We find candidates to hire"}})
     shown = karin.get(f"/api/runs/{run_id}").json()
     approved = karin.post(f"/api/runs/{run_id}/approve",
                           json={"stage": "model", "review_token": shown["review_token"],
                                 "model": {**shown["model"], "tone": "plain"}})
     assert approved.json() == {"ok": True}
+    ws_id = karin.workspace_id
+    client.portal.call(lambda: client.app.state.runs.cancel(ws_id, run_id))
+
+
+@pytest.mark.parametrize("offer", ["Applicant tracking software that helps teams find candidates",
+                                   "A job board that connects employers with job seekers"])
+def test_an_approval_takes_an_offer_that_sells_recruiting_tools_and_a_title_that_buys_them(client, offer):
+    karin = join(client, KARIN)
+    run_id = karin.run_to("awaiting_user", options=PARKED)
+    shown = karin.get(f"/api/runs/{run_id}").json()
+    model = shown["model"]
+    edited = {**model, "offer": {**model["offer"], "value": offer},
+              "buying_group": [{"function": "Talent", "titles": ["Talent Sourcing Manager"]}]}
+    approved = karin.post(f"/api/runs/{run_id}/approve",
+                          json={"stage": "model", "review_token": shown["review_token"], "model": edited})
+    assert approved.json() == {"ok": True}, approved.text
     ws_id = karin.workspace_id
     client.portal.call(lambda: client.app.state.runs.cancel(ws_id, run_id))
 

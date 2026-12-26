@@ -6,6 +6,7 @@ under a cap of its own (:func:`json_object`)."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import date
 from functools import lru_cache
 from typing import Any, Literal, get_args
@@ -100,10 +101,11 @@ def company_inputs_or_400(body: PublicStartBody) -> CompanyInputs:
                          size_band=body.size_band or "", n_leads=body.n_leads)
 
 
-def acceptable_use_or_400(*texts: str) -> None:
-    """The acceptable-use rule (``policy.py``) on what a client typed: a brief, an offer, personas. Every route a brief
-    comes in by asks here, so each refuses with the same sentence and code."""
-    if refusal := recruiting_refusal(*texts):
+def acceptable_use_or_400(*texts: str, offers: Iterable[str] = ()) -> None:
+    """The acceptable-use rule (``policy.py``) on what a client typed: a brief and personas as ``texts``, what they say
+    they sell as ``offers``. Every route a brief comes in by asks here, so each refuses with the same sentence and
+    code."""
+    if refusal := recruiting_refusal(*texts, offers=offers):
         raise Problem(400, refusal, code="acceptable_use")
 
 
@@ -126,7 +128,7 @@ def public_brief_or_400(body: PublicStartBody) -> tuple[str, list[str], list[str
                 or namesafe.has_name(value) or namesafe.unfit_for_a_brief(value, role=True)
                 or untrusted.instructs(value)):
             raise Problem(400, PUBLIC_BRIEF_NOT_ROLES, code="brief_not_roles")
-    acceptable_use_or_400(offer, *personas)
+    acceptable_use_or_400(*personas, offers=[offer])
     if offer:
         offer = namesafe.safe_text(offer)
     return (f"Offer: {offer}" if offer else ""), list(dict.fromkeys(personas)), list(dict.fromkeys(body.signals))

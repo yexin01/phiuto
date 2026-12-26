@@ -298,14 +298,15 @@ async def run_events(request: Request, run_id: str, after: int = Query(default=0
     return streams.sse_response(frames, on_close=closed)
 
 
-def _offer_and_personas(model: dict[str, Any] | None, playbook: dict[str, Any] | None) -> set[str]:
-    """The words of a Product Model and a playbook that say what is sold and to whom, as stored or as edited."""
+def _offer_and_personas(model: dict[str, Any] | None,
+                        playbook: dict[str, Any] | None) -> tuple[set[str], set[str]]:
+    """The words of a Product Model and a playbook that say what is sold, and to whom, as stored or as edited."""
     model, playbook = model or {}, playbook or {}
-    words = {(model.get("offer") or {}).get("value") or ""}
+    personas: set[str] = set()
     for part in [model, *(playbook.get("segments") or [])]:
         for role in part.get("buying_group") or []:
-            words.update([role.get("function") or "", *(role.get("titles") or [])])
-    return words
+            personas.update([role.get("function") or "", *(role.get("titles") or [])])
+    return {(model.get("offer") or {}).get("value") or ""}, personas
 
 
 @routes.post("/api/runs/{run_id}/approve")
@@ -367,8 +368,10 @@ async def approve_run(request: Request, run_id: str, body: ApproveBody,
     # What the client typed at this pause is a brief like any other. Of the offer and the personas, only what differs
     # from the stored copy: the page posts both back whole, and what the engine read on the site is not the client's.
     options = edits.get("options", {})
-    typed = _offer_and_personas(edits.get("model"), playbook) - _offer_and_personas(run.get("model"), run.get("strategy"))
-    acceptable_use_or_400(options.get("brief", ""), *options.get("persona_titles", []), *typed)
+    offers, personas = _offer_and_personas(edits.get("model"), playbook)
+    read_offers, read_personas = _offer_and_personas(run.get("model"), run.get("strategy"))
+    acceptable_use_or_400(options.get("brief", ""), *options.get("persona_titles", []), *(personas - read_personas),
+                          offers=offers - read_offers)
     try:
         # every refusal comes BEFORE anything is saved: the client is told "nothing was saved"
         edits = state.runs.bounded_edits(edits)

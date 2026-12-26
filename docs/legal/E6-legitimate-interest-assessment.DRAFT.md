@@ -59,10 +59,13 @@ purchased or licensed contact data (Phase 3).
 narrowly: it answers 400 (`acceptable_use`) when what the client typed matches
 a short list of phrases that ask for people *to hire* — in English "candidate(s) to/for hire",
 "find/source candidates", "people to hire", "job seeker(s)", "recruit(ing) for us", "hire for
-us", "talent sourcing", "headhunt"; in Swedish "kandidater att anställa/rekrytera", "hitta/söka
+us", "headhunt"; in Swedish "kandidater att anställa/rekrytera", "hitta/söka
 kandidater", "arbetssökande", "jobbsökande", "rekrytera åt/till/för oss", "kandidatsökning",
 "headhunta" (`policy.recruiting_refusal`; `test_api_hosted.py`). It is conservative by design:
 "we sell recruiting software to HR managers" passes, as it should.
+*Narrowed on 2026-12-26:* "talent sourcing" left the list, and an offer (what a client says they sell) is matched only
+against "candidate(s) to/for hire", "people to hire", "recruit(ing) for us", "hire for us", "kandidater att
+anställa/rekrytera" and "rekrytera åt/till/för oss".
 *What it reads was widened on 2026-12-25; before that it was the brief in the start request alone.*
 It now reads the brief and the persona titles at run start, the saved ones included; what the client
 types at either review pause — the brief, the persona titles, and what they changed in the offer or

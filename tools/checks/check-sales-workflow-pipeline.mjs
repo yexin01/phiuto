@@ -14,7 +14,6 @@
  */
 
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
 
 // Import pure workflow modules
 const {
@@ -180,7 +179,8 @@ for (let i = 0; i < 1000; i++) {
   largeDispositions[`lead-bench-${i}`] = i % 2 === 0 ? "starred" : "to_contact";
 }
 
-const t0 = performance.now();
+// The processor's time, not the clock's: a busy computer does not make the filter slow
+const cpuBefore = process.cpuUsage();
 const ITERATIONS = 50;
 
 for (let iter = 0; iter < ITERATIONS; iter++) {
@@ -195,10 +195,10 @@ for (let iter = 0; iter < ITERATIONS; iter++) {
   assert(res.totalBeforeFilter === 5000);
 }
 
-const elapsedMs = performance.now() - t0;
-const avgMs = elapsedMs / ITERATIONS;
-console.log(`  ✓ 5,000-lead filter benchmark executed in ${avgMs.toFixed(3)}ms per query (budget: <10ms).`);
+const { user, system } = process.cpuUsage(cpuBefore);
+const avgMs = (user + system) / 1000 / ITERATIONS;
 assert(avgMs < 10, `Benchmark exceeded 10ms budget: ${avgMs}ms`);
+console.log(`  ✓ 5,000-lead filter benchmark took ${avgMs.toFixed(3)}ms of processor time per query (budget: <10ms).`);
 
 // -----------------------------------------------------------------------------
 // Test 3: RFC 4180 CSV Compliance & DDE Formula Injection Mitigation

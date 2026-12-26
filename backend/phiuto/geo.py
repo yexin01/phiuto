@@ -229,6 +229,12 @@ _CITY_COUNTRY: dict[str, str] = {key: code for code, cities in _CITIES.items() f
                                  for key in _spellings(city)}
 
 
+def is_place(name: str) -> bool:
+    """Is ``name`` a market, a Swedish town or a major city by the tables above (two-letter codes are not names)?"""
+    key = _key(name)
+    return len(key) > 2 and (key in MARKETS or key in _TOWNS or key in _CITY_COUNTRY)
+
+
 # ── reading a goal's geography ───────────────────────────────────────────────
 # A goal's geography is free text: a model's reading of the seller's site, or what a client typed. It is matched against
 # the tables above and nothing is guessed: a text that names no country is told to the seller (``discover``).

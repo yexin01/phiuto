@@ -259,7 +259,7 @@ def test_scrub_lead_leaves_a_lead_without_extras_without_them():
 
 
 def _views(*bases: str) -> list[CompetitorView]:
-    return [CompetitorView(competitor=name, present=True, basis=basis) for name, basis in bases]
+    return [CompetitorView(competitor=name, present=True, confidence="moderate", basis=basis) for name, basis in bases]
 
 
 def test_a_competitor_the_companys_dns_names_is_worded_for_what_the_record_shows():

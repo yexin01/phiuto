@@ -5,8 +5,10 @@
     "fragment matched at the START of a word in the headline after it is normalised (NFKC, case-folded, curly",
     "apostrophes and dashes made plain, so German sharp s is written 'ss'). A pattern is a prefix unless it ends",
     "in \\b. '{countries}' stands for the country and city list below. Types are tried in 'order'; the first",
-    "that matches wins; nothing matching is 'other'. 'leadership' is tried FIRST on purpose: a headline that",
-    "reads as an appointment is a person, and a visitor's scout drops it (progress Ruling 47) whatever else it",
+    "that matches wins; nothing matching is 'other'. 'bad_news' (a bankruptcy, reconstruction, lay-off, closure or",
+    "lost contract) is tried first: it is never a reason to get in touch. 'bad_news_unless' names what turns such a",
+    "headline around (avoided, denied, somebody else's bankruptcy bought up). 'leadership' is tried next on purpose:",
+    "a headline that reads as an appointment is a person, and a visitor's scout drops it whatever else it",
     "says. 'report' is not a type: a formal filing (interim report, AGM notice) is 'other'. 'months' serves the",
     "dates printed on a press-list page.",
     "'people' is not a type: a visitor's scout drops any headline that names a person-role word or an",
@@ -21,6 +23,7 @@
     "management-team.aspx) a person page; a news slug that merely contains one (team-acme-vinner-pris) is not."
   ],
   "order": [
+    "bad_news",
     "leadership",
     "report",
     "funding",
@@ -30,6 +33,100 @@
     "product_launch"
   ],
   "rules": {
+    "bad_news": {
+      "en": [
+        "bankrupt\\w*",
+        "insolven\\w*",
+        "(?:files?|filed|filing) for (?:chapter 11|creditor protection)",
+        "(?:goes|going|went|enters?|entered|placed) (?:into |in )?(?:administration|receivership|liquidation)\\b",
+        "liquidat(?:es|ed|ion)\\b",
+        "(?:files?|filed|applies|applied) for (?:a )?(?:company |corporate |business )?(?:reconstruction|restructuring|reorgani[sz]ation)\\b",
+        "(?:company|corporate) reconstruction\\b",
+        "(?:lay-?offs?|redundancies)\\b",
+        "(?:lays|laid|laying) off\\b",
+        "(?:job|staff|workforce|headcount) (?:cuts|reductions?)\\b",
+        "(?:cuts?|cutting|slash(?:es|ed|ing)?|axe[sd]?) (?:up to |around |about |some )?(?:\\d[\\d ,.]* )?(?:of (?:its )?)?(?:jobs|positions|roles|staff|employees|workers|workforce)\\b",
+        "(?:clos(?:es|ed|ing)|(?:will|to) close|shut(?:s|ting)?(?: down)?) (?:(?:its|the|a) )?(?:[\\w-]+ ){0,2}(?:offices?|factory|factories|plants?|sites?|stores?|shops?|mills?|operations)\\b(?!\\W+(?:for|over|during) (?:the )?(?:christmas|holiday|summer|easter|new year))",
+        "(?:office|factory|plant|site|store|mill) closures?\\b",
+        "closure of (?:(?:its|the|a) )?(?:[\\w-]+ ){0,2}(?:offices?|factory|factories|plants?|sites?|stores?|shops?|mills?|operations)\\b",
+        "(?:shuts?|shutting|closes|closed|closing) down\\b",
+        "(?:loses?|losing|lost) (?:[\\w'-]+ ){0,3}(?:contracts?|agreements?|tenders?|clients?|customers?|accounts?)\\b"
+      ],
+      "sv": [
+        "i konkurs\\b",
+        "konkurs för\\b",
+        "konkurs(?:ansök|hot)\\w*",
+        "(?:begär(?:s|de|t)?|ansöker om|ansökt om) (?:sig )?(?:i )?konkurs\\b",
+        "(?:företagsrekonstruktion|rekonstruktionsförfarande)\\w*",
+        "(?:ansöker|ansökt|ansökan|begär|begärt|beviljas|beviljats|går|inleder) (?:om |in i )?rekonstruktion\\b",
+        "i rekonstruktion\\b",
+        "varsl(?:ar|at|ade)\\b",
+        "varsel om (?:uppsägning|neddragning|permittering)\\w*",
+        "(?:lägger|lagt|lämnar|lämnat|får) (?:ett )?varsel\\b",
+        "uppsägningar\\w*",
+        "säger upp (?:\\d[\\d ]*|personal\\b|anställda\\b|medarbetare\\b|tjänster\\b)",
+        "permitter(?:ar|ade|at|ing\\w*)\\b",
+        "neddragning\\w*",
+        "(?:lägger|lade|lagt) (?:ner|ned) (?:(?:sin|sitt|sina|den|det|en|ett) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*verksamhet\\w*|\\w*produktion\\w*|\\w*anläggning\\w*|\\w*butik\\w*)",
+        "(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*verksamhet\\w*|\\w*produktion\\w*|\\w*anläggning\\w*|\\w*butik\\w*) (?:läggs|lades|lagts) (?:ner|ned)\\b",
+        "(?:stänger|stängt|stängde) (?:ner |ned )?(?:(?:sin|sitt|sina|den|det|en|ett) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*verksamhet\\w*|\\w*produktion\\w*|\\w*anläggning\\w*|\\w*butik\\w*)\\b(?!\\W+(?:över|under|för|i) (?:jul|sommar|semester|helg|midsommar|påsk|nyår))",
+        "(?:fabriks|kontors|butiks|verksamhets)?nedläggning\\w*",
+        "(?:förlorar|förlorade|förlorat) (?:(?:sin|sitt|sina|den|det|en|ett) )?(?:[\\w-]+ )?(?:\\w*avtal|\\w*upphandling|\\w*kontrakt|\\w*kund|\\w*order|\\w*uppdrag)\\w*",
+        "vinner inte (?:[\\w-]+ )?upphandling\\w*",
+        "(?:\\w*avtalet|\\w*kontraktet) (?:sägs|sades|har sagts) upp\\b"
+      ],
+      "no": [
+        "(?:går|gikk|gått|slås|slått|begjært|begjærer|erklært) (?:[\\w-]+ )?konkurs\\b",
+        "konkurs(?:begjæring|åpning)\\w*",
+        "(?:begjærer|søker|åpnet) (?:om )?rekonstruksjon\\b",
+        "rekonstruksjonsforhandling\\w*",
+        "permitter(?:er|te|es|ing\\w*)\\b",
+        "oppsigelser\\b",
+        "nedbemann\\w*",
+        "sier opp (?:\\d[\\d ]*|ansatte\\b|medarbeidere\\b)",
+        "(?:legger|la|lagt) ned (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)",
+        "stenger (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)",
+        "nedleggelse\\w*",
+        "(?:taper|tapte|mister|mistet) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*avtale|\\w*anbud|\\w*kunde|\\w*oppdrag)\\w*"
+      ],
+      "da": [
+        "(?:går|gik|gået) konkurs\\b",
+        "erklæret konkurs\\b",
+        "konkurs(?:begæring|dekret)\\w*",
+        "(?:ansøger om|begærer|indleder) rekonstruktion\\b",
+        "(?:fyringer\\b|fyringsrunde\\w*|afskedigelse\\w*)",
+        "(?:fyrer|afskediger|opsiger) (?:\\d[\\d ]*|medarbejdere\\b|ansatte\\b)",
+        "(?:lukker|lukkede|nedlægger) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)\\b(?!\\W+(?:over|i) (?:jul|sommer|ferie))",
+        "nedlæggelse\\w*",
+        "(?:taber|tabte|mistede) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*aftale|\\w*udbud|\\w*kunde|\\w*ordre)\\w*"
+      ],
+      "fi": [
+        "konkurssi(?:in|hakemu\\w*|ssa)?\\b",
+        "(?:yrityssaneeraus|saneerausmenettely)\\w*",
+        "(?:lomautt|lomautuks|irtisano)\\w*",
+        "(?:yt|muutos)-?neuvottelu\\w*",
+        "(?:sulkee|sulkevat) (?:[\\w-]+ )?(?:tehtaan|tehtaansa|toimipisteen|toimiston|yksikön|myymälän)\\b",
+        "lopettaa (?:[\\w-]+ )?(?:tehtaan|toiminnan|tuotannon|myymälän)\\b",
+        "(?:menettää|menetti) (?:[\\w-]+ )?(?:sopimuksen|asiakkaan|tilauksen|kilpailutuksen)\\b"
+      ],
+      "de": [
+        "(?:insolvenz\\w*|insolvent\\b)",
+        "(?:sanierungsverfahren|schutzschirmverfahren|stellenabbau|kurzarbeit)\\w*",
+        "baut (?:[\\w-]+ ){0,3}stellen ab\\b",
+        "entlassungen\\b",
+        "entlässt (?:\\d|mitarbeit|beschäftigte)",
+        "schliesst (?:(?:sein|seine|seinen|das|den|die|ein|eine|einen) )?(?:[\\w-]+ )?(?:\\w*werke?\\b|\\w*standort\\w*|\\w*büro\\w*|\\w*filiale\\w*|\\w*fabrik\\w*)",
+        "(?:werks|werk|standort)schliessung\\w*",
+        "(?:verliert|verlor) (?:(?:sein|seine|seinen|das|den|die|ein|eine|einen) )?(?:[\\w-]+ )?(?:\\w*auftrag\\w*|\\w*vertrag\\w*|\\w*kunden\\b|\\w*ausschreibung\\w*)"
+      ],
+      "fr": [
+        "(?:faillite|redressement judiciaire|liquidation judiciaire|plan social|licenciements?)\\b",
+        "licencie \\d",
+        "suppressions? de (?:\\d+ )?postes\\b",
+        "(?:ferme|fermer|fermeture) (?:de |d')?(?:(?:son|sa|ses|la|le|un|une) )?(?:[\\w-]+ )?(?:usine|bureau|site|agence)s?\\b",
+        "perd (?:[\\w'-]+ ){0,2}(?:contrat|client|marché)s?\\b"
+      ]
+    },
     "report": {
       "en": [
         "interim report",
@@ -1409,6 +1506,12 @@
       "^(?:comment|pourquoi|quand|qui|quel(?:le)?s?)\\b"
     ]
   },
+  "bad_news_unless": [
+    "(?:inga|ingen|inget|no|not|ei|kein\\w*|pas de|aucun\\w*|ikke|without|utan|uten|uden|ohne|sans)\\b",
+    "(?:avoid|avert|undvik|avvärj|unngå|undgå|vermeid|évit|sauv|räddar|räddas|rädda|redder|redda|rettet|saves\\b|saved\\b|save\\b|saving|rescu|vältt)\\w*",
+    "(?:förvärvar|köper|tar över|övertar|acquir\\w*|acquisition|buys\\b|takes over|kjøper|overtar|opkøber|køber|overtager|übernimmt|erwirbt|ostaa|rachète|acquiert)",
+    "(?:hjälper|helps|hjelper|hjælper|hilft|biträd\\w*|förvaltare|advises|advised|appointed|utsedd|webinar\\w*|seminar\\w*)"
+  ],
   "person_words": [
     "advisors",
     "advisory",

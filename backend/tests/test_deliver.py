@@ -56,6 +56,21 @@ def test_why_not_is_never_empty():
     assert lead.why and lead.why_not
 
 
+def test_bad_news_and_unknown_headlines_are_no_reason_to_get_in_touch():
+    url = "https://acme.example/nyheter/varsel/"
+    bad = Signal(type="news_mention", summary="Bad news (a lay-off) published by the company on 2026-12-01.",
+                 date="2026-12-01", age_days=25, verified=True, evidence=[Evidence(url=url, grounded=True)])
+    plain = bad.model_copy(update={"summary": "News published by the company on 2026-12-01."})
+    lead = Lead(id="l", status="qualifying", company=CO, person=_person(), criteria=[_crit("pass")],
+                signals=[bad, plain])
+    lead.confidence = compute_confidence(lead, False, False)
+    explain(lead, [])
+    assert lead.confidence.timing == 0.1 and recommend_route(lead, Settings(offline=True)).route not in ("personal_priority", "personal_standard")
+    assert not [line for line in lead.why if line.startswith("Timing")]
+    assert [line for line in lead.why_not if url in line] == [f"{bad.summary} This is no reason to get in touch. Source: {url}"]
+    assert any("No dated buying signal" in line for line in lead.why_not)
+
+
 def test_nothing_below_the_floor_is_ever_routed_to_automation():
     s = Settings()
     for headline in (0.1, 0.5, 0.79):
@@ -190,7 +205,8 @@ def test_the_approach_is_told_only_grounded_seller_words_and_the_competitors_ang
     from phiuto.models import CompetitorView, GoalSpec
     lead = Lead(id="l", status="qualifying", company=CO.model_copy(update={"city": "Västerås", "country": "Sweden",
                                                                           "description": "builds pumps"}),
-                competitor_view=[CompetitorView(competitor="Reportly", present=True, basis="Named on the company's own site",
+                competitor_view=[CompetitorView(competitor="Reportly", present=True, confidence="high",
+                                                basis="Their site loads a script from this vendor",
                                                 angle="Unlike Reportly, Nordlys connects directly to plant data.")])
     ctx = _Drafting(_answer())
     asyncio.run(draft_approach(ctx, lead, _model_with_claims(), GoalSpec(statement="x")))
@@ -409,7 +425,8 @@ def test_the_draft_is_given_the_pages_words_not_a_reading_of_them():
     lead = Lead(id="l", status="qualifying",
                 company=CO.model_copy(update={"description": "Acme is Sweden's largest pump maker.",
                                               "evidence": [said]}),
-                signals=[Signal(type="expansion", summary="Acme bought its main rival.", verified=True, evidence=[news])])
+                signals=[Signal(type="expansion", summary="Acme bought its main rival.", strength=0.6, verified=True,
+                                evidence=[news])])
     ctx = _Drafting(_answer())
     ctx.s, ctx.gw = SimpleNamespace(draft_claim_check="off", use_jev=False), None   # no page refused AI use
     asyncio.run(draft_approach(ctx, lead, _model_with_claims(), GoalSpec(statement="x")))

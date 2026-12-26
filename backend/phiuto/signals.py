@@ -22,13 +22,14 @@ import logging
 import math
 import re
 import time
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
 
 from datetime import date, datetime, timezone
 from itertools import chain
 from typing import Any, Awaitable, Iterable
 
-from . import ats, extras
+from . import ats, extras, newsroom
 from .claimcheck import as_checked
 from .context import Ctx, lane
 from .gateway import DENY_HOSTS, FetchResult
@@ -287,25 +288,25 @@ def competitor_footprint(model: ProductModel, goal: GoalSpec, pages: list[FetchR
         if len(name) < 3:
             continue
         token = re.sub(r"[^a-z0-9]", "", name.casefold())
-        pattern = re.compile(rf"(?<![a-z0-9]){re.escape(name.casefold())}(?![a-z0-9])")
+        script = next(((p, src) for p in pages for src in p.page.script_srcs
+                       if len(token) >= 5 and _from_vendor(src, token)), None)
+        # the name as the seller writes it: "As a rule" does not name Rule, nor "fri access" Access
+        written = re.compile(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", re.I if name.islower() else 0)
         view: CompetitorView | None = None
-        for p in pages:
-            if pattern.search(p.page.text.casefold()):
-                quote = _sentence_around(p.page.text, name)
-                view = CompetitorView(
-                    competitor=name, present=True, confidence="moderate",
-                    basis="Named on the company's own site", angle=angles.get(name.casefold(), ""),
-                    evidence=[Evidence(url=p.final_url, quote=quote or name, grounded=True,
-                                       fetched_at=p.fetched_at, source_kind="company_site")])
-                break
-            if len(token) >= 5 and any(_from_vendor(s, token) for s in p.page.script_srcs):
-                src = next(s for s in p.page.script_srcs if _from_vendor(s, token))
-                view = CompetitorView(
-                    competitor=name, present=True, confidence="high",
-                    basis="Their site loads a script from this vendor", angle=angles.get(name.casefold(), ""),
-                    evidence=[Evidence(url=p.final_url, quote=src, grounded=True, fetched_at=p.fetched_at,
-                                       source_kind="company_site")])
-                break
+        if script:
+            p, src = script
+            view = CompetitorView(
+                competitor=name, present=True, confidence="high",
+                basis="Their site loads a script from this vendor", angle=angles.get(name.casefold(), ""),
+                evidence=[Evidence(url=p.final_url, quote=src, grounded=True, fetched_at=p.fetched_at,
+                                   source_kind="company_site")])
+        elif p := next((p for p in pages if written.search(p.page.text)), None):
+            quote = next((line.strip()[:280] for line in p.page.text.split("\n") if written.search(line)), name)
+            view = CompetitorView(
+                competitor=name, present=True, confidence="low",
+                basis="Named on their site", angle=angles.get(name.casefold(), ""),
+                evidence=[Evidence(url=p.final_url, quote=quote, grounded=True, fetched_at=p.fetched_at,
+                                   source_kind="company_site")])
         if view:
             views.append(view)
     return views
@@ -369,27 +370,103 @@ def _says_no_openings(text: str) -> bool:
     return False
 
 
+# An application for no particular vacancy is no opening, whatever role it names
+OPEN_APPLICATION = re.compile(r"spontan|open application|speculative application|initiativbewerbung|initiativansök|"
+                              r"öppen ansökan|åpen søknad|uopfordret|avoin hakemus")
+# Where one statement of a line ends: a hiring word in the next one says nothing about this one
+_SENTENCE = re.compile(r"[!?;|]|(?<![Ss]r)(?<![Jj]r)\.(?=\s|$)")
+# The words of a statement, and the marks that end a phrase: the words of one title stand in one phrase
+_WORD = re.compile(r"[^\W_]+(?:-[^\W_]+)*|[,:()]|(?<!\S)-(?!\S)")
+# Words that make a title only where a job is announced ("en leder innen hållbarhet", "Haemme laatupäällikköä")
+_ANNOUNCED_ROLE = re.compile(r"(?:chefer|ingenjörer|controllers|managers|engineers|specialister|konsulter|ingenieur|"
+                             r"ledare|leder|ansvarlig|ansvarig|mitarbeiter|mitarbeiterin|technician|planner|operator|"
+                             r"supervisor|assistant|associate|trainee|planerare|operatör|medarbeider|medarbejder|"
+                             r"päällikköä|päällikön|johtajaa|asiantuntijaa|insinööriä|suunnittelijaa)(?![^\W_])")
+# Words that put a function inside a role's title ("Head of Sustainability", "leder innen hållbarhet")
+_WITHIN = frozenset({"of", "för", "for", "inom", "innen", "inden", "für", "within"})
+_AND = frozenset({"och", "and", "og", "und", "ja"})
+# "vår IT-chef berättar" is somebody already there, unless the words say it is a new one
+_OURS = frozenset({"vår", "våra", "våre", "vores", "our", "unser", "unsere"})
+_NEW = frozenset({"ny", "nya", "nästa", "new", "next", "neue", "neuen", "neuer"})
+
+
+def _title_word(word: str) -> bool:
+    return bool(_ROLE.search(word) or _ANNOUNCED_ROLE.search(word))
+
+
+def _job_around(words: list[str], phrase: list[int], i: int) -> tuple[int, int] | None:
+    """The span of the job title that ``words[i]``, a word of the function, belongs to, or None: it is a role's own
+    compound ("hållbarhetschef"), or stands with a role in one phrase ("Sustainability Manager", "kvalitets- och
+    miljöchef", "Head of Sustainability", "leder innen hållbarhet")."""
+    if _title_word(words[i]):
+        return i, i
+    for j in range(i + 1, min(i + 4, len(words))):
+        if phrase[j] != phrase[i] or _HIRING.search(words[j]):
+            break
+        if _title_word(words[j]) and (j - i < 3 or words[i + 1] in _AND):
+            return i, j
+    if i >= 2 and phrase[i - 2] == phrase[i] and words[i - 1] in _WITHIN and _title_word(words[i - 2]):
+        return i - 2, i
+    return None
+
+
+def _announced(line: str, term: re.Pattern[str], *, stem: bool) -> bool:
+    """Does a statement of ``line`` announce a job that ``term`` titles? The hiring word stands by the title ("Vi söker
+    en ny kvalitetschef", "Kvalitetschef sökes") and what ``term`` found is the job, not a thing the statement speaks
+    of: "our position as a quality leader", "ansök gärna, vår IT-chef berättar" and "söker en assistent till vår
+    kvalitetschef" announce none."""
+    for sentence in _SENTENCE.split(line):
+        seen = normalise(sentence)
+        if not term.search(seen) or OPEN_APPLICATION.search(seen):
+            continue
+        words, at, phrase, phrases = [], [], [], 0
+        for found in _WORD.finditer(seen):
+            if found[0][0].isalnum():
+                words.append(found[0])
+                at.append(found.start())
+                phrase.append(phrases)
+            else:
+                phrases += 1
+        hiring = [k for k, word in enumerate(words) if _HIRING.search(word) or word == "suchen"]
+        for hit in term.finditer(seen) if hiring else ():
+            first, last = bisect_right(at, hit.start()) - 1, bisect_left(at, hit.end()) - 1
+            span = None if first < 0 else _job_around(words, phrase, first) if stem else (first, last)
+            if span is None:
+                continue
+            first, last = span
+            near, later = bisect_left(hiring, first - 6), bisect_right(hiring, last)
+            beside = ((near < len(hiring) and hiring[near] < first)
+                      or (later < len(hiring) and hiring[later] - last <= 2))
+            ahead = words[max(0, first - 4):first]
+            somebody = any(w in _OURS for w in ahead[-2:]) and not any(w in _NEW for w in [*ahead[-2:], words[first]])
+            aide = any(_title_word(w) and {"till", "to", "åt"} & set(ahead[n + 1:]) for n, w in enumerate(ahead))
+            if beside and not somebody and not aide:
+                return True
+    return False
+
+
 def _opening_with(page: Page, term: re.Pattern[str]) -> str:
     """The first line of a careers page that lists an opening ``term`` names, as the page prints it — a line that
     begins with a link whose text begins with the title, as an openings list's does ("CTO, Stockholm"), or a line
-    that says it is hiring ("Vi söker en ny VD") — or "". Not "Möt vår VD", nor "Vår VD Anna berättar om kulturen"
-    (review m-1). The quote is the page's own line, never the link's text: that is joined from its pieces with a space
+    that announces the job (:func:`_announced`: "Vi söker en ny VD") — or "". Not "Möt vår VD", nor "Vår VD Anna
+    berättar om kulturen" (review m-1). The quote is the page's own line, never the link's text: that is joined from its pieces with a space
     ("<b>CTO</b>, Stockholm" gives "CTO , Stockholm"), so the two are compared without their spaces."""
     heads = [re.sub(r"\s", "", head) for head in (normalise(link.text) for link in page.links)
              if head and term.match(head)]
     for line in page.main_text.split("\n"):
         seen = normalise(line)
-        if ((term.match(seen) and any(re.sub(r"\s", "", seen).startswith(head) for head in heads))
-                or (_HIRING.search(seen) and term.search(seen))):
+        if ((term.match(seen) and not OPEN_APPLICATION.search(seen)
+                and any(re.sub(r"\s", "", seen).startswith(head) for head in heads))
+                or _announced(line, term, stem=False)):
             return line.strip()[:280]
     return ""
 
 
 def _stem_opening(page: Page, stem: re.Pattern[str]) -> str:
     """The first line of a careers page that is an opening in the function ``stem`` names, as the page prints it, or "".
-    A function's stem is also an ordinary word ("Hållbarhet genomsyrar allt vi gör"), so a line counts only when it says
-    it is hiring, or reads as a job title — starting with the function, naming a role, short, no sentence — that stands
-    in a list or heads a link."""
+    A function's stem is also an ordinary word ("Hållbarhet genomsyrar allt vi gör"), so a line counts only when it
+    announces the job (:func:`_announced`), or reads as a job title — starting with the function, naming a role, short,
+    no sentence — that stands in a list or heads a link."""
     def titled(seen: str) -> bool:
         lead = _TITLE_LEAD.match(seen)
         return stem.match(seen, lead.end() if lead else 0) is not None
@@ -401,10 +478,10 @@ def _stem_opening(page: Page, stem: re.Pattern[str]) -> str:
         seen = normalise(line)
         if not stem.search(seen):
             continue
-        if _HIRING.search(seen):
+        if _announced(line, stem, stem=True):
             return line.strip()[:280]
         if (titled(seen) and _ROLE.search(seen) and len(seen.split()) <= _MAX_TITLE_WORDS
-                and not seen.endswith((".", "!", "?"))):
+                and not seen.endswith((".", "!", "?")) and not OPEN_APPLICATION.search(seen)):
             compact = re.sub(r"\s", "", seen)
             # the line begins with a link, or is the first line of one (a card that links its title and its place)
             if line in items or compact.startswith(heads) or any(head.startswith(compact) for head in heads):
@@ -516,17 +593,6 @@ async def _job_ad_signal(ctx: Ctx, goal: GoalSpec, company: Company) -> Signal |
 VERIFIED, UNREACHABLE, REFUTED, UNCHECKED = "verified", "unreachable", "refuted", "unchecked"
 
 
-
-def _mostly_about(claim: str, sentence: str) -> bool:
-    """Do at least half of the claim's content words (4+ letters) stand in ``sentence``? A sentence picked by word
-    overlap alone can be about something near the claim; this is the least that makes it the claim's own."""
-    words = {w.casefold() for w in re.findall(r"\w{4,}", claim)}
-    if not words:
-        return False
-    stated = sentence.casefold()
-    return sum(w in stated for w in words) * 2 >= len(words)
-
-
 async def _verify(ctx: Ctx, claim: str, url: str, quote: str) -> tuple[str, str, str, FetchResult | None]:
     """Re-fetch and ground. Returns (outcome, quote, date_found, page).
 
@@ -583,9 +649,10 @@ async def find_company_signals(ctx: Ctx, goal: GoalSpec, model: ProductModel, as
     footprint = competitor_footprint(model, goal, pages + held_pages(ctx, assessed, ("careers",)))
     result = SignalResult(competitor_view=footprint)
     for view in result.competitor_view:
-        result.signals.append(score_signal(Signal(
-            type="competitor_footprint", verified=True, evidence=view.evidence,
-            summary=f"{view.competitor} shows up on their own site ({view.basis.lower()}).")))
+        if view.confidence != "low":            # a name in their pages' words says nothing about use
+            result.signals.append(score_signal(Signal(
+                type="competitor_footprint", verified=True, evidence=view.evidence,
+                summary=f"{view.competitor} shows up on their own site ({view.basis.lower()}).")))
     if careers:
         result.signals.append(careers)
     job_ad = await _job_ad_signal(ctx, goal, company)
@@ -681,6 +748,8 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         ctx.emit("info", f"{company.name}: a proposed signal was dropped — {why}", domain=company.domain,
                  outcome=outcome)
 
+    own = {company.domain, isolated_site(assessed.home.final_url)} - {""}       # as ``Company.domain`` is keyed
+
     async def check_signal(s) -> Signal | None:  # type: ignore[no-untyped-def]
         age = _age_days(s.date) if s.date else None
         if age is not None and age > _MAX_AGE_DAYS:
@@ -695,6 +764,11 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
                     else "its source page could not be checked")
             return None
         verified = outcome == VERIFIED
+        # grounding shows the page says it, not that it is about them: off their own site the page must name them
+        if (page is not None and isolated_site(page.final_url) not in own
+                and not names_company(company.name, company.domain, page.page.text)):
+            dropped(REFUTED, "its source page does not name the company")
+            return None
         if s.type == "competitor_footprint" and not _names_competitor(s.competitor, quote):
             # "evidence they use a competitor" whose own quote never names the competitor is evidence of nothing
             # (Q1 item 1): refuted by its own words, as a page that does not carry the claim is — and told so, for that
@@ -704,6 +778,8 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         # The date is the page's or nobody's (Q1 items 1 and 18): the model's date, else the one the check read, only
         # when the page prints it; then held to the age limit, and dropped when it is no date at all (ahead of today).
         dated = next((d for d in (s.date, found_date) if d and page is not None and _date_on_page(d, page.page)), "")
+        if not dated and page is not None and len(stated := {value[:10] for value in page.page.published}) == 1:
+            dated = stated.pop()                        # an article the model dated not at all is still as old as it says
         age = _age_days(dated) if dated else None
         if age is not None and age > _MAX_AGE_DAYS:
             return None
@@ -722,7 +798,9 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         sig = Signal(type=s.type, summary=summary, date=dated[:10] if age is not None else "",
                      age_days=age, verified=verified, evidence=[ev])
         if s.type == "competitor_footprint" and s.competitor and verified:
-            if not any(v.competitor.casefold() == s.competitor.casefold() for v in result.competitor_view):
+            held = next((v for v in result.competitor_view if v.competitor.casefold() == s.competitor.casefold()), None)
+            if held is None or held.confidence == "low":        # a stated relation says more than a bare name
+                result.competitor_view = [v for v in result.competitor_view if v is not held]
                 angle = next((c.angle for c in model.competitors if c.name.casefold() == s.competitor.casefold()), "")
                 result.competitor_view.append(CompetitorView(
                     competitor=s.competitor, present=True, confidence="moderate",
@@ -730,6 +808,10 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         sig = score_signal(sig)
         if ctx.jev and ctx.s.use_jev and sig.summary:
             sig = await calibrate_signal_urgency(ctx, sig)
+        if s.type == "news_mention" and "bad_news" in (newsroom.classify(s.summary), newsroom.classify(quote or s.quote)):
+            # a bankruptcy or a lay-off is no reason to get in touch, whoever reports it
+            sig.summary = f"{newsroom.BAD_NEWS} ({sig.date or 'undated'}): {sig.summary}"
+            sig.strength, sig.strength_label = 0.0, "weak"
         return sig
 
     async def check_mention(m) -> Evidence | None:  # type: ignore[no-untyped-def]

@@ -114,6 +114,50 @@ def test_boilerplate_about_spontaneous_applications_does_not_hide_a_listed_openi
     assert careers(settings, f"<p>{sentence}</p><ul><li>Hållbarhetschef</li></ul>") is not None
 
 
+@pytest.mark.parametrize(("line", "titles", "function"), [
+    ("Vi söker alltid människor som brinner för kvalitet.", ("Kvalitetschef",), "Quality"),
+    ("We are proud of our position as a quality leader in pumps.", ("Quality Manager",), "Quality"),
+    ("Ansök idag och bli en del av vår hållbarhetsresa!", ("Hållbarhetschef",), "Sustainability"),
+    ("Our hiring process reflects our commitment to sustainability.", ("Sustainability Manager",), "Sustainability"),
+    ("Our CTO explains why we are in a strong position in the market.", ("CTO", "IT-chef"), "Technology"),
+    ("Ansök gärna, vår IT-chef berättar mer om kulturen.", ("CTO", "IT-chef"), "Technology"),
+    ("We are hiring! Join a company with a leading market position in marketing automation.", ("Head of Marketing",),
+     "Marketing"),
+    ("Vi söker en ekonomiassistent till försäljningsavdelningen.", ("Försäljningschef",), "Sales"),
+    ("Looking for an opening? Read how our sales team works.", ("Sales Director",), "Sales"),
+    ("Vi söker en assistent till vår kvalitetschef.", ("Kvalitetschef",), "Quality"),
+    ("We are hiring an Executive Assistant to the CEO.", ("CEO",), "Management"),
+    ("Ingen ledig tjänst för dig? Skicka en spontanansökan till vår hållbarhetschef.", ("Hållbarhetschef",),
+     "Sustainability"),
+])
+def test_a_line_that_only_mentions_hiring_and_the_function_is_no_opening(settings, line, titles, function):
+    assert careers(settings, f"<p>{line}</p>", titles=titles, function=function) is None
+
+
+@pytest.mark.parametrize(("line", "titles", "function"), [
+    ("Lediga tjänster: Hållbarhetschef", ("Hållbarhetschef",), "Sustainability"),
+    ("Hållbarhetschef sökes till vår fabrik i Köping.", ("Hållbarhetschef",), "Sustainability"),
+    ("Vi söker vår nya hållbarhetschef.", ("Hållbarhetschef",), "Sustainability"),
+    ("Vi söker en driven, noggrann och erfaren hållbarhetschef.", ("Hållbarhetschef",), "Sustainability"),
+    ("Open position: Quality Manager (f/m/d)", ("Quality Manager",), "Quality"),
+    ("We are hiring a quality assurance manager.", ("Quality Manager",), "Quality"),
+    ("Apply for the position of Head of Sustainability.", ("Head of Sustainability",), "Sustainability"),
+    ("Haemme laatupäällikköä Tampereelle.", ("Laatupäällikkö",), "Quality"),
+    ("Wir suchen einen Qualitätsmanager (m/w/d).", ("Qualitätsmanager",), "Quality"),
+    ("We are recruiting a new CTO.", ("CTO",), "Technology"),
+])
+def test_a_job_title_right_beside_the_hiring_word_is_an_opening(settings, line, titles, function):
+    found = careers(settings, f"<p>{line}</p>", titles=titles, function=function)
+    assert found is not None and found.evidence[0].quote == line
+
+
+@pytest.mark.parametrize("title", ["Spontanansökan – Hållbarhetschef", "Open application: Hållbarhetschef",
+                                   "Initiativbewerbung Hållbarhetschef"])
+def test_an_open_application_is_no_opening_declared_or_listed(settings, title):
+    assert careers(settings, posting(title, posted=ago(3))) is None
+    assert careers(settings, f"<ul><li><a href='/jobb/1'>{title}</a></li></ul>") is None
+
+
 # ── dates stated for machines ────────────────────────────────────────────────
 
 

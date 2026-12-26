@@ -1885,7 +1885,7 @@ def _matcher(role_titles: Iterable[str], role_function: str) -> Callable[[Postin
 
     def match(p: Posting) -> bool:
         title = p.title
-        if not title:
+        if not title or _signals.OPEN_APPLICATION.search(normalise(title)):
             return False
         for word in (w.casefold() for w in _LETTER_RUN.findall(title)):
             if any(word.startswith(s) and word not in _FALSE_FRIENDS.get(s, ()) for s in stems):

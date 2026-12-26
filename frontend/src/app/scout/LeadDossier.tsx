@@ -848,7 +848,8 @@ function CompetitorLine({ view }: { view: CompetitorView }) {
       <div style={{ minWidth: 0 }}>
         <span style={CLAIM_TEXT}>
           <span style={{ fontWeight: 600 }}>{text(view.competitor) || "A competitor"}</span>
-          {view.present ? ": in use here" : ": no sign of it"}
+          {/* a low-confidence view is the name in their pages' words, which shows no use */}
+          {view.present ? (view.confidence === "low" ? ": named, use not shown" : ": in use here") : ": no sign of it"}
         </span>
         {confidence ? <span style={{ ...SUPPORT, display: "inline" }}>, {confidence}</span> : null}
         {reading.length ? (

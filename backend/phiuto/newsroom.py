@@ -53,7 +53,9 @@ is a person: a visitor's scout drops it (progress Ruling 47) — and, because ke
 also drops ANY headline that carries a person-role word or an appointment, welcome or departure verb, whatever
 type it got. The summary on a signal is Phiuto's own fixed sentence built from the event type and the date, never
 the headline (Ruling 45). A funding, expansion or contract claim needs the company named in the headline, and a
-partnership or launch needs that or a press-release address; anything else is plain news.
+partnership or launch needs that or a press-release address; anything else is plain news. Plain news and bad news
+(a bankruptcy, reconstruction, lay-off, closure or lost contract) carry no strength: they are shown, and are never a
+reason to get in touch.
 
 The work is bounded per page (links, anchors, element visits, children per feed entry) and runs off the event loop
 (``asyncio.to_thread``), and each gateway fetch has its own deadline, so a hostile page can neither stall other
@@ -87,7 +89,7 @@ from . import namesafe
 from .extras_types import (SourceRow, contact_shaped as _screen_contact, name_shaped as _screen_name, screen_text,
                            slug_names_someone as _slug_reads_a_name)
 from .gateway import DENY_HOSTS, FetchResult
-from .htmltext import names_company, normalise
+from .htmltext import _GENERIC, _name_words, names_company, normalise
 from .llm import BudgetExceeded
 from .models import Evidence, Signal, SignalType, now_iso, registrable_domain
 from .untrusted import instructs
@@ -134,12 +136,13 @@ STUDY_TIMEOUT_S = 45.0           # for quietly(): two cut fetches plus bounded p
 NEWSROOM_HOSTS = frozenset({"www.mynewsdesk.com", "mynewsdesk.com"})
 _NEWSROOM_LABEL = "Mynewsdesk"
 
-EventType = Literal["funding", "expansion", "product_launch", "partnership", "contract_win", "leadership", "other"]
+EventType = Literal["funding", "expansion", "product_launch", "partnership", "contract_win", "leadership", "bad_news",
+                    "other"]
 EVENT_TYPES: tuple[EventType, ...] = get_args(EventType)
 _TO_SIGNAL: dict[str, SignalType] = {
     "funding": "funding", "expansion": "expansion", "product_launch": "product_launch",
     "partnership": "news_mention", "contract_win": "news_mention", "other": "news_mention",
-    "leadership": "leadership_change"}
+    "leadership": "leadership_change", "bad_news": "news_mention"}
 # A claim about money, a market or a contract needs the company named in the headline; a partnership or a launch
 # needs that or the company speaking in the first person ("Vi lanserar …"). A press path no longer stands in for
 # either: a site that republishes industry news at /nyheter/ would be credited with everyone's launches (review
@@ -147,6 +150,11 @@ _TO_SIGNAL: dict[str, SignalType] = {
 _NEEDS_NAME = frozenset({"funding", "expansion", "contract_win"})
 _NEEDS_NAME_OR_FIRST_PERSON = frozenset({"partnership", "product_launch"})
 _SUBJECT_WORDS = 5               # the headline words the company's name must appear in to be its subject
+
+# How the summary of a bad-news signal starts: delivery reads it as a warning, never as a reason to get in touch
+BAD_NEWS = "Bad news"
+# Neither is a reason to get in touch: shown, at no strength, so it moves no timing and no route
+_NO_REASON = frozenset({"bad_news", "other"})
 
 # Phiuto's own sentences (Ruling 45). Filled from the event type, the date and the kind of newsroom only.
 _SUMMARY: dict[str, str] = {
@@ -156,6 +164,8 @@ _SUMMARY: dict[str, str] = {
     "partnership": "Partnership announced by the company on {date} ({where}).",
     "contract_win": "Contract or customer win announced by the company on {date} ({where}).",
     "leadership": "Leadership change announced by the company on {date} ({where}).",
+    "bad_news": BAD_NEWS + " (a bankruptcy, reconstruction, lay-off, closure or lost contract) published by the company "
+                "on {date} ({where}).",
     "other": "News published by the company on {date} ({where}).",
 }
 _WHERE = {"press": f"their newsroom on {_NEWSROOM_LABEL}", "newsroom": "their own newsroom",
@@ -900,6 +910,7 @@ class Rules:
     person_words: frozenset[str]                       # words a person page's short URL segment is made of
     person_fillers: frozenset[str]                     # words that may stand beside them ("meet-the-team")
     places: frozenset[str]                             # countries and cities (normalised): never a name
+    turned: re.Pattern[str]                            # what turns a bad-news headline around: averted, bought up
 
 
 def _compile(patterns: list[str]) -> re.Pattern[str]:
@@ -928,16 +939,19 @@ def load_rules(path: Path = RULES_PATH) -> Rules:
     adverse = [p for lang in (data.get("adverse") or {}).values() for p in lang]
     words = frozenset(_fold_segment(str(w)) for w in data.get("person_words") or ())
     fillers = frozenset(_fold_segment(str(w)) for w in data.get("person_fillers") or ())
-    if not people or not person or not adverse or not words:
-        raise ValueError("newsroom rules: 'people', 'person_segments', 'adverse' and 'person_words' must not be empty")
+    turned = data.get("bad_news_unless") or []
+    if not people or not person or not adverse or not words or not turned:
+        raise ValueError("newsroom rules: 'people', 'person_segments', 'adverse', 'bad_news_unless' and "
+                         "'person_words' must not be empty")
     months = {normalise(word): int(number) for number, words_ in data["months"].items() for word in words_}
     places = frozenset(normalise(c) for c in data["countries"])
-    return Rules(tuple(compiled), months, _compile(people), person, _compile(adverse), words, fillers, places)
+    return Rules(tuple(compiled), months, _compile(people), person, _compile(adverse), words, fillers, places,
+                 _compile(turned))
 
 
 def classify(title: str) -> EventType:
-    """The event a headline announces, by Phiuto's keyword rules; ``"other"`` when none applies. An appointment
-    is tried first, so a headline that is about a person is typed ``leadership`` whatever else it says. After it and
+    """The event a headline announces, by Phiuto's keyword rules; ``"other"`` when none applies. Bad news is tried
+    first (unless the headline averts it or only asks), then an appointment, so a headline that is about a person is typed ``leadership`` whatever else it says. After it and
     the formal reports, a denial, a loss, a failure, a question ("How to …") or a headline that ends in "?" is not an
     announcement of the event it names: it is ``other`` (review round 2, NR-P4)."""
     text = normalise(_clean_text(title))
@@ -946,11 +960,13 @@ def classify(title: str) -> EventType:
     rules = load_rules()
     checked = False
     for kind, pattern in rules.order:
-        if not checked and kind not in ("leadership", "report"):
+        if not checked and kind not in ("bad_news", "leadership", "report"):
             checked = True
             if rules.adverse.search(text) or text.endswith("?"):
                 return "other"
         if pattern.search(text):
+            if kind == "bad_news" and (text.endswith("?") or rules.turned.search(text)):
+                continue
             return "other" if kind == "report" else kind  # type: ignore[return-value]
     return "other"
 
@@ -1949,8 +1965,11 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
     gate = bool(name or domain)
     vouched = frozenset(allow) | namesafe.allow_set(company_name, domain.split(".")[0] if domain else "")
     room = _safe_room(newsroom_url, known, allow)
+    # on its own site "Acme raises 40 MSEK" is about Acme Pumpverk AB; elsewhere it takes the telling words of the name
+    brand = next((w for w in _name_words(name) if len(w) >= 3 and w not in _GENERIC and not w.isdigit()), "")
     typed: list[tuple[str, Signal]] = []
     plain: list[tuple[str, Signal]] = []
+    bad: list[tuple[str, Signal]] = []
     seen: set[str] = set()
     latest = ""
     for item in items:
@@ -1971,10 +1990,11 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
         latest = max(latest, when.isoformat())
         if instructs(title) or instructs(item.title):
             event = "other"                     # a headline written to a model cannot type itself ("funding")
-        if gate and event in _NEEDS_NAME and not _names_the_company(title, name, domain):
+        named = _names_the_company(title, name, domain) or bool(
+            brand and domain and _norm_domain(link) == domain and _names_the_company(title, brand, domain))
+        if gate and event in _NEEDS_NAME and not named:
             event = "other"
-        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (
-                _names_the_company(title, name, domain) or _first_person(title, vouched)):
+        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (named or _first_person(title, vouched)):
             event = "other"                     # someone else's launch on the company's news page is not the company's
         kind = signal_type(event, visitor=visitor)
         if kind is None:
@@ -2001,14 +2021,18 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
             summary=_SUMMARY[event].format(date=when.isoformat(), where=_WHERE[_where(link, press_channel)]),
             evidence=[Evidence(url=url, quote=quote, grounded=grounded, fetched_at=fetched_at or now_iso(),
                                source_kind=source_kind)]))
-        (plain if event == "other" else typed).append((event, sig))
+        if event in _NO_REASON:
+            sig.strength, sig.strength_label = 0.0, "weak"
+        (plain if event == "other" else bad if event == "bad_news" else typed).append((event, sig))
 
     def strongest(row: tuple[str, Signal]) -> tuple[float, int]:
         return -row[1].strength, _neg_date(row[1].date)
 
     typed.sort(key=strongest)
     plain.sort(key=strongest)
-    kept = typed[:MAX_SIGNALS] + plain[: min(MAX_OTHER_SIGNALS, max(0, MAX_SIGNALS - len(typed)))]
+    bad.sort(key=strongest)
+    typed = bad[:1] + typed[:MAX_SIGNALS - len(bad[:1])]             # the newest bad news is never crowded out
+    kept = typed + plain[: min(MAX_OTHER_SIGNALS, MAX_SIGNALS - len(typed))]
     return sorted(kept, key=strongest), latest
 
 

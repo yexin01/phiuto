@@ -2426,7 +2426,7 @@ def best_segment(strategy: GtmStrategy | None, lead: Lead) -> Segment | None:
     candidates = tested or segments
     company = _words(f"{lead.company.sector} {lead.company.description}")
     title = normalise(lead.person.title) if lead.person else ""
-    signal_types = {s.type for s in lead.signals}
+    signal_types = {s.type for s in lead.signals if s.strength > 0}     # bad news is no trigger of a play
     titles = [{normalise(t) for role in seg.buying_group for t in role.titles if len(t) > 2} for seg in segments]
     everywhere = set.intersection(*titles) if titles else set()
     own_titles = {id(seg): list(ts - everywhere) for seg, ts in zip(segments, titles)}

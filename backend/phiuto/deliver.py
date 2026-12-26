@@ -46,7 +46,7 @@ from typing import Any, Callable
 
 from pydantic import ValidationError
 
-from . import extras, namesafe, timeline
+from . import extras, namesafe, newsroom, timeline
 from .config import Settings
 from .claimcheck import FILLER_RISK, check, has_filler, supported_text
 from .context import Ctx, UntrustedText
@@ -56,7 +56,7 @@ from .llm import cost_scope, count_refusal, soft
 from .matrix import most_rejecting
 from .models import (
     Approach, Company, CompetitorView, Confidence, CriterionResult, CriterionStep, Evidence, FunnelStep, GapReport,
-    GoalSpec, Lead, MarketEstimate, ProductModel, Rejected, Routing, RunResult, SIGNALS,
+    GoalSpec, Lead, MarketEstimate, ProductModel, Rejected, Routing, RunResult, SIGNALS, Signal,
 )
 from .politeness import model_may_use_words_of
 from .schemas import ApproachOut
@@ -114,6 +114,11 @@ def _scored(lead: Lead) -> list[CriterionResult]:
     return [c for c in lead.criteria if not is_segment_criterion(c.criterion_id)]
 
 
+def _reasons(signals: list[Signal]) -> list[Signal]:
+    """The signals that are a reason to get in touch: bad news, and a headline of no known kind, have no strength."""
+    return [s for s in signals if s.strength > 0]
+
+
 def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, people: bool = True) -> Confidence:
     """``people`` False: no name was looked for, so there is no person dial to be limited by — the
     headline is the company fit, and the basis says why the dial is empty."""
@@ -162,8 +167,9 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     elif not people:
         basis.append(NAMES_NOT_COLLECTED_BASIS)
 
-    timing = round(max((s.strength for s in lead.signals), default=0.1), 2)
-    if not lead.signals:
+    reasons = _reasons(lead.signals)
+    timing = round(max((s.strength for s in reasons), default=0.1), 2)
+    if not reasons:
         basis.append("No dated buying signal found — timing is unknown, not bad.")
 
     if lead.person:
@@ -193,7 +199,7 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
             why_not.append(f"Could not verify: {c.text}. {c.reason}".strip())
         else:                           # a failed preference: a failed must-have rejected the company before this
             why_not.append(f"Does not meet: {c.text}. {c.reason}".strip())
-    for s in lead.signals[:3]:
+    for s in _reasons(lead.signals)[:3]:
         # never "-1 days ago": a date a day ahead is the page's clock (Q1 item 18; a result stored before that fix)
         when = f"{max(0, s.age_days)} days ago" if s.age_days is not None else "undated"
         why.append(f"Timing — {s.summary} ({when}, {s.strength_label}{'' if s.verified else ', unverified'})")
@@ -207,8 +213,10 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
         why_not.append(_NOT_LOOKED_WHY_NOT if lead.status == "undecidable" else _NO_PERSON_WHY_NOT)
     if lead.person and not lead.person.contact_route:
         why_not.append(_NO_ROUTE_WHY_NOT)
-    if not lead.signals:
+    if not _reasons(lead.signals):
         why_not.append("No dated buying signal was found; there is no evidence that now is the moment.")
+    if bad := next((s for s in lead.signals if s.summary.startswith(newsroom.BAD_NEWS)), None):
+        why_not.append(f"{bad.summary} This is no reason to get in touch. Source: {bad.evidence[0].url}")
     for s in lead.signals:
         if not s.verified:
             # a timeline signal (an extra) is unverified because no page was READ — a date from a sitemap or an archive
@@ -436,7 +444,7 @@ async def calibrate_lead_route(ctx: Ctx, lead: Lead, default_routing: Routing) -
             f"Contact: {'a named decision-maker was found' if lead.person else 'none'}\n"      # never the name or title
             # the kind and strength of each signal, never its words: a leadership change IS a person, and a summary can
             # name one — and none of this needs a name to be judged
-            f"Signals: {', '.join(f'{s.type} ({s.strength_label})' for s in lead.signals[:3]) or 'None'}"
+            f"Signals: {', '.join(f'{s.type} ({s.strength_label})' for s in _reasons(lead.signals)[:3]) or 'None'}"
         )
         started = time.monotonic()
         choice, conf = await ctx.jev.evaluate_choice(
@@ -624,7 +632,7 @@ def _facts(lead: Lead, model: ProductModel, playbook: list[str] | None = None, *
     for c in lead.criteria:
         if c.verdict == "pass" and c.evidence and (visitor is None or c.evidence[0].quote):
             facts.append(f"Criterion met — {c.text}: “{c.evidence[0].quote}”")
-    for s in lead.signals:
+    for s in _reasons(lead.signals):
         if s.verified:
             when = f" ({s.date})" if s.date else ""
             ev = s.evidence[0] if s.evidence else None
@@ -668,6 +676,8 @@ def _competitor_fact(v: CompetitorView) -> str:
     """The fact a competitor view gives the approach draft, or "" when its basis shows nothing worth raising."""
     if v.basis.startswith(_DNS_BASIS):
         return _DNS_FACTS.get(v.basis, "").format(competitor=v.competitor)
+    if v.confidence == "low":
+        return ""                       # a name in their pages' words: not shown to be in use
     return f"Competitor {v.competitor} is present ({v.basis.lower()})."
 
 

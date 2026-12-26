@@ -235,9 +235,9 @@ def test_a_signal_date_is_kept_only_when_the_page_prints_it(settings):
                  f'<meta itemprop="datePublished" content="{when.isoformat()}">'):
         published, _ = _signals(settings, {url: page(url, quote, head=meta)}, signal)
         assert published.signals[0].age_days == 10, meta
-    # the control: a stated date that is not the model's does not date the signal
-    other =f'<meta property="article:published_time" content="{(when - timedelta(days=3)).isoformat()}">'
-    assert _signals(settings, {url: page(url, quote, head=other)}, signal)[0].signals[0].age_days is None
+    # a stated date that is not the model's: the page's own says how old it is, never the model's
+    other = f'<meta property="article:published_time" content="{(when - timedelta(days=3)).isoformat()}">'
+    assert _signals(settings, {url: page(url, quote, head=other)}, signal)[0].signals[0].age_days == 13
 
 
 def test_a_date_in_markup_the_page_never_shows_is_not_a_date_it_carries():
@@ -651,6 +651,44 @@ def test_a_script_from_a_host_that_merely_contains_the_vendors_name_is_no_footpr
                 head="<script src='https://munchkin.marketo.net/munchkin.js'></script>")
     views = competitor_footprint(MODEL, goal, [real])
     assert [v.competitor for v in views] == ["Marketo"] and views[0].confidence == "high"
+
+
+def test_a_competitors_name_in_the_pages_words_is_no_sign_that_they_use_it():
+    lines = ("Vår kundtjänst har öppet Monday–Friday 08–17.", "Du får alltid fri access till vår portal.",
+             "As a rule we deliver within a week.", "Vi står i front för hållbar teknik.",
+             "Fräsch lime och mynta i vår lunchrestaurang.", "Vi har bytt bort Visma till ett eget system.")
+    goal = GoalSpec(statement="", competitors=["Monday", "Access", "Rule", "Front", "Lime", "Visma"])
+    views = competitor_footprint(MODEL, goal, [page("https://acme.example/", *lines)])
+    assert [(v.competitor, v.confidence, v.basis) for v in views] == [
+        ("Monday", "low", "Named on their site"), ("Visma", "low", "Named on their site")]
+    assert views[1].evidence[0].quote == lines[-1]
+
+
+def test_an_off_site_page_that_does_not_name_the_company_is_no_signal_for_it(settings):
+    url, quote = "https://branschnytt.example/pengar", "Byggfirman Sandprov AB har fått 40 miljoner kronor i nytt kapital"
+    signal = SignalOut(type="funding", summary="Raised 40 MSEK", date="", url=url, quote=quote, competitor="")
+    found, ctx = _signals(settings, {url: page(url, f"{quote} från ägarna.")}, signal)
+    assert found.signals == []
+    assert any("does not name the company" in message for _kind, message, _data in ctx.store.events)
+    own = "https://news.acme.example/pengar"                # their own site need not name itself
+    signal = signal.model_copy(update={"url": own})
+    assert len(_signals(settings, {own: page(own, f"{quote} från ägarna.")}, signal)[0].signals) == 1
+
+
+@pytest.mark.parametrize("head", [
+    '<script type="application/ld+json">{"@type": "NewsArticle", "datePublished": "2019-03-04"}</script>',
+    '<meta property="article:published_time" content="2018-05-02T10:00:00+02:00">'])
+def test_an_old_article_the_model_left_undated_is_as_old_as_it_says(settings, head):
+    url, quote = "https://branschnytt.example/acme", "Acme Pumpverk AB har fått 40 miljoner kronor i nytt kapital"
+    signal = SignalOut(type="funding", summary="Raised 40 MSEK", date="", url=url, quote=quote, competitor="")
+    assert _signals(settings, {url: page(url, quote, head=head)}, signal)[0].signals == []
+
+
+def test_bad_news_the_study_reports_is_shown_with_no_strength(settings):
+    url, quote = "https://branschnytt.example/acme", "Acme Pumpverk AB varslar 40 anställda i Köping"
+    signal = SignalOut(type="news_mention", summary="Lay-offs announced", date="", url=url, quote=quote, competitor="")
+    (sig,) = _signals(settings, {url: page(url, quote)}, signal)[0].signals
+    assert sig.strength == 0 and sig.summary == "Bad news (undated): Lay-offs announced"
 
 
 # ── 14 · a stale register index warns, then is refused ───────────────────────

@@ -1165,14 +1165,6 @@ async def test_a_triage_verdict_covers_every_result_of_a_domain_in_the_searchs_o
     await jev_client.aclose()
 
 
-def test_a_sentence_is_the_claims_own_only_when_it_shares_most_of_its_words():
-    from phiuto.signals import _mostly_about
-    claim = "Acme is hiring fifty engineers in Gothenburg"
-    assert _mostly_about(claim, "Acme is hiring fifty new engineers for its Gothenburg site.")
-    assert not _mostly_about(claim, "Acme is a family company founded in 1950.")
-    assert not _mostly_about("", "anything") and not _mostly_about("a b c", "a b c")
-
-
 def test_a_calibrated_route_is_never_more_urgent_than_the_rules_made_it():
     from phiuto.deliver import _URGENCY
     assert _URGENCY["skip"] < _URGENCY["hold_for_signal"] < _URGENCY["sequence_candidate"] \

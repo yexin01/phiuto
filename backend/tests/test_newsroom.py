@@ -437,14 +437,15 @@ def test_classify_in_seven_languages(title, expected):
 
 def test_event_types_map_onto_the_closed_signal_vocabulary():
     assert [signal_type(e, visitor=False) for e in newsroom.EVENT_TYPES] == [
-        "funding", "expansion", "product_launch", "news_mention", "news_mention", "leadership_change", "news_mention"]
+        "funding", "expansion", "product_launch", "news_mention", "news_mention", "leadership_change", "news_mention",
+        "news_mention"]
     assert signal_type("leadership", visitor=True) is None
     assert all(signal_type(e, visitor=True) for e in newsroom.EVENT_TYPES if e != "leadership")
 
 
 def test_the_rules_table_loads_every_type_and_refuses_a_broken_one(tmp_path):
     rules = newsroom.load_rules()
-    assert [kind for kind, _ in rules.order][0] == "leadership"
+    assert [kind for kind, _ in rules.order][:2] == ["bad_news", "leadership"]
     broken = json.loads((newsroom.RULES_PATH).read_text(encoding="utf-8"))
     broken["rules"]["funding"] = {}
     path = tmp_path / "rules.json"
@@ -566,7 +567,7 @@ def test_the_study_reads_the_best_source_and_stops():
     res = run(newsroom_study(gw, [result(HOME, fx("home.html"))], SITE, visitor=True, allow=ALLOW, known=KNOWN,
                              now=NOW))
     assert gw.calls == [MND_FEED]
-    assert [s.type for s in res.signals] == ["news_mention", "news_mention", "product_launch"]
+    assert [s.type for s in res.signals] == ["news_mention", "product_launch", "news_mention"]
     assert res.facts["newsroom"] == {
         "url": MND_ROOM, "host": "mynewsdesk", "format": "rss", "items_read": 3, "events_kept": 3,
         "latest": "2026-09-17", "checked_at": _FETCHED_AT,
@@ -1445,10 +1446,50 @@ _ADVERSE = [
 
 @pytest.mark.parametrize("headline", _ADVERSE)
 def test_r2_a_denial_or_a_failure_is_never_typed_as_the_event_it_denies(headline):
-    assert classify(headline) == "other"
+    assert classify(headline) in ("other", "bad_news")
     (sig,) = newsroom_signals([FeedItem(headline, f"{NEWS}{_slug(headline)}/", "2026-09-10")], False, ALLOW, KNOWN,
                               now=NOW, newsroom_url=NEWS, company_name="Acme Nordic AB")
-    assert sig.type == "news_mention" and sig.summary.startswith("News published by the company")
+    assert sig.type == "news_mention" and sig.strength == 0
+    assert sig.summary.startswith(("News published by the company", newsroom.BAD_NEWS))
+
+
+@pytest.mark.parametrize("headline", [
+    "Acme Nordic i konkurs", "Acme Nordic ansöker om företagsrekonstruktion", "Acme Nordic varslar 40 anställda",
+    "Acme Nordic closes its Oslo office", "Acme Nordic lägger ner fabriken i Nora", "Acme Nordic loses framework agreement",
+    "Acme Nordic förlorar avtalet med kommunen", "Acme Nordic irtisanoo 20 työntekijää",
+    "Acme Nordic schliesst Standort in Kiel",
+])
+def test_bad_news_is_named_for_what_it_is(headline):
+    assert classify(headline) == "bad_news"
+
+
+@pytest.mark.parametrize("headline", [
+    "Acme Nordic köper konkursdrabbade Fjordverk", "Acme Nordic undviker varsel", "Ingen går i konkurs här",
+    "Acme Nordic closes funding round of EUR 10 million", "Acme Nordic lägger ner stor kraft på kvalitet",
+    "Acme Nordic stänger kontoret över jul", "Kan varslet undvikas?", "Acme Nordic möter konkurrensen",
+    "Acme Nordic closes record business year",
+])
+def test_what_only_sounds_like_bad_news_is_not_called_it(headline):
+    assert classify(headline) != "bad_news"
+
+
+def test_the_newest_bad_news_is_kept_beside_the_announcements_that_fill_the_list():
+    items = [FeedItem(f"Acme Nordic öppnar kontor i {city}", f"{NEWS}{city}/", "2026-09-10")
+             for city in ("Malmö", "Oslo", "Bergen", "Aarhus", "Tampere")]
+    items.append(FeedItem("Acme Nordic varslar 40 anställda", f"{NEWS}varsel/", "2026-09-01"))
+    kept = newsroom_signals(items, False, ALLOW, KNOWN, now=NOW, newsroom_url=NEWS, company_name="Acme Nordic AB")
+    assert len(kept) == newsroom.MAX_SIGNALS and kept[-1].summary.startswith(newsroom.BAD_NEWS)
+    assert kept[-1].strength == 0
+
+
+def test_the_companys_own_site_may_call_it_by_its_short_name():
+    def kind(link: str) -> str:
+        (sig,) = newsroom_signals([FeedItem("Acme raises 40 MSEK", link, "2026-09-10")], False, ALLOW, KNOWN, now=NOW,
+                                  newsroom_url=NEWS, company_name="Acme Pumpverk AB", company_domain="acme.example")
+        return sig.type
+
+    assert kind("https://www.acme.example/nyheter/runda/") == "funding"
+    assert kind("https://branschnytt.example/runda/") == "news_mention"
 
 
 @pytest.mark.parametrize("headline, kind", [
@@ -2143,7 +2184,7 @@ def test_the_ordinary_fixtures_keep_their_pinned_facts():
     assert res.facts["newsroom"] == {
         "url": MND_ROOM, "host": "mynewsdesk", "format": "rss", "items_read": 3, "events_kept": 3, "latest": "2026-09-17",
         "checked_at": _FETCHED_AT, "basis": "Read from the company's newsroom on Mynewsdesk, linked from their own website"}
-    assert [s.type for s in res.signals] == ["news_mention", "news_mention", "product_launch"]
+    assert [s.type for s in res.signals] == ["news_mention", "product_launch", "news_mention"]
     assert "Acme Nordic lanserar mätmodul för små verkstäder" in {s.evidence[0].quote for s in res.signals}
     assert len(study_route("press_page").signals) >= 4 and len(study_route("rss").signals) >= 3
 

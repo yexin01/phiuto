@@ -83,6 +83,22 @@ def test_a_golden_run_over_the_api_streams_ends_and_exports(client, finished, se
     # it ran in the data dir itself, where `python -m phiuto run` and every earlier version look
     assert Store(settings.db_path).get_run(finished)["status"] == "done"
 
+def test_a_run_whose_done_line_was_never_written_still_ends_its_stream(serve, monkeypatch):
+    real = Store.add_event
+
+    def add_event(self: Store, run_id: str, kind: str, *args, **kwargs) -> int:
+        if kind == "done":
+            raise sqlite3.OperationalError("database is locked")
+        return real(self, run_id, kind, *args, **kwargs)
+    monkeypatch.setattr(Store, "add_event", add_event)
+    client = serve()
+
+    run_id = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 4}}, headers=CSRF).json()["run_id"]
+    await_status(client, run_id, "done")
+    stream = client.get(f"/api/runs/{run_id}/events").text
+
+    assert '"kind": "done"' not in stream and stream.rstrip().endswith('event: end\ndata: {"status": "done"}')
+
 
 def test_an_outcome_mark_is_stored_and_a_made_up_one_is_refused(client, finished):
     lead = client.get(f"/api/runs/{finished}").json()["result"]["leads"][0]["id"]

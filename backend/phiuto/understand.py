@@ -40,7 +40,7 @@ import logging
 import math
 import re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -175,10 +175,20 @@ async def crawl_seller(ctx: Ctx, website: str) -> list[FetchResult]:
             raise LLMUnavailable(BUDGET_WHILE_READING) from None
 
 
+async def soft_fetch(fetch: Callable[[str], Awaitable[FetchResult]], url: str) -> FetchResult:
+    """``fetch(url)``, where a fetch that raises is one page that could not be used, never the end of the run. A page's
+    answer comes from somebody else's server, and what it can make the client raise is not a closed list."""
+    try:
+        return await fetch(url)
+    except Exception as exc:
+        log.warning("A fetch failed and its page is left out: %s", type(exc).__name__)
+        return FetchResult(url=url, final_url=url, outcome="error", detail=type(exc).__name__, tier="")
+
+
 async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
     """A bounded crawl of the seller's own site: the homepage, the useful pages it links (or its sitemap names), and the
     case studies one click below a customers page. Every page is asked for through the gateway, like anybody else's."""
-    home = await front_page(ctx.gw, website)
+    home = await soft_fetch(lambda url: front_page(ctx.gw, url), website)
     if not home.ok:
         return [home]
     ctx.clear_domain(home.final_url)        # the site the visitor's address sent the scout to is theirs as well
@@ -194,12 +204,12 @@ async def _crawl_site(ctx: Ctx, website: str) -> list[FetchResult]:
         urls += smap.get(kind, [])[: _PER_KIND[kind]]
     seen = {normalise_url(home.final_url), normalise_url(website)}
     queue = [u for u in urls if not (normalise_url(u) in seen or seen.add(normalise_url(u)))][: _MAX_PAGES]
-    fetched = await asyncio.gather(*(ctx.gw.fetch(u) for u in queue))
+    fetched = await asyncio.gather(*(soft_fetch(ctx.gw.fetch, u) for u in queue))
     pages = [home] + [f for f in fetched if f.ok and len(f.page.main_text) > 120]
     # one click below a customers page: the index lists names, the case studies say what kind of company they are
     cases = _case_links([f for f in fetched if f.ok], smap.get("customers", [])[: _PER_KIND["customers"]], seen)
     if cases:
-        deeper = await asyncio.gather(*(ctx.gw.fetch(u) for u in cases))
+        deeper = await asyncio.gather(*(soft_fetch(ctx.gw.fetch, u) for u in cases))
         pages += [f for f in deeper if f.ok and len(f.page.main_text) > 120]
     ctx.emit("info", f"Read {len(pages)} pages of the seller's site", pages=len(pages))
     return pages
@@ -217,12 +227,12 @@ async def _sitemap_kinds(ctx: Ctx, home: FetchResult) -> dict[str, list[str]]:
     roots = [u for u in listed(home.final_url) if on_company_site(u, domain)]
     roots = list(dict.fromkeys([*roots, urljoin(home.final_url, "/sitemap.xml")]))[:_SITEMAP_FILES]
     urls: list[str] = []
-    for fetched in await asyncio.gather(*(ctx.gw.fetch(u) for u in roots)):
+    for fetched in await asyncio.gather(*(soft_fetch(ctx.gw.fetch, u) for u in roots)):
         if fetched.ok:
             urls += dom.sitemap_urls(fetched.html)
     nested = [u for u in dict.fromkeys(urls) if u.lower().split("?")[0].endswith(".xml") and on_company_site(u, domain)]
     nested.sort(key=lambda u: 0 if "page" in u.lower() else 1)            # a WordPress index: page-sitemap before post-sitemap
-    for child in await asyncio.gather(*(ctx.gw.fetch(u) for u in nested[:_SITEMAP_FILES])):
+    for child in await asyncio.gather(*(soft_fetch(ctx.gw.fetch, u) for u in nested[:_SITEMAP_FILES])):
         if child.ok:
             urls += dom.sitemap_urls(child.html)
     return classify_urls(urls, domain)

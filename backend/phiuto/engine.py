@@ -76,7 +76,7 @@ from .studies import run_studies
 from .studies.reddit import RedditConfig
 from .understand import (
     GATE_WARNINGS, as_stored, compile_goal, crawl_seller, derive_product_model, gate, settle_model,
-    model_without_playbook, playbook_angles, playbook_sources,
+    model_without_playbook, playbook_angles, playbook_sources, soft_fetch,
 )
 from .urls import isolated_site, normalise_url, on_company_site
 from .yields import SourceBandit, YieldEstimator
@@ -108,6 +108,7 @@ _DELIVERY_GRACE_S = 60.0
 # A live result is written at most this often between wave ends, and past ten leads the pause grows with their number:
 # writing the whole result after every lead made a run's write cost grow with the square of its leads.
 _SNAPSHOT_EVERY_S = 1.0
+_WRITE_WAITS_S = (0.1, 0.5)     # a run's result and ending are tried this many times more: a database can be busy
 # The model seams and the register reads that FIND candidates: when most of them fail, a short result is our failure and
 # says nothing about the market (the free web search is counted beside them, from its own tallies)
 _DISCOVERY_SEAMS = ("seed.search", "seed.deep", "plan.discovery", "directory.extract", "register.enumerate")
@@ -132,6 +133,19 @@ _STOPPED = {False: "the run stopped: the model service refused its calls",
 
 class _NobodyConfirmed(Exception):
     """A review pause ran out with no answer (:data:`_REVIEW_WAIT_S`): the run ends ``cancelled``."""
+
+
+def _write_again(run_id: str, write: Callable[[], object]) -> None:
+    """``write`` — the run's result, its final status, the line that ends its stream — tried a few times; the last try's
+    error is raised. It waits without yielding, so that no cancel lands between a stored result and its status."""
+    for wait in _WRITE_WAITS_S:
+        try:
+            write()
+            return
+        except Exception as exc:
+            log.warning("run %s: a write failed and is tried again: %s", run_id, type(exc).__name__)
+            time.sleep(wait)
+    write()
 
 
 def _time_left(ctx: Ctx) -> float:
@@ -487,13 +501,11 @@ class Engine:
                 ctx.flush_sources()     # before the event that ends the stream: the totals it last read are exact
             if handle.shutdown:
                 return                  # a server restart, not a user's cancel: the supervisor writes that
-            self.store.update_run(handle.run_id, status="cancelled")
-            self.store.add_event(handle.run_id, "done", "Run cancelled.", {})
+            self._ended(handle.run_id, "cancelled", "done", "Run cancelled.")
         except _NobodyConfirmed:          # the warn event said why; the run ends as a cancelled one does
             if ctx:
                 ctx.flush_sources()
-            self.store.update_run(handle.run_id, status="cancelled")
-            self.store.add_event(handle.run_id, "done", "Run cancelled.", {})
+            self._ended(handle.run_id, "cancelled", "done", "Run cancelled.")
         except LLMUnavailable as exc:
             if ctx:
                 ctx.flush_sources()
@@ -502,8 +514,7 @@ class Engine:
                 # The one such fault with no code of its own is a ladder with no model left
                 log.error("run %s stopped on a model-service fault: %s", handle.run_id,
                           keycheck.explain_openai_error(exc)[0] or "model_blocked")
-            self.store.update_run(handle.run_id, status="failed", error=str(exc))
-            self.store.add_event(handle.run_id, "error", str(exc), {})
+            self._ended(handle.run_id, "failed", "error", str(exc), error=str(exc))
         except Exception as exc:  # the run must end in a state the UI can show, never hang
             if ctx:
                 ctx.flush_sources()
@@ -517,8 +528,7 @@ class Engine:
             if _passes(exc) and keycheck.explain_openai_error(exc)[0]:
                 error = keycheck.PROVIDER_BUSY
                 said = f"{keycheck.PROVIDER_BUSY} What was found so far is kept."
-            self.store.update_run(handle.run_id, status="failed", error=error)
-            self.store.add_event(handle.run_id, "error", said, {})
+            self._ended(handle.run_id, "failed", "error", said, error=error)
         finally:
             # what a run cut short had used, for a continuation of it (continuation.py)
             continuation.ended(self.store, self.s, handle.run_id, ctx.elapsed if ctx else 0.0,
@@ -533,6 +543,16 @@ class Engine:
                         self._log_finish(ctx)   # before the close: a close failure must not skip the operator's line
                     finally:
                         await self._close(handle, ctx)
+
+    def _ended(self, run_id: str, status: str, kind: str, message: str, **fields: Any) -> None:
+        """A run that delivered nothing ends: its status, and the line that ends its stream. Neither raises — a page
+        following the run sees the end from the row's status even without the line."""
+        for write in (lambda: self.store.update_run(run_id, status=status, **fields),
+                      lambda: self.store.add_event(run_id, kind, message, {})):
+            try:
+                _write_again(run_id, write)
+            except Exception as exc:
+                log.error("run %s: its end as %s could not be written: %s", run_id, status, type(exc).__name__)
 
     @staticmethod
     async def _stop_studies(handle: RunHandle) -> None:
@@ -730,7 +750,8 @@ class Engine:
         pool = self._not_erased(listed + named + probe)
         continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
-        homes, cut = await _in_time(ctx, together(*(front_page(ctx.gw, c.website) for c in sample)), [])
+        homes, cut = await _in_time(ctx, together(*(soft_fetch(lambda url: front_page(ctx.gw, url), c.website)
+                                                   for c in sample)), [])
         clock_hit |= cut
         scales = (await asyncio.to_thread(ctx.store.estimate_calibration) if ctx.store is not None else (1.0, 1.0))
         probed = _Probe(sampled=len(homes), scales=scales, costs=costs,      # none sampled where the clock cut the probe
@@ -1024,18 +1045,25 @@ class Engine:
         if ctx.moderation is not None:      # moderation §4 C: every lead as delivered, before the final write
             await self._moderate(ctx, {"result": {"leads": [l.model_dump() for l in leads],
                                                   "studies": {k: v.model_dump() for k, v in state.studies.items()}}})
-        self._snapshot(ctx, state, termination=termination, final=True)
-        # before "done": whoever sees it can rely on the memory
-        memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
-        fit, missed = judged(leads, rejected)
-        # a continuation and a standing scout's run do a part of what their plan counted on: they price nothing
-        history.record_run(store, ctx.s, run_id, plan=plan, termination=termination, reviewed=options.review,
-                           countries=target_countries(goal.geographies), companies=handed, leads=leads, fit=fit,
-                           missed=missed, lines=ctx.llm.meter.lines, failed=handle.calls.failed,
-                           assessed=state.assessed, fits=state.fit_count, ledger=disc.ledger,
-                           erased_since=erasures, proven=disc.looked_at(past.list_pages),
-                           partial=resume is not None or bool(standing))
-        store.update_run(run_id, status="done", stage="done")
+        _write_again(run_id, lambda: self._snapshot(ctx, state, termination=termination, final=True))
+        # the result is stored, so the run is delivered: nothing from here on may end it any other way
+        try:
+            # before "done": whoever sees it can rely on the memory
+            memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
+            fit, missed = judged(leads, rejected)
+            # a continuation and a standing scout's run do a part of what their plan counted on: they price nothing
+            history.record_run(store, ctx.s, run_id, plan=plan, termination=termination, reviewed=options.review,
+                               countries=target_countries(goal.geographies), companies=handed, leads=leads, fit=fit,
+                               missed=missed, lines=ctx.llm.meter.lines, failed=handle.calls.failed,
+                               assessed=state.assessed, fits=state.fit_count, ledger=disc.ledger,
+                               erased_since=erasures, proven=disc.looked_at(past.list_pages),
+                               partial=resume is not None or bool(standing))
+        except Exception as exc:        # noqa: BLE001 — by type: its message can quote a delivered row
+            log.error("run %s: what it delivered was not remembered whole: %s", run_id, type(exc).__name__)
+        try:
+            _write_again(run_id, lambda: store.update_run(run_id, status="done", stage="done"))
+        except Exception as exc:        # noqa: BLE001
+            log.error("run %s: it delivered, and that could not be written: %s", run_id, type(exc).__name__)
         rules.propose_quietly(store, ctx.s)     # the proposals' previews count this run's result too
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
@@ -1855,7 +1883,8 @@ class Engine:
         was looked for. What reading the site cost is in the result as in every other, so the supervisor settles the
         spend and releases the reservation as it does for every scout."""
         result = RunResult(stop_reason=stop, people=ctx.s.people, **_totals(ctx))
-        self.store.update_run(ctx.run_id, result_json=result.model_dump(), status="done", stage="done")
+        _write_again(ctx.run_id, lambda: self.store.update_run(ctx.run_id, result_json=result.model_dump(),
+                                                                status="done", stage="done"))
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
         ctx.emit("done", PUBLIC_VOCAB[stop], stop_reason=stop, cost_eur=ctx.llm.meter.total_eur,
                  seconds=round(ctx.elapsed))

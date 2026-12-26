@@ -7,8 +7,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import sqlite3
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -111,6 +113,30 @@ def test_drafting_that_runs_into_the_clock_delivers_what_arrived(settings, store
 
 
 # ── our own failures ─────────────────────────────────────────────────────────
+
+
+def test_a_fetch_that_raises_is_one_unusable_page(settings, store, monkeypatch):
+    """The seller's crawl and the cheap probe ask for several pages at once: what one of them raises used to end the
+    run."""
+    real = Gateway.fetch
+    raised: dict[str, str] = {}
+
+    async def fetch(self: Gateway, url: str, *args: Any, **kwargs: Any) -> Any:
+        parts = urlsplit(url)
+        theirs = "nordlys.example" not in parts.netloc
+        kind = "candidate" if theirs else "page of the seller's"
+        if (theirs or parts.path.strip("/")) and kind not in raised:
+            raised[kind] = url
+            raise ValueError("a secret page")
+        return await real(self, url, *args, **kwargs)
+    monkeypatch.setattr(Gateway, "fetch", fetch)
+
+    row, result = _go(settings, store, n_leads=4)
+
+    assert set(raised) == {"candidate", "page of the seller's"} and result.leads
+    assert "secret page" not in str(row["events"])
+
+
 
 
 def test_a_company_our_own_fault_stopped_is_not_written_off_as_unresolvable(settings, store, monkeypatch):
@@ -376,6 +402,43 @@ def test_a_write_that_fails_leaves_no_company_running(settings, store, monkeypat
     row, still_running = asyncio.run(go())
     assert row["status"] == "failed"
     assert still_running == 0
+
+
+def test_a_delivered_run_is_done_whatever_fails_around_its_ending(settings, store, monkeypatch):
+    """Once the result is stored the run is delivered: a database busy at that moment, a ledger that takes no line, record
+    keeping that raises and a cancel that arrives then change none of it."""
+    real = Store.update_run
+    busy = {"result": 1, "status": 1}
+    engine = Engine(settings, store)
+    cancelled: list[bool] = []
+
+    def update_run(self: Store, run_id: str, **fields: Any) -> None:
+        final = bool((fields.get("result_json") or {}).get("gap_report"))
+        which = "result" if final else "status" if fields.get("status") == "done" else ""
+        if busy.get(which):
+            busy[which] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        real(self, run_id, **fields)
+        if final:
+            cancelled.append(engine.cancel(run_id))
+
+    def add_event(*args: Any, **kwargs: Any) -> int:
+        raise sqlite3.OperationalError("database is locked")
+
+    def record_run(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("a secret row")
+    monkeypatch.setattr(Store, "update_run", update_run)
+    monkeypatch.setattr(Store, "add_event", add_event)
+    monkeypatch.setattr(engine_module.history, "record_run", record_run)
+
+    async def go() -> dict:
+        run_id = engine.start("nordlys.example", RunOptions(n_leads=4))
+        await asyncio.wait({engine.handles[run_id].task})
+        return store.get_run(run_id)
+    row = asyncio.run(go())
+
+    assert cancelled == [True] and busy == {"result": 0, "status": 0}
+    assert (row["status"], row["error"]) == ("done", None) and row["result"]["leads"]
 
 
 def test_live_writes_are_paced_and_the_end_is_always_written(settings, store, monkeypatch):

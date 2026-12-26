@@ -239,9 +239,13 @@ class Ctx:
 
     def emit(self, kind: str, message: str, **data: Any) -> None:
         """Append to the ledger. Identifiers, counts and messages only — never a
-        person's field values (``identity/12`` R6)."""
+        person's field values (``identity/12`` R6). A line that cannot be written is logged by its type and never
+        costs the run."""
         if self.store is not None:
-            self.store.add_event(self.run_id, kind, message, data)
+            try:
+                self.store.add_event(self.run_id, kind, message, data)
+            except Exception as exc:        # noqa: BLE001 — see above
+                self._dropped(exc)
 
 
     def emit_jev(self, seam: str, target: str, latency_ms: float, verdict: str,
@@ -353,9 +357,9 @@ class Ctx:
             return
         self._drops_logged.add(name)
         if isinstance(exc, (sqlite3.Error, ValueError)):
-            log.warning("run %s: a provenance row was not recorded (%s); later ones are counted only", self.run_id, name)
+            log.warning("run %s: a row of its record was not written (%s); later ones are counted only", self.run_id, name)
         else:                           # not the store saying no: a defect, so where it happened is worth the lines
-            log.error("run %s: recording a provenance row failed with %s\n%s", self.run_id, name, failure_frames(exc))
+            log.error("run %s: writing a row of its record failed with %s\n%s", self.run_id, name, failure_frames(exc))
 
     def record_fetch(self, report: dict[str, Any]) -> None:
         """The gateway's ``on_fetch`` sink: the page's row, and its outcome added to the run's CUMULATIVE per-lane totals
@@ -478,7 +482,7 @@ class Ctx:
         if n:
             said = ("1 line from pages was ignored because it looked like an instruction" if n == 1
                     else f"{n} lines from pages were ignored because they looked like instructions")
-            self.say_quietly("info", said, withheld_instructions=n)
+            self.emit("info", said, withheld_instructions=n)
 
     def _aggregate_later(self) -> None:
         """Coalesce: the first unannounced fetch arms a one-second timer on the run's loop, and every fetch until it
@@ -499,22 +503,14 @@ class Ctx:
             return
         self._fetch_pending = False
         lanes = {name: dict(totals) for name, totals in self._fetch_totals.items()}
-        self.say_quietly("fetch", _fetch_sentence(lanes), lanes=lanes)
+        self.emit("fetch", _fetch_sentence(lanes), lanes=lanes)
 
     def _said_search(self, lane_name: str, engine: str, tier: str, n_hits: int) -> None:
         if self._sources_said:
             return
         which = "The model's web search" if tier == "paid" else "The free web search"
-        self.say_quietly("search", f"{which} answered with {n_hits} result{'' if n_hits == 1 else 's'}.",
-                         lane=lane_name, engine=engine, tier=tier, n_hits=n_hits)
-
-    def say_quietly(self, kind: str, message: str, **data: Any) -> None:
-        """A provenance event — an aggregate, a study's, a count of what the cap left unasked — that must not cost the
-        run when the ledger cannot be written: the one place that decides how such a failure is logged."""
-        try:
-            self.emit(kind, message, **data)
-        except Exception as exc:
-            self._dropped(exc)
+        self.emit("search", f"{which} answered with {n_hits} result{'' if n_hits == 1 else 's'}.",
+                  lane=lane_name, engine=engine, tier=tier, n_hits=n_hits)
 
     @property
     def elapsed(self) -> float:

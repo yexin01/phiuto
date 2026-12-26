@@ -43,7 +43,7 @@ def said_studies() -> Iterator[set[str]]:
 
 def say_study(ctx: Ctx, study: str, engine: str, n_hits: int, company: str, message: str) -> None:
     """The one ``study`` event of one invocation of a study."""
-    ctx.say_quietly("study", message, study=study, engine=engine, n_hits=n_hits, company=company)
+    ctx.emit("study", message, study=study, engine=engine, n_hits=n_hits, company=company)
     said = _said.get()
     if said is not None:
         said.add(study)
@@ -86,5 +86,5 @@ def record_capped(ctx: Ctx, seam: str, queries: Iterable[str], *, person_scoped:
 def say_capped(ctx: Ctx, n: int, **ids: Any) -> None:
     """The ``info`` count beside the rows of what the cap left unasked — identifiers and a count only."""
     if n:
-        ctx.say_quietly("info", f"{n} free search{'' if n == 1 else 'es'} not asked: this run's free searches are "
+        ctx.emit("info", f"{n} free search{'' if n == 1 else 'es'} not asked: this run's free searches are "
                                 "used up.", capped=n, **ids)

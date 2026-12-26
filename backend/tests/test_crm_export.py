@@ -126,6 +126,7 @@ def test_the_hubspot_status_column_is_ours_not_hubspots_lead_status():
 
 # ── docs/PIPELINE-STEP-5-6-7 V3: the triage columns and the route ──────────────────────────────────────────────────
 import random                                                                    # noqa: E402
+import re                                                                        # noqa: E402
 
 import pytest                                                                    # noqa: E402
 
@@ -184,3 +185,15 @@ def test_five_thousand_leads_are_written_at_once():
     started = time.perf_counter()
     text = to_crm_csv(result, "hubspot", triage=True)
     assert time.perf_counter() - started < 3.0 and text.count("\n") >= 5000
+
+
+@pytest.mark.parametrize("value", ["Acme;=1+1", "Acme ;=WEBSERVICE(B1)", "\n=1+1", "\uff1d1+1", "x\t@SUM(A1)", "a;-1",
+                                   "b\r\n+1", "c;\uff0b1"])
+def test_no_cell_starts_a_formula_however_a_spreadsheet_splits_it(value):
+    formula = ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+    assert not any(cell.startswith(formula) for cell in re.split(r"[;\t\r\n]", csv_safe(value)))
+
+
+def test_text_that_starts_no_formula_is_written_as_it_is():
+    said = "Acme; Oslo - 2 sites, a@b.example, -5 % later"
+    assert csv_safe(said) == said

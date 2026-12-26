@@ -99,7 +99,7 @@ def test_a_run_whose_end_could_not_be_written_is_closed_once_it_can_be(settings,
         with monkeypatch.context() as full:
             full_disk(full)
             run_id = them.post("/api/runs", json={"website": SITE, "options": {"n_leads": 3}}).json()["run_id"]
-            wait_until(lambda: not runs.live_run_ids())
+            wait_until(lambda: runs._unwritten)  # noqa: SLF001 — it was tried, and refused
             assert runs.reconcile_lost() == 0, "a row younger than a minute may be about to be claimed"
         assert them.get(f"/api/runs/{run_id}").json()["status"] == "running"
         runs._clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=2)  # noqa: SLF001

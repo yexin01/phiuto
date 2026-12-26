@@ -1106,7 +1106,11 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                      looked_again=looked_again, criteria_settled=criteria_settled, skipped_rules=ruled)
 
 
-_FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+_FORMULA = "=+-@\uff1d\uff0b\uff0d\uff20"        # and their full-width forms, which Excel reads the same
+_FORMULA_LEAD = (*_FORMULA, "\t", "\r", "\n")
+# inside a value too: where the list separator is ";" (Swedish Excel, among others) a cell of this file is split there,
+# and at a tab or a line break, and what follows is a cell of its own
+_FORMULA_INSIDE = re.compile(rf"(?<=[;\t\r\n])(?=[{re.escape(_FORMULA)}])")
 
 
 def csv_safe(value: object) -> object:
@@ -1115,9 +1119,9 @@ def csv_safe(value: object) -> object:
     formula to Excel and Sheets — ``=HYPERLINK(...)`` on a company name is an exfiltration link.
     Prefixing a quote makes it text (``identity/12`` §3.5 requires this on every re-export).
     Numbers stay numbers: only strings are touched."""
-    if isinstance(value, str) and value.startswith(_FORMULA_LEAD):
-        return "'" + value
-    return value
+    if not isinstance(value, str):
+        return value
+    return _FORMULA_INSIDE.sub("'", "'" + value if value.startswith(_FORMULA_LEAD) else value)
 
 
 def _http_url(url: str) -> str:

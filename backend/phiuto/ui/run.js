@@ -812,7 +812,11 @@ function eraseCard() {
       /* The report grows fingerprints_failed only when part of the erasure did NOT happen
        * (tenancy._fingerprint_note). Saying "Erased." anyway would be telling the seller — and
        * through them the person who asked — that something finished when it did not. */
-      const rewritten = `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten.`;
+      // whatever else changed is counted beside the runs (Store.erase_person_report)
+      const others = ["payloads_purged", "versions_rewritten", "events_rewritten", "sources_blanked", "feature_rows",
+        "assessments_purged", "profiles_rewritten"].reduce((sum, key) => sum + (r[key] || 0), 0);
+      const rewritten = `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten`
+        + (others ? `, and ${plural(others, "other record was", "other records were")} changed or removed.` : ".");
       const erased = r.fingerprints_failed
         ? `Not everything was removed: some stored layout fingerprints for that company are still there. Everything else the erasure reached was removed, and ${rewritten} Please tell the operator.`
         : `Erased. ${rewritten}`;

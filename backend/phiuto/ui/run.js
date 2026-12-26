@@ -403,6 +403,13 @@ function reviewQuestions(questions) {
 /* ── panels ───────────────────────────────────────────────────────────────── */
 const fld = (f) => (f ? h("div", {}, f.value, " ", statusChip(f.status), evidence(f.evidence)) : "—");
 
+/* A lead a continuation took over says so, with what the seller marked it then: a mark stays with its own run. */
+const fromEarlier = (run, l) => {
+  if (!l.carried) return null;
+  const mark = (run.earlier_marks || {})[l.id];
+  return [" ", chip("from the earlier run"), mark ? [" ", chip("marked " + mark.replace(/_/g, " ") + " there", "warn")] : null];
+};
+
 const PANELS = {
   leads(run, result) {
     // a standing scout's empty run usually means nothing was new, not that nothing fits: its report says which
@@ -417,7 +424,7 @@ const PANELS = {
         const top = l.signals && l.signals[0];
         return h("tr", { class: "lead", tabindex: "0", id: /^[A-Za-z0-9_-]{1,64}$/.test(l.id || "") ? "lead-" + l.id : null, "aria-label": "Open the dossier for " + l.company.name,
           on: { click: (e) => openDossier(l, e.currentTarget), keydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDossier(l, e.currentTarget); } } } },
-          h("td", {}, l.rank), h("td", {}, h("b", {}, l.company.name), h("span", { class: "sub" }, [l.company.city, l.company.country].filter(Boolean).join(", ") || l.company.domain)),
+          h("td", {}, l.rank), h("td", {}, h("b", {}, l.company.name), fromEarlier(run, l), h("span", { class: "sub" }, [l.company.city, l.company.country].filter(Boolean).join(", ") || l.company.domain)),
           h("td", {}, l.person ? [l.person.name, h("span", { class: "sub" }, l.person.title)] : h("span", { class: "sub" }, nobody(l))),
           h("td", {}, chip(sLabel, sKind)), h("td", {}, rLabel ? chip(rLabel, rKind) : ""),
           h("td", {}, h("b", {}, pct(l.confidence.headline)), h("span", { class: "sub" }, "limited by " + l.confidence.limited_by), h("div", { class: "bar" + (l.confidence.headline < 0.6 ? " low" : "") }, h("i", { style: { width: pct(l.confidence.headline) } }))),
@@ -936,7 +943,7 @@ function openDossier(l, opener) {
       h("div", { class: "who" }, l.person ? [h("b", {}, l.person.name), ", " + l.person.title] : h("em", {}, "No person: " + nobody(l) + ".")),
       profileLink(l.person),
       h("p", {}, h("b", {}, "Contact route: "), route ? [route.value, " ", route.evidence && route.evidence.source_kind === "broker" ? chip("reported by a data provider, not published", "warn") : chip("published by the employer", "ok")] : [h("em", {}, "not published"), " — never guessed. ", l.company_route ? ["Fallback: ", l.company_route.kind === "email" ? l.company_route.value : link(l.company_route.value, "their contact page")] : ""]),
-      h("p", {}, chip(sLabel, sKind), " ", rLabel ? chip(rLabel, rKind) : "", " ", l.routing && !l.routing.automation_allowed ? chip("below the automation floor, human only", "warn") : ""),
+      h("p", {}, chip(sLabel, sKind), " ", rLabel ? chip(rLabel, rKind) : "", " ", l.routing && !l.routing.automation_allowed ? chip("below the automation floor, human only", "warn") : "", fromEarlier(run, l)),
       l.routing ? h("p", {}, l.routing.reason) : null),
     h("div", { class: "dials" }, dial("fit", "Company fit", c.company_fit, "does it meet the criteria?"), dial("person", "Person identification", c.person_identification, "right person, that role, now?"), dial("timing", "Timing", c.timing, "a live reason to call?")),
     h("p", { class: "src" }, h("b", {}, pct(c.headline) + ", limited by " + c.limited_by + ". "), "The headline is the weakest critical dial, never an average. Every number is computed from corroboration, source and recency; no model produced it."),

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .. import auth, documents, keycheck, marks, matrix, tenancy, watch
 from ..auth import Principal
-from ..continuation import NotContinuable
+from ..continuation import NotContinuable, earlier_marks
 from ..models import ProductModel, RunOptions, size_range_problem
 from ..outcomes import REASONS, reason_allowed
 from ..store import OUTCOME_MARKS, Store
@@ -224,6 +224,7 @@ def get_run(request: Request, run_id: str, principal: Principal = Depends(requir
     run["continuation"] = request.app.state.runs.continuation_offer(principal.workspace_id, run,
                                                                     _saved_exclusions(request, principal))
     run["outcome_reasons"] = marks.reasons(store, run_id)        # beside ``outcomes``: why, where the seller said
+    run["earlier_marks"] = earlier_marks(store, run)                # a continuation's carried leads, marked before
     if (run["status"], run.get("stage")) == ("awaiting_user", "model") and run.get("model"):
         run["questions"] = review_questions(ProductModel.model_validate(run["model"]),
                                             RunOptions.model_validate(run.get("options") or {}))

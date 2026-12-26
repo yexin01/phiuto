@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import documents, memory, rules
+from . import documents, marks, memory, rules
 from .config import Settings
 from .deliver import (
     OUTSIDE_SIZE_BAND, TIMING_NOT_CHECKED, compute_confidence, explain, raise_confidence, recommend_route,
@@ -410,6 +410,24 @@ def _carry(store: Store, old_id: str, new_id: str, customers: Sequence[str]) -> 
     store.set_run_extras(new_id, {**store.run_extras(new_id), "first_started": _first_started(old),
                                   **({"register": register} if register else {})})
     store.set_run_extras(old_id, {**store.run_extras(old_id), "continued_by": new_id})
+
+
+def earlier_marks(store: Store, run: dict[str, Any]) -> dict[str, str]:
+    """``{lead id: mark}``: what the seller marked, in a run this one continues, the companies it carried from there. A
+    mark stays with the run it was made in (copying it would count it twice), so it is read from there; the newest run's
+    wins."""
+    carried = {memory.company_key(str(lead["company"].get("domain") or "")): lead["id"]
+               for lead in (run.get("result") or {}).get("leads") or [] if lead.get("carried")}
+    carried.pop("", None)
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    before = str((run.get("extras") or {}).get("continues") or "")
+    while carried and before and before not in seen:
+        seen.add(before)
+        found = {carried[e.company_key]: e.mark for e in marks.current(store, before) if e.company_key in carried}
+        out = {**found, **out}
+        before = str(store.run_extras(before).get("continues") or "")
+    return out
 
 
 # ── inside the run that continues ────────────────────────────────────────────

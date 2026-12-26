@@ -16,7 +16,8 @@ from playwright.sync_api import sync_playwright
 import phiuto
 from phiuto.models import RunOptions
 from phiuto.server import create_app
-from tests.conftest import BASE_URL, Tenant, hosted_config, join
+from tests.conftest import BASE_URL, CSRF, SITE, Tenant, await_status, hosted_config, join
+from tests.test_continuation import _reading
 from tests.test_watch import NOW, TERMS, Starter, finished_run, row, scout, tick
 
 SCRIPTS = sorted((Path(phiuto.__file__).parent / "ui").glob("*.js"))
@@ -185,5 +186,43 @@ def test_a_run_page_whose_live_stream_is_refused_goes_on_by_polling(serve):
         page.wait_for_selector("text=Cancelled.", timeout=20_000)       # learnt by polling: no stream ever says so
         assert page.inner_text("#log").count("Read the site once.") == 1
         assert streams[:3] == ["after=0", "after=0", "after=1"], streams
+        assert errors == []
+        browser.close()
+
+
+def test_a_continuation_says_which_leads_are_from_the_earlier_run_and_what_they_were_marked_there(serve, settings,
+                                                                                                 monkeypatch):
+    settings.company_concurrency = 1
+    client = serve()
+    _reading(monkeypatch, stop_after=4)
+    old_id = client.post("/api/runs", json={"website": SITE, "options": {"n_leads": 8}}, headers=CSRF).json()["run_id"]
+    await_status(client, old_id, "done")
+    lead = client.get(f"/api/runs/{old_id}").json()["result"]["leads"][0]
+    marked = client.post(f"/api/runs/{old_id}/leads/{lead['id']}/outcome", json={"mark": "wrong_person"}, headers=CSRF)
+    assert marked.status_code == 200, marked.text
+    _reading(monkeypatch)
+    new_id = client.post(f"/api/runs/{old_id}/continue", json={}, headers=CSRF).json()["run_id"]
+    await_status(client, new_id, "done")
+    new = client.get(f"/api/runs/{new_id}").json()
+    carried = next(x for x in new["result"]["leads"] if x["company"]["domain"] == lead["company"]["domain"])
+    assert new["earlier_marks"] == {carried["id"]: "wrong_person"}
+    assert new["outcomes"] == {}, "the mark is not copied: it would count twice"
+    again = client.get(f"/api/runs/{old_id}").json()
+    assert again["earlier_marks"] == {}
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", through(client))
+        page.goto(f"{BASE_URL}/#/run/{new_id}")
+        row_of_it = page.locator(f"#lead-{carried['id']}")
+        row_of_it.wait_for()
+        assert "from the earlier run" in row_of_it.inner_text() and "marked wrong person there" in row_of_it.inner_text()
+        found_now = next(x for x in new["result"]["leads"] if not x.get("carried"))
+        assert "earlier run" not in page.locator(f"#lead-{found_now['id']}").inner_text()
+        row_of_it.click()
+        assert "marked wrong person there" in page.locator(".dossier-head").inner_text()
         assert errors == []
         browser.close()

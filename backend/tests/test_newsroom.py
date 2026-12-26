@@ -1577,6 +1577,87 @@ def test_growth_keeps_its_kind_beside_its_lookalikes(title):
     assert classify(title) == "expansion"
 
 
+@pytest.mark.parametrize("title, kind", [
+    ("Unser Büro bleibt über Weihnachten geschlossen", "other"), ("Zwischen den Jahren ist unser Werk in Kiel geschlossen", "other"),
+    ("Werk wird wegen Inventur geschlossen", "other"), ("Semesterstängt: kontoret öppnar igen vecka 32", "other"),
+    ("Vi stänger butiken för inventering", "other"), ("Fabrikken lukkes i juleferien", "other"), ("Acme stenger kontoret i julen", "other"),
+    ("Acme closes its office for the holidays", "other"), ("Acme ferme son magasin pour les congés d'été", "other"),
+    ("Acme meldet Insolvenz zum Jahreswechsel an", "bad_news"), ("Werk in Kiel wird zum Jahreswechsel geschlossen", "bad_news"),
+    ("Afdelingen i Hjørring lukker til sommer", "bad_news"), ("Kontoret i Lund läggs ner till jul", "bad_news"),
+    ("Acme closes its doors after 40 years", "bad_news"),
+])
+def test_a_door_shut_for_the_holidays_is_not_shut_for_good(title, kind):
+    assert classify(title) == kind
+
+
+# an installer writes of the subsidy its customers can get: that is nobody's money at the company
+@pytest.mark.parametrize("title, kind", [
+    ("Acme explains the £7,500 grant for heat pumps", "other"), ("Acme: get a £7,500 grant towards your heat pump", "other"),
+    ("Acme informiert über Fördermittel für Wärmepumpen", "other"), ("Acme: Zuschuss von 21.000 Euro für Ihre Heizung", "other"),
+    ("Acme: Enova-støtte på 10 000 kr til varmepumpe", "other"), ("Acme : subvention de 4 000 € pour votre pompe à chaleur", "other"),
+    ("Acme: tilskud på 17.000 kr. til varmepumpe", "other"), ("Acme guidar: så fungerar innovationsbidrag", "other"),
+    ("Acme secures £2m loan from development bank", "funding"), ("Acme receives grant from Innovate UK", "funding"),
+    ("Acme erhält Förderung über 2 Mio. Euro", "funding"), ("Acme får 3 miljoner i bidrag från Vinnova", "funding"),
+    ("Acme får 5 millioner i støtte fra Innovasjon Norge", "funding"), ("Acme obtient une subvention de l'Ademe", "funding"),
+    ("Acme sai Business Finlandilta avustuksen", "funding"),
+])
+def test_a_grant_for_the_customers_is_no_money_of_the_company(title, kind):
+    assert classify(title) == kind
+
+
+# growth said in ordinary words: with its size, its kind, its number, where, and in the order of the language
+@pytest.mark.parametrize("title", [
+    "Acme opens in Leeds", "Acme opens a 4,000 sq m warehouse outside Birmingham", "Acme to open second bakery in York",
+    "Acme doubles the size of its Leeds factory", "Acme invests £2m in new production line", "Acme is recruiting 30 engineers in Leeds",
+    "50 new jobs as Acme expands in Hull", "Acme acquires majority stake in Fjordverk Ltd", "Our new showroom in Bath is open",
+    "Acme öppnar ett 4 000 kvm stort lager i Jönköping", "Acme öppnar sin andra butik i Lund", "Acme fördubblar ytan i Borås",
+    "Acme investerar i en ny CNC-maskin", "Nu är vårt nya showroom i Lund öppet", "Bygget av Acmes nya fabrik har börjat",
+    "Acme startar bolag i Norge", "Acme bygger ut i Ljungby", "Acme tar över Fjordverks verksamhet i Malmö",
+    "Acme åpner et 4 000 kvm stort lager på Berger", "Vi flytter til større lokaler på Lysaker", "Acme dobler fabrikken på Raufoss",
+    "Acme kjøper opp Fjordverk AS", "Acme søger 30 ingeniører til Aalborg", "Acme fordobler fabrikken i Herning",
+    "Første spadestik til Acmes nye fabrik", "Acme avaa toimiston Turkuun", "Muutamme isompiin tiloihin Vantaalla",
+    "Acme laajentaa Viroon", "Acmen uusi tehdas valmistui Poriin", "Acme eröffnet in Leipzig", "Acme sucht 30 Ingenieure in Kiel",
+    "Acme eröffnet ein 4.000 qm großes Lager in Unna", "Acme gründet Tochtergesellschaft in Polen", "Acme ouvre à Nantes",
+    "Nous déménageons dans des locaux plus grands à Lille", "Acme crée une filiale en Pologne", "Acme rachète son concurrent Fjordverk",
+])
+def test_growth_is_found_in_ordinary_words(title):
+    assert classify(title) == "expansion"
+
+
+# and what only uses its words: a compound, somebody else's building, a thing made for such places, a portrait, a holiday
+@pytest.mark.parametrize("title", [
+    "New store concept wins design award", "New lab results are in", "New location sharing in our app", "New office dog at Acme",
+    "Acme opens registration for store owners", "Acme builds software for factories", "Acme launches a loyalty programme for shops",
+    "Acme supplies doors to Fjordverk's new plant", "Acme takes over sponsorship of the local football club", "Office closed for Christmas",
+    "Acme bygger system för lager", "Acme bygger om kontoret", "Nytt lager av vinterdäck", "Acme levererar hyllor till ny butik i Kista",
+    "Byggstart för 50 lägenheter i Umeå", "Möt Anki, som har öppnat filialen varje morgon sedan 1998", "Acme öppnar kontoret igen efter semestern",
+    "Acme bygger systemer for lager", "Leverandøren din er kjøpt opp – dette bør du sjekke", "Acme leverer dører til nytt sykehus",
+    "Nye åbningstider i butikken", "Acme bygger systemer til lagre", "Uusi hallitus valittu", "Acme laajentaa palveluitaan",
+    "Uusi myymäläpäällikkö aloitti", "Naapurimme Fjordverk laajentaa halliaan – onnea!", "Acme eröffnet Ausstellung im Stammwerk",
+    "Acme baut Maschinen für die Fertigung", "Für die neue Halle der Bäckerei Sommerfeld haben wir die Tore geliefert",
+    "Nouveau siège ergonomique pour le bureau", "Nouvelle antenne 5G sur le toit", "Ouverture de la pêche : le magasin est prêt",
+    "Acme construit des machines pour usines", "Nouveau marché de Noël à Lille",
+])
+def test_the_words_of_growth_about_something_else_are_no_growth(title):
+    assert classify(title) != "expansion"
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("Acme raises €5m to scale its checklist software", "funding"), ("Acme lanserar återköp av möbler", "product_launch"),
+    ("Acme inleder återköp av egna aktier", "other"), ("Acme starts share buy-back programme", "other"),
+])
+def test_dealings_in_shares_are_told_from_what_a_company_sells(title, kind):
+    assert classify(title) == kind
+
+
+def test_a_pattern_that_names_a_part_nobody_defined_is_a_broken_table(tmp_path):
+    table = json.loads(newsroom.RULES_PATH.read_text(encoding="utf-8"))
+    table["rules"]["expansion"]["en"].append("opens {sit}")
+    (tmp_path / "rules.json").write_text(json.dumps(table), encoding="utf-8")
+    with pytest.raises(KeyError):
+        newsroom.load_rules(tmp_path / "rules.json")
+
+
 @pytest.mark.parametrize("title", ["Acme fryser alla nyanställningar", "Acme: stopp för nyanställningar",
                                    "Acme inför anställningsstopp", "Acme introduces a hiring freeze", "Einstellungsstopp bei Acme"])
 def test_a_hiring_freeze_is_bad_news_and_no_new_jobs(title):
@@ -1585,12 +1666,46 @@ def test_a_hiring_freeze_is_bad_news_and_no_new_jobs(title):
 
 @pytest.mark.parametrize("title, reason", [
     ("Fjordverk förvärvar Acme Nordic", False), ("Fjordverk to acquire Acme Nordic", False), ("SCA köper Acme Nordic", False),
+    ("Fjordverk förvärvar Acme Nordic AB för 30 miljoner", False), ("Fjordverk köper Acmes fabrik i Lund", False),
+    ("Fjordverk köper majoriteten i Acme Nordic", False), ("Fjordverk übernimmt Acme Nordic vollständig", False),
+    ("Fjordverk overtager Acme Nordic A/S", False), ("Fjordverk köper Acme Nordic – klart i mars", False),
+    ("Fjordverk förvärvar Acme Nordic och Betavik", False),
+    ("Förvärvet av Acme Nordic slutfört", False), ("Acquisition of Acme Nordic completed", False), ("Rachat d’Acme Nordic", False),
     ("Acme Nordic förvärvar Fjordverk", True), ("Nu förvärvar Acme Nordic Fjordverk", True),
+    ("Acquisition of Fjordverk by Acme Nordic", True), ("Acme Nordic tar över konkurrenten Fjordverk", True),
+    # the buyer behind the verb
+    ("Därför förvärvar Acme Nordic Fjordverk AB", True), ("Strax före jul köper Acme konkurrenten Fjordverk", True),
+    ("Rückwirkend übernimmt Acme Nordic die Fjordverk GmbH", True), ("Zum Jahreswechsel übernimmt Acme Fjordverk GmbH", True),
+    ("Mit Fjordverk erwirbt Acme Nordic einen starken Wettbewerber", True), ("Derfor overtar Acme Nordic AS konkurrenten Fjordverk", True),
 ])
 def test_a_company_that_somebody_else_buys_has_not_grown(title, reason):
     (sig,) = newsroom_signals([FeedItem(title, f"{NEWS}affar/", "2026-09-10")], False, ALLOW, KNOWN, now=NOW,
                               newsroom_url=NEWS, company_name="Acme Nordic AB")
     assert (sig.strength > 0) is reason
+
+
+@pytest.mark.parametrize("title, name", [
+    ("Därför investerar Kvarnholt Bageri i personalens friskvård", "Kvarnholt Bageri AB"),
+    ("Nu öppnar Malmö Verkstad anmälan till vårens kurser", "Malmö Verkstad AB"), ("Snart startar Lunds Bageri en bokcirkel", "Lunds Bageri"),
+    ("Nu startar Lundalager kundklubb", "Lundalager AB"), ("Acme Office opens applications for its award", "Acme Office Ltd"),
+])
+def test_a_companys_own_name_is_no_news(title, name):
+    assert classify(title, name) == "other"
+    assert classify("Kvarnholt Bageri öppnar bageri i Lund", "Kvarnholt Bageri AB") == "expansion"
+
+
+@pytest.mark.parametrize("title, reason", [
+    ("Vi öppnar nytt kontor i Malmö", True), ("Nu bygger vi ut fabriken i Lund", True), ("Our second warehouse is now open", True),
+    ("Wir eröffnen ein neues Werk in Kiel", True), ("Vores nye lager i Odense står klart", True),
+    ("I höst flyttar vi till större lokaler", True), ("Äntligen öppnar vi butik i Oslo", True),
+    ("Ny fabrik i Lund ger 200 jobb", False), ("Our client Fjordverk opens office in Oslo", False), ("Nu öppnar Volvo ny fabrik", False),
+    ("Vi levererar dörrar till Volvos nya fabrik", False), ("Wir gratulieren Fjordverk zum neuen Werk", False),
+    ("Vi hjälper Fjordverk att öppna nytt lager", False),
+])
+def test_growth_the_company_tells_of_as_we_is_its_own_and_other_growth_is_not(title, reason):
+    (sig,) = newsroom_signals([FeedItem(title, f"{NEWS}tillvaxt/", "2026-09-10")], False, ALLOW, KNOWN, now=NOW,
+                              newsroom_url=NEWS, company_name="Acme Nordic AB")
+    assert (sig.type == "expansion" and sig.strength > 0) is reason
 
 
 # NR2-1, NR2-2, NR2-3, NR2-12: unanchored rules

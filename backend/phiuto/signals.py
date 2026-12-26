@@ -827,8 +827,8 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         if s.type == "news_mention":
             # the study's catch-all kind is typed as the newsroom types a headline, from the page's own words: a
             # bankruptcy or a lay-off, and news of no known kind, is no reason to get in touch, whoever reports it
-            event = newsroom.classify(quote or s.quote)
-            if "bad_news" in (event, newsroom.classify(s.summary)):
+            event = newsroom.classify(quote or s.quote, company.name)
+            if "bad_news" in (event, newsroom.classify(s.summary, company.name)):
                 event = "bad_news"
                 sig.summary = f"{newsroom.BAD_NEWS} ({sig.date or 'undated'}): {sig.summary}"
             newsroom.weigh_event(sig, event)

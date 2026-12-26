@@ -1856,6 +1856,19 @@ def _name_shaped(text: str, vouched: frozenset[str]) -> bool:
     return False
 
 
+_BUYS = re.compile(r"\b(?:acquires?|acquired|buys|bought|förvärva(?:r|t|de)|köp(?:er|t|te)|kjøp(?:er|t|te)|(?:op)?køb(?:er|t|te)"
+                   r"|osta(?:a|nut)|osti|übern(?:immt|ahm)|erw(?:irbt|arb)|kaufte?|rach(?:ète|eté)|acqui(?:ert|s))\b", re.I)
+
+
+def _bought_by_another(title: str, names: Callable[[str], bool]) -> bool:
+    """Does the headline say that somebody else buys the company ("Fjordverk förvärvar Acme")? ``names``: whether a text
+    names the company."""
+    verb = _BUYS.search(title)
+    before = title[:verb.start()] if verb else ""
+    somebody = any(w[0].isupper() and namesafe.fold(w) not in _FUNCTION_WORDS | _LEAD_INS for w in _WORD.findall(before))
+    return somebody and not names(before)
+
+
 def _first_person(title: str, vouched: frozenset[str]) -> bool:
     """Does the headline speak as the company ("Vi lanserar …", "Nu lanserar vi …", "Ny app …") and name nobody else
     in its first words? Then a launch or a partnership it announces is the company's own."""
@@ -1996,11 +2009,16 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
         latest = max(latest, when.isoformat())
         if instructs(title) or instructs(item.title):
             event = "other"                     # a headline written to a model cannot type itself ("funding")
-        named = _names_the_company(title, name, domain) or bool(
-            brand and domain and _norm_domain(link) == domain and _names_the_company(title, brand, domain))
-        if gate and event in _NEEDS_NAME and not named:
+        own_site = bool(brand and domain) and _norm_domain(link) == domain
+
+        def names(text: str, own_site: bool = own_site) -> bool:
+            return _names_the_company(text, name, domain) or own_site and _names_the_company(text, brand, domain)
+
+        if gate and event in _NEEDS_NAME and not names(title):
             event = "other"
-        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (named or _first_person(title, vouched)):
+        elif gate and event == "expansion" and _bought_by_another(title, names):
+            event = "other"
+        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (names(title) or _first_person(title, vouched)):
             event = "other"                     # someone else's launch on the company's news page is not the company's
         kind = signal_type(event, visitor=visitor)
         if kind is None:

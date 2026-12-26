@@ -1534,6 +1534,65 @@ def test_ordinary_good_news_has_a_kind_and_its_lookalikes_have_none(title, want)
     assert classify(title) == want
 
 
+# round 5: a strong reason to call was read out of filings, notices and word parts
+@pytest.mark.parametrize("title", [
+    # its own shares: every listed company buys them, and its managers do
+    "Förvärv av egna aktier", "Acme har förvärvat egna aktier", "Styrelseordförande har förvärvat aktier i bolaget",
+    "Acme Oyj: Acquisition of own shares", "Acme acquires 10,000 shares under its buyback programme",
+    "Managers' transactions - acquisition of shares", "Acquisition of treasury shares", "Oppkjøp av egne aksjer",
+    "Opkøb af egne aktier", "Acme erwirbt eigene Anteile", "Acme : rachat de 1 000 actions",
+    "Acme rachète ses propres actions", "Acme ostaa yhtiön omia osakkeita",
+    # what is taken over is a duty, a cost or an order; what is acquired is knowledge
+    "Acme übernimmt Patenschaft zum Weltkindertag", "Acme übernimmt Heizkosten ab Sonntag", "Acme übernimmt den Auftrag",
+    "Acme übernimmt Verantwortung im Unternehmen", "Übernahme der Kosten für Schulungen",
+    "Acme acquiert la certification ISO 27001", "Acquisition de compétences : notre plan de formation",
+    "Un nouveau système d'acquisition de données", "Förvärv av kunskap i arbetslivet",
+    # what is established or built out is a rule, a channel or a website
+    "Etablering av rutiner för informationssäkerhet", "Acme etablerar ny visselblåsarfunktion",
+    "Acme etablerer varslingskanal", "Utbyggnad av webbplatsen", "Nouveau site internet pour Acme",
+    "Notre nouveau site est en ligne", "Acme construit le site internet de la mairie", "Implantation d'un ERP chez un client",
+    "Acme köper grön el till verksamheten", "Acme kjøper grønn strøm til bedriften",
+    # and a part of a word is not the word
+    "Acme baut Partnernetzwerk aus", "Acme erweitert sein Netzwerk", "Acme investiert in Netzwerksicherheit",
+    "Acme eröffnet Handwerkermesse", "Neue Werkzeuge im Shop", "Neue Bürostühle im Angebot", "Acme investerar i maskininlärning",
+    "Nytt kontorsmaterial i webbshoppen", "Nya kontorstider", "Nytt markedsføringskurs", "Uusi toimistotarvikekauppa",
+    "Laajennettu takuu kaikille tuotteille", "New warehouse management system", "New office hours",
+])
+def test_a_filing_a_notice_or_a_part_of_a_word_is_no_growth(title):
+    assert classify(title) == "other"
+
+
+@pytest.mark.parametrize("title", [
+    "Förvärv av samtliga aktier i Beta AB", "Acquisition of 100% of the shares in Beta Ltd", "Acme acquires shares in Beta Ltd",
+    "Acme erwirbt Anteile an der Beta GmbH", "Acme übernimmt die Beta AG", "Übernahme der Beta GmbH", "Acme acquiert Beta",
+    "Acquisition de la société Beta", "Acme köper verksamheten i Beta", "Acme kjøper konkurrent", "Acme køber virksomhed i Tyskland",
+    "Acme nyanställer 40 personer", "Acme planerar 40 nyanställningar i Malmö", "Acme etablerar sig i Norge",
+    "Etablering i Danmark", "Acme etablerer nyt kontor i Odense", "Acme etablerar ny fabrik i Polen", "Nytt kontor i Lund",
+    "Nya kontorslokaler i Lund", "Nyt kontor i Odense", "Uusi toimipiste Tampereella", "Acme laajentaa Ruotsiin",
+    "Neues Werk in Kiel", "Acme eröffnet zweites Werk in Kiel", "Acme investiert in neues Werk", "Neue Niederlassung in Kiel",
+    "Nouveau site de production à Lyon", "Implantation à Lyon", "Acme investit 3 M€ sur son site de Lyon",
+    "New office in Hamburg", "Acme invests in new plant", "Acme investerar i nya maskiner",
+])
+def test_growth_keeps_its_kind_beside_its_lookalikes(title):
+    assert classify(title) == "expansion"
+
+
+@pytest.mark.parametrize("title", ["Acme fryser alla nyanställningar", "Acme: stopp för nyanställningar",
+                                   "Acme inför anställningsstopp", "Acme introduces a hiring freeze", "Einstellungsstopp bei Acme"])
+def test_a_hiring_freeze_is_bad_news_and_no_new_jobs(title):
+    assert classify(title) == "bad_news"
+
+
+@pytest.mark.parametrize("title, reason", [
+    ("Fjordverk förvärvar Acme Nordic", False), ("Fjordverk to acquire Acme Nordic", False), ("SCA köper Acme Nordic", False),
+    ("Acme Nordic förvärvar Fjordverk", True), ("Nu förvärvar Acme Nordic Fjordverk", True),
+])
+def test_a_company_that_somebody_else_buys_has_not_grown(title, reason):
+    (sig,) = newsroom_signals([FeedItem(title, f"{NEWS}affar/", "2026-09-10")], False, ALLOW, KNOWN, now=NOW,
+                              newsroom_url=NEWS, company_name="Acme Nordic AB")
+    assert (sig.strength > 0) is reason
+
+
 # NR2-1, NR2-2, NR2-3, NR2-12: unanchored rules
 _R2_FALSE_POSITIVES = [
     ("Acme raises awareness this autumn", "other"), ("Acme raises concerns about the system", "other"),

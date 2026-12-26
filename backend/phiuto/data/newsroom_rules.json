@@ -5,11 +5,12 @@
     "fragment matched at the START of a word in the headline after it is normalised (NFKC, case-folded, curly",
     "apostrophes and dashes made plain, so German sharp s is written 'ss'). A pattern is a prefix unless it ends",
     "in \\b. '{countries}' stands for the country and city list below. Types are tried in 'order'; the first",
-    "that matches wins; nothing matching is 'other'. 'bad_news' (a bankruptcy, reconstruction, lay-off, closure or",
+    "that matches wins; nothing matching is 'other'. 'bad_news' (a bankruptcy, reconstruction, lay-off, hiring freeze, closure or",
     "lost contract) is tried first: it is never a reason to get in touch. 'bad_news_unless' names what turns such a",
     "headline around (avoided, denied, somebody else's bankruptcy bought up). 'leadership' is tried next on purpose:",
     "a headline that reads as an appointment is a person, and a visitor's scout drops it whatever else it",
-    "says. 'report' is not a type: a formal filing (interim report, AGM notice) is 'other'. 'months' serves the",
+    "says. 'report' is not a type: a formal filing (interim report, AGM notice, a company's dealings in its own shares) or a",
+    "guide is 'other'. 'months' serves the",
     "dates printed on a press-list page.",
     "'people' is not a type: a visitor's scout drops any headline that names a person-role word or an",
     "appointment, welcome or departure verb, whatever type it gets (review round 1, NR-1). It over-drops on purpose.",
@@ -50,7 +51,9 @@
         "(?:office|factory|plant|site|store|mill) closures?\\b",
         "closure of (?:(?:its|the|a) )?(?:[\\w-]+ ){0,2}(?:offices?|factory|factories|plants?|sites?|stores?|shops?|mills?|operations)\\b",
         "(?:shuts?|shutting|closes|closed|closing) down\\b",
-        "(?:loses?|losing|lost) (?:[\\w'-]+ ){0,3}(?:contracts?|agreements?|tenders?|clients?|customers?|accounts?)\\b"
+        "(?:loses?|losing|lost) (?:[\\w'-]+ ){0,3}(?:contracts?|agreements?|tenders?|clients?|customers?|accounts?)\\b",
+        "(?:hiring|recruitment) (?:freeze|stop)\\b",
+        "freez(?:es?|ing) (?:all |new )?(?:hiring|recruitment)\\b"
       ],
       "sv": [
         "i konkurs\\b",
@@ -74,7 +77,9 @@
         "(?:fabriks|kontors|butiks|verksamhets)?nedläggning\\w*",
         "(?:förlorar|förlorade|förlorat) (?:(?:sin|sitt|sina|den|det|en|ett) )?(?:[\\w-]+ )?(?:\\w*avtal|\\w*upphandling|\\w*kontrakt|\\w*kund|\\w*order|\\w*uppdrag)\\w*",
         "vinner inte (?:[\\w-]+ )?upphandling\\w*",
-        "(?:\\w*avtalet|\\w*kontraktet) (?:sägs|sades|har sagts) upp\\b"
+        "(?:\\w*avtalet|\\w*kontraktet) (?:sägs|sades|har sagts) upp\\b",
+        "(?:anställnings|rekryterings)stopp",
+        "(?:fryser|stopp för|stoppar) (?:alla |all )?(?:nyanställning|nyrekrytering|rekrytering)"
       ],
       "no": [
         "(?:går|gikk|gått|slås|slått|begjært|begjærer|erklært) (?:[\\w-]+ )?konkurs\\b",
@@ -89,7 +94,8 @@
         "(?:legger|la|lagt) ned (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)",
         "stenger (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)",
         "nedleggelse\\w*",
-        "(?:taper|tapte|mister|mistet) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*avtale|\\w*anbud|\\w*kunde|\\w*oppdrag)\\w*"
+        "(?:taper|tapte|mister|mistet) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*avtale|\\w*anbud|\\w*kunde|\\w*oppdrag)\\w*",
+        "(?:ansettelses|rekrutterings)stopp"
       ],
       "da": [
         "(?:går|gik|gået|begæret) konkurs\\b",
@@ -100,7 +106,8 @@
         "(?:fyrer|afskediger|opsiger) (?:\\d[\\d ]*|medarbejdere\\b|ansatte\\b)",
         "(?:lukker|lukkede|nedlægger) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*produktion(?:en)?|\\w*butikk?\\w*)\\b(?!\\W+(?:over|i) (?:jul|sommer|ferie))",
         "nedlæggelse\\w*",
-        "(?:taber|tabte|mistede) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*aftale|\\w*udbud|\\w*kunde|\\w*ordre)\\w*"
+        "(?:taber|tabte|mistede) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*aftale|\\w*udbud|\\w*kunde|\\w*ordre)\\w*",
+        "(?:ansættelses|rekrutterings)stop\\b"
       ],
       "fi": [
         "konkurssi(?:in|hakemu\\w*|ssa)?\\b",
@@ -109,7 +116,8 @@
         "(?:yt|muutos)-?neuvottelu\\w*",
         "(?:sulkee|sulkevat) (?:[\\w-]+ )?(?:tehtaan|tehtaansa|toimipisteen|toimiston|yksikön|myymälän)\\b",
         "lopettaa (?:[\\w-]+ )?(?:tehtaan|toiminnan|tuotannon|myymälän)\\b",
-        "(?:menettää|menetti) (?:[\\w-]+ )?(?:sopimuksen|asiakkaan|tilauksen|kilpailutuksen)\\b"
+        "(?:menettää|menetti) (?:[\\w-]+ )?(?:sopimuksen|asiakkaan|tilauksen|kilpailutuksen)\\b",
+        "(?:rekrytointi|palkkaus)kielto"
       ],
       "de": [
         "(?:insolvenz\\w*|insolvent\\b)",
@@ -120,14 +128,16 @@
         "entlässt (?:\\d|mitarbeit|beschäftigte)",
         "schliesst (?:(?:sein|seine|seinen|das|den|die|ein|eine|einen) )?(?:[\\w-]+ )?(?:\\w*werke?\\b|\\w*standort\\w*|\\w*büro\\w*|\\w*filiale\\w*|\\w*fabrik\\w*)",
         "(?:werks|werk|standort)schliessung\\w*",
-        "(?:verliert|verlor) (?:(?:sein|seine|seinen|das|den|die|ein|eine|einen) )?(?:[\\w-]+ )?(?:\\w*auftrag\\w*|\\w*vertrag\\w*|\\w*kunden\\b|\\w*ausschreibung\\w*)"
+        "(?:verliert|verlor) (?:(?:sein|seine|seinen|das|den|die|ein|eine|einen) )?(?:[\\w-]+ )?(?:\\w*auftrag\\w*|\\w*vertrag\\w*|\\w*kunden\\b|\\w*ausschreibung\\w*)",
+        "(?:einstellungs|rekrutierungs)stopp"
       ],
       "fr": [
         "(?:faillite|redressement judiciaire|liquidation judiciaire|plan social|licenciements?)\\b",
         "licencie \\d",
         "suppressions? de (?:\\d+ )?postes\\b",
         "(?:ferme|fermer|fermeture) (?:de |d')?(?:(?:son|sa|ses|la|le|un|une) )?(?:[\\w-]+ )?(?:usine|bureau|site|agence)s?\\b",
-        "perd (?:[\\w'-]+ ){0,2}(?:contrat|client|marché)s?\\b"
+        "perd (?:[\\w'-]+ ){0,2}(?:contrat|client|marché)s?\\b",
+        "gel des (?:embauches|recrutements)\\b"
       ]
     },
     "report": {
@@ -151,7 +161,15 @@
         "white ?paper",
         "case study",
         "survey (shows|finds|reveals)",
-        "annual review"
+        "annual review",
+        "own shares?\\b",
+        "treasury shares?\\b",
+        "(?:share )?buy-?backs?\\b",
+        "repurchas(?:e|ed|es|ing)\\b",
+        "(?:acquire[sd]?|acquisition of|purchase[sd]?(?: of)?) (?:\\d[\\d ,.]* )?shares\\b(?! in (?!the company\\b))",
+        "managers'? transactions?",
+        "^(?:\\S+ ){0,2}guide\\b",
+        "checklist"
       ],
       "sv": [
         "delårsrapport",
@@ -171,7 +189,12 @@
         "branschrapport",
         "marknadsrapport",
         "fallstudie",
-        "kundcase"
+        "kundcase",
+        "egna aktier\\b",
+        "återköp",
+        "insyns(?:handel|transaktion)",
+        "(?:förvärva(?:r|t|de)|förvärv av|köp(?:er|t|te)|köp av) (?:\\d[\\d ,.]* )?aktier\\b(?! i (?!bolaget\\b))",
+        "checklista"
       ],
       "no": [
         "kvartalsrapport",
@@ -182,7 +205,10 @@
         "resultat for",
         "bærekraftsrapport",
         "markedsrapport",
-        "kundecase"
+        "kundecase",
+        "egne aksjer\\b",
+        "tilbakekjøp",
+        "meldepliktig"
       ],
       "da": [
         "kvartalsmeddelelse",
@@ -193,7 +219,9 @@
         "delårsrapport",
         "bæredygtighedsrapport",
         "markedsrapport",
-        "kundecase"
+        "kundecase",
+        "egne aktier\\b",
+        "(?:aktie)?tilbagekøb"
       ],
       "fi": [
         "osavuosikatsaus",
@@ -204,7 +232,10 @@
         "liiketoimintakatsaus",
         "kestävyysraportti",
         "markkinaraportti",
-        "asiakastarina"
+        "asiakastarina",
+        "omi(?:a|en) osakkei",
+        "(?:omien osakkeiden )?takaisinost",
+        "[^\\W\\d_]*opas\\b"
       ],
       "de": [
         "quartalsbericht",
@@ -219,7 +250,11 @@
         "nachhaltigkeitsbericht",
         "marktbericht",
         "fallstudie",
-        "white ?paper"
+        "white ?paper",
+        "eigene[nr]? (?:aktien|anteile)\\b",
+        "(?:aktien)?rückk[aä]uf",
+        "kauft .{0,30}aktien zurück\\b",
+        "(?:ratgeber|leitfaden)\\b"
       ],
       "fr": [
         "rapport (annuel|semestriel|trimestriel|financier)",
@@ -229,7 +264,9 @@
         "document d'enregistrement",
         "rapport (de )?(développement durable|rse|d'impact)",
         "étude de cas",
-        "livre blanc"
+        "livre blanc",
+        "(?:rachat|rachète) (?:de )?(?:\\d[\\d ,.]* |ses (?:propres )?)?(?:d'actions|actions)\\b",
+        "actions propres\\b"
       ]
     },
     "leadership": {
@@ -648,24 +685,24 @@
         "expands? (its |our )(presence|operations|footprint|business|reach|offices?) (to|into|in|across)\\b",
         "(international|nordic|european|global|geographic|market|continued) expansion",
         "expansion (to|into|in|across)\\b",
-        "new (office|offices|subsidiary|branch|hub|headquarters|facility|factory|plant|warehouse|location)\\b",
+        "new (?:offices?|subsidiary|branch|hub|headquarters|facility|factory|plant|warehouse|location)\\b(?! (?:hours|furniture|supplies|chairs?|management|manager|software|systems?|automation|equipment|solutions?|(?:of|for) (?:our|the) (?:annual|event|meeting)))",
         "(?:enters?|entering|opens?|opening|launch(?:es|ed)?|expands? (?:to|into)|moves? into|targets?|targeting|reaches?) (?:a |the )?(?:\\S+ )?new (?:markets?|countr(?:y|ies))\\b(?! (?:leader|research|analysis|report|share|data|trend|insight|update|study|survey|intelligence|standard|player|segment))",
         "(?:acquires|acquired(?! by\\b)|to acquire|acquisition of) (?!.{0,30}(?:customers?|clients?|skills?|knowledge|talent|certif))",
         "buys (?:up )?(?:a |its |the )?(?:\\S+ )?(?:rival|competitor|company|business|firm|majority|stake)\\b",
         "builds? (?:an? |its |the )?(?:\\S+ ){0,2}(?:factory|plant|warehouse|facility|headquarters)\\b",
         "expands? (?:its |our |the )?(?:production|capacity|factory|plant|facility|facilities|warehouse|workforce)\\b",
-        "invest(?:s|ed|ing)? .{0,40}(?:factory|plant|production|facility|facilities|capacity|warehouse|machinery)\\b",
+        "invest(?:s|ed|ing)? .{0,40}(?:factory|plant(?!-)|production|facility|facilities|capacity|warehouse|machinery)\\b",
         "mov(?:es?|ed|ing) (?:in)?to (?:larger|bigger|new) (?:premises|offices?|facilit|headquarters)",
         "(?:hir(?:es?|ed|ing)|recruit(?:s|ed|ing)?|adds?|adding|creat(?:es?|ed|ing)) (?:up to |over |more than |another |at least |around )?\\d[\\d.,]* (?:\\S+ ){0,2}(?:people|employees|staff|jobs|roles|positions|engineers|technicians|workers|recruits|colleagues)\\b"
       ],
       "sv": [
-        "etablerar",
-        "etablering",
+        "etablerar(?! (?:du|ni)\\b| (?:en |ett |ny |nya |nytt |tydliga )?(?:\\S*rutin|\\S*polic|\\S*process|\\S*funktion|\\S*kanal|\\S*råd\\b|\\S*system|\\S*program|\\S*fond))",
+        "etablering(?:en)?\\b(?! av (?:en |ett |ny |nya |nytt )?(?:\\S*rutin|\\S*polic|\\S*process|\\S*funktion|\\S*kanal|\\S*system))",
         "utlandsetablering",
         "internationaliser",
-        "öppna(?:r|t|de) .{0,40}(kontor|filial|dotterbolag|butik|anläggning|fabrik|lager|verksamhet)",
-        "nytt (kontor|dotterbolag|lager|huvudkontor)",
-        "nya (kontor|marknader|dotterbolag)",
+        "öppna(?:r|t|de) .{0,40}(?:kontor|filial|dotterbolag|butik|anläggning|fabrik|lager\\b|verksamhet)",
+        "nytt (?:(?:huvud|regions|säljs?)?kontor|dotterbolag|(?:central)?lager)\\b",
+        "nya (?:kontor(?:et|en|slokaler)?|marknader|dotterbolag)\\b",
         "ny (marknad|fabrik|anläggning|filial)\\b",
         "går in (i|på) .{0,40}marknad",
         "(lanserar|lanseras|startar|öppnar|finns nu) i ({countries})\\b",
@@ -674,64 +711,65 @@
         "(internationell|nordisk|europeisk|fortsatt) expansion",
         "expansion (till|i|in i|på)\\b",
         "(?:förvärva(?:r|t|de)|köp(?:er|t|te) upp) (?!.{0,30}(?:certifi|kunskap|kompetens|kunder))",
-        "förvärv(?:et)? av\\b",
-        "köp(?:er|t|te) .{0,20}(?:konkurrent|bolag|företag|verksamhet|rörelse|majoritet)",
+        "förvärv(?:et)? av\\b(?! (?:ny |nya )?(?:kunskap|kompetens|certifi|kunder))",
+        "köp(?:er|t|te) (?!.{0,40}(?<![^\\W\\d_])till )(?:.{0,20}(?<![^\\W\\d_]))?(?:\\S*konkurrent|\\S*bolag|\\S*företag|\\S*verksamhet|\\S*rörelse|majoritet)",
         "bygger (?:ut\\b|.{0,20}(?:fabrik|anläggning|lager|kontor|verkstad|produktionshall|lokaler))",
-        "utbyggnad\\b",
-        "investera(?:r|t|de) .{0,40}(?:fabrik|anläggning|produktion|lager|maskin|kapacitet|lokaler)",
+        "utbyggnad\\b(?! av (?:\\S*webb|\\S*sajt|\\S*hemsida))",
+        "investera(?:r|t|de) .{0,40}(?:fabrik|anläggning|produktion|lager|maskin(?!inlär)|kapacitet|lokaler)",
         "flytta(?:r|t|de) (?:till|in i) (?:större|nya|nybyggda) (?:\\S+ )?lokaler",
         "(?:rekrytera|nyanställa|anställa|nyanställer|anställer)r? (?:upp till |över |minst |cirka |ytterligare |runt |omkring |fler än )?\\d",
-        "nyanställ(?:er|ningar)\\b",
+        "nyanställer\\b",
+        "\\d+ (?:nya |fler )?nyanställningar\\b",
         "söker \\d+ (?:nya |fler )?(?:medarbetare|personer|tekniker|montörer|ingenjörer|säljare|konsulter|utvecklare)\\b",
         "skapa(?:r|t|de)? .{0,20}(?:jobb|arbetstillfällen)\\b"
       ],
       "no": [
-        "etablerer",
-        "etablering",
+        "etablerer(?! (?:du|dere|i)\\b(?! \\w+)| (?:en |et |ei |ny |nye |nytt |nyt |klare )?(?:\\S*rutine|\\S*polic|\\S*pro[sc]ess?|\\S*funksjon|\\S*funktion|\\S*kanal|\\S*ordning|\\S*råd\\b|\\S*system|\\S*program|\\S*fond))",
+        "etablering(?:en)?\\b(?! av (?:en |et |ny |nye |nytt |nyt )?(?:\\S*rutine|\\S*polic|\\S*pro[sc]ess?|\\S*funksjon|\\S*funktion|\\S*kanal|\\S*ordning|\\S*system))",
         "åpne(?:r|t) .{0,40}(kontor|avdeling|fabrikk|butikk|lager)",
-        "nytt (kontor|marked|datterselskap)",
+        "nytt (?:(?:hoved|salgs|avdelings)?kontor|marked|datterselskap)\\b",
         "nye (kontorer|markeder)",
         "(lanserer|åpner|starter) i ({countries})\\b",
         "ekspander(er|te)? (til|i|inn|utenlands|internasjonalt)\\b",
         "(internasjonal|nordisk|videre) ekspansjon",
         "ekspansjon (til|i)\\b",
-        "kjøp(?:er|t|te) (?:opp\\b|.{0,20}(?:konkurrent|selskap|bedrift|virksomhet|majoritet))",
+        "kjøp(?:er|t|te) (?:opp\\b|(?!.{0,40}(?<![^\\W\\d_])til ).{0,20}(?:konkurrent|selskap|bedrift|virksomhet|majoritet))",
         "oppkjøp(?:et)? av\\b",
         "ny fabrikk\\b",
         "bygger (?:ut\\b|.{0,20}(?:fabrikk|anlegg|lager|kontor|verksted))",
-        "investerer .{0,40}(?:fabrikk|anlegg|produksjon|lager|maskin|kapasitet)",
+        "investerer .{0,40}(?:fabrikk|anlegg|produksjon|lager|maskin(?!lær)|kapasitet)",
         "flytter (?:til|inn i) (?:større|nye) (?:\\S+ )?lokaler",
         "(?:ansette|rekruttere)r? (?:opptil |opp til |over |minst |rundt |ytterligere )?\\d",
         "skaper .{0,20}(?:arbeidsplasser|jobber)\\b"
       ],
       "da": [
-        "etablerer",
-        "etablering",
+        "etablerer(?! (?:du|dere|i)\\b(?! \\w+)| (?:en |et |ei |ny |nye |nytt |nyt |klare )?(?:\\S*rutine|\\S*polic|\\S*pro[sc]ess?|\\S*funksjon|\\S*funktion|\\S*kanal|\\S*ordning|\\S*råd\\b|\\S*system|\\S*program|\\S*fond))",
+        "etablering(?:en)?\\b(?! av (?:en |et |ny |nye |nytt |nyt )?(?:\\S*rutine|\\S*polic|\\S*pro[sc]ess?|\\S*funksjon|\\S*funktion|\\S*kanal|\\S*ordning|\\S*system))",
         "åbne(?:r|t|de) .{0,40}(kontor|afdeling|fabrik|butik|lager)",
-        "nyt (kontor|marked|datterselskab)",
+        "nyt (?:(?:hoved|salgs)?kontor|marked|datterselskab)\\b",
         "nye (kontorer|markeder)",
         "(lancerer|åbner|starter) i ({countries})\\b",
         "ekspander(er|ede)? (til|i|ind|udenlands|internationalt)\\b",
         "(international|nordisk|videre) ekspansion",
         "ekspansion (til|i)\\b",
         "opkøb(?:er\\b|t\\b|te\\b| af\\b)",
-        "køb(?:er|t|te) .{0,20}(?:konkurrent|selskab|virksomhed|majoritet)",
+        "køb(?:er|t|te) (?!.{0,40}(?<![^\\W\\d_])til ).{0,20}(?:konkurrent|selskab|virksomhed|majoritet)",
         "ny fabrik\\b",
         "bygger .{0,20}(?:fabrik|anlæg|lager|kontor|domicil)",
         "udvider (?:til\\b|fabrik|produktion|kapacitet)",
-        "investerer .{0,40}(?:fabrik|anlæg|produktion|lager|maskin|kapacitet)",
+        "investerer .{0,40}(?:fabrik|anlæg|produktion|lager|maskin(?!lær)|kapacitet)",
         "flytter (?:til|ind i) (?:større|nye) (?:\\S+ )?lokaler",
         "(?:ansætte|rekruttere)r? (?:op til |over |mindst |omkring |yderligere )?\\d",
         "skaber .{0,20}(?:arbejdspladser|jobs?)\\b"
       ],
       "fi": [
         "ava(?:a|si) .{0,40}(toimiston|toimipisteen|tehtaan|myymälän|konttorin)",
-        "uusi (toimisto|toimipiste|tehdas)",
+        "uusi (?:toimisto|toimipiste|tehdas)\\b",
         "uudelle markkinalle",
         "uusille markkinoille",
         "(ruotsi|norja|tanska|saksa|viro|puola|yhdysval|britanni|euroop|baltia)[^\\W\\d_]{0,6} markkinoille",
         "aloittaa toiminnan",
-        "laajen[^\\W\\d_]* (\\S+ ){0,2}[^\\W\\d_]+(iin|aan|ään|een|oon|uun|yyn|ille)\\b",
+        "laajen(?!nettu|netu)[^\\W\\d_]* (?:\\S+ ){0,2}[^\\W\\d_]+(?:iin|aan|ään|een|oon|uun|yyn|ille)\\b",
         "laajen[^\\W\\d_]* (ulkomaille|kansainvälisesti)",
         "yritys(?:kaup|osto)",
         "ost(?:aa|i|anut) .{0,40}(?:liiketoiminn|yhtiön|yrityksen|enemmistön|kilpailij)",
@@ -741,8 +779,8 @@
         "(?:palkkaa|rekrytoi) (?:jopa |yli |noin |ainakin )?\\d"
       ],
       "de": [
-        "eröffnet .{0,40}(büro|niederlassung|standort|werk|filiale|tochtergesellschaft|zentrale)",
-        "neue[rns]? (standort|niederlassung|büro|markt|werk|tochtergesellschaft)",
+        "eröffnet .{0,40}(?:büro|niederlassung|standort|(?<!netz)(?<!hand)(?<!kunst)(?<!feuer)(?<!stock)werke?s?\\b|filiale|tochtergesellschaft|zentrale)",
+        "neue[rns]? (?:standorte?s?|niederlassung(?:en)?|büros?|markt|märkte?n?|werke?s?|tochtergesellschaft(?:en)?)\\b",
         "markteintritt",
         "tritt .{0,40}markt ein",
         "gründet .{0,40}tochtergesellschaft",
@@ -751,30 +789,31 @@
         "(internationale|weitere|europäische) expansion",
         "expansion (nach|in)\\b",
         "(?:büro|niederlassung|standort|werk|filiale) .{0,30}eröffnet\\b",
-        "übernahme (?:von|der|des)\\b",
-        "(?:übernimmt|erwirbt|kauft) .{0,40}(?:gmbh|ag|unternehmen|firma|wettbewerber|konkurrent|mehrheit|anteile)\\b",
-        "baut .{0,20}(?:werk|fabrik|standort|lager|halle|zentrale)\\b",
-        "(?:erweitert|vergrössert) .{0,30}(?:werk|produktion|standort|kapazität|fertigung)",
-        "investiert .{0,40}(?:werk|fabrik|produktion|standort|kapazität|fertigung|maschinen)",
+        "übernahme (?:von|der|des)\\b(?!.{0,30}(?:verantwortung|patenschaft|kosten|auftrag|aufträge|auszubildend|azubi))",
+        "(?:übernimmt|erwirbt|kauft) (?!.{0,40}(?:verantwortung|patenschaft|kosten|vertrieb|auftrag|aufträge)).{0,40}(?<![^\\W\\d_])(?:gmbh|ag|unternehmen|firma|wettbewerber|konkurrent|mehrheit|anteile)\\b",
+        "baut .{0,20}(?:(?<!netz)(?<!hand)(?<!kunst)(?<!feuer)(?<!stock)werke?s?\\b|(?:fabrik|standort|lager|halle|zentrale)\\b)",
+        "(?:erweitert|vergrössert) .{0,30}(?:(?<!netz)(?<!hand)(?<!kunst)(?<!feuer)(?<!stock)werke?s?\\b|produktion|standort|kapazität|fertigung)",
+        "investiert .{0,40}(?:(?<!netz)(?<!hand)(?<!kunst)(?<!feuer)(?<!stock)werke?s?\\b|fabrik|produktion|standort|kapazität|fertigung|maschinen)",
         "zieht in (?:grössere|neue) (?:räume|büros|räumlichkeiten)",
         "stellt (?:\\S+ ){0,2}\\d[\\d.]* .{0,30}\\bein\\b",
         "schafft .{0,20}(?:arbeitsplätze|stellen|jobs)\\b"
       ],
       "fr": [
         "s'implante",
-        "implantation",
-        "ouvre .{0,40}(bureau|filiale|site|usine|agence|succursale)",
-        "nouveau (bureau|marché|site|siège)\\b",
+        "implantation (?:en|au|aux|à|dans|sur|d'une? (?:nouve\\S+ )?(?:site|usine|agence|bureau|filiale))\\b",
+        "ouvre .{0,40}(?<![^\\W\\d_])(?:bureau|filiale|site(?! (?:internet|web|e-?commerce|marchand|de vente|en ligne|aux))|usine|agence|succursale)",
+        "nouveau (?:bureau|marché|siège)\\b",
+        "nouveau site (?:en(?! ligne)|au|aux|à|dans|près|logistique|industriel|d'(?:assemblage|exploitation)|de (?:production|fabrication|stockage|distribution))\\b",
         "nouvelle (filiale|agence|usine|implantation)",
         "s'étend",
         "(se lance|arrive|débarque) (en|au|aux|à) ({countries})\\b",
         "internationalisation",
         "(expansion|développement) (en|au|aux|à l'international|internationale?)\\b",
-        "(?:rachète|acquiert)\\b",
-        "(?:rachat|acquisition) (?:de|du|des|d')",
-        "ouvert .{0,40}(bureau|filiale|site|usine|agence|succursale)",
-        "construit .{0,30}(?:usine|site|entrepôt)",
-        "investit .{0,40}(?:usine|site|production|entrepôt|capacité)",
+        "(?:rachète|acquiert)\\b(?!.{0,30}(?:certifi|compétence|connaissance|savoir|clients?\\b|label))",
+        "(?:rachat|acquisition) (?:de|du|des|d')(?!.{0,30}(?:certifi|compétence|connaissance|savoir|clients?\\b|données|talents?\\b|crédits?\\b))",
+        "ouvert .{0,40}(?<![^\\W\\d_])(?:bureau|filiale|site(?! (?:internet|web|e-?commerce|marchand|de vente|en ligne|aux))|usine|agence|succursale)",
+        "construit .{0,30}(?<![^\\W\\d_])(?:usine|site(?! (?:internet|web|e-?commerce|marchand|de vente|en ligne|aux))|entrepôt)",
+        "investit .{0,40}(?<![^\\W\\d_])(?:usine|site(?! (?:internet|web|e-?commerce|marchand|de vente|en ligne|aux))|production|entrepôt|capacité)",
         "(?:recrute|embauche)r? (?:plus de |jusqu'à |près de )?\\d",
         "cré(?:e|er|ation de) \\d+ (?:emplois|postes)\\b"
       ]

@@ -37,7 +37,8 @@ JSON_BODY_IDLE_S = 10.0
 JSON_BODY_DEADLINE_S = 30.0
 # What leaves has a clock too. A client that stops reading its answer makes the next write wait for good, and the request
 # keeps its place inside the app, and whatever else it holds, for as long as the connection is open. An answer of which
-# nothing moves for SEND_IDLE_S is given up and the connection closed; one that is read slowly is not.
+# one piece (64 KiB: ``responses.json_pieces``) is not taken within SEND_IDLE_S is given up; one that is read slowly is
+# not. The place is free then; the socket is the server's, which closes it once its buffer is read or the client is gone.
 SEND_IDLE_S = 60.0
 # Public mode reads no body larger than a website address (well under 2 KB) and takes no upload, so its clock is
 # shorter: every second a dripping body may take is a second it holds a place (audit B1c review, G1).
@@ -296,7 +297,7 @@ class Guards:
             self._by_address[address] += 1
         try:
             await self.app(scope, read, guarded_send)
-        except _NotRead:        # the answer stays unfinished, so the server closes the connection
+        except _NotRead:        # the answer stays unfinished
             self._refusals.note("answer_not_read")
         except Exception as exc:  # noqa: BLE001 — the client gets a sentence and the headers, never a traceback
             # The type and WHERE, never the exception's text: a validation error quotes the value it

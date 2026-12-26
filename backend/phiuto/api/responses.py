@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse as _StarletteJSONResponse
 from fastapi.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-_PIECE_CHARS = 64 * 1024        # small enough to hold, large enough that a thread is not started for every row
+_PIECE = 64 * 1024              # small enough to hold, large enough that a thread is not started for every row
 
 
 def json_text(value: Any, *, compact: bool = True) -> str:
@@ -31,16 +31,22 @@ def json_text(value: Any, *, compact: bool = True) -> str:
 
 def json_pieces(parts: Iterable[tuple[str, Any]]) -> Iterator[bytes]:
     """One JSON object as it is written, for an answer too large to hold: a value that is an iterator becomes a list
-    whose items are read and rendered (:func:`json_text`) one after the other."""
+    whose items are read and rendered (:func:`json_text`) one after the other. A long item is cut as well: the client has
+    ``middleware.SEND_IDLE_S`` to take each piece, and one that reads slowly is still reading."""
     held: list[str] = []
     size = 0
     for text in _json_texts(parts):
         held.append(text)
         size += len(text)
-        if size >= _PIECE_CHARS:
-            yield "".join(held).encode("utf-8")
+        if size >= _PIECE:
+            yield from _cut(held)
             held, size = [], 0
-    yield "".join(held).encode("utf-8")
+    yield from _cut(held)
+
+
+def _cut(texts: list[str]) -> Iterator[bytes]:
+    body = "".join(texts).encode("utf-8")
+    yield from (body[at:at + _PIECE] for at in range(0, len(body), _PIECE))
 
 
 def _json_texts(parts: Iterable[tuple[str, Any]]) -> Iterator[str]:
@@ -64,8 +70,9 @@ class HeldStream(StreamingResponse):
 
     With a ``deadline_s``, the response is also ended from outside once that long has passed (B2 review streams-03):
     a generator reads its own clock only between writes, and a write to a client that does not read can wait for
-    good. The connection is then dropped — the server closes it, as it does for any response left unfinished — so a
-    browser reconnects to an event stream as after any other end, and reports a download as failed."""
+    good. The server then closes the connection, as it does for any response left unfinished, once the client has taken
+    what was already written: a browser reconnects to an event stream as after any other end, and reports a download as
+    failed."""
 
     def __init__(self, content: AsyncIterator[str] | Iterator[bytes], *,
                  on_close: Callable[[], Awaitable[None]] | None, deadline_s: float | None, media_type: str,

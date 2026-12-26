@@ -563,8 +563,11 @@ def test_the_download_is_written_a_run_at_a_time_and_reads_back_as_the_whole(sto
     pieces = json_pieces(store.export_parts())
     first = next(pieces)
     assert read == ["r0"], "the rest of the workspace waits until this piece is out"
-    out = json.loads(first + b"".join(pieces))
+    sent = [first, *pieces]
+    out = json.loads(b"".join(sent))
     assert {**out, "exported_at": ""} == {**whole, "exported_at": ""} and list(out) == list(whole)
+    # a client has a minute for each piece (``middleware.SEND_IDLE_S``): one long run is not one of them
+    assert max(map(len, sent)) <= 64 * 1024 and all(sent)
 
 
 def test_a_backup_is_a_whole_database_even_while_the_original_is_in_wal_mode(store, tmp_path):

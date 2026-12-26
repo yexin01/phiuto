@@ -1462,7 +1462,8 @@ def test_a_download_that_does_not_finish_gives_its_place_back_and_never_looks_wh
                     await asyncio.Event().wait()
 
         with contextlib.suppress(sqlite3.OperationalError):     # the server drops the connection, whatever ended it
-            await client.app(asgi_scope(karin, "GET", "/api/workspace/export"), body_once(b"", gone=gone), send)
+            async with asyncio.timeout(20):
+                await client.app(asgi_scope(karin, "GET", "/api/workspace/export"), body_once(b"", gone=gone), send)
 
     client.portal.call(go)
     assert exporting == set() and sent[0]["status"] == 200

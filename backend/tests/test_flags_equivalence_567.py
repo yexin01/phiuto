@@ -59,7 +59,7 @@ def test_the_default_run_prices_itself_for_the_owner():
 
 def test_economics_for_three_leads_are_unchanged(settings, run_engine):
     _run, result = run_engine(n_leads=3)
-    assert result.gap_report.termination == "goal_satisfied" and abs(result.total_cost_eur - 0.2479) < 0.01
+    assert result.gap_report.termination == "goal_satisfied" and abs(result.total_cost_eur - 0.2255) < 0.002
 
 
 def test_economics_for_twenty_leads_hold_the_spec_targets(settings, run_engine):

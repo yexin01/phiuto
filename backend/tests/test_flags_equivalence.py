@@ -40,7 +40,7 @@ def test_with_every_refinement_off_the_run_is_the_unmodified_run(settings, run_e
     _run, result = run_engine(n_leads=3)
     leads, calls = _shape(result)
     assert {seam: calls.get(seam) for seam in BASELINE_CALLS} == BASELINE_CALLS
-    assert len(leads) == 7 and abs(result.total_cost_eur - 0.3215) < 0.002
+    assert len(leads) == 7 and abs(result.total_cost_eur - 0.2991) < 0.002
     assert not [r for r in result.rejected if r.stage == "queue"]
 
 

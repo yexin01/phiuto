@@ -147,7 +147,7 @@ from .gateway import DENY_HOSTS, FetchResult
 from .htmltext import distinctive_words, names_company, normalise
 from .models import Evidence, Signal, now_iso, registrable_domain
 from .untrusted import instructs
-from .urls import isolated_site
+from .urls import ascii_host, isolated_site
 
 log = logging.getLogger("phiuto.ats")
 
@@ -381,7 +381,7 @@ def _registrable(host: str) -> str:
     country code under ``.com`` (``eu.com``), is a public suffix, and one more label is the company. "" when the host
     is nothing but a suffix."""
     host = host.removeprefix("www.")
-    reg = registrable_domain(host)
+    reg = ascii_host(registrable_domain(host))
     labels = reg.split(".")
     if len(labels) == 2 and (reg in _PRIVATE_SUFFIXES or (labels[0] in _GENERIC_SECOND and len(labels[1]) == 2)):
         parts = host.split(".")
@@ -400,9 +400,9 @@ def _site_key(company_domain: str) -> str:
     reg = _registrable(host) if host else ""
     if reg in _SHARED_HOSTING:
         return "" if host == reg else host
-    if reg and isolated_site(host).endswith("." + reg):
-        return isolated_site(host)          # one customer's name on a platform the list above does not know
-    return reg
+    tenant = ascii_host(isolated_site(host))
+    # one customer's name on a platform the list above does not know is that customer's site
+    return tenant if reg and tenant.endswith("." + reg) else reg
 
 
 def _on_site(host: str, site: str) -> bool:

@@ -640,7 +640,7 @@ def test_a_workspace_from_an_older_version_is_named_and_not_upgraded(tmp_path, c
 def test_the_approach_quotes_no_signal_from_a_page_that_refuses_ai_use(settings, store, honoured):
     news = _page(HOME + "news", f"Vi bygger en ny {MARK} i Köping under året.", refused=True)
     ctx = _ctx(_off(settings, honoured), store, news)
-    signal = Signal(type="expansion", summary="A new line in Köping", verified=True,
+    signal = Signal(type="expansion", summary="A new line in Köping", verified=True, strength=0.6,
                     evidence=[Evidence(url=news.url, quote=f"Vi bygger en ny {MARK} i Köping", grounded=True)])
     lead = Lead(id="l1", status="company_only", company=COMPANY.model_copy(), signals=[signal])
     asyncio.run(deliver.draft_approach(ctx, lead, MODEL, GOAL, people=False))

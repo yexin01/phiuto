@@ -103,7 +103,7 @@ from pydantic import BaseModel, Field
 # ``SiteFacts`` for a ``Lead`` field without a cycle (extras_types → llm → models).
 from . import namesafe, untrusted
 from .htmltext import valid_orgnr
-from .urls import isolated_site
+from .urls import ascii_host, isolated_site
 
 if TYPE_CHECKING:
     from .extras_types import SourceRow
@@ -112,9 +112,10 @@ log = logging.getLogger("phiuto.sitefacts")
 
 
 def registrable_domain(host_or_url: str) -> str:
-    """``models.registrable_domain``, imported when first needed (see the import note above)."""
+    """``models.registrable_domain``, imported when first needed (see the import note above), in ASCII as every host
+    here is."""
     from .models import registrable_domain as _registrable
-    return _registrable(host_or_url)
+    return ascii_host(_registrable(host_or_url))
 
 # No request is ever made here, so there is no host to allow. Exported so the extras facade can treat every
 # module alike.
@@ -1110,7 +1111,7 @@ def _sibling(host: str, domain: str) -> bool:
     a company on a domain of its own: one hosted at ``acme.wixsite.com`` or ``acme.github.io`` shares its label
     with every other tenant of the platform, so no sibling is ever taken for it."""
     if not host or not domain or registrable_domain(domain) != domain \
-            or isolated_site(host) != registrable_domain(host):        # a platform's customer is nobody's sibling
+            or ascii_host(isolated_site(host)) != registrable_domain(host):    # a platform's customer is nobody's sibling
         return False
     own, other = domain, registrable_domain(host)
     label = own.split(".")[0]

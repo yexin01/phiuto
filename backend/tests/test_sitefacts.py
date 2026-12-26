@@ -882,6 +882,15 @@ def test_no_sibling_domain_for_a_company_on_a_shared_platform():
     assert codes(res.markets) == ["NL"]
 
 
+@pytest.mark.parametrize("domain", ["åkeriet.test", "xn--keriet-hua.test"])
+def test_a_brands_other_country_domain_is_its_own_in_either_spelling_of_the_name(domain):
+    """The home page moved to the brand's other domain: that page and the next one on it are the company's."""
+    pages = [page("https://www.åkeriet.example/", html_doc(lang="sv-SE")),
+             page("https://www.xn--keriet-hua.example/priser", html_doc(body="<p>€19 per month</p>", lang="sv-SE"))]
+    res = extract(pages, domain)
+    assert res.pages_read == 2 and res.has_public_pricing
+
+
 def test_a_later_pricing_page_with_prices_is_public_pricing():
     pages = [page("https://fiktivia.example/pricing", html_doc(body="<p>Contact us for pricing</p>", lang="en")),
              page("https://fiktivia.example/pricing/self-serve", html_doc(body="<p>€19 per month</p>", lang="en"))]

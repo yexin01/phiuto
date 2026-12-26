@@ -93,7 +93,7 @@ from .htmltext import _GENERIC, _name_words, names_company, normalise
 from .llm import BudgetExceeded
 from .models import Evidence, Signal, SignalType, now_iso, registrable_domain
 from .untrusted import instructs
-from .urls import isolated_site, on_company_site
+from .urls import ascii_host, isolated_site, on_company_site
 
 # NOT ``from .signals import score_signal`` here: signals.py imports this module (integration note §1), so the
 # scorer is imported where it is used, in :func:`_events`.
@@ -1918,7 +1918,7 @@ def _host_reads_as_name(url: str, known: set[str] | frozenset[str], allow: froze
     label of two words that are neither the company's own nor an ordinary subdomain word: ``chidi-okafor``, a name
     on nobody's list."""
     host = _host(url)
-    registrable = registrable_domain(host) if host else ""
+    registrable = ascii_host(registrable_domain(host)) if host else ""
     sub = host[: -len(registrable)].rstrip(".") if registrable and host.endswith(registrable) else ""
     if not sub:
         return False

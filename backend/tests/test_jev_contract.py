@@ -364,7 +364,7 @@ def test_the_signals_sent_to_choose_a_route_are_their_kind_and_strength_never_th
                 person=Person(id="p", name="Sven Larsson", title="Chief Executive Officer"),
                 confidence=Confidence(headline=0.68, company_fit=0.75, timing=0.6, limited_by="timing"),
                 signals=[Signal(type="leadership_change", summary="Anna Bergström appointed CEO of Acme Nordic",
-                                strength_label="strong")])
+                                strength=0.8, strength_label="strong")])
     asyncio.run(calibrate_lead_route(ctx, lead, Routing(route="sequence_candidate", reason="r", automation_allowed=True)))  # type: ignore[arg-type]
     assert "leadership_change (strong)" in sent[0] and "Bergström" not in sent[0] and "Anna" not in sent[0]
 

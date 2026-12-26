@@ -1664,6 +1664,12 @@ def test_r2_a_company_on_a_shared_suffix_never_reads_a_neighbours_feed(domain, s
                       company_domain=domain) == []
 
 
+@pytest.mark.parametrize("host", ["erik-berg.bücher.example", "erik-berg.xn--bcher-kva.example"])
+def test_a_persons_own_host_is_seen_on_an_internationalised_domain_too(host):
+    assert newsroom._host_reads_as_name(f"https://{host}/", frozenset(), frozenset())
+    assert not newsroom._host_reads_as_name(f"https://{host.partition('.')[2]}/", frozenset(), frozenset())
+
+
 # NR2-7 and NR-4: a timestamp's own calendar date, not its UTC date
 @pytest.mark.parametrize("raw, want", [
     ("Wed, 30 Sep 2026 00:00:00 +0200", "2026-09-30"), ("2026-09-30T00:00:00+02:00", "2026-09-30"),

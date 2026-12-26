@@ -28,7 +28,7 @@ def test_the_dear_stage_is_entered_by_the_goal_plus_slack_not_by_every_company(r
     top = {lead.company.domain for lead in result.leads[:3]}
     assert top == TOP_THREE                                             # the best three are still the ones delivered
     assert result.gap_report.termination == "goal_satisfied"
-    assert result.total_cost_eur <= 0.26 < 0.3215                       # cheaper than the unmodified run
+    assert result.total_cost_eur <= 0.24 < 0.2991                       # cheaper than the unmodified run
 
 
 def test_a_company_not_researched_further_is_listed_with_the_reason(run_engine):
@@ -48,7 +48,7 @@ def test_with_the_gate_off_the_run_is_the_unmodified_run(settings, store, run_en
     _off(settings, draft_cap=False)     # the draft cap (steps 5–7, V5) is its own refinement, tested in test_draft_cap
     _run, result = run_engine(n_leads=3)
     assert _calls(result, "signals.research") == BASELINE_SIGNAL_CALLS
-    assert len(result.leads) == 7 and abs(result.total_cost_eur - 0.3215) < 0.002
+    assert len(result.leads) == 7 and abs(result.total_cost_eur - 0.2991) < 0.002
     assert not [r for r in result.rejected if r.stage == "queue"]
 
 

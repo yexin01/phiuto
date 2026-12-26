@@ -261,6 +261,8 @@ const SCOUT_ENDED = {
   budget_ceiling: "the last run reached its budget before it found anyone", wall_clock_ceiling: "the last run reached its time limit before it found anyone",
   month_cap: "the last run was skipped: this scout's ceiling for a month is reached", workspace_cap: "the last run was skipped: the ceiling for all standing scouts is reached",
 };
+/* Endings with no run behind them: the count of new companies on file is then an earlier run's, not "last time"'s. */
+const SCOUT_NO_RUN = new Set(["month_cap", "workspace_cap", "not_started", "abandoned"]);
 function scoutList(first) {
   const box = h("div", { class: "scouts" });
   const refresh = async () => draw(await api("/api/watches"));
@@ -273,15 +275,16 @@ function scoutList(first) {
   const row = (w) => {
     const ask = h("div", {});                             // where a second yes is asked for
     const confirmed = (text, label, fn) => mount(ask, h("p", { class: "src" }, text), button(label, fn));
+    const noRun = SCOUT_NO_RUN.has(w.last_outcome);
     const facts = [SCOUT_STATE[w.state] || w.state,
       w.running_run_id ? "running now" : null,
       ["", "done", "nothing_new"].includes(w.last_outcome) ? null : SCOUT_ENDED[w.last_outcome] || "last run: " + w.last_outcome.replace(/_/g, " "),
-      w.last_new_count == null ? (w.last_outcome ? null : "not run yet") : plural(w.last_new_count, "new company", "new companies") + " last time",
+      noRun ? null : w.last_new_count == null ? (w.last_outcome ? null : "not run yet") : plural(w.last_new_count, "new company", "new companies") + " last time",
       w.next_due_at ? "next " + when(w.next_due_at) + " UTC" : null,
       `${eur(w.month_spent_eur)} of ${eur(w.month_cap_eur)} this month`,
       `every ${plural(w.cadence_days, "day", "days")}, ${eur(w.budget_eur)} a run`].filter(Boolean).join(" · ");
     const run = w.running_run_id || w.last_run_id;
-    const earlier = w.found.filter((r) => r.run_id !== w.last_run_id);      // a company is given once: these hold the ones before
+    const earlier = w.found.filter((r) => noRun || r.run_id !== w.last_run_id);      // a company is given once: these hold the ones before
     return h("div", { class: "scout" },
       h("b", {}, host(w.website) || w.website), h("span", { class: "src" }, facts),
       w.reason ? h("span", { class: "src" }, w.reason) : null,

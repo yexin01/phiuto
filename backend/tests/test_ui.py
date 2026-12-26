@@ -123,6 +123,13 @@ def test_the_scout_list_says_how_the_last_run_ended_and_links_the_finds_before_i
         assert tick(store, settings, starter, NOW + timedelta(days=day)) == ["started"]
         starter.end(starter.calls[-1][0], cost=1.5, **ending)
     assert tick(store, settings, starter, NOW + timedelta(days=3)) == ["month_cap"]
+    # a second scout, skipped right after the run that found its companies
+    capped = scout(store, settings, "c" * 12, website="https://skipped.example/",
+                   terms=replace(TERMS, cadence_days=1, month_cap_eur=TERMS.budget_eur))
+    assert "started" in tick(store, settings, starter, NOW + timedelta(days=4))
+    starter.end(starter.calls[-1][0], cost=1.5, leads=2)
+    assert tick(store, settings, starter, NOW + timedelta(days=5)) == ["month_cap", "month_cap"]
+    assert row(store, capped)["last_new_count"] == 2
     finished_run(store, "b" * 12, options=RunOptions(budget_eur=0.8, max_minutes=2), extras={"continues": "9" * 12})
     client = Tenant(serve(clock=lambda: now))
     with sync_playwright() as p:
@@ -133,9 +140,14 @@ def test_the_scout_list_says_how_the_last_run_ended_and_links_the_finds_before_i
         page.route("**/*", through(client))
         page.goto(BASE_URL + "/")
         page.wait_for_selector(".scout")
-        said = page.inner_text(".scout")
-        assert "this scout's ceiling for a month is reached" in said and "0 new companies last time" in said, said
-        assert page.get_attribute(".scout .src a", "href") == "#/run/000000000001" and "3 on 2030-01-11" in said, said
+        # the count on file is an earlier run's after a skipped slot: it is not said to be "last time"'s, and its finds
+        # are listed by their date instead
+        first, second = (page.locator(".scout").filter(has_text=host) for host in ("nordlys.example", "skipped.example"))
+        said = first.inner_text()
+        assert "this scout's ceiling for a month is reached" in said and "last time" not in said, said
+        assert first.locator(".src a").get_attribute("href") == "#/run/000000000001" and "3 on 2030-01-11" in said, said
+        said = second.inner_text()
+        assert "was skipped" in said and "last time" not in said and "2 on 2030-01-11" in said, said
 
         page.goto(BASE_URL + "/#/run/" + "b" * 12)
         page.get_by_role("button", name="Keep scouting").click()

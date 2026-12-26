@@ -322,8 +322,14 @@ def _internet_facing_problems(env: Mapping[str, str], mode: str, public_url: str
     check hosted mode has: the address, the secret, the operator's key, and every environment variable
     that would re-route the key or the fetches behind this package's back."""
     problems: list[str] = []
-    host = _host_of(public_url)
-    if not host:
+    try:
+        urlparse(public_url).port           # "https://[::1" and a port out of range raise: a sentence, not a traceback
+        host: str | None = _host_of(public_url)
+    except ValueError:
+        host = None
+    if host is None:
+        problems.append("PHIUTO_PUBLIC_URL cannot be read as an address (https://phiuto.example).")
+    elif not host:
         problems.append("PHIUTO_PUBLIC_URL is required (the https:// address clients open).")
     elif not public_url.lower().startswith("https://") and host not in _LOOPBACK:
         problems.append(f"PHIUTO_PUBLIC_URL must be https:// — {_HTTPS_BECAUSE[mode]}.")

@@ -97,16 +97,17 @@ class SettingsError(ValueError):
     """A setting that cannot be used, as a sentence for the operator."""
 
 
-def _ceiling_eur(env: Mapping[str, str], key: str) -> float:
-    """A spending ceiling; unset or 0 is none. Unlike the other numbers, one that cannot be read stops the boot: the
-    default here is NO ceiling, so ``10,5`` falling back to it would drop the protection the operator wrote down."""
+def _ceiling_eur(env: Mapping[str, str], key: str, *, unset: float = 0.0, zero: str = "no ceiling") -> float:
+    """A spending ceiling: ``unset`` when the operator set none, ``zero`` is what 0 means for it. Unlike the other
+    numbers, one that cannot be read stops the boot: ``10,5`` falling back to the default would put another ceiling, or
+    none, in place of the one the operator wrote down."""
     raw = env.get(key, "").strip()
     try:
-        value = float(raw) if raw else 0.0
+        value = float(raw) if raw else unset
     except (ValueError, OverflowError):
         value = math.nan
     if not math.isfinite(value) or value < 0:
-        raise SettingsError(f"{key} must be a number of euros, 0 (no ceiling) or more, with a decimal point.")
+        raise SettingsError(f"{key} must be a number of euros, 0 ({zero}) or more, with a decimal point.")
     return value
 
 
@@ -482,7 +483,8 @@ def get_settings() -> Settings:
     s.draft_cap = env_flag(env, "PHIUTO_DRAFT_CAP", True)
     s.gap_cost_note = env_flag(env, "PHIUTO_GAP_COST_NOTE", True)
     s.scheduler = env_flag(env, "PHIUTO_SCHEDULER", False)
-    s.unattended_month_eur = env_float(env, "PHIUTO_UNATTENDED_MONTH_EUR", 20.0, low=0.0, high=1000.0)
+    s.unattended_month_eur = min(1000.0, _ceiling_eur(env, "PHIUTO_UNATTENDED_MONTH_EUR", unset=20.0,
+                                                      zero="nothing runs unattended"))
     s.watch_max = env_int(env, "PHIUTO_WATCH_MAX", 5, low=0, high=50)
     from .extras import ExtrasFlags         # here, not at the top: extras → llm → config is a cycle
     s.extras_flags = ExtrasFlags.from_env(env)

@@ -990,6 +990,21 @@ def test_the_environment_sets_the_scheduler_and_its_ceiling_within_bounds(monkey
     assert not [c for c in _optional(replace(got, scheduler=False)) if c.name == "Standing scouts"]
 
 
+@pytest.mark.parametrize("raw", ["5,0", "0,0", "-1", "nan", "inf", "five"])
+def test_an_unattended_ceiling_that_cannot_be_read_stops_the_start_rather_than_meaning_20(monkeypatch, tmp_path, raw):
+    env = {"PHIUTO_DATA_DIR": str(tmp_path), "PHIUTO_UNATTENDED_MONTH_EUR": raw}
+    monkeypatch.setattr(config, "load_env", lambda: dict(env))
+    with pytest.raises(config.SettingsError, match="PHIUTO_UNATTENDED_MONTH_EUR .*nothing runs unattended"):
+        config.get_settings()
+
+
+@pytest.mark.parametrize(("raw", "read"), [("", 20.0), ("0", 0.0), (" 7.5 ", 7.5)])
+def test_an_unattended_ceiling_is_20_when_unset_and_0_allows_nothing(monkeypatch, tmp_path, raw, read):
+    env = {"PHIUTO_DATA_DIR": str(tmp_path), "PHIUTO_UNATTENDED_MONTH_EUR": raw}
+    monkeypatch.setattr(config, "load_env", lambda: dict(env))
+    assert config.get_settings().unattended_month_eur == read
+
+
 # ── the real engine ──────────────────────────────────────────────────────────
 
 

@@ -70,6 +70,10 @@ def test_the_defaults_are_the_ones_the_spec_states_and_an_empty_variable_means_t
     ({"PHIUTO_PUBLIC_URL": ""}, "PHIUTO_PUBLIC_URL is required"),
     ({"PHIUTO_PUBLIC_URL": "app.phiuto.example"}, "PHIUTO_PUBLIC_URL is required"),          # no scheme: no host parsed
     ({"PHIUTO_PUBLIC_URL": "http://app.phiuto.example"}, "must be https://"),
+    ({"PHIUTO_PUBLIC_URL": "https://[::1"}, "PHIUTO_PUBLIC_URL cannot be read as an address"),
+    ({"PHIUTO_PUBLIC_URL": "https://[app.phiuto.example]"}, "PHIUTO_PUBLIC_URL cannot be read as an address"),
+    # no browser's Origin can match it: every change a client made would answer 403
+    ({"PHIUTO_PUBLIC_URL": "https://app.phiuto.example:99999"}, "PHIUTO_PUBLIC_URL cannot be read as an address"),
     ({"PHIUTO_STEALTH": "1"}, "PHIUTO_STEALTH"),
     ({"PHIUTO_PROXIES": "http://proxy.example:8080"}, "PHIUTO_PROXIES"),
     ({"PHIUTO_SIGNUP": "everyone"}, "PHIUTO_SIGNUP"),

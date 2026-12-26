@@ -660,4 +660,4 @@ searxng/         the free search tier — operator guide
 Dependencies are governed by [`docs/adr/0008`](../docs/adr/0008-python-backend-toolchain-uv.md):
 `pyproject.toml` and `uv.lock` are HARD STOP paths, `uv.lock` is audited by
 `tools/guard/uvlockscan.mjs`, and `[tool.uv] exclude-newer` keeps every version outside the guard's
-14-day cooldown. Never `pip install`.
+14-day cooldown; `exclude-newer-package`, below it, names the exceptions. Never `pip install`.

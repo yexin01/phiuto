@@ -9,9 +9,17 @@
 # (backend/pyproject.toml exclude-newer) AND the vulnerable code path is not reachable here.
 # "CI was red and I wanted to ship" is not a reason.
 
-# CVE-2025-71176, reported under two ids: pytest through 9.0.2 trusts /tmp/pytest-of-<user> (local user DoS / privilege
-# gain on a SHARED unix host). Dev-only: the production image installs --no-dev, CI runners and laptops are single-user.
-# Fixed in pytest 9.0.3, which backend/pyproject.toml forbids (pytest>=8,<9): the bump is a hard-stop edit (founder).
-# Reviewed 2026-09-29.
-GHSA-6w46-j5rx-g56g 2026-12-31 dev-only pytest tmpdir issue, single-user hosts only; bump to 9.0.3 needs a pyproject change
-PYSEC-2026-1845 2026-12-31 same advisory as GHSA-6w46-j5rx-g56g (CVE-2025-71176)
+# orjson, four memory-safety notices, each reported under two ids. There is no release without them yet: 3.13.0, the
+# newest, has them too. It comes in only through scrapling; no code or test here imports it. Watched while the fetching,
+# browser, parsing, API and public-page tests ran: loads() reads only data files inside hash-pinned wheels (the models
+# browserforge uses, playwright's browsers.json), dumps() is never called, and nothing from a website, a provider or a
+# visitor reaches either. That ends the day code here calls scrapling's .json(), its adaptive storage or its spiders, or
+# FastAPI's ORJSONResponse. Take the first fixed release instead of renewing these lines. Reviewed 2026-12-26.
+GHSA-gxwc-9pfr-x84p 2027-01-31 orjson dumps() overflows the heap on a list of strings then numbers; dumps() is never called here, no fixed release
+PYSEC-2026-4404 2027-01-31 same advisory as GHSA-gxwc-9pfr-x84p (CVE-2026-111186)
+GHSA-x24x-6cph-g679 2027-01-31 orjson dumps() writes past its buffer on nested arrays; dumps() is never called here, no fixed release
+PYSEC-2026-4406 2027-01-31 same advisory as GHSA-x24x-6cph-g679 (CVE-2026-120506)
+GHSA-8w9h-qcf8-jg86 2027-01-31 orjson loads() can confuse crafted keys; here it reads only files from pinned wheels, no fixed release
+PYSEC-2026-4403 2027-01-31 same advisory as GHSA-8w9h-qcf8-jg86 (CVE-2026-111182)
+GHSA-xx49-6mph-j9xm 2027-01-31 orjson loads() of a released memoryview; here it is only ever given bytes, no fixed release
+PYSEC-2026-4405 2027-01-31 same advisory as GHSA-xx49-6mph-j9xm (CVE-2026-111189)

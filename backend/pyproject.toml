@@ -30,10 +30,14 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8,<9"]
+dev = ["pytest>=9.0.3,<10"]  # below 9.0.3: CVE-2025-71176
 
 [tool.uv]
 exclude-newer = "2026-09-03T00:00:00Z"
+# The one exception (approved 2026-12-26): certifi before 2026.10.18 trusts a root whose
+# intermediates' private keys were stolen (GHSA-6q48-6c7w-9gw2). Still outside the 14-day
+# cooldown. Drop this line when exclude-newer moves past it.
+exclude-newer-package = { certifi = "2026-11-21T00:00:00Z" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

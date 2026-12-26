@@ -45,6 +45,23 @@ Where to check each claim. Line numbers drift, names do not: search the symbol. 
   read, file write or encoded blob, and the code changes match the fixes. Two automated reviews read the change. The
   native compiler binaries were not disassembled.
 
+## Other changes to what is pinned, reviewed
+
+All decided by the owner on 2026-12-26.
+
+- **`certifi` 2026.7.22 to 2026.11.20** (published 2026-11-20: outside the 14-day floor, but newer than `exclude-newer`, hence
+  the one line of `exclude-newer-package`). For GHSA-6q48-6c7w-9gw2: the old list trusts a root certificate below which
+  private keys were stolen, and both of the engine's HTTP clients check every website and provider against this list.
+  Checked: the lockfile changes in nothing else, its hash is the published file's, and PyPI's attestation names certifi's own
+  release workflow. The code is the same but for the version number. The list lost eight roots (three of emSign, two each of
+  Buypass and QuoVadis, one of Certigna) and gained none: a website that still depends on one of them is no longer read.
+- **`pytest` 8.4.2 to 9.1.1** (published 2026-06-19). For CVE-2025-71176. Used for testing only: the production image installs
+  no development packages. The lockfile changes in nothing else, and the whole suite passes with it.
+- **Four notices about `orjson` 3.12.0, accepted until 2027-01-31** (`tools/guard/advisory-ack.txt`). No release is free of them
+  yet. The package comes in through `scrapling`. Every call was recorded while the tests of fetching, the browser, parsing, the
+  API and the public page ran: it reads only data files inside packages the lockfile pins, it is never asked to write, and
+  nothing from a website, a provider or a visitor reaches it.
+
 ## In the code, not deployed (account mode)
 
 The founder decided on 2026-09-29 that clients never sign in. These controls exist for the dormant account mode and are **not** product claims: scrypt passwords (`auth.py`), HMAC-stored sessions with 14/90-day expiry and a `__Host-` cookie (`control.py`, `auth.py`), hashed fragment-delivered invite and reset links, three-part CSRF checks (`auth.py` `csrf_problem`), per-workspace isolation walked by `tests/test_isolation.py`, and hardened upload parsing (`documents.py`). Before account mode is ever deployed, its sign-in UI must stop asking for a client key and it needs its own review.

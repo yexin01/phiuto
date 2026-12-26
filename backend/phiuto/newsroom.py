@@ -159,7 +159,7 @@ _NO_REASON = frozenset({"bad_news", "other"})
 # Phiuto's own sentences (Ruling 45). Filled from the event type, the date and the kind of newsroom only.
 _SUMMARY: dict[str, str] = {
     "funding": "Funding announced by the company on {date} ({where}).",
-    "expansion": "Expansion (a new market or office) announced by the company on {date} ({where}).",
+    "expansion": "Expansion (a new market or site, a company bought or new jobs) announced by the company on {date} ({where}).",
     "product_launch": "Product launch announced by the company on {date} ({where}).",
     "partnership": "Partnership announced by the company on {date} ({where}).",
     "contract_win": "Contract or customer win announced by the company on {date} ({where}).",

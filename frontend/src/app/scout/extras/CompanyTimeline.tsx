@@ -41,7 +41,7 @@ const NEWSROOM_BASIS = new Set([
 /** newsroom.py `_SUMMARY`, by its opening words, in Phiuto's own labels. */
 const NEWS_KINDS: readonly (readonly [RegExp, string])[] = [
   [/^Funding announced/, "Funding announced"],
-  [/^Expansion \(a new market or office\) announced/, "Expansion announced"],
+  [/^Expansion (\([^)]*\) )?announced/, "Expansion announced"],
   [/^Product launch announced/, "Product launch announced"],
   [/^Partnership announced/, "Partnership announced"],
   [/^Contract or customer win announced/, "Contract or customer win announced"],

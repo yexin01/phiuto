@@ -818,7 +818,7 @@ def test_r1_a_visitors_scout_drops_a_headline_about_a_person_whatever_its_type(h
     ("Acme Nordic tecknar ramavtal med Region Exempelstad", "news_mention"),
     ("Acme Nordic joins forces with Fjordverk", "news_mention"),
     ("Acme Nordic welcomes new customers in Norway", "news_mention"),
-    ("Acme Nordic rekryterar 40 utvecklare i Malmö", "news_mention"),
+    ("Acme Nordic rekryterar 40 utvecklare i Malmö", "expansion"),
 ])
 def test_r1_ordinary_company_news_still_reaches_a_visitor(headline, kind):
     sigs = newsroom_signals([FeedItem(headline, f"{NEWS}{_slug(headline)}/", "2026-09-10")], True, ALLOW, KNOWN,
@@ -1503,6 +1503,35 @@ def test_the_companys_own_site_may_call_it_by_its_short_name():
 ])
 def test_r2_the_adverse_guard_does_not_swallow_ordinary_announcements(headline, kind):
     assert classify(headline) == kind
+
+
+# news of no known kind is no reason to get in touch, so an ordinary piece of good news must have a kind
+@pytest.mark.parametrize("title, want", [
+    ("Acme har vunnit upphandlingen om nya spårvagnar", "contract_win"), ("Acme har vunnet anbudet", "contract_win"),
+    ("Acme har vundet udbuddet", "contract_win"), ("Acme on voittanut tarjouskilpailun", "contract_win"),
+    ("Acme hat die Ausschreibung gewonnen", "contract_win"), ("Acme a remporté un contrat avec la SNCF", "contract_win"),
+    ("Acme blir leverantör till Volvo", "contract_win"),
+    ("Acme har förvärvat Fjordverk AS", "expansion"), ("Acme to acquire Fjordverk", "expansion"),
+    ("Acme kjøper konkurrenten Fjordverk", "expansion"), ("Acme opkøber Fjordverk", "expansion"),
+    ("Acme ostaa Fjordverkin liiketoiminnan", "expansion"), ("Acme übernimmt Wettbewerber", "expansion"),
+    ("Acme rachète Fjordverk", "expansion"),
+    ("Acme rekryterar 20 nya medarbetare", "expansion"), ("Acme is hiring 50 people", "expansion"),
+    ("Acme ansetter 20 nye medarbeidere", "expansion"), ("Acme ansætter 20 nye medarbejdere", "expansion"),
+    ("Acme palkkaa 20 uutta työntekijää", "expansion"), ("Acme stellt 20 neue Mitarbeiter ein", "expansion"),
+    ("Acme recrute 20 personnes", "expansion"),
+    ("Acme investerar 100 miljoner i ny produktionslinje", "expansion"), ("Acme expands production", "expansion"),
+    ("Acme bygger ny fabrikk", "expansion"), ("Acme rakentaa uuden tehtaan", "expansion"),
+    ("Acme flyttar till större lokaler", "expansion"), ("Acme har öppnat kontor i Oslo", "expansion"),
+    # and what only looks like one has none
+    ("Acme förvärvas av Fjordverk", "other"), ("Acme acquired by Fjordverk", "other"),
+    ("Acme förvärvar ISO-certifikat", "other"), ("Acme köper tillbaka aktier", "other"),
+    ("Acme anställer ny säljare 2026", "other"), ("Acme söker 30 miljoner", "other"),
+    ("Acme invests in its people", "other"), ("Acme bygger ny webbplats", "other"),
+    ("Acme öppnade dörrarna för allmänheten", "other"), ("Acme übernimmt Verantwortung", "other"),
+    ("Acme pausar bygget av ny fabrik", "other"), ("Acme har vunnit pris", "other"),
+])
+def test_ordinary_good_news_has_a_kind_and_its_lookalikes_have_none(title, want):
+    assert classify(title) == want
 
 
 # NR2-1, NR2-2, NR2-3, NR2-12: unanchored rules

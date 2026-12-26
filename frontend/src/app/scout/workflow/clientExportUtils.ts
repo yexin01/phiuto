@@ -1,5 +1,5 @@
 import type { GoalSpec, Lead, Signal } from "../types";
-import { fits, isStrongFit, items, leadSource, reasonToCall, roleName, roleToReach, safeHttpUrl, shownRoute, standingOf, strongestSignal, text } from "../words.ts";
+import { fits, isStrongFit, leadSource, reasonToCall, roleName, roleToReach, safeHttpUrl, shownRoute, standingOf, strongestSignal, text } from "../words.ts";
 import type { LeadDisposition } from "./workflowTypes";
 
 /** The seller's triage in the words the buttons use. */
@@ -9,11 +9,6 @@ const DISPOSITION_WORDS: Record<LeadDisposition, string> = {
   contacted: "Done",
   disqualified: "Dropped",
 };
-
-/** The signal worth a column: the strongest live one (a confirmed one first), else whatever came first. */
-function leadingSignal(lead: Lead): Signal | null {
-  return strongestSignal(lead) ?? items<Signal>(lead.signals)[0] ?? null;
-}
 
 /** A signal as a cell or a line says it, marked by whether the scout could read the page it came from. */
 function signalWords(signal: Signal | null): string {
@@ -96,7 +91,7 @@ export function exportLeadsToCsv(
       sanitizeCsvCell(timing !== "" ? `${timing}%` : ""),
       sanitizeCsvCell(role),
       sanitizeCsvCell(draftedAngle(lead)),
-      sanitizeCsvCell(signalWords(leadingSignal(lead))),
+      sanitizeCsvCell(signalWords(strongestSignal(lead))),
       sanitizeCsvCell(route?.label ?? ""),
       sanitizeCsvCell(route?.value ?? ""),
       sanitizeCsvCell(leadSource(lead)),
@@ -148,7 +143,7 @@ export function exportTerritoryMarkdownBrief(
     const role = goal ? roleName(roleToReach(goal)) : "";
     const angle = draftedAngle(lead);
     const call = reasonToCall(lead);
-    const signal = leadingSignal(lead);
+    const signal = strongestSignal(lead);
     const status = dispositions?.[lead.id] ? `(${DISPOSITION_WORDS[dispositions[lead.id]]})` : "";
 
     md += `### ${i + 1}. ${plain(comp.name)} ${status} (Fit: ${fit !== null ? `${fit}%` : "unknown"})\n`;

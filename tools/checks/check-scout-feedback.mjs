@@ -43,7 +43,7 @@ const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
 const { couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
-const { fitWords, isStrongFit, stoppedSentence } = await import(`${scout}/words.ts`);
+const { fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
 const filters = await import(`${scout}/workflow/leadFilters.ts`);
 const { REFUSAL_CODES } = await import(`${scout}/types.ts`);
@@ -292,6 +292,43 @@ assert.equal(isStrongFit({ ...settled, confidence: undefined }), false);
 const strong = filters.applyLeadFilters([...unsettled, settled], { ...filters.DEFAULT_FILTER_CRITERIA, strongFitOnly: true });
 assert.deepEqual(strong.leads.map((one) => one.id), ["settled"]);
 assert.match(source("dashboard/ExecutiveSummary.tsx"), /filter\(isStrongFit\)/);
+
+// ── fit, size and timing are said as the dossier says them ──
+// outside the asked size, or with a must-have no page settled: it fits, and is no strong fit
+const outside = scored("outside", "company_only", { gaps: ["outside_size_band"] });
+const untested = scored("untested", "qualifying", { criteria: [{ criterion_id: "C-x", kind: "hard", verdict: "undecidable" }] });
+for (const [one, said] of [[outside, "Fits, outside your size"], [untested, "Fits, not proven"]]) {
+  assert.equal(isStrongFit(one), false, one.id);
+  assert.equal(fitWords(one), said);
+  assert.equal(fitWords({ ...one, confidence: { headline: 0.65 } }), said);
+  assert.equal(fitWords({ ...one, confidence: { headline: 0.5 } }), "Weak fit");
+  assert.deepEqual(filters.applyLeadFilters([one, settled], { ...filters.DEFAULT_FILTER_CRITERIA, strongFitOnly: true }).leads, [settled]);
+  assert.match(exports_.exportTerritoryMarkdownBrief([one]), /\(0 strong fit,/);
+}
+// an untested preference, or a playbook segment's own test, takes nothing from a fit
+for (const criterion of [{ criterion_id: "C-x", kind: "soft", verdict: "undecidable" }, { criterion_id: "C-p1", kind: "hard", verdict: "undecidable" }])
+  assert.equal(fitWords({ ...settled, criteria: [criterion] }), "Strong fit", criterion.criterion_id);
+// the size is "unconfirmed" only while nothing decided it: a register or an annual report can, and leave no head-count
+const headless = (criteria, employees = "") => ({ ...settled, company: { ...settled.company, employees }, criteria });
+assert.equal(sizeUnconfirmed(headless([])), true);
+assert.equal(sizeUnconfirmed(headless([{ criterion_id: "C-size", kind: "soft", verdict: "undecidable" }])), true);
+for (const verdict of ["pass", "fail"]) assert.equal(sizeUnconfirmed(headless([{ criterion_id: "C-size", kind: "soft", verdict }])), false, verdict);
+assert.equal(sizeUnconfirmed(headless([], "30")), false);
+assert.match(source("LeadDossier.tsx"), /if \(sizeUnconfirmed\(lead\)\) push\("Headcount is not stated on its site/);
+// news that is no reason to call (strength 0) is no timing trigger, on the page or in the downloads
+const bankrupt = scored("bankrupt", "company_only", {
+  confidence: { headline: 0.5, company_fit: 0.5, timing: 0.1 },
+  signals: [{ type: "news_mention", summary: "Bad news: Acme files for bankruptcy", strength: 0, verified: true, evidence: [] }],
+});
+const timed = (lead) => filters.applyLeadFilters([lead], { ...filters.DEFAULT_FILTER_CRITERIA, hasTimingTriggersOnly: true }).totalAfterFilter;
+assert.equal(timed(bankrupt), 0);
+assert.doesNotMatch(exports_.exportLeadsToCsv([bankrupt]), /bankruptcy/);
+assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([bankrupt]), /bankruptcy/);
+// a live signal whose page could not be read keeps its column, marked so, and is no confirmed reason
+const unread = { ...bankrupt, signals: [{ type: "funding", summary: "Raised a round", strength: 0.6, verified: false, evidence: [] }] };
+assert.equal(timed(unread), 0);
+assert.match(exports_.exportLeadsToCsv([unread]), /"Raised a round \(not confirmed\)"/);
+assert.equal(timed({ ...unread, signals: [{ ...unread.signals[0], verified: true }] }), 1);
 
 // ── a scout that could not do the work is no finding about the market ──
 const ended = (termination, rejected = [], more = {}) => ({ leads: [], rejected, gap_report: { termination }, ...more });

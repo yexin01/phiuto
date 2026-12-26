@@ -119,12 +119,43 @@ export function standingOf(lead: Lead): string {
   return Object.hasOwn(STANDING, lead.status) ? STANDING[lead.status] : "A company the scout checked";
 }
 
+/**
+ * A playbook segment's own test ("C-p…", strategy.is_segment_criterion): it says which play a
+ * company belongs to, not whether it fits, so the engine leaves it out of the fit and out of the
+ * reasons (deliver._scored), and so do the results.
+ */
+export function isSegmentTest(criterion: CriterionResult): boolean {
+  return typeof criterion.criterion_id === "string" && criterion.criterion_id.startsWith("C-p");
+}
+
+/** The criteria the scout could not settle either way from public pages (segment tests aside). */
+export function undecided(lead: Lead): CriterionResult[] {
+  return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "undecidable" && !isSegmentTest(c));
+}
+
+/**
+ * Whether the size is still open: the company's site states no head-count, and no size criterion was
+ * settled either (a register or an annual report can settle one and leave the head-count empty).
+ */
+export function sizeUnconfirmed(lead: Lead): boolean {
+  const employees = lead.company.employees;
+  if (typeof employees !== "string" || employees.trim()) return false;
+  return !items<CriterionResult>(lead.criteria).some((c) => c.criterion_id === "C-size" && (c.verdict === "pass" || c.verdict === "fail"));
+}
+
 /** The headline confidence from which a company that fits is called a strong fit. */
 const STRONG_FIT = 0.7;
 
+/** What keeps a company that fits from being a strong fit whatever its number, as the words say it, or "". */
+function caveatOf(lead: Lead): string {
+  // the gap the engine gives a company a register puts outside the size asked for (deliver.OUTSIDE_SIZE_BAND)
+  if (lines(lead.gaps).includes("outside_size_band")) return "outside your size";
+  return undecided(lead).some((c) => c.kind === "hard") ? "not proven" : "";
+}
+
 /** The status decides first: a company the scout could not settle can score as high as one that fits. */
 export function isStrongFit(lead: Lead): boolean {
-  return fits(lead) && (lead.confidence?.headline ?? 0) >= STRONG_FIT;
+  return fits(lead) && (lead.confidence?.headline ?? 0) >= STRONG_FIT && !caveatOf(lead);
 }
 
 /**
@@ -138,7 +169,9 @@ export function fitWords(lead: Lead): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "Fit not scored";
   if (!fits(lead)) return "";
   if (isStrongFit(lead)) return "Strong fit";
-  return value >= 0.6 ? "Good fit" : "Weak fit";
+  if (value < 0.6) return "Weak fit";
+  const caveat = caveatOf(lead);
+  return caveat ? `Fits, ${caveat}` : "Good fit";
 }
 
 /** The engine's bar for a live signal (deliver.py: the funnel's "With a live signal", the routes). */

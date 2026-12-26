@@ -6,7 +6,7 @@
  */
 
 import type { Lead } from "../types";
-import { isStrongFit } from "../words.ts";
+import { isStrongFit, reasonToCall } from "../words.ts";
 import type { FilterResult, LeadDisposition, LeadFilterCriteria } from "./workflowTypes";
 
 export const DEFAULT_FILTER_CRITERIA: LeadFilterCriteria = {
@@ -74,11 +74,11 @@ export function applyLeadFilters(
     // 2. Fast O(1) Strong Fit Filter: the same companies the table calls a strong fit
     if (criteria.strongFitOnly && !isStrongFit(lead)) return false;
 
-    // 3. A timing trigger is a timing score of at least 0.5, or any signal on the lead.
+    // 3. A timing trigger is a timing score of at least 0.5, or a confirmed reason to call: a signal the engine gave no
+    //    strength (bad news, an old headline) is neither.
     if (criteria.hasTimingTriggersOnly) {
       const timing = lead.confidence?.timing ?? 0;
-      const hasSignals = Array.isArray(lead.signals) && lead.signals.length > 0;
-      if (timing < 0.5 && !hasSignals) return false;
+      if (timing < 0.5 && !reasonToCall(lead)) return false;
     }
 
     // 4. A phone route is the company switchboard the engine actually recorded.

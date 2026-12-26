@@ -27,6 +27,7 @@ import {
   fitWords,
   fits,
   hostOf,
+  isSegmentTest,
   items,
   lines,
   reasonToCall,
@@ -34,9 +35,11 @@ import {
   roleToReach,
   safeHttpUrl,
   shownRoute,
+  sizeUnconfirmed,
   standingOf,
   strongestSignal,
   text,
+  undecided,
 } from "./words.ts";
 import { DATA_FONT, ExternalLink, MICRO, plural, type Tone } from "./ui";
 
@@ -68,7 +71,7 @@ import { DATA_FONT, ExternalLink, MICRO, plural, type Tone } from "./ui";
 // ── the shared words ─────────────────────────────────────────────────────────
 
 // The pure helpers live in words.ts (no React, so the export utilities and the node checks can load them).
-export { anySource, checkedSource, dateOf, fitWords, fits, hostOf, items, lines, reasonToCall, roleName, roleToReach, strongestSignal, text };
+export { anySource, checkedSource, dateOf, fitWords, fits, hostOf, items, lines, reasonToCall, roleName, roleToReach, strongestSignal, text, undecided };
 
 /** Where a company stands, in the seller's terms (frontend contract, "People-free results"). */
 export const ROUTE_LABEL: Record<Route, string> = {
@@ -96,15 +99,6 @@ export function routeOf(lead: Lead): Route | null {
 /** A company's standing, in ink where it counts as found. */
 export function statusOf(lead: Lead): { text: string; tone: Tone } {
   return { text: standingOf(lead), tone: fits(lead) ? "ink" : "graphite" };
-}
-
-/**
- * A playbook segment's own test ("C-p…", strategy.is_segment_criterion): it says which play a
- * company belongs to, not whether it fits, so the engine leaves it out of the fit and out of the
- * reasons (deliver._scored), and so do the results.
- */
-function isSegmentTest(criterion: CriterionResult): boolean {
-  return typeof criterion.criterion_id === "string" && criterion.criterion_id.startsWith("C-p");
 }
 
 /** A 0–1 dial as a whole percentage, or "" when there is no number. */
@@ -442,19 +436,13 @@ function unverifiedOf(lead: Lead): Unverified[] {
     push(name ? `Could not verify: ${name}.` : "Could not verify one of the criteria.", text(criterion.reason));
   }
   for (const signal of items<Signal>(lead.signals)) if (!signal.verified) push(`${signalLabel(signal)}: its page could not be read.`);
-  const employees = lead.company.employees;
-  if (typeof employees === "string" && !employees.trim()) push("Headcount is not stated on its site, so company size is unconfirmed.");
+  if (sizeUnconfirmed(lead)) push("Headcount is not stated on its site, so company size is unconfirmed.");
   return out;
 }
 
 /** The criteria the company was found not to meet: on a lead these are preferences (segment tests aside). */
 function unmet(lead: Lead): CriterionResult[] {
   return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "fail" && !isSegmentTest(c));
-}
-
-/** The criteria the scout could not settle either way from public pages (segment tests aside). */
-export function undecided(lead: Lead): CriterionResult[] {
-  return items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "undecidable" && !isSegmentTest(c));
 }
 
 /**

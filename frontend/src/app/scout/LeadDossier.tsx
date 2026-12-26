@@ -21,8 +21,24 @@ import type {
   SignalType,
   SourceKind,
 } from "./types";
-import { fitWords, items, lines, reasonToCall, roleName, roleToReach, strongestSignal } from "./words.ts";
-import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "./ui";
+import {
+  anySource,
+  checkedSource,
+  dateOf,
+  fitWords,
+  fits,
+  hostOf,
+  items,
+  lines,
+  reasonToCall,
+  roleName,
+  roleToReach,
+  safeHttpUrl,
+  shownRoute,
+  strongestSignal,
+  text,
+} from "./words.ts";
+import { DATA_FONT, ExternalLink, MICRO, plural, type Tone } from "./ui";
 
 /**
  * One company, set as a proof (DESIGN.md "The Checked Proof"), and the small kit the other result
@@ -52,7 +68,7 @@ import { DATA_FONT, ExternalLink, MICRO, plural, safeHttpUrl, type Tone } from "
 // ── the shared words ─────────────────────────────────────────────────────────
 
 // The pure helpers live in words.ts (no React, so the export utilities and the node checks can load them).
-export { fitWords, items, lines, reasonToCall, roleName, roleToReach, strongestSignal };
+export { anySource, checkedSource, dateOf, fitWords, fits, hostOf, items, lines, reasonToCall, roleName, roleToReach, strongestSignal, text };
 
 /** Where a company stands, in the seller's terms (frontend contract, "People-free results"). */
 export const ROUTE_LABEL: Record<Route, string> = {
@@ -91,11 +107,6 @@ const STATUS: Record<LeadStatus, { text: string; tone: Tone }> = {
 
 export function statusOf(lead: Lead): { text: string; tone: Tone } {
   return Object.hasOwn(STATUS, lead.status) ? STATUS[lead.status] : { text: "A company the scout checked", tone: "graphite" };
-}
-
-/** The companies that count as found: the rest were checked and did not settle, or did not fit. */
-export function fits(lead: Lead): boolean {
-  return lead.status === "qualifying" || lead.status === "unreachable" || lead.status === "company_only";
 }
 
 /**
@@ -168,25 +179,7 @@ function sourceKind(evidence: Evidence): string {
 
 // ── data hygiene ─────────────────────────────────────────────────────────────
 
-/** A string field, trimmed, or "". */
-export function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-/** The host a visitor would land on, without "www.", or "" for anything that is not http(s). */
-export function hostOf(url: string): string {
-  const safe = safeHttpUrl(url);
-  return safe ? new URL(safe).hostname.replace(/^www\./, "") : "";
-}
-
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
-
-/** A retrieval time as a date a person reads ("14 Jun 2026"), or "". */
-export function dateOf(iso: string): string {
-  const t = typeof iso === "string" ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? "" : DAY.format(t);
-}
 
 /** "2026", "2026-08" or "2026-08-02" as it reads, never widened to a day it did not name. */
 function partialDate(value: string): string {
@@ -201,19 +194,6 @@ function partialDate(value: string): string {
 }
 
 // ── the checker's notes ──────────────────────────────────────────────────────
-
-/**
- * Evidence that lets a claim wear the blue pencil: a page the scout opened itself (the quote was
- * found there verbatim), with an address and a retrieval date to put in the margin.
- */
-export function checkedSource(evidence: unknown): Evidence | null {
-  return items<Evidence>(evidence).find((e) => e.grounded === true && hostOf(e.url) !== "" && dateOf(e.fetched_at) !== "") ?? null;
-}
-
-/** Any evidence with an address a visitor can follow. */
-export function anySource(evidence: unknown): Evidence | null {
-  return items<Evidence>(evidence).find((e) => hostOf(e.url) !== "") ?? null;
-}
 
 export type NoteDraft = Omit<ProofNote, "n">;
 
@@ -897,24 +877,19 @@ function CompetitorLine({ view }: { view: CompetitorView }) {
 
 /** The company's own published route, never a person's: an address or number as data, a page as a link. */
 function CompanyRoute({ route }: { route: ContactRoute | null }) {
-  const value = text(route?.value);
-  // a contact page is shown only as the host it links to: a bare path would print as text (Addendum 5)
-  if (!route || !value || route.scope === "personal_work" || (route.kind === "contact_page" && !hostOf(value))) {
+  const shown = shownRoute(route);
+  if (!route || !shown) {
     return <p style={SUPPORT}>The company publishes no general contact route on the pages the scout read.</p>;
   }
   const source = route.evidence && hostOf(route.evidence.url) ? route.evidence : null;
   return (
     <>
       <p style={{ ...CLAIM_TEXT, fontSize: "var(--text-ui)", fontFamily: "var(--font-sans)" }}>
-        {route.kind === "contact_page" ? (
-          <>
-            Contact page: <ExternalLink href={value} />
-          </>
+        {shown.label}:{" "}
+        {shown.kind === "contact_page" ? (
+          <ExternalLink href={shown.value} />
         ) : (
-          <>
-            {route.kind === "phone" ? "Switchboard" : "General address"}:{" "}
-            <span style={{ fontFamily: DATA_FONT, overflowWrap: "anywhere" }}>{value}</span>
-          </>
+          <span style={{ fontFamily: DATA_FONT, overflowWrap: "anywhere" }}>{shown.value}</span>
         )}
       </p>
       {source ? <SourceLink evidence={source} /> : null}

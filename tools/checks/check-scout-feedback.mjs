@@ -43,8 +43,10 @@ const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
 const { emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
-const { stoppedSentence } = await import(`${scout}/words.ts`);
+const { fitWords, isStrongFit, stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
+const filters = await import(`${scout}/workflow/leadFilters.ts`);
+const source = (file) => readFileSync(new URL(`${scout}/${file}`, import.meta.url), "utf8");
 
 // ── company inputs: only what was chosen leaves the form, and a domain list stays a domain list ──
 assert.deepEqual(inputs.companyBrief(inputs.NO_COMPANY_INPUTS), {});
@@ -250,4 +252,75 @@ const labels = readFileSync(new URL(`${scout}/HonestyLabel.tsx`, import.meta.url
 assert.match(labels, /REGISTER_ENGINES = \[[^\]]*"fr"\]/);
 assert.match(labels, /overture_places: "open places data"/);
 
-console.log("ok: scout feedback, company inputs, set-aside words, scout again and attribution");
+// ── a company that is not settled is never a strong fit: not in the brief's count, the word or the filter ──
+const scored = (id, status, more = {}) => ({
+  id,
+  status,
+  company: { name: id, website: "", domain: `${id}.example` },
+  confidence: { headline: 0.9, company_fit: 0.9 },
+  signals: [],
+  criteria: [],
+  ...more,
+});
+const unsettled = [scored("unsettled", "undecidable"), scored("missed", "disqualified")];
+assert.match(exports_.exportTerritoryMarkdownBrief(unsettled), /\*\*Companies:\*\* 2 \(0 strong fit,/);
+for (const one of unsettled) {
+  assert.equal(isStrongFit(one), false, one.status);
+  assert.equal(fitWords(one), "", one.status); // its standing is said beside the number
+}
+const settled = scored("settled", "company_only");
+assert.equal(fitWords(settled), "Strong fit");
+assert.equal(fitWords({ ...settled, confidence: { headline: 0.65 } }), "Good fit");
+assert.equal(fitWords({ ...settled, confidence: { headline: 0.5 } }), "Weak fit");
+assert.equal(fitWords({ ...settled, confidence: {} }), "Fit not scored");
+assert.equal(fitWords({ ...settled, confidence: undefined }), "Fit not scored");
+assert.equal(isStrongFit({ ...settled, confidence: undefined }), false);
+const strong = filters.applyLeadFilters([...unsettled, settled], { ...filters.DEFAULT_FILTER_CRITERIA, strongFitOnly: true });
+assert.deepEqual(strong.leads.map((one) => one.id), ["settled"]);
+assert.match(source("dashboard/ExecutiveSummary.tsx"), /filter\(isStrongFit\)/);
+
+// ── the downloads keep the contact route, whatever its kind, and the page the company rests on ──
+const page = (url, grounded) => ({ url, grounded, fetched_at: "2026-12-01T08:00:00Z", quote: "" });
+const reached = (route, more = {}) =>
+  scored("beta", "company_only", {
+    company: { name: "Beta", website: "https://beta.example/", domain: "beta.example" },
+    company_route: route && { scope: "generic", evidence: null, ...route },
+    ...more,
+  });
+const routeAndSource = (one) => {
+  const [columns, cells] = exports_.exportLeadsToCsv([one]).split("\r\n");
+  const names = columns.split(",");
+  const values = cells.slice(1, -1).split('","');
+  return ["Contact Route Kind", "Contact Route", "Source Page"].map((name) => values[names.indexOf(`"${name}"`)]);
+};
+const mail = reached(
+  { kind: "email", value: "info@beta.example" },
+  { criteria: [{ verdict: "pass", evidence: [page("https://press.example/beta", false), page("https://beta.example/about", true)] }] },
+);
+assert.deepEqual(routeAndSource(mail), ["General address", "info@beta.example", "https://beta.example/about"]);
+assert.match(
+  exports_.exportTerritoryMarkdownBrief([mail]),
+  /- \*\*Contact route:\*\* General address, info@beta\.example\n- \*\*Source:\*\* https:\/\/beta\.example\/about\n/,
+);
+assert.deepEqual(routeAndSource(reached({ kind: "contact_page", value: "https://beta.example/contact" })), [
+  "Contact page",
+  "https://beta.example/contact",
+  "https://beta.example/",
+]);
+const snippet = { signals: [{ type: "funding", evidence: [page("https://press.example/beta", false)] }] };
+assert.deepEqual(routeAndSource(reached({ kind: "phone", value: "08 123 45" }, snippet)), [
+  "Switchboard",
+  "08 123 45",
+  "https://press.example/beta",
+]);
+// what the dossier does not show is not written either: no route, a person's own, or an address that is not http(s)
+for (const route of [null, { kind: "email", value: "  " }, { kind: "email", value: "a@beta.example", scope: "personal_work" }, { kind: "contact_page", value: "javascript:alert(1)" }]) {
+  const bare = reached(route, {
+    company: { name: "Beta", website: "javascript:alert(2)", domain: "beta.example" },
+    criteria: [{ verdict: "pass", evidence: [page("data:text/html,x", true)] }],
+  });
+  assert.deepEqual(routeAndSource(bare), ["", "", ""], JSON.stringify(route));
+  assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([bare]), /Contact route|Source:|data:/);
+}
+
+console.log("ok: scout feedback, company inputs, set-aside words, scout again, attribution, fit words and downloads");

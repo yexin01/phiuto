@@ -108,7 +108,8 @@ export function LeadBoard({
                       {standing.tone === "ink" ? null : <span style={{ color: toneColor(standing.tone) }}>{standing.text}. </span>}
                       {shown ? (
                         <>
-                          {fitWords(fit as number)}, <span data-num>{shown}</span>
+                          {fitWords(lead) ? `${fitWords(lead)}, ` : "Fit "}
+                          <span data-num>{shown}</span>
                         </>
                       ) : (
                         "Fit not scored"

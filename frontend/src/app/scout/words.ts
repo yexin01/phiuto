@@ -1,4 +1,4 @@
-import type { BuyingRole, GoalSpec, Lead, PublicRun, Signal } from "./types";
+import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, PublicRun, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -16,19 +16,112 @@ export function lines(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap((x) => (typeof x === "string" && x.trim() ? [x.trim()] : [])) : [];
 }
 
-/** The headline confidence from which a company is called a strong fit, in the words and in the filter. */
-export const STRONG_FIT = 0.7;
+/** A string field, trimmed, or "". */
+export function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// ── links and sources ────────────────────────────────────────────────────────
 
 /**
- * The headline confidence in words. The bands are the engine's own routing bars (deliver.py:
- * 0.7 with a fresh signal is "this week", 0.6 is "the right kind of company"), so the words and the
- * route never disagree about the same number.
+ * An address as an http(s) URL, or "" — anything else (javascript:, data:, a bare word) is never
+ * made a link (ledger Ruling 34). Credentials are dropped: in "https://bank.example@evil.example"
+ * the host is evil.example, and `ExternalLink` prints that host.
  */
-export function fitWords(value: number): string {
-  if (!Number.isFinite(value)) return "Fit not scored";
-  if (value >= STRONG_FIT) return "Strong fit";
-  if (value >= 0.6) return "Good fit";
-  return "Weak fit";
+export function safeHttpUrl(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    url.username = "";
+    url.password = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+/** The host a visitor would land on, without "www.", or "" for anything that is not http(s). */
+export function hostOf(url: string): string {
+  const safe = safeHttpUrl(url);
+  return safe ? new URL(safe).hostname.replace(/^www\./, "") : "";
+}
+
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** A retrieval time as a date a person reads ("14 Jun 2026"), or "". */
+export function dateOf(iso: string): string {
+  const t = typeof iso === "string" ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? "" : DAY.format(t);
+}
+
+/**
+ * Evidence that lets a claim wear the blue pencil: a page the scout opened itself (the quote was
+ * found there verbatim), with an address and a retrieval date to put in the margin.
+ */
+export function checkedSource(evidence: unknown): Evidence | null {
+  return items<Evidence>(evidence).find((e) => e.grounded === true && hostOf(e.url) !== "" && dateOf(e.fetched_at) !== "") ?? null;
+}
+
+/** Any evidence with an address a visitor can follow. */
+export function anySource(evidence: unknown): Evidence | null {
+  return items<Evidence>(evidence).find((e) => hostOf(e.url) !== "") ?? null;
+}
+
+/**
+ * The one page a company rests on, for a line in a download: a page the scout read, else any page,
+ * from the criteria it passed, its signals and its description in that order; else its own website.
+ */
+export function leadSource(lead: Lead): string {
+  const evidence = [
+    ...items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "pass").flatMap((c) => items<Evidence>(c.evidence)),
+    ...items<Signal>(lead.signals).flatMap((s) => items<Evidence>(s.evidence)),
+    ...items<Evidence>(lead.company.evidence),
+  ];
+  return safeHttpUrl((checkedSource(evidence) ?? anySource(evidence))?.url) || safeHttpUrl(lead.company.website);
+}
+
+/**
+ * The company's published contact route as the results show it, or null. Never a person's own
+ * (people-free), and a contact page only as a link: a bare path would print as text (Addendum 5).
+ */
+export function shownRoute(route: ContactRoute | null): { kind: ContactRoute["kind"]; label: string; value: string } | null {
+  const value = text(route?.value);
+  if (!route || !value || route.scope === "personal_work") return null;
+  if (route.kind === "contact_page") {
+    const url = safeHttpUrl(value);
+    return url ? { kind: route.kind, label: "Contact page", value: url } : null;
+  }
+  return { kind: route.kind, label: route.kind === "phone" ? "Switchboard" : "General address", value };
+}
+
+// ── fit ──────────────────────────────────────────────────────────────────────
+
+/** The companies that count as found: the rest were checked and did not settle, or did not fit. */
+export function fits(lead: Lead): boolean {
+  return lead.status === "qualifying" || lead.status === "unreachable" || lead.status === "company_only";
+}
+
+/** The headline confidence from which a company that fits is called a strong fit. */
+const STRONG_FIT = 0.7;
+
+/** The status decides first: a company the scout could not settle can score as high as one that fits. */
+export function isStrongFit(lead: Lead): boolean {
+  return fits(lead) && (lead.confidence?.headline ?? 0) >= STRONG_FIT;
+}
+
+/**
+ * The headline confidence in words, or "" for a company that does not fit, whose standing is said
+ * beside the number. The bands are the engine's own routing bars (deliver.py: 0.7 with a fresh
+ * signal is "this week", 0.6 is "the right kind of company"), so the words and the route never
+ * disagree about the same number.
+ */
+export function fitWords(lead: Lead): string {
+  const value = lead.confidence?.headline;
+  if (typeof value !== "number" || !Number.isFinite(value)) return "Fit not scored";
+  if (!fits(lead)) return "";
+  if (isStrongFit(lead)) return "Strong fit";
+  return value >= 0.6 ? "Good fit" : "Weak fit";
 }
 
 /** The engine's bar for a live signal (deliver.py: the funnel's "With a live signal", the routes). */

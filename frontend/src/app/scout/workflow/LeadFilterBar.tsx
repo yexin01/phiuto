@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, type Dispatch, type SetStateAction } from "react";
-import { STRONG_FIT } from "../words.ts";
 import type { LeadDisposition, LeadFilterCriteria } from "./workflowTypes";
 
 interface LeadFilterBarProps {
@@ -28,7 +27,7 @@ export function LeadFilterBar({
 
   const isFiltering =
     criteria.searchQuery.trim().length > 0 ||
-    criteria.minFitScore !== null ||
+    criteria.strongFitOnly ||
     criteria.hasTimingTriggersOnly ||
     criteria.hasPhoneRouteOnly ||
     criteria.disposition !== "all";
@@ -71,7 +70,7 @@ export function LeadFilterBar({
               onClick={() =>
                 notifyChange({
                   searchQuery: "",
-                  minFitScore: null,
+                  strongFitOnly: false,
                   hasTimingTriggersOnly: false,
                   hasPhoneRouteOnly: false,
                   disposition: "all",
@@ -89,8 +88,8 @@ export function LeadFilterBar({
         <button
           type="button"
           className="chip"
-          aria-pressed={criteria.minFitScore === STRONG_FIT}
-          onClick={() => notifyChange({ ...criteria, minFitScore: criteria.minFitScore === STRONG_FIT ? null : STRONG_FIT })}
+          aria-pressed={criteria.strongFitOnly}
+          onClick={() => notifyChange({ ...criteria, strongFitOnly: !criteria.strongFitOnly })}
         >
           Strong fit
         </button>

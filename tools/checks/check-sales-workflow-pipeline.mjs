@@ -25,22 +25,21 @@ const {
 } = await import("../../frontend/src/app/scout/workflow/leadFilters.ts");
 
 const {
-  generateClientLeadsCsv,
-  generateMarkdownTerritoryBrief,
+  exportLeadsToCsv,
+  exportTerritoryMarkdownBrief,
   sanitizeCsvCell,
 } = await import("../../frontend/src/app/scout/workflow/clientExportUtils.ts");
 
 const {
-  generatePersonaOpener,
-  getAvailablePersonas,
-  PERSONA_PROFILES,
+  openerRoles,
+  openingMessage,
 } = await import("../../frontend/src/app/scout/workflow/personaOpeners.ts");
 
 const {
   ALLOWED_REGISTRY_HOSTS,
   cleanCompanyNameForSearch,
   detectNordicCountryCode,
-  getRegistryLinksForLead,
+  getRegistryLinks,
 } = await import("../../frontend/src/app/scout/workflow/registryLinks.ts");
 
 console.log("▶ Starting Sales Workflow & Export Pipeline Stress Test Suite...\n");
@@ -67,7 +66,7 @@ const sampleLeads = [
     action: { role: "VP Engineering", reason: "Expanding robotics engineering team" },
     signals: [{ type: "hiring", category: "expansion", detail: "Hiring 10 backend engineers", strength: 0.85 }],
     company_route: { kind: "phone", value: "+46 21 000 000" },
-    status: "verified",
+    status: "company_only",
   },
   {
     id: "lead-2",
@@ -76,7 +75,7 @@ const sampleLeads = [
     action: { role: "Head of Infrastructure", reason: "Migration from on-prem datacenter" },
     signals: [],
     company_route: null,
-    status: "verified",
+    status: "company_only",
   },
   {
     id: "lead-3",
@@ -85,7 +84,7 @@ const sampleLeads = [
     action: { role: "VP Sales", reason: "Series A funding expansion" },
     signals: [{ type: "funding", category: "capital", detail: "Raised €5M Series A", strength: 0.9 }],
     company_route: { kind: "phone", value: "+45 30 00 00 00" },
-    status: "verified",
+    status: "company_only",
   },
 ];
 
@@ -108,10 +107,10 @@ const rSearch = applyLeadFilters(
 assert.equal(rSearch.totalAfterFilter, 1);
 assert.equal(rSearch.leads[0].id, "lead-1");
 
-// 1.5 Min fit score filter (>= 0.75)
+// 1.5 Strong fit filter
 const rFit = applyLeadFilters(
   sampleLeads,
-  { ...DEFAULT_FILTER_CRITERIA, minFitScore: 0.75 },
+  { ...DEFAULT_FILTER_CRITERIA, strongFitOnly: true },
   dispositions
 );
 assert.equal(rFit.totalAfterFilter, 2); // lead-1 (0.88) and lead-3 (0.80)
@@ -172,7 +171,7 @@ for (let i = 0; i < 5000; i++) {
     action: { role: "VP Commercial", reason: hasSignal ? `Catalyst in ${sector}` : "" },
     signals: hasSignal ? [{ type: "growth", category: "expansion", detail: "High momentum" }] : [],
     routes: hasPhone ? { switchboard: `+46 8 ${i}` } : {},
-    status: "verified",
+    status: "company_only",
   });
 }
 
@@ -187,7 +186,7 @@ const ITERATIONS = 50;
 for (let iter = 0; iter < ITERATIONS; iter++) {
   const testCriteria = {
     searchQuery: iter % 2 === 0 ? "malmo" : "fintech",
-    minFitScore: iter % 3 === 0 ? 0.75 : null,
+    strongFitOnly: iter % 3 === 0,
     hasTimingTriggersOnly: iter % 4 === 0,
     hasPhoneRouteOnly: iter % 5 === 0,
     disposition: iter % 6 === 0 ? "starred" : "all",
@@ -230,13 +229,13 @@ const quoteTest = sanitizeCsvCell('Company "Nordic" & Co');
 assert.equal(quoteTest, '"Company ""Nordic"" & Co"');
 
 // 3.3 Full CSV generation with special characters, commas, and quotes
-const csvOutput = generateClientLeadsCsv(sampleLeads, dispositions);
+const csvOutput = exportLeadsToCsv(sampleLeads, dispositions);
 assert(csvOutput.includes("\r\n"), "CSV output must use RFC 4180 CRLF line endings");
 
 // Verify header count matches each row's field count
 const csvLines = csvOutput.split("\r\n");
 const headerCount = csvLines[0].split(",").length;
-assert.equal(headerCount, 14, "CSV must have exactly 14 schema columns");
+assert.equal(headerCount, 16, "CSV must have exactly 16 schema columns");
 
 for (let i = 1; i < csvLines.length; i++) {
   if (!csvLines[i].trim()) continue;
@@ -245,7 +244,7 @@ for (let i = 1; i < csvLines.length; i++) {
 }
 
 // 3.4 Markdown territory brief verification
-const mdBrief = generateMarkdownTerritoryBrief(sampleLeads, {
+const mdBrief = exportTerritoryMarkdownBrief(sampleLeads, {
   statement: "Stockholm Tech",
   persona: [{ titles: ["VP Engineering"], function: "Engineering" }],
 });
@@ -283,24 +282,20 @@ console.log("  ✓ Queue stepper index clamping verified.\n");
 // -----------------------------------------------------------------------------
 console.log("• Test 5: Stress-testing multi-persona opener matrix & Ruling 15 privacy...");
 
-const personas = getAvailablePersonas();
-assert.equal(personas.length, 4, "Must provide exactly 4 enterprise buying personas");
-
+const roles = openerRoles(null);
 const personaIds = ["sales_cro", "cs_revops", "engineering_cto", "operations_coo"];
-for (const pid of personaIds) {
-  assert(PERSONA_PROFILES[pid], `Missing persona configuration for ${pid}`);
-}
+assert.deepEqual(roles.map((role) => role.id), personaIds, "A goal that names no role offers exactly the four generic ones");
 
 for (const lead of sampleLeads) {
-  for (const pid of personaIds) {
-    const opener = generatePersonaOpener(lead, pid);
-    assert(opener.emailSubject.length > 5, "Subject line must be descriptive");
-    assert(opener.openerBody.length > 30, "Body must contain meaningful message");
-    assert(opener.openerBody.includes(lead.company.name), "Must interpolate company name");
+  for (const role of roles) {
+    const opener = openingMessage(lead, role);
+    assert(opener.subject.length > 5, "Subject line must be descriptive");
+    assert(opener.body.length > 30, "Body must contain meaningful message");
+    assert(opener.body.includes(lead.company.name), "Must interpolate company name");
 
     // Ruling 15 Privacy: Must never generate personal names or private email formats
-    assert(!opener.openerBody.includes("@"), "Opener must not contain private email addresses");
-    assert(!/John|Sarah|Michael|Emma|David|Anna/i.test(opener.openerBody), "No personal names permitted");
+    assert(!opener.body.includes("@"), "Opener must not contain private email addresses");
+    assert(!/John|Sarah|Michael|Emma|David|Anna/i.test(opener.body), "No personal names permitted");
   }
 }
 
@@ -327,7 +322,7 @@ assert.equal(cleanCompanyNameForSearch("Aalto Oy"), "Aalto");
 
 // 6.3 Deep link builder & security assertions
 for (const lead of sampleLeads) {
-  const links = getRegistryLinksForLead(lead);
+  const links = getRegistryLinks(lead);
   assert(links.length >= 1, "Must return official registry links");
 
   for (const link of links) {
@@ -352,7 +347,7 @@ const maliciousLead = {
     country: "SE",
   },
 };
-const fuzzedLinks = getRegistryLinksForLead(maliciousLead);
+const fuzzedLinks = getRegistryLinks(maliciousLead);
 for (const link of fuzzedLinks) {
   const rawUrl = link.url || link.searchUrl;
   const fullUrl = rawUrl.startsWith("//") ? `https:${rawUrl}` : rawUrl;

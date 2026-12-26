@@ -1,8 +1,8 @@
 import type { BuyingRole, GoalSpec, Lead } from "../types";
 import { items, lines, reasonToCall, roleName } from "../words.ts";
-import type { PersonaOpener, TargetPersonaRole } from "./workflowTypes";
+import type { TargetPersonaRole } from "./workflowTypes";
 
-export const PERSONA_DEFINITIONS: {
+const PERSONA_DEFINITIONS: {
   id: TargetPersonaRole;
   label: string;
   department: string;
@@ -33,17 +33,6 @@ export const PERSONA_DEFINITIONS: {
     desc: "Regulatory filings, audit trail, scale",
   },
 ];
-
-export const PERSONA_PROFILES: Record<TargetPersonaRole, (typeof PERSONA_DEFINITIONS)[number]> = {
-  sales_cro: PERSONA_DEFINITIONS[0],
-  cs_revops: PERSONA_DEFINITIONS[1],
-  engineering_cto: PERSONA_DEFINITIONS[2],
-  operations_coo: PERSONA_DEFINITIONS[3],
-};
-
-export function getAvailablePersonas() {
-  return PERSONA_DEFINITIONS;
-}
 
 /**
  * The one line that says what was seen, for an opening message: the confirmed reason to call, as the
@@ -91,17 +80,5 @@ export function openingMessage(lead: Lead, role: Pick<OpenerRole, "addressee" | 
   return {
     subject: `${comp}: ${role.topic}`,
     body: `Hi, I'm writing to ${role.addressee} at ${comp}.\n\n${openerObservation(lead)}\n\n${close}`,
-  };
-}
-
-export function generatePersonaOpener(lead: Lead, personaId: TargetPersonaRole): PersonaOpener {
-  const def = PERSONA_DEFINITIONS.find((p) => p.id === personaId) || PERSONA_DEFINITIONS[0];
-  const { subject, body } = openingMessage(lead, GENERIC_ROLES[def.id]);
-  return {
-    personaId,
-    personaLabel: def.label,
-    department: def.department,
-    emailSubject: subject,
-    openerBody: body,
   };
 }

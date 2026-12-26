@@ -1,5 +1,5 @@
 import type { GoalSpec, Lead, Signal } from "../types";
-import { fitWords, items, reasonToCall, roleName, roleToReach, strongestSignal } from "../words.ts";
+import { isStrongFit, items, leadSource, reasonToCall, roleName, roleToReach, shownRoute, strongestSignal } from "../words.ts";
 import type { LeadDisposition } from "./workflowTypes";
 
 /** The seller's triage in the words the buttons use. */
@@ -63,7 +63,9 @@ export function exportLeadsToCsv(
     "Target Buying Role",
     "Drafted Angle (model-written)",
     "Strongest Timing Signal",
-    "Switchboard Phone Route",
+    "Contact Route Kind",
+    "Contact Route",
+    "Source Page",
     "Workflow Disposition",
     "Exported At UTC",
   ];
@@ -78,7 +80,7 @@ export function exportLeadsToCsv(
     const comp = lead.company;
     const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : "";
     const timing = typeof lead.confidence?.timing === "number" ? Math.round(lead.confidence.timing * 100) : "";
-    const phone = lead.company_route?.kind === "phone" ? lead.company_route.value : "";
+    const route = shownRoute(lead.company_route);
     const disposition = dispositions?.[lead.id] ?? "unreviewed";
 
     return [
@@ -93,7 +95,9 @@ export function exportLeadsToCsv(
       sanitizeCsvCell(role),
       sanitizeCsvCell(draftedAngle(lead)),
       sanitizeCsvCell(signalWords(leadingSignal(lead))),
-      sanitizeCsvCell(phone),
+      sanitizeCsvCell(route?.label ?? ""),
+      sanitizeCsvCell(route?.value ?? ""),
+      sanitizeCsvCell(leadSource(lead)),
       sanitizeCsvCell(disposition),
       sanitizeCsvCell(now),
       ...(credited
@@ -113,7 +117,7 @@ export function exportTerritoryMarkdownBrief(
   goalOrTerritory?: GoalSpec | string | null,
   dispositions?: Record<string, LeadDisposition> | undefined
 ): string {
-  const highFitCount = leads.filter((l) => typeof l.confidence?.headline === "number" && fitWords(l.confidence.headline) === "Strong fit").length;
+  const highFitCount = leads.filter(isStrongFit).length;
   const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
   const territoryTitle = typeof goalOrTerritory === "string" ? goalOrTerritory : (goalOrTerritory?.statement ?? "Companies that fit");
 
@@ -143,6 +147,10 @@ export function exportTerritoryMarkdownBrief(
     if (call) md += `- **Reason to call (confirmed):** ${call.summary || call.type}\n`;
     else if (signal) md += `- **Signal:** ${signalWords(signal)}\n`;
     if (angle) md += `- **Drafted angle (model-written):** ${angle}\n`;
+    const route = shownRoute(lead.company_route);
+    if (route) md += `- **Contact route:** ${route.label}, ${route.value}\n`;
+    const source = leadSource(lead);
+    if (source) md += `- **Source:** ${source}\n`;
     if (comp.licence) md += `- **Found through:** ${[comp.source_name, comp.source_url].filter(Boolean).join(", ")}. Licence: ${comp.licence}\n`;
     md += `\n`;
   }
@@ -163,9 +171,4 @@ export function triggerBlobDownload(content: string, filename: string, mimeType:
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
-
-export const generateClientLeadsCsv = exportLeadsToCsv;
-export const generateMarkdownTerritoryBrief = exportTerritoryMarkdownBrief;
-export const downloadCsvFile = (content: string, filename = "phiuto-leads-export.csv") =>
-  triggerBlobDownload(content, filename, "text/csv");
 

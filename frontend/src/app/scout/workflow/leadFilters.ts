@@ -6,11 +6,12 @@
  */
 
 import type { Lead } from "../types";
+import { isStrongFit } from "../words.ts";
 import type { FilterResult, LeadDisposition, LeadFilterCriteria } from "./workflowTypes";
 
 export const DEFAULT_FILTER_CRITERIA: LeadFilterCriteria = {
   searchQuery: "",
-  minFitScore: null,
+  strongFitOnly: false,
   hasTimingTriggersOnly: false,
   hasPhoneRouteOnly: false,
   disposition: "all",
@@ -39,7 +40,7 @@ export function normalizeSearchText(text: string | null | undefined): string {
 export function hasActiveFilters(criteria: LeadFilterCriteria): boolean {
   return (
     criteria.searchQuery.trim().length > 0 ||
-    criteria.minFitScore !== null ||
+    criteria.strongFitOnly ||
     criteria.hasTimingTriggersOnly ||
     criteria.hasPhoneRouteOnly ||
     criteria.disposition !== "all"
@@ -70,11 +71,8 @@ export function applyLeadFilters(
       if (current !== criteria.disposition) return false;
     }
 
-    // 2. Fast O(1) Minimum Fit Score Filter
-    if (criteria.minFitScore !== null && Number.isFinite(criteria.minFitScore)) {
-      const fit = lead.confidence?.headline ?? lead.confidence?.company_fit ?? 0;
-      if (fit < criteria.minFitScore) return false;
-    }
+    // 2. Fast O(1) Strong Fit Filter: the same companies the table calls a strong fit
+    if (criteria.strongFitOnly && !isStrongFit(lead)) return false;
 
     // 3. A timing trigger is a timing score of at least 0.5, or any signal on the lead.
     if (criteria.hasTimingTriggersOnly) {

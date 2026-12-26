@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { safeHttpUrl } from "./words.ts";
 
 /**
  * The scout's shared primitives, set in the Checked Proof (DESIGN.md): sentence case everywhere,
@@ -163,23 +164,8 @@ export function buttonClass(kind: ButtonKind): string {
 
 // ── engine-supplied addresses (ledger Ruling 34) ─────────────────────────────
 
-/**
- * An address as an http(s) URL, or "" — anything else (javascript:, data:, a bare word) is never
- * made a link. Credentials are dropped: in "https://bank.example@evil.example" the host is
- * evil.example, and `ExternalLink` prints that host.
- */
-export function safeHttpUrl(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "";
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
-    url.username = "";
-    url.password = "";
-    return url.href;
-  } catch {
-    return "";
-  }
-}
+// The rule itself is in words.ts: the downloads follow it too.
+export { safeHttpUrl };
 
 /**
  * The ONLY way to render a URL the engine supplied. Anyone can submit a website whose pages say

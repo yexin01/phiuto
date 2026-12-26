@@ -1,14 +1,14 @@
 "use client";
 
 import type { Lead, Rejected } from "../types";
-import { fitWords, reasonToCall } from "../LeadDossier";
+import { isStrongFit, reasonToCall } from "../words.ts";
 import { plural } from "../ui";
 
 /** `unlisted`: companies set aside that the view does not list; they were considered all the same. */
 export function ExecutiveSummary({ leads, rejected, unlisted }: { leads: Lead[]; rejected: Rejected[]; unlisted: number }) {
   const totalLeads = leads.length;
-  // the same bar as the table's "Strong fit" word
-  const highFitCount = leads.filter((l) => typeof l.confidence?.headline === "number" && fitWords(l.confidence.headline) === "Strong fit").length;
+  // the same bar as the table's "Strong fit" word and the filter
+  const highFitCount = leads.filter(isStrongFit).length;
   // only a signal the scout confirmed at its source counts: the same bar as the highlighted reason to call
   const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
   const setAside = rejected.length + unlisted;

@@ -199,7 +199,7 @@ export function LeadTable({
                 <td style={{ ...CELL, textAlign: "right", whiteSpace: "nowrap" }}>
                   {shown ? (
                     <>
-                      <span style={{ display: "block", fontWeight: 600 }}>{fitWords(fit as number)}</span>
+                      <span style={{ display: "block", fontWeight: 600 }}>{fitWords(lead)}</span>
                       <span data-num style={{ ...QUIET, display: "block" }}>
                         {shown}
                       </span>

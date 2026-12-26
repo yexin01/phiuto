@@ -4,7 +4,7 @@ export type LeadDisposition = "starred" | "to_contact" | "contacted" | "disquali
 
 export interface LeadFilterCriteria {
   searchQuery: string;
-  minFitScore: number | null; // e.g. 0.75 for >= 75%
+  strongFitOnly: boolean;
   hasTimingTriggersOnly: boolean;
   hasPhoneRouteOnly: boolean;
   disposition: LeadDisposition | "all";
@@ -18,11 +18,3 @@ export interface FilterResult {
 }
 
 export type TargetPersonaRole = "sales_cro" | "cs_revops" | "engineering_cto" | "operations_coo";
-
-export interface PersonaOpener {
-  personaId: TargetPersonaRole;
-  personaLabel: string;
-  department: string;
-  emailSubject: string;
-  openerBody: string;
-}

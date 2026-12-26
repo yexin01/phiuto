@@ -92,6 +92,3 @@ export function detectNordicCountryCode(country?: string): "SE" | "NO" | "DK" | 
   if (c.includes("finland") || c.includes("suomi") || c === "fi") return "FI";
   return "GLOBAL";
 }
-
-export const getRegistryLinksForLead = getRegistryLinks;
-

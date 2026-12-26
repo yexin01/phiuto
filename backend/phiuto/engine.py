@@ -1302,8 +1302,9 @@ class Engine:
         return down and not self._paid_search_answered(ctx, state)
 
     def _mostly_ours(self, ctx: Ctx, state: "_FindState") -> bool:
-        """Whether most of the run's own work failed: its searches and register reads, or what it tried to read of the
-        companies it found (the classification above; a lead whose people search failed is a failure too)."""
+        """Whether most of the run's own work failed: its searches and register reads, beside the companies it could judge
+        all the same, or what it tried to read of the companies it found (the classification above; a lead whose people
+        search failed is a failure too)."""
         made, failed = self._searches(ctx, state)
         own_leads = [lead for lead in state.leads if not lead.carried]     # this run's own work, not what it carried
         own_rejected = [r for r in state.rejected if not r.carried]
@@ -1311,7 +1312,7 @@ class Engine:
                 + sum(PEOPLE_SEARCH_FAILED in lead.gaps for lead in own_leads))
         others = (sum(r.stage in self._TRIED_NO_FAULT_STAGES for r in own_rejected)
                   + sum(PEOPLE_SEARCH_FAILED not in lead.gaps for lead in own_leads))
-        return failed * 2 > made or ours > others
+        return failed * 2 > made + others or ours > others
 
     async def _draft(self, ctx: Ctx, leads: list[Lead], model: ProductModel,
                      goal: GoalSpec) -> tuple[BudgetExceeded | None, bool]:

@@ -966,6 +966,66 @@ def test_a_named_target_whose_search_gave_no_answer_is_looked_up_by_the_continua
     asyncio.run(body())
 
 
+def test_a_delivered_company_the_seller_named_twice_is_one_candidate(one_at_a_time, monkeypatch):
+    """By its address and by its name: the second is listed as the same company, and is not a second one of its source."""
+    async def body():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=2)
+        first = s.runs.start(LOCAL, SITE, RunOptions(n_leads=30, target_list=["hallsta-verkstad.example", "Hallsta Verkstad AB"]))
+        _run, stopped = await s.finish(first)
+        assert [lead.company.domain for lead in stopped.leads if lead.company.origin == "seller_list"] == ["hallsta-verkstad.example"]
+        assert [r.reason_code for r in stopped.rejected if r.domain == "hallsta-verkstad.example"] == ["duplicate"]
+        counted = {}
+        real = continuation.count_candidates
+        monkeypatch.setattr(continuation, "count_candidates",
+                            lambda counts, companies: (counted.update(got=[c.domain for c in companies]), real(counts, companies)))
+        _reading(monkeypatch)
+        await s.finish(s.runs.continue_run(LOCAL, first))
+        await s.runs.shutdown()
+        assert counted["got"].count("hallsta-verkstad.example") == 1
+
+    asyncio.run(body())
+
+
+@pytest.mark.parametrize("stop_at", [3, 4, 5, 6, 7, 9])
+def test_every_named_target_is_answered_for_once_wherever_the_first_run_stopped(one_at_a_time, monkeypatch, stop_at):
+    """What came of a look-up is only in memory until the first company is read: a run cancelled before that lists none
+    of the names it had looked up."""
+    names = [f"Zetterqvist {word}" for word in "Alfa Bravo Cesar Delta Erik Filip Gustav Helge Ivar Johan Kalle Ludvig".split()]
+    calls = 0
+
+    async def body():
+        s = Session(one_at_a_time)
+        run: dict[str, str] = {}
+
+        def counted(real):
+            async def call(self, *args, **kw):
+                nonlocal calls
+                calls += 1
+                if calls == stop_at:
+                    s.runs.cancel(LOCAL, run["id"])
+                await asyncio.sleep(0)
+                return await real(self, *args, **kw)
+            return call
+        for method in ("search", "structured"):
+            monkeypatch.setattr(offline.OfflineLLM, method, counted(getattr(offline.OfflineLLM, method)))
+        run["id"] = s.runs.start(LOCAL, SITE, RunOptions(n_leads=3, target_list=[*names, "Hallsta Verkstad AB"]))
+        await s.runs.wait(run["id"])
+        stopped = s.store.get_run(run["id"])
+        assert stopped["status"] == "cancelled"
+        if stopped["stage"] not in ("find", "deliver"):
+            await s.runs.shutdown()
+            pytest.skip("stopped before there was a plan to continue")
+        _run, result = await s.finish(s.runs.continue_run(LOCAL, run["id"]))
+        await s.runs.shutdown()
+        listed = [r.company_name for r in result.rejected]
+        assert {name: listed.count(name) for name in names} == dict.fromkeys(names, 1)
+        met = [lead.company.domain for lead in result.leads] + [r.domain for r in result.rejected]
+        assert met.count("hallsta-verkstad.example") == 1
+
+    asyncio.run(body())
+
+
 class _Searches:
     """A keyed provider with two companies a query, and a free search that finds nothing."""
 

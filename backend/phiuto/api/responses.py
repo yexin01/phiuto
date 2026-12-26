@@ -32,7 +32,7 @@ def json_text(value: Any, *, compact: bool = True) -> str:
 def json_pieces(parts: Iterable[tuple[str, Any]]) -> Iterator[bytes]:
     """One JSON object as it is written, for an answer too large to hold: a value that is an iterator becomes a list
     whose items are read and rendered (:func:`json_text`) one after the other. A long item is cut as well: the client has
-    ``middleware.SEND_IDLE_S`` to take each piece, and one that reads slowly is still reading."""
+    ``middleware.SEND_IDLE_S`` for each piece, not for the item."""
     held: list[str] = []
     size = 0
     for text in _json_texts(parts):

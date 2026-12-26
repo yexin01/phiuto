@@ -28,7 +28,7 @@ from .gleif import GroupEntry
 from .models import Company, GoalSpec, Lead, Plan, ProductModel, Rejected, RunOptions, Study, now_iso, short_id
 from .redact import without_personnummer
 from .rules import RULE_STAGE
-from .seed import Exclusions
+from .seed import Exclusions, companies_from_target_list
 from .sourceyield import count_candidates
 from .store import TERMINAL, Store
 from .tables import Scrub
@@ -386,6 +386,15 @@ def carry(store: Store, old_id: str, new_id: str, customers: Sequence[str] = ())
         _carry(store, old_id, new_id, customers)
 
 
+def _names_left(targets: list[str], found: Iterable[Company], rejected: list[dict[str, Any]]) -> list[str]:
+    """The targets the seller wrote by name that the stopped run does not answer for: it found no company by that name and
+    does not list it. Read off what is kept and not off its plan, which says "looked up" before the rows are written that
+    say what came of it: a run that stopped in between would lose them."""
+    answered = {company.name for company in found} | {entry.get("company_name") for entry in rejected}
+    _addresses, names = companies_from_target_list(GoalSpec(statement="", target_list=targets), set())
+    return [name for name in names if name not in answered]
+
+
 def _carry(store: Store, old_id: str, new_id: str, customers: Sequence[str]) -> None:
     old = store.get_run(old_id)
     if old is None:
@@ -400,12 +409,15 @@ def _carry(store: Store, old_id: str, new_id: str, customers: Sequence[str]) -> 
     model = old["model"]
     if customers:   # the seller's site is not read again, so what a new run would fold into the model is folded in here
         model = {**model, "named_customers": list(dict.fromkeys([*(model.get("named_customers") or []), *customers]))}
-    store.update_run(new_id, model_json=model, goal_json=old["goal"], plan_json=old["plan"],
-                     strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
     # every company the stopped run found is kept, judged or not — a rejection does not say which source its company came
     # from, the found record does — and then the unread ones that run only listed
     rows = store.rows("SELECT company_json FROM run_candidates WHERE run_id=? ORDER BY rowid", (old_id,))
-    _keep(store, new_id, [*(_unpacked(row["company_json"]) for row in rows), *unfinished(store, old)])
+    held = [*(_unpacked(row["company_json"]) for row in rows), *unfinished(store, old)]
+    plan = old["plan"] and {
+        **old["plan"], "targets_left": _names_left((old["goal"] or {}).get("target_list") or [], held, rejected)}
+    store.update_run(new_id, model_json=model, goal_json=old["goal"], plan_json=plan,
+                     strategy_json=old.get("strategy"), result_json={"leads": leads, "rejected": rejected, **kept})
+    _keep(store, new_id, held)
     # the open registers' count, which a continuation asks for again only if it searches: kept beside the run, where no
     # snapshot writes over it, for a continuation that is itself stopped before it wrote anything
     estimate = (result.get("gap_report") or {}).get("market_estimate")
@@ -535,7 +547,7 @@ class Resume:
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
         # by source: what was delivered, and what is turned away, by an earlier run or by what the seller excludes now
-        turned = {entry.domain for entry in state.rejected}
+        turned = {entry.domain for entry in state.rejected} - {lead.company.domain for lead in self.leads}
         count_candidates(state.source_candidates, [lead.company for lead in self.leads]
                          + [company for company in self.candidates if company.domain in turned])
         # the market card is carried; its one sentence about the stopped run's own counts is not

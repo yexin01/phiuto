@@ -566,7 +566,7 @@ def test_the_download_is_written_a_run_at_a_time_and_reads_back_as_the_whole(sto
     sent = [first, *pieces]
     out = json.loads(b"".join(sent))
     assert {**out, "exported_at": ""} == {**whole, "exported_at": ""} and list(out) == list(whole)
-    # a client has a minute for each piece (``middleware.SEND_IDLE_S``): one long run is not one of them
+    # a client has its time for each piece (``middleware.SEND_IDLE_S``): one long run is not one of them
     assert max(map(len, sent)) <= 64 * 1024 and all(sent)
 
 

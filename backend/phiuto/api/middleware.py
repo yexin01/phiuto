@@ -36,14 +36,16 @@ MAX_JSON_BODY = 1024 * 1024             # every body but an upload; an upload ha
 JSON_BODY_IDLE_S = 10.0
 JSON_BODY_DEADLINE_S = 30.0
 # What leaves has a clock too. A client that stops reading its answer makes the next write wait for good, and the request
-# keeps its place inside the app, and whatever else it holds, for as long as the connection is open. An answer of which
-# one piece (64 KiB: ``responses.json_pieces``) is not taken within SEND_IDLE_S is given up; one that is read slowly is
-# not. The place is free then; the socket is the server's, which closes it once its buffer is read or the client is gone.
-SEND_IDLE_S = 60.0
+# keeps its place inside the app, and whatever else it holds, for as long as the connection is open. A write that is not
+# taken within SEND_IDLE_S is given up. The system takes up to some megabytes ahead of the client and the next write once
+# about a third of them has gone, so what is timed is that third: a client that reads 5 kB a second keeps its download.
+# The place is free then; the socket is the server's, which closes it once its buffer is read or the client is gone.
+SEND_IDLE_S = 300.0
 # Public mode reads no body larger than a website address (well under 2 KB) and takes no upload, so its clock is
 # shorter: every second a dripping body may take is a second it holds a place (audit B1c review, G1).
 PUBLIC_JSON_BODY_IDLE_S = 3.0
 PUBLIC_JSON_BODY_DEADLINE_S = 8.0
+PUBLIC_SEND_IDLE_S = 60.0               # nor does it send megabytes
 # Places inside the app, every mode (audit G1). Per address — its /64 for IPv6, as every per-address limit
 # (auth.ip_bucket) — at most IN_FLIGHT_PER_ADDRESS state-changing requests at once: past them the request is refused
 # 429 at once, before anything reads its body, so one address cannot hold the service's places with slow bodies. The
@@ -133,6 +135,10 @@ def _body_clock(hosting: Hosting) -> tuple[float, float]:
     if hosting.public:
         return PUBLIC_JSON_BODY_IDLE_S, PUBLIC_JSON_BODY_DEADLINE_S
     return JSON_BODY_IDLE_S, JSON_BODY_DEADLINE_S
+
+
+def _send_idle(hosting: Hosting) -> float:
+    return PUBLIC_SEND_IDLE_S if hosting.public else SEND_IDLE_S
 
 
 class _RefusalLog:
@@ -225,7 +231,7 @@ class Guards:
                 if body.unread:
                     headers["Connection"] = "close"
             try:
-                async with asyncio.timeout(SEND_IDLE_S):
+                async with asyncio.timeout(_send_idle(hosting)):
                     await send(message)
             except TimeoutError:
                 raise _NotRead from None

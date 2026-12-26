@@ -419,6 +419,12 @@ def test_a_websocket_is_closed_with_policy_violation_and_the_lifespan_passes_thr
     assert [s["type"] for s in reached] == ["lifespan"]
 
 
+def test_a_slow_reader_of_a_large_answer_has_minutes_and_a_visitor_one():
+    """A third of the four megabytes a connection may hold, at 5 kB a second, is four and a half minutes. What a visitor
+    is sent is small, and every second an unread answer may take is a second it holds a place."""
+    assert middleware._send_idle(hosted_config()) >= 4 * 1024 * 1024 / 3 / 5_000 > middleware._send_idle(public_config())
+
+
 def test_an_answer_nobody_reads_gives_its_place_back(monkeypatch, caplog):
     """A client that sends requests and never reads fills the connection's buffer, and the next write waits for good: a
     few hundred such connections once held every place inside the app, the health probe's too."""

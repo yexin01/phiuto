@@ -421,9 +421,26 @@ def test_a_wave_read_from_a_registers_buffer_is_not_blind(settings, store, monke
                         country="SE", register="fixture", licence="CC0")]
     hits += [RegisterHit(f"Skrot {i} AB", f"556{i:03d}-1111", website=f"https://skrot{i}.example/", employees=100,
                          country="SE", register="fixture", licence="CC0") for i in range(200)]
-    blind, _result = _without_free_search(settings, store, monkeypatch,
-                                          register=FakeRegister(hits, {"2562": len(hits)}))
+    blind, result = _without_free_search(settings, store, monkeypatch,
+                                         register=FakeRegister(hits, {"2562": len(hits)}))
     assert blind == [False, False]      # the second wave added no fit and ended the run; it bought no third
+    assert result.gap_report.termination == "diminishing_returns"       # the companies the register gave were judged
+
+
+@pytest.mark.parametrize("made, failed, judged, unread, ours", [
+    (4, 3, 14, 0, False),       # the free search is down, and a register supplied what was read
+    (4, 3, 1, 0, True),         # hardly anything else was done
+    (21, 20, 5, 0, True), (6, 3, 0, 0, False), (3, 0, 4, 5, True), (3, 0, 5, 4, False),
+])
+def test_a_short_result_is_blamed_on_us_when_most_of_the_work_failed(settings, store, made, failed, judged, unread, ours):
+    engine = Engine(settings, store)
+    state = engine_module._FindState(goal=GoalSpec(statement="x", n_leads=3), model=None, rejected=[
+        Rejected(company_name="x", domain=f"x{i}.example", stage=stage, reason_code="not_attempted", reason="r")
+        for i, stage in enumerate(["criteria"] * judged + ["fetch_failed"] * unread)])
+    web = SimpleNamespace(used=made, failures=failed, available=False, capped=False)
+    ctx = SimpleNamespace(sources=SimpleNamespace(web=web, keyed=None))
+    assert engine._searches(ctx, state) == (made, failed)
+    assert engine._mostly_ours(ctx, state) is ours
 
 
 def test_a_register_that_is_down_when_it_is_counted_is_said_not_to_have_been_read(settings, store, monkeypatch):

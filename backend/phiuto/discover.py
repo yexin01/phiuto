@@ -1325,8 +1325,8 @@ class Discovery:
     async def resolve_named(self, names: list[str]) -> list[Company]:
         """The targets the seller wrote by name, each resolved on its own: the open registers and the free search first,
         then the paid search, :data:`NAMED_BATCH` names a call, while it is allowed. A name nothing resolves is a
-        rejected row with its reason, never silence — and one a search of ours did not answer for is not attempted, not
-        a company without a website."""
+        rejected row with its reason, never silence — and one that no search answered for is not attempted, not a company
+        without a website."""
         self._in_hand = []
         excluded = Exclusions(self.goal)
         left: list[str] = []
@@ -1338,7 +1338,7 @@ class Discovery:
             elif not memory.is_erased_find(self.ctx.store, name, ""):   # an erased name is not looked up, or listed
                 left.append(name)
         out: list[Company] = []
-        lost: set[str] = set()          # names a look-up of ours failed for, and no paid search has answered since
+        lost: set[str] = set()          # names no search has answered for
         try:
             listed = list(left)
             # a few at a time, as a register wave resolves its rows (a list may run to hundreds); taken in the list's order
@@ -1363,8 +1363,8 @@ class Discovery:
             code, stage, why = (
                 ("not_attempted", "budget", "Not looked up by web search: finding your named targets had used half of the "
                                             "run's budget.") if name in unasked else
-                ("not_attempted", "seed", f"The search for {name}, a target you named, did not complete, so it was not "
-                                          "read.") if name in lost else
+                ("not_attempted", "seed", f"{name}, a target you named, was not looked up: the search did not answer, or "
+                                          "this run had no free searches left for it.") if name in lost else
                 ("unresolvable_entity", "seed", f"No website could be found for {name}, a target you named, so it was not "
                                                 "read."))
             self.rejected.append(Rejected(company_name=name, reason_code=code, stage=stage,
@@ -1378,7 +1378,7 @@ class Discovery:
         """``(website, town, registration number)`` of a company the seller named, or ``None``. A register that knows
         exactly one company by that name gives the number and town a site is confirmed by; failing that, a site is
         taken only where the name is its own: in its title, header or footer, or as its domain. ``lost`` is given the
-        name when the free search did not answer."""
+        name when there is a free search and it did not answer, or could not be asked."""
         matched: tuple[Any, ...] = ()
         try:
             async with self._one_at_a_time.setdefault("lookup", asyncio.Lock()):     # an open register allows only so much
@@ -1413,8 +1413,7 @@ class Discovery:
                 return f"https://{domain}/", "", ""
         web = self.resolve_web
         if web is None:
-            tier = self.sources.web
-            if tier is not None and not tier.available and not tier.capped:      # down, so not asked
+            if self.sources.web is not None:        # down, or its share of the run's searches is spent
                 lost.add(name)
             return None
         self._resolve_searches += 1

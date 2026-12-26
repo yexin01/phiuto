@@ -924,7 +924,18 @@ def test_a_named_target_the_free_search_never_answered_for_is_not_said_to_have_n
     rows = [r for r in result.rejected if r.company_name.startswith("Zylqo")]
     assert sorted(r.company_name for r in rows) == names
     assert {(r.reason_code, r.stage) for r in rows} == {("not_attempted", "seed")}
-    assert all("did not complete" in r.reason and "No website" not in r.reason for r in rows)
+    assert all("was not looked up" in r.reason and "No website" not in r.reason for r in rows)
+
+
+def test_a_named_target_there_was_no_search_left_for_is_not_said_to_have_no_website(run_ladder):
+    names = [f"Zylqo Target {i:02d} AB" for i in range(6)]
+    search = FakeSearch({})
+    _run, result, _llm = run_ladder(Sources(web=RunSearch(search, cap=8), paid_search="never"), {"plan.discovery": PLAN},
+                                    n_leads=3, target_list=names)
+    ruled = {r.company_name: r.reason_code for r in result.rejected if r.company_name.startswith("Zylqo")}
+    asked = [name for name in names if name in search.queries]
+    assert 0 < len(asked) < len(names)
+    assert ruled == {name: "unresolvable_entity" if name in asked else "not_attempted" for name in names}
 
 
 def test_a_named_target_whose_look_up_broke_is_not_said_to_have_no_website(run_ladder, monkeypatch):

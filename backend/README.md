@@ -363,7 +363,7 @@ A run that was cancelled, ran out of budget or time, was cut by a restart, or lo
 The continuation is a new run with its own budget, clock and record. It uses the stopped run's approved Product Model,
 playbook and plan, carries its leads and rejections (marked `carried`), and first reads the companies that run had found
 and not read. A paid search (the model's or a keyed provider's) is not asked a question it has already answered, and the
-named targets that were not looked up (no money, no time, or a search that did not answer) are looked up now. Left out,
+named targets that were not looked up (no money, time or searches left, or no answer) are looked up now. Left out,
 the ceilings are what the stopped run is known not to have spent. After a kill or a crash nothing says how long it ran,
 and its reservation in the spend ledger counts whole, so nothing is offered and you state both. A run can be continued
 once (continue the continuation next), within 30 days of the first run of the chain, never in public mode, and not

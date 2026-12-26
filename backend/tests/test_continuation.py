@@ -956,7 +956,7 @@ def test_a_named_target_whose_search_gave_no_answer_is_looked_up_by_the_continua
         first = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8, target_list=["Zebulon Widgets"]))
         run, result = await s.finish(first)
         [row] = [r for r in result.rejected if r.company_name == "Zebulon Widgets"]
-        assert (row.reason_code, row.stage) == ("not_attempted", "seed") and "did not complete" in row.reason
+        assert (row.reason_code, row.stage) == ("not_attempted", "seed") and "was not looked up" in row.reason
         assert run["plan"]["targets_left"] == ["Zebulon Widgets"]
         run, last = await s.finish(s.runs.continue_run(LOCAL, first))
         await s.runs.shutdown()

@@ -987,7 +987,7 @@ def test_a_delivered_company_the_seller_named_twice_is_one_candidate(one_at_a_ti
     asyncio.run(body())
 
 
-@pytest.mark.parametrize("stop_at", [3, 4, 5, 6, 7, 9])
+@pytest.mark.parametrize("stop_at", [4, 5, 6, 7, 9])         # the calls before are for the plan
 def test_every_named_target_is_answered_for_once_wherever_the_first_run_stopped(one_at_a_time, monkeypatch, stop_at):
     """What came of a look-up is only in memory until the first company is read: a run cancelled before that lists none
     of the names it had looked up."""
@@ -1012,10 +1012,7 @@ def test_every_named_target_is_answered_for_once_wherever_the_first_run_stopped(
         run["id"] = s.runs.start(LOCAL, SITE, RunOptions(n_leads=3, target_list=[*names, "Hallsta Verkstad AB"]))
         await s.runs.wait(run["id"])
         stopped = s.store.get_run(run["id"])
-        assert stopped["status"] == "cancelled"
-        if stopped["stage"] not in ("find", "deliver"):
-            await s.runs.shutdown()
-            pytest.skip("stopped before there was a plan to continue")
+        assert stopped["status"] == "cancelled" and stopped["stage"] == "find"
         _run, result = await s.finish(s.runs.continue_run(LOCAL, run["id"]))
         await s.runs.shutdown()
         listed = [r.company_name for r in result.rejected]

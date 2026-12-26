@@ -1244,6 +1244,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.sources_after("r1", 0)[0]["title"] == ""                  # the erasure's scan ran under the guard too
     assert store.erased_scrub([KARIN], HALLSTA) and store.erased_scrub(["Nobody"], HALLSTA) is None
     assert store.holds_erased([KARIN], HALLSTA) and not store.holds_erased(["Nobody"], HALLSTA)
+    assert store.without_erased("r1", HALLSTA, [KARIN, "Nobody"]) == ["[erased on request]", "Nobody"]
     assert store.erase_person_report("Nobody Atall-Testperson", "nowhere.example")["runs_rewritten"] == 0
     assert store.unfinished_erasures() == []
     assert len(store.company_entries(HALLSTA)) == 2

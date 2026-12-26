@@ -1511,6 +1511,8 @@ def test_a_backup_root_created_by_keep_days_is_owner_only_like_one_made_without_
 def test_erase_refuses_one_letter_names_what_never_finished_and_rewrites_saved_profiles(cli, env, tmp_path):
     code, _out, err = cli("admin", "erase", "--name", "A", "--domain", PERSON_DOMAIN)
     assert code == 1 and "at least two letters" in err
+    code, _out, err = cli("admin", "erase", "--name", PERSON, "--domain", "Varmland Stal")
+    assert code == 1 and "web address" in err
 
     control, workspaces = open_tenancy(Settings(offline=True, data_dir=tmp_path), load_hosting(env))
     ws, fresh = control.create_workspace("Nordlys AB"), control.create_workspace("Dalarna Mekan AB")

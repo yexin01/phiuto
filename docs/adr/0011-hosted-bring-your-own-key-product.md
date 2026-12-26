@@ -3,6 +3,13 @@
 **Status:** Accepted — built, **not yet run for a real client** (see "What this does not settle")
 **Decided:** 2026-09-21
 
+> **Update 2026-12-26:** what an erasure looks for in stored text and what its index entry holds against later text were
+> two rules, and differed: an address written without accents came back with the next search, and "any few letters" as
+> a case ending took a neighbour with a longer surname (Anna Lindberg for the erased Anna Lind). They are one rule now.
+> An entry is made from the letters of the name as an address runs them together, so it is still one entry a person,
+> which `admin erasures` lists and `admin unerase` lifts; entries filed before are still asked about as they were filed.
+> A company's name in place of its web address is refused: it used to answer "Erased." and block nobody.
+
 > **Update 2026-12-25:** an erasure changed in four ways. A name is matched from a word's start to its end, and a
 > one-word name only as a whole word. It reaches the saved default run options, which "What erasure does not reach"
 > below says it does not. The global index is written before the workspace is rewritten, not after. And it is noted as

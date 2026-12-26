@@ -678,8 +678,9 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
    report, the run's options (brief, target list, exclusions), goal, plan and extras, and its event
    messages (none of which is meant to hold a person).
 9. **Name matching is by form, not by person.** A name is compared after case, runs of whitespace,
-   Unicode form, apostrophes, dashes and invisible characters are normalised; a Swedish genitive ("Karins"), a short
-   case ending, "Last, First" and an e-mail or web address that spells the name are caught. **Corrected
+   Unicode form, apostrophes, dashes and invisible characters are normalised; a Swedish genitive ("Karins"), a Finnish
+   case ending, "Last, First", the name without its accents, and an e-mail or web address that spells it in any order
+   are caught, in what is stored and in what is written later (since 2026-12-26, by one rule). **Corrected
    2026-09-22:** a cached page is now matched twice — on its stored HTML, and on the text a reader
    sees, with tags removed and HTML entities resolved — so `<strong>Gunnar</strong> Påhittsson` and
    `P&aring;hittsson` are caught. What is still missed is a page that prints the person

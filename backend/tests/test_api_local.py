@@ -282,6 +282,10 @@ def test_uvicorn_still_finds_the_app_at_the_module_level(monkeypatch, settings):
 def test_an_erasure_is_refused_for_one_letter_and_says_to_file_again_when_a_database_is_locked(client, monkeypatch):
     refused = client.post("/api/erase", json={"name": "A", "domain": PERSON_DOMAIN}, headers=CSRF)
     assert refused.status_code == 400 and "at least two letters" in refused.json()["detail"]
+    # a company's name in the address box once answered "Erased." and blocked nobody
+    refused = client.post("/api/erase", json={"name": PERSON, "domain": "Varmland Stal"}, headers=CSRF)
+    assert (refused.status_code, refused.json()["code"]) == (400, "bad_erasure")
+    assert "web address" in refused.json()["detail"]
 
     def locked(*_args, **_kwargs):
         raise sqlite3.OperationalError("database is locked")

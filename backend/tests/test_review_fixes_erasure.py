@@ -131,8 +131,8 @@ def test_a_quote_that_names_the_person_does_not_come_back_though_nothing_else_sp
 
 
 @pytest.mark.parametrize("domain, company, quote", [
-    # the name runs on into another word, so only the company's name, or its address, offers it whole
-    ("klbygg.example", "Karin Lindqvistbygg AB", "Vi bygger hus."),
+    # only the company's name, or its address, spells it
+    ("klbygg.example", "Karin Lindqvists Bygg AB", "Vi bygger hus."),
     ("karinlindqvist.example", "KL Bygg", "Ansvarig utgivare: Lindqvist, Karin."),
     ("lindqvistkarin.wixsite.com", "KL Bygg", "Ansvarig utgivare: Lindqvist, Karin."),
 ])

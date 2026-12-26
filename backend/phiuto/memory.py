@@ -27,7 +27,7 @@ from .htmltext import _INVISIBLE
 from .models import Lead, Rejected, RunOptions, now_iso
 from .outcomes import MARKS
 from .redact import without_personnummer
-from .store import Store, names_company, was_erased_from
+from .store import _IN_ADDRESS, Store, names_company, was_erased_from
 from .tables import KNOWN_DAYS, Scrub
 from .urls import isolated_site, registrable_domain
 
@@ -148,7 +148,7 @@ def known_companies(store: Store, settings: Settings, options: RunOptions, selle
 def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
     """Every name the company at ``key`` could be spelling: the people on its lead, every stretch of whole words of its
     name and of its domain's words (a genitive aside; a single word only where it is the whole name but its legal form,
-    ``names_company``), and the domain's label cut in two, in either order ("lindqvistkarin")."""
+    ``names_company``), and the domain's label as letters run together ("lindqvistkarin")."""
     yield from people
     parts = re.split(r"[-_]+", key.split(".", 1)[0])
     for text in (name, " ".join(parts)):
@@ -158,9 +158,7 @@ def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
             for stretch in (text[word.start():end] for end in ends if end > word.start()):
                 if " " in stretch or names_company(text, stretch):
                     yield stretch
-    label = "".join(parts)
-    for cut in range(1, len(label)):
-        yield from (f"{label[:cut]} {label[cut:]}", f"{label[cut:]} {label[:cut]}")
+    yield _IN_ADDRESS + "".join(parts)
 
 
 def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] = ()) -> bool:

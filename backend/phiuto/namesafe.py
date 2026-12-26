@@ -282,6 +282,8 @@ _ROLES = _words(
 # Acronyms a B2B page puts side by side.
 _ACRONYMS = _words("esg csrd esrs gri csr iso it ai b2b saas crm erp api kpi sbti ghg sfdr seo sem ppc")
 _NEVER_A_NAME = _LEGAL_FORMS | _CALENDAR | _MONTH_SHORT | _COUNTRIES | _ROLES | _ACRONYMS
+# What names nobody when it stands alone. A month or a country can: Jan, April and India are people too
+NO_NAME_ALONE = _LEGAL_FORMS | _ROLES | _ACRONYMS
 # The business and study vocabulary a scout's pages, headlines, job ads and summaries are written in (Ruling 62's
 # "study vocabulary"): a given name beside one of these is a company or a product ("Martin Engineering", "Oscar
 # Properties"), and a run of them beside a role word is a job title ("Head of Customer Success"). So is the

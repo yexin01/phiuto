@@ -14,7 +14,7 @@ from .. import auth, keycheck, localprofile, tenancy
 from ..auth import Principal
 from ..control import ControlError
 from ..models import RunOptions
-from ..store import NAME_TOO_SHORT, Store, can_erase
+from ..store import NAME_TOO_SHORT, NOT_AN_ADDRESS, Store, can_erase, is_company_address
 from ..tenancy import RunRefused
 from .accounts import check_password
 from .bodies import DeleteWorkspaceBody, EraseBody, WorkspacePatch, invalid, refuse_unstorable, website_or_400
@@ -171,6 +171,8 @@ async def erase(request: Request, body: EraseBody, principal: Principal = Depend
         raise Problem(400, "The person's name and their company's domain are both required.", code="bad_erasure")
     if not can_erase(name):
         raise Problem(400, NAME_TOO_SHORT, code="bad_erasure")
+    if not is_company_address(domain):
+        raise Problem(400, NOT_AN_ADDRESS, code="bad_erasure")
     enforce(request, "erase.workspace", principal.workspace_id)
     # a day's allowance too: the hash suppresses the person for EVERY workspace. The index does record
     # which workspace asked — a departure from identity/12:349, so the operator can lift an entry

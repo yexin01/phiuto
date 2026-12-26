@@ -89,10 +89,9 @@ def _number(value: Any, otherwise: float) -> float:
 # ── the companies a run found ────────────────────────────────────────────────
 
 
-def _packed(company: Company) -> str:
+def _packed(company: Company) -> dict[str, Any]:
     # the discovery prior is not part of the model's dump, and without it the queue would be read in another order
-    held = {**company.model_dump(), "prior": company._prior}
-    return json.dumps(without_personnummer(held), ensure_ascii=False)
+    return without_personnummer({**company.model_dump(), "prior": company._prior})
 
 
 def _unpacked(text: str) -> Company:
@@ -111,9 +110,11 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
             # and a business that trades under the erased person's name must not be written back after it
             if memory.is_erased_find(store, company.name, company.domain):
                 continue
+            # a company that only names the erased person (a search's own words, "… appointed VD") is noted without them
+            held = store.without_erased(run_id, company.domain, _packed(company))
             # ``status`` is unused; the column stays, as dropping it would need a migration
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
-                        "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
+                        "VALUES(?,?,?,'found',?)", (run_id, company.domain, json.dumps(held, ensure_ascii=False), ts))
         # a name erased while the run was going, out of this run's rows: the erasure itself went through the others
         store.erase_since(db, run_id, functools.partial(erase, run_id=run_id))
 
@@ -590,7 +591,7 @@ def to_remember(store: Store, leads: list[Lead]) -> list[Lead]:
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str], run_id: str = "") -> int:
     """``run_candidates``' erasure hook (``tables``), for every run or for ``run_id`` alone. A record loses the erased
-    person's name; a company that IS that person (its own domain names them) is dropped whole."""
+    person's name; a company that IS that person (it is named after them, or its domain is) is dropped whole."""
     changed = 0
     named, args = scrub.where("domain", "company_json")
     of_run, args = (" AND run_id=?", (*args, run_id)) if run_id else ("", args)
@@ -598,9 +599,7 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str], run_id:
         held = json.loads(row["company_json"])
         cleaned = scrub(held)
         key = (row["run_id"], row["domain"])
-        # a full name anywhere in the record makes it that person's; a single word only where it names the company
-        theirs = (scrub.full and cleaned != held) or scrub.is_company(str(held.get("name") or "")) \
-            or memory.spells_name(row["domain"], scrub)
+        theirs = scrub.is_company(str(held.get("name") or "")) or memory.spells_name(row["domain"], scrub)
         if registrable_domain(row["domain"]) in domains and theirs:
             db.execute("DELETE FROM run_candidates WHERE run_id=? AND domain=?", key)
         elif cleaned != held:

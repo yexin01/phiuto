@@ -297,18 +297,18 @@ def as_before(store: Store, values: list, company: str) -> set[str]:
     index = store._index()
     found = set()
     for name in store_module._offered(values):
-        folded = store_module._norm_name(name)
-        forms = {folded, " ".join(name.casefold().split())}
-        hashes = [store_module._index_hash(store._pepper, form, store_module._norm_domain(company)) for form in forms]
-        if folded and any(h in index or store._is_globally_erased(h) for h in hashes):
-            found.add(folded)
+        hashes = [store_module._index_hash(store._pepper, form, store_module._norm_domain(company))
+                  for form in store_module._name_forms(name)]
+        if store_module.can_erase(name) and any(h in index or store._is_globally_erased(h) for h in hashes):
+            found.add(store_module._norm_name(name))
     return found
 
 
 def test_the_foldings_asked_are_those_is_erased_asks():
-    for name in store_module._offered(SPELT) | set(SPELT) | {"", "  Åsa   ÖBERG ", "㎒", "ᴬ b"}:
-        older = " ".join(name.casefold().split())
-        assert store_module._name_forms(name) == tuple(dict.fromkeys((store_module._norm_name(name), older))), name
+    names = {name for name in store_module._offered(SPELT) if not name.startswith(store_module._IN_ADDRESS)}
+    for name in names | set(SPELT) | {"", "  Åsa   ÖBERG ", "㎒", "ᴬ b"}:
+        folded, older = store_module._norm_name(name), " ".join(name.casefold().split())
+        assert store_module._name_forms(name) == tuple(dict.fromkeys((store_module._key(folded), folded, older))), name
 
 
 def shared(tmp_path: Path, *names: str, together: bool = True) -> tuple[ControlPlane, list[Store], list[str]]:
@@ -377,8 +377,9 @@ def test_a_runs_next_snapshot_asks_only_about_what_is_new(tmp_path):
 
     mine.update_run("r1", result_json=result)
 
-    # the person record is asked about every time (``is_erased``: one name, this pepper), the words only once
-    assert len(asked) <= 2, len(asked)
+    # the person record is asked about every time (``is_erased``: one name, this pepper, either word first, and as it was
+    # folded before), the words only once
+    assert len(asked) <= 3, len(asked)
 
     lead["why"] = [*lead["why"], "Firman drivs av Karin Lindqvist."]
     mine.update_run("r1", result_json=result)

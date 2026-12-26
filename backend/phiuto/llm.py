@@ -622,6 +622,8 @@ _SHORT_ANSWER_SEAMS = frozenset({"replan.angles", "plan.followup"})
 # in the message, the store switch or a replayed reasoning item ("Item with id 'rs_…' not found. Items are not
 # persisted when `store` is set to false.").
 _STATE_PARAMS = frozenset({"previous_response_id", "store"})
+# reasoning handed back that the provider cannot read: written by a deployment, or a model, other than the one now asked
+_STATE_CODES = frozenset({"invalid_encrypted_content"})
 _STATE_WORDS = re.compile(r"`store`|\bstore\s+(?:is\s+)?set\b|previous_response_id|\breasoning items?\b"
                           r"|type 'reasoning'|\bid 'rs_")
 
@@ -662,7 +664,8 @@ def _replayed_state(exc: BaseException) -> bool:
     code, param, message = _error_fields(exc)
     # the message is read for its first words only (security plan llm-flip-01): the provider's own sentence about a
     # replayed item opens the message, while a message that QUOTES the refused input carries a page's words after it
-    return code not in _CONTENT_CODES and (param in _STATE_PARAMS or bool(_STATE_WORDS.search(message[:160])))
+    return code in _STATE_CODES or (code not in _CONTENT_CODES
+                                    and (param in _STATE_PARAMS or bool(_STATE_WORDS.search(message[:160]))))
 
 
 def _open_location(sent: dict[str, Any]) -> bool:

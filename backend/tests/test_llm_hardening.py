@@ -763,9 +763,14 @@ def test_a_400_that_is_not_about_replayed_state_never_flips_the_run_to_stored_st
     assert asyncio.run(llm.describe())["dropped_extras"] == [], "and no optional extra was dropped for it"
 
 
-def test_a_400_about_replayed_state_still_goes_back_to_stored_state():
-    refusal = _error(400, "Item with id 'rs_1' not found. Items are not persisted when `store` is set to false. Try "
-                          "again with `store` set to true, or remove this item from your input.", param="input")
+@pytest.mark.parametrize("refusal", [
+    _error(400, "Item with id 'rs_1' not found. Items are not persisted when `store` is set to false. Try again with "
+                "`store` set to true, or remove this item from your input.", param="input"),
+    # reasoning another deployment (or a stand-in model's predecessor) wrote: it names no parameter
+    _error(400, "The encrypted content gAAA...= could not be verified. Reason: Encrypted content could not be decrypted "
+                "or parsed.", code="invalid_encrypted_content"),
+])
+def test_a_400_about_replayed_state_still_goes_back_to_stored_state(refusal: httpx.Response):
     llm, sent = _llm(_agent_handler(refusal), model_strong="gpt-5.6-terra")
     asyncio.run(llm.agent("strategy.market", "sys", "user", PersonMentionsOut, tools=[_fetch_spec()], max_rounds=3))
     assert [b["store"] for b in sent] == [False, False, True, True] and llm._store is True    # noqa: SLF001

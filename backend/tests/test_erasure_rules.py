@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from phiuto import continuation
+from phiuto import continuation, memory
 from phiuto import store as store_module
 from phiuto.models import Company, Evidence
 from phiuto.store import NAME_TOO_SHORT, NOT_AN_ADDRESS, Store
@@ -163,6 +163,14 @@ def test_a_company_found_after_an_erasure_is_noted_without_the_name(store):
     store.erase_person_report("Karin Lindqvist", "acme.example")
     [row] = [r for r in store.export_all()["run_candidates"] if r["run_id"] == "r3"]
     assert json.loads(row["company_json"]) == {**noted, "domain": "acme.example"}
+
+
+def test_a_sole_trader_is_forgotten_whole_on_a_domain_with_a_sharp_s(store):
+    key = memory.company_key("karin-strauß.example")
+    memory.note_mark(store, key=key, name="Karin Strauß Beratung", run_id="r", mark="won", reason="", event_id=1,
+                     ts="2026-12-01T00:00:00+00:00")
+    store.erase_person_report("Karin Strauß", "karin-strauß.example")
+    assert memory.companies(store) == []
 
 
 @pytest.mark.parametrize(("name", "domain", "why"), [

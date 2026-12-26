@@ -2446,7 +2446,8 @@ class Store:
         # says only that somebody was erased at this company, so what a run writes later is searched for the name there
         mark, ts = self._digest(self._pepper, _SOMEBODY, company_domain), now_iso()
         target = _norm_name(name)
-        domains = frozenset((_norm_domain(company_domain), _legacy_domain(company_domain)))
+        # as it is hashed, as it was read before, and as a feature table holds it ("ß" is not folded there)
+        domains = frozenset((_norm_domain(company_domain), _legacy_domain(company_domain), registrable_domain(company_domain)))
         with self._tx():
             self._run("INSERT OR IGNORE INTO erasure_index(hash,created_at) VALUES(?,?),(?,?)", (h, ts, mark, ts))
             self._run("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (_ERASING + h, _norm_domain(company_domain)))

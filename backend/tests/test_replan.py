@@ -127,15 +127,27 @@ def test_dedupe_drops_repeats_of_earlier_waves_and_of_the_same_wave_and_keeps_or
     assert dedupe_angles([], [A]) == [] and dedupe_angles([A], []) == [A]
 
 
-def test_a_wave_is_never_left_empty_while_it_had_angles():
-    out = dedupe_angles([A, A.replace("Sweden", "Sweden ")], [A])
-    assert len(out) == 1 and out[0] in (A, A.replace("Sweden", "Sweden "))
-
-
-def test_of_repeats_only_the_one_that_repeats_least_stays():
+def test_a_wave_of_nothing_but_repeats_asks_nothing():
     near = "Operating companies in Sweden in the sector: plastic injection moulding, Skåne"
     assert similarity(near, A) >= 0.6
-    assert dedupe_angles([A, near], ["Companies hiring for a Sustainability manager role", A, near[:-7]]) == [near]
+    assert dedupe_angles([A, A.replace("Sweden", "Sweden "), near], [A]) == []
+
+
+def test_a_run_with_nothing_new_to_ask_ends_instead_of_asking_again(run_engine, settings, monkeypatch):
+    from phiuto import discover, engine
+    settings.max_waves, settings.llm_angles = 6, False
+    sent: list[str] = []
+    real = discover.seed_wave
+
+    async def spy(ctx, goal, model, angles, *rest):
+        sent.extend(angles)
+        return await real(ctx, goal, model, angles, *rest)
+
+    monkeypatch.setattr(discover, "seed_wave", spy)
+    monkeypatch.setattr(engine, "seed_angles", lambda *_a, **_kw: ["Firms that make pumps"])
+    _run, result = run_engine(n_leads=50)
+    assert sent.count("Firms that make pumps") == 1 and len(sent) == len(set(sent))
+    assert result.gap_report.termination == "diminishing_returns"
 
 
 def test_accents_and_case_do_not_hide_a_repeat():

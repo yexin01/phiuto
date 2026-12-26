@@ -110,23 +110,17 @@ def _overlap(a: tuple[frozenset[str], str], b: tuple[frozenset[str], str]) -> fl
     return len(left & right) / len(left | right)
 
 
-def dedupe_angles(new: Sequence[str], asked: Sequence[str], *, threshold: float = 0.6, keep_one: bool = True) -> list[str]:
+def dedupe_angles(new: Sequence[str], asked: Sequence[str], *, threshold: float = 0.6) -> list[str]:
     """``new`` without an angle that asks what an earlier one (``asked``) or an earlier one of ``new`` already asked, in
-    the order given. A wave is never left empty while it had angles (``keep_one``): when every one is a repeat, the one that
-    repeats least stays — a caller that has a fallback of its own passes ``keep_one=False``. The result is a subsequence of ``new`` (never longer, nothing invented)."""
+    the order given. Empty when every one is a repeat: a question is not paid for twice to fill a wave. The result is a
+    subsequence of ``new`` (never longer, nothing invented)."""
     kept: list[str] = []
     seen = [_asks(a) for a in asked]
-    least: tuple[float, str] | None = None
     for angle in new:
         mine = _asks(angle)
-        nearest = max((_overlap(mine, other) for other in seen), default=0.0)
-        if nearest < threshold:
+        if all(_overlap(mine, other) < threshold for other in seen):
             kept.append(angle)
             seen.append(mine)
-        elif least is None or nearest < least[0]:
-            least = (nearest, angle)
-    if keep_one and not kept and least is not None:
-        kept.append(least[1])
     return kept
 
 

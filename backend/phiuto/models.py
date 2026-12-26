@@ -298,6 +298,11 @@ class Plan(BaseModel):
     stop_conditions: list[str] = []
     seed_queries: list[str] = []
     preview: PlanPreview | None = None
+    # what a run that continues this one needs to know it did (``continuation``): the questions a paid search has
+    # answered, and the seller's named targets not looked up yet. Here and not beside the run, so that an erasure
+    # reaches them
+    asked: list[str] = []
+    targets_left: list[str] = []
 
 
 # ── loop 2: what was found ───────────────────────────────────────────────────

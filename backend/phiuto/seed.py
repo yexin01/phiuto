@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import re
 import unicodedata
+from collections.abc import Sequence
 
 from .contact import PROFILE_HOSTS
 from .context import Ctx
@@ -90,7 +91,8 @@ class Exclusions:
         return ""
 
 
-def _brief(goal: GoalSpec, model: ProductModel, avoid: tuple[str, ...] | list[str] = ()) -> str:
+def _brief(goal: GoalSpec, model: ProductModel, avoid: tuple[str, ...] | list[str] = (),
+           found: Sequence[str] = ()) -> str:
     lines = [
         f"SELLER: {model.seller_name} — {model.offer.value}",
         f"TARGET GEOGRAPHY: {' / '.join(goal.geographies)}",
@@ -98,10 +100,15 @@ def _brief(goal: GoalSpec, model: ProductModel, avoid: tuple[str, ...] | list[st
     ]
     if goal.exclusions:
         lines.append("NEVER RETURN (seller, customers, competitors): " + ", ".join(goal.exclusions[:40]))
+    if found:       # names that companies' pages gave: the caller has made each one line that addresses nobody
+        lines.append("NEVER RETURN (already found): " + ", ".join(found))
     if avoid:      # what the last wave got wrong (``replan.rejection_digest``): fixed sentences, never a rejection's words
         lines.append("AVOID (what the previous search got wrong): " + " ".join(avoid))
     return "\n".join(lines)
 
+
+# the names of companies already found that one search is told not to return: enough to matter, never a large prompt
+_FOUND_SHOWN, _FOUND_CHARS = 40, 80
 
 # The provider's own searches allowed inside one metered call (spec 2026-09-24 S0.3). Without a cap
 # one call may search as often as it likes and the meter learns the count only when it returns.
@@ -120,31 +127,37 @@ def search_options(goal: GoalSpec, *, effort: str = "low", context: str = "low",
 
 async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[str],
                     known_domains: set[str], rejected: list[Rejected], wave: int,
-                    avoid: tuple[str, ...] | list[str] = ()) -> list[Company]:
-    """Run each angle as one grounded search; merge, dedupe and apply exclusions."""
-    brief = _brief(goal, model, avoid)
+                    avoid: tuple[str, ...] | list[str] = (), answered: list[str] | None = None,
+                    found: Sequence[str] = ()) -> list[Company]:
+    """Run each angle as one grounded search; merge, dedupe and apply exclusions. ``answered`` is given the angles a
+    search answered; ``found`` are names of companies the run already has, the ones that matter most first."""
+    shown = [name for name in (ctx.untrusted.value(n, _FOUND_CHARS) for n in found[:_FOUND_SHOWN]) if name]
+    brief = _brief(goal, model, avoid, shown)
     # medium effort: the model searches agentically here — several queries, opening pages — and
     # universe recall is the one place that is worth paying for
     options = search_options(goal, effort="medium", context="medium", max_tool_calls=SEED_SEARCHES_PER_ANGLE)
     markets = target_countries(goal.geographies)
 
-    async def one(turn: int, angle: str) -> list[tuple[str, str, str, str]]:
+    async def one(turn: int, angle: str) -> list[tuple[str, str, str, str]] | None:
         # one paid search is localised to one country: a goal that names several has its angles take them in turn,
         # starting one further on each wave, or the first country named would be the only one searched from
         localised = (dataclasses.replace(options, country=markets[(wave + turn) % len(markets)])
                      if len(markets) > 1 else options)
         # one failed angle must not sink the wave; on the budget the engine reads the meter and terminates
         # on budget_ceiling
-        found = await soft(ctx, "A seed search failed and was skipped: {kind}", lambda: ctx.llm.search(
+        reply = await soft(ctx, "A seed search failed and was skipped: {kind}", lambda: ctx.llm.search(
             "seed.search", _SYSTEM, f"{brief}\n\nSEARCH ANGLE FOR THIS CALL: {angle}", CandidatesOut,
             options=localised), None, on_budget="default", angle=angle[:80])
-        if found is None:
-            return []
-        out, _hits = found
+        if reply is None:
+            return None
+        out, _hits = reply
         return [(c.name.strip(), c.website.strip(), c.why_candidate.strip(), c.source_url.strip())
                 for c in out.candidates if c.name.strip() and c.website.strip()]
 
-    batches = await asyncio.gather(*(one(i, a) for i, a in enumerate(angles)))
+    replies = await asyncio.gather(*(one(i, a) for i, a in enumerate(angles)))
+    if answered is not None:
+        answered += [angle for angle, reply in zip(angles, replies) if reply is not None]
+    batches = [reply or [] for reply in replies]
     votes = consensus(batches)
     companies: list[Company] = []
     for angle, batch in zip(angles, batches):

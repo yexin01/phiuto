@@ -493,6 +493,8 @@ class Discovery:
         self._register_poor = False                      # the register's last candidates came to (almost) no fit
         self.searched = False                            # a search of some kind has been asked
         self.angles_sent: list[str] = []                 # the paid search's angles that were really sent
+        self.answered: list[str] = []                    # …and those a search answered
+        self.found_names: list[str] = []                 # companies the run has, for a paid search not to return
         self._triaged: dict[str, bool] = {}              # domain → Jev's triage kept it: asked once a run
         self.unread_told: set[str] = set()               # geographies the seller was told open nothing
         self._one_at_a_time: dict[str, asyncio.Lock] = {}          # per source, across the countries of a wave
@@ -901,8 +903,8 @@ class Discovery:
                                       "(PHIUTO_PAID_SEARCH=never) and no free source is configured.")
             if paid_ok:
                 self._sent(angles)
-            return (await seed_wave(self.ctx, self.goal, self.model, angles, self.known, self.rejected, wave, avoid)
-                    if paid_ok else [])
+            return (await seed_wave(self.ctx, self.goal, self.model, angles, self.known, self.rejected, wave, avoid,
+                                    self.answered, self.found_names) if paid_ok else [])
         tally, registers = _Tally(), _RegisterWave()
         found: list[Company] = []
         everything = self.sources.paid_search == "always"
@@ -920,7 +922,8 @@ class Discovery:
             # only as many angles as the shortfall needs — each is a metered, strong-model search
             use = angles if everything else angles[: math.ceil(deficit / _PER_PAID_ANGLE)]
             self._sent(use)
-            paid = await seed_wave(self.ctx, self.goal, self.model, use, self.known, self.rejected, wave, avoid)
+            paid = await seed_wave(self.ctx, self.goal, self.model, use, self.known, self.rejected, wave, avoid,
+                                   self.answered, self.found_names)
             tally.paid = len(paid)
             found += paid
         if held and len(found) < need:          # what the searches could not supply, the register makes up

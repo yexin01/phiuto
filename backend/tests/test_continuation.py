@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -15,15 +16,17 @@ import pytest
 from openai import APIStatusError, BadRequestError, RateLimitError
 
 import phiuto.config as config
+import phiuto.discover as discover_module
 import phiuto.engine as engine_module
 import phiuto.gateway as gateway_module
+import phiuto.offline as offline
 from phiuto import continuation, memory
 from phiuto.control import over_ceiling, reserve_workspace_spend, spend_window
 from phiuto.deliver import to_csv
 from phiuto.gateway import FetchResult, Gateway
 from phiuto.hosting import Hosting
 from phiuto.llm import LLMUnavailable, OutOfTime
-from phiuto.models import Company, CriterionResult, Evidence, Lead, RunOptions, RunResult, short_id
+from phiuto.models import Company, CriterionResult, Evidence, Lead, Rejected, RunOptions, RunResult, short_id
 from phiuto.store import Store
 from phiuto.tenancy import RunRefused, Runs, Workspaces
 from tests.conftest import CSRF, SITE, await_status, hosted_config
@@ -824,3 +827,127 @@ def test_a_carried_market_card_drops_the_stopped_runs_own_count():
     state = SimpleNamespace(leads=[], rejected=[], people=True, claim=lambda company: "", source_candidates={})
     resume.seed(state)
     assert state.market == {"market": "SE"}
+
+
+# ── what a continuation asks, and what it keeps ──────────────────────────────
+
+
+def _answers_by_question(monkeypatch) -> list[str]:
+    """The paid search as a question's own answer, whichever run asks it and in whatever turn; and every question sent."""
+    real = offline.OfflineLLM.search
+    batches = json.loads((offline.LLM_FIXTURES / "candidates.json").read_text())
+    answers: dict[str, list] = {}
+    sent: list[str] = []
+
+    async def search(self, seam, system, user, schema, *, options=None):
+        _out, hits = await real(self, seam, system, user, schema, options=options)
+        if seam != "seed.search":
+            return _out, hits
+        sent.append(user.rpartition(offline._ANGLE_MARK)[2])
+        if sent[-1] not in answers:
+            answers[sent[-1]] = batches[len(answers)] if len(answers) < len(batches) else []
+        return schema.model_validate({"candidates": answers[sent[-1]]}), hits
+
+    monkeypatch.setattr(offline.OfflineLLM, "search", search)
+    return sent
+
+
+@pytest.mark.parametrize("read_before_stop", [0, 4, 7])
+def test_no_question_is_paid_for_twice_along_a_chain_of_stopped_runs(one_at_a_time, monkeypatch, read_before_stop):
+    async def body():
+        s = Session(one_at_a_time)
+        sent = _answers_by_question(monkeypatch)
+        _reading(monkeypatch, stop_after=read_before_stop)
+        ids = [s.runs.start(LOCAL, SITE, RunOptions(n_leads=12))]
+        await s.finish(ids[0])
+        asked_first = len(sent)
+        _reading(monkeypatch, stop_after=1)
+        ids.append(s.runs.continue_run(LOCAL, ids[-1]))
+        await s.finish(ids[-1])
+        _reading(monkeypatch)
+        ids.append(s.runs.continue_run(LOCAL, ids[-1]))
+        run, _last = await s.finish(ids[-1])
+        await s.runs.shutdown()
+        assert asked_first and len(sent) == len(set(sent)), "a question already answered was asked again"
+        assert set(sent) == set(run["plan"]["asked"])
+        assert set(run["plan"]["seed_queries"]) <= set(sent), "a first question no run came to ask was passed over"
+
+    asyncio.run(body())
+
+
+@pytest.mark.parametrize("judged", [0, 3])
+def test_what_was_turned_away_before_a_cancel_is_kept_and_not_read_again(one_at_a_time, monkeypatch, judged):
+    """A rejection is paid for like a lead: it is written as it is made, not only when a lead follows it. So is what
+    the search itself turned away, whose question is not asked again."""
+    async def body():
+        s = Session(one_at_a_time)
+        turned_away: list[str] = []
+        run: dict[str, str] = {}
+        real = engine_module.Engine._process_company
+
+        async def process(self, ctx, state, excl, company):
+            if ctx.run_id != run.get("id"):
+                return await real(self, ctx, state, excl, company)
+            if len(turned_away) == judged:
+                s.runs._live[ctx.run_id].engine.cancel(ctx.run_id)
+                await asyncio.sleep(1)
+            turned_away.append(company.domain)
+            return Rejected(company_name=company.name, domain=company.domain, reason_code="failed_hard_criterion",
+                            stage="criteria", reason="Not what is sold to.")
+
+        monkeypatch.setattr(engine_module.Engine, "_process_company", process)
+        run["id"] = s.runs.start(LOCAL, SITE, RunOptions(n_leads=12))
+        await s.runs.wait(run["id"])
+        read = _reading(monkeypatch)
+        _r, new = await s.finish(s.runs.continue_run(LOCAL, run["id"]))
+        await s.runs.shutdown()
+        assert len(turned_away) == judged and not set(turned_away) & set(read)
+        kept = {r.domain for r in new.rejected if r.carried}
+        assert set(turned_away) <= kept and "bergslagen-stal.example" in kept     # the second: excluded at the search
+
+    asyncio.run(body())
+
+
+def test_a_named_target_there_was_no_money_to_look_up_is_looked_up_by_the_continuation(one_at_a_time, monkeypatch):
+    async def body():
+        s = Session(one_at_a_time)
+        sent = _answers_by_question(monkeypatch)
+        monkeypatch.setattr(discover_module, "_NAMED_BUDGET_SHARE", 0.0)     # no money for looking names up
+        ids = [s.runs.start(LOCAL, SITE, RunOptions(n_leads=8, target_list=["Zebulon Widgets"]))]
+        _reading(monkeypatch, stop_after=1)
+        await s.finish(ids[0])
+        ids.append(s.runs.continue_run(LOCAL, ids[-1]))      # still none, and it stops too
+        run, _second = await s.finish(ids[-1])
+        assert run["plan"]["targets_left"] == ["Zebulon Widgets"]
+        assert not [q for q in sent if "Zebulon" in q]
+        monkeypatch.setattr(discover_module, "_NAMED_BUDGET_SHARE", 0.5)
+        _reading(monkeypatch)
+        ids.append(s.runs.continue_run(LOCAL, ids[-1]))
+        run, last = await s.finish(ids[-1])
+        await s.runs.shutdown()
+        assert len([q for q in sent if "Zebulon" in q]) == 1 and run["plan"]["targets_left"] == []
+        assert [r.reason_code for r in last.rejected if r.company_name == "Zebulon Widgets"] == ["unresolvable_entity"]
+
+    asyncio.run(body())
+
+
+def test_a_paid_search_is_told_which_companies_the_run_already_has(one_at_a_time, monkeypatch):
+    briefs: list[str] = []
+    real = offline.OfflineLLM.search
+
+    async def search(self, seam, system, user, schema, *, options=None):
+        if seam == "seed.search":
+            briefs.append(user)
+        return await real(self, seam, system, user, schema, options=options)
+
+    monkeypatch.setattr(offline.OfflineLLM, "search", search)
+
+    async def body():
+        s = Session(one_at_a_time)
+        _r, result = await s.finish(s.runs.start(LOCAL, SITE, RunOptions(n_leads=12)))
+        await s.runs.shutdown()
+        told = [line for line in briefs[-1].splitlines() if line.startswith("NEVER RETURN (already found): ")]
+        assert told and result.leads[0].company.name in told[0]
+        assert "already found" not in briefs[0]
+
+    asyncio.run(body())

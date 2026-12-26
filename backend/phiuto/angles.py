@@ -118,4 +118,4 @@ async def propose_angles(ctx: Ctx, goal: GoalSpec, model: ProductModel, diagnosi
     if not valid:
         count_refusal(ctx.llm, "replan.angles")
         return []
-    return dedupe_angles(valid, list(asked), keep_one=False)[:MAX_ANGLES]
+    return dedupe_angles(valid, list(asked))[:MAX_ANGLES]

@@ -337,13 +337,16 @@ def test_the_continuation_of_a_cancelled_run_still_counts_every_site_that_was_re
         s = Session(one_at_a_time)
         _r, whole = await s.finish(s.runs.start(LOCAL, SITE, RunOptions(n_leads=12)))
         run: dict = {}
-        _cancelling(monkeypatch, s, run, after=7)
+        read = _cancelling(monkeypatch, s, run, after=7)      # by both runs
         run["id"] = s.runs.start(LOCAL, SITE, RunOptions(n_leads=12, include_seen=True))
         await s.runs.wait(run["id"])
         assert s.store.get_run(run["id"])["status"] == "cancelled"
         _r, new = await s.finish(s.runs.continue_run(LOCAL, run["id"]))
         await s.runs.shutdown()
-        assert sites(new) == sites(whole) > len(new.leads)
+        # every site but the dead one; offline a search is answered by its turn, so the continuation, which asks no
+        # question again, does not come to all of the whole run's companies
+        assert sites(new) == len(set(read) - {"dead-site.example"})
+        assert sites(whole) >= sites(new) > len(new.leads)
 
     asyncio.run(body())
 

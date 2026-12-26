@@ -272,9 +272,10 @@ class _Calls:
 def _source_failures(ctx: Ctx, calls: _Calls) -> dict[str, int]:
     """What failed on our side, by seam, for the gap report — {} for a run in which nothing did."""
     out = dict(sorted(calls.failed.items()))
-    web = getattr(getattr(ctx, "sources", None), "web", None)
-    if getattr(web, "failures", 0):
-        out["search.free"] = web.failures
+    for seam, tier in (("search.free", "web"), ("search.keyed", "keyed")):
+        failures = getattr(getattr(getattr(ctx, "sources", None), tier, None), "failures", 0)
+        if failures:
+            out[seam] = failures
     return out
 
 
@@ -957,7 +958,8 @@ class Engine:
                 queue = queue + searched
                 asked_angles += [a for a in disc.angles_sent if a not in asked_angles]
                 await self._note_asked(ctx, plan, disc)
-            blind = self._all_failed(ctx, state, searches_before)     # its own searches, before any company is read
+            # a wave that was supplied (a list page, a register's buffer, a keyed search, the queue) is not blind
+            blind = not queue and self._all_failed(ctx, state, searches_before)    # its own, before any company is read
             state.candidates = len(known) - 1
             queue = self._not_erased(queue)
             handed += queue
@@ -1255,18 +1257,32 @@ class Engine:
 
     @staticmethod
     def _searches(ctx: Ctx, state: "_FindState") -> tuple[int, int]:
-        """The searches and register reads the run has made to find companies, and how many of them failed."""
-        web = getattr(getattr(ctx, "sources", None), "web", None)
-        return (sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0),
-                sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "failures", 0))
+        """The searches (free, keyed, paid) and register reads the run has made to find companies, and how many of them
+        failed."""
+        sources = getattr(ctx, "sources", None)
+        web, keyed = getattr(sources, "web", None), getattr(sources, "keyed", None)
+        failed = getattr(web, "failures", 0) + getattr(keyed, "failures", 0)
+        return (sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0)
+                + getattr(keyed, "answered", 0) + getattr(keyed, "failures", 0),
+                sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + failed)
+
+    @staticmethod
+    def _paid_search_answered(ctx: Ctx, state: "_FindState") -> bool:
+        """Whether a search other than the free one has ever answered in this run: the model's, or a keyed one."""
+        keyed = getattr(getattr(ctx, "sources", None), "keyed", None)
+        return (getattr(keyed, "answered", 0) > 0
+                or any(state.calls.made[seam] > state.calls.failed[seam] for seam in ("seed.search", "seed.deep")))
 
     def _all_failed(self, ctx: Ctx, state: "_FindState", before: tuple[int, int]) -> bool:
-        """Whether every search made since ``before`` (:meth:`_searches`) failed — none answered, so what was not found
-        is no finding. A free search that is down and no longer asked has failed too, until something else answers."""
+        """Whether everything asked since ``before`` (:meth:`_searches`) failed, so that what was not found is no
+        finding. Nothing asked is no failure (every angle a repeat), unless the free search is down and nothing else has
+        ever answered."""
         made, failed = (now - then for now, then in zip(self._searches(ctx, state), before))
+        if made:
+            return failed >= made
         web = getattr(getattr(ctx, "sources", None), "web", None)
         down = web is not None and not web.available and not web.capped
-        return failed >= made and (made > 0 or down)
+        return down and not self._paid_search_answered(ctx, state)
 
     def _mostly_ours(self, ctx: Ctx, state: "_FindState") -> bool:
         """Whether most of the run's own work failed: its searches and register reads, or what it tried to read of the

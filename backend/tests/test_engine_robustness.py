@@ -27,10 +27,16 @@ from phiuto.llm import BudgetExceeded, LLMFatal, LLMUnavailable, OutOfTime
 from phiuto.models import GapReport, GoalSpec, RunOptions, RunResult
 from phiuto.offline import OfflineLLM
 from phiuto.publicview import public_view
+from phiuto.registers import RegisterHit
+from phiuto.schemas import DiscoveryPlanOut, IndustryClassOut, SearchQueryOut
+from phiuto.searchapis import KeyedSearch
+from phiuto.sources import Sources
 from phiuto.store import Store
+from phiuto.websearch import RunSearch, WebResult
 
 from .conftest import CSRF, SITE, await_status, wait_until
 from .test_criteria_matrix import lead as a_lead
+from .test_discover import FakeRegister
 
 TARGET = "hallsta-verkstad.example"
 
@@ -320,6 +326,102 @@ def test_a_wave_whose_searches_all_failed_is_no_finding_about_the_market(setting
     waves = [e["message"] for e in row["events"] if e["kind"] == "evaluation"]
     assert waves[1] == "Wave 2: go on" and len(waves) == settings.max_waves
     assert result.gap_report.termination == "error" and "failed on our side" in result.gap_report.narrative
+
+
+class _FreeDown:
+    name = "searxng"
+
+    async def search(self, query: str, **kw: Any) -> list[WebResult]:
+        raise RuntimeError("down")
+
+
+class _KeyedUp:
+    """A keyed provider: one company that fits in its first answer, then only ones with no site to read."""
+
+    name = "linkup"
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail, self.asked = fail, []
+
+    async def search(self, query: str, **kw: Any) -> list[WebResult]:
+        self.asked.append(query)
+        if self.fail:
+            raise TimeoutError("no answer")
+        n = len(self.asked)
+        hosts = ([TARGET] if n == 1 else []) + [f"skrot{n}x{i}.example" for i in range(10)]
+        return [WebResult(url=f"https://{h}/", title=f"{h.split('.')[0].title()} AB") for h in hosts]
+
+
+def _without_free_search(settings, store, monkeypatch, *, keyed: Any = None, register: Any = None,
+                         n_leads: int = 2) -> tuple[list[bool], RunResult]:
+    """A run whose free search is down from the start: ``(which waves were judged blind, its result)``."""
+    real = OfflineLLM.structured
+
+    async def structured(self: OfflineLLM, seam: str, system: str, user: str, schema: Any, **kw: Any) -> Any:
+        if seam == "plan.discovery":
+            return DiscoveryPlanOut(industry_classes=[IndustryClassOut(code="25.62", label="Machining of metals")],
+                                    industry_terms=["metalworking"], language="sv",
+                                    queries=[SearchQueryOut(query=f"fråga {i} industri", kind="companies")
+                                             for i in range(40)])
+        return await real(self, seam, system, user, schema, **kw)
+    monkeypatch.setattr(OfflineLLM, "structured", structured)
+    blind: list[bool] = []
+    judge = engine_module.evaluate
+    monkeypatch.setattr(engine_module, "evaluate",
+                        lambda wave, policy: blind.append(wave.blind) or judge(wave, policy))
+    engine = Engine(settings, store)
+    engine.sources_factory = lambda *_a: Sources(
+        web=RunSearch(_FreeDown(), clock=lambda: 0.0), registers=[register] if register else [],
+        keyed=KeyedSearch([(keyed, 0.005)]) if keyed else None, paid_search="fallback" if keyed else "never")
+    row = asyncio.run(_finished(engine, store, n_leads=n_leads))
+    return blind, RunResult.model_validate(row["result"])
+
+
+def test_a_wave_a_keyed_search_supplied_is_not_blind_and_its_answers_are_counted(settings, store, monkeypatch):
+    settings.max_waves = 4
+    blind, result = _without_free_search(settings, store, monkeypatch, keyed=_KeyedUp(), n_leads=3)
+    assert blind == [False, False] and result.gap_report.termination == "diminishing_returns"
+    assert result.gap_report.source_failures == {"search.free": 3}      # said, but it is not most of what was asked
+
+
+def test_a_keyed_search_that_did_not_answer_is_said_to_have_failed(settings, store, monkeypatch):
+    _blind, result = _without_free_search(settings, store, monkeypatch, keyed=_KeyedUp(fail=True))
+    assert result.gap_report.source_failures["search.keyed"] >= 1
+    assert "made failed on our side" in result.gap_report.narrative
+
+
+def test_a_wave_read_from_a_registers_buffer_is_not_blind(settings, store, monkeypatch):
+    settings.max_waves = 4
+    hits = [RegisterHit("Hallsta Verkstad AB", "556123-4567", website=f"https://{TARGET}/", employees=140,
+                        country="SE", register="fixture", licence="CC0")]
+    hits += [RegisterHit(f"Skrot {i} AB", f"556{i:03d}-1111", website=f"https://skrot{i}.example/", employees=100,
+                         country="SE", register="fixture", licence="CC0") for i in range(200)]
+    blind, _result = _without_free_search(settings, store, monkeypatch,
+                                          register=FakeRegister(hits, {"2562": len(hits)}))
+    assert blind == [False, False]      # the second wave added no fit and ended the run; it bought no third
+
+
+def test_nothing_to_ask_is_no_failure_unless_the_search_that_is_down_is_all_there_is(settings, store):
+    engine = Engine(settings, store)
+    web = SimpleNamespace(used=3, failures=3, available=False, capped=False)     # down, and no longer asked
+    keyed = SimpleNamespace(answered=0, failures=0)
+    ctx = SimpleNamespace(sources=SimpleNamespace(web=web, keyed=keyed))
+    state = engine_module._FindState(goal=GoalSpec(statement="x", n_leads=3), model=None, rejected=[])
+
+    def blind(**asked: int) -> bool:
+        """Whether a wave that asks ``asked`` (nothing, by default) is blind."""
+        before = engine._searches(ctx, state)
+        for name, n in asked.items():
+            setattr(keyed, name, getattr(keyed, name) + n)
+        return engine._all_failed(ctx, state, before)
+
+    assert blind()                              # nothing has ever answered and nothing can be asked
+    assert blind(failures=2)                    # everything it did ask failed
+    assert not blind(answered=2)
+    assert not blind()                          # every angle a repeat: the keyed search answered all it was asked
+    keyed.answered = 0
+    state.calls.made["seed.search"] = 1
+    assert not blind()                          # the paid search likewise
 
 
 def test_a_news_study_that_failed_is_never_read_as_no_signal(settings, store, monkeypatch):

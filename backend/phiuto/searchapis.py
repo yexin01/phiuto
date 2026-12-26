@@ -206,6 +206,8 @@ class KeyedSearch:
     providers: list[tuple[WebSearch, float]]             # a backend and what one request to it costs, in EUR
     cap: int = 60
     used: int = 0
+    answered: int = 0                   # requests a provider answered, and those sent that got no answer
+    failures: int = 0
     closed: dict[str, str] = field(default_factory=dict)          # provider → why it is not asked again
     _failures: dict[str, int] = field(default_factory=dict)
 
@@ -238,14 +240,17 @@ class KeyedSearch:
             try:
                 results = await backend.search(query, language=language)
             except (ProviderClosed, ApiBudgetSpent) as exc:
+                self.failures += isinstance(exc, ProviderClosed)    # a spent allowance sends nothing: no failure
                 self.closed[name] = str(exc)                # our own sentence: a host and a reason
                 log.warning("keyed search stopped for this run: %s", exc)
             except Exception as exc:
+                self.failures += 1
                 self._failures[name] = self._failures.get(name, 0) + 1
                 log.warning("keyed search failed: %s %s", name, type(exc).__name__)
                 if self._failures[name] >= _FAILURES_CLOSE:
                     self.closed[name] = f"{name}: {_FAILURES_CLOSE} searches in a row failed"
             else:
+                self.answered += 1
                 self._failures[name] = 0
                 return name, results
         return "", None

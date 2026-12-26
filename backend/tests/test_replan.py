@@ -90,9 +90,9 @@ def test_the_engine_passes_the_digest_to_the_next_wave(run_engine, monkeypatch):
     from phiuto import discover
     real = discover.Discovery.wave
 
-    async def spy(self, wave, angles, need, *, always_paid=False, avoid=()):
+    async def spy(self, wave, angles, need, *, avoid=()):
         seen.append((wave, tuple(avoid)))
-        return await real(self, wave, angles, need, always_paid=always_paid, avoid=avoid)
+        return await real(self, wave, angles, need, avoid=avoid)
 
     monkeypatch.setattr(discover.Discovery, "wave", spy)
     run_engine(n_leads=10)

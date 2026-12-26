@@ -687,7 +687,9 @@ def test_a_candidate_named_like_a_person_is_left_out_unless_its_own_pages_state_
 
     fetched: list[str] = []
     assert left_out(karin, "© Karin Lindqvist", fetched) is True
-    assert fetched == [site, site + "kontakt"]                  # its own contact page was read before it was left out
+    # its own contact page was read before it was left out (first as the way in from so short a front page: the gateway's
+    # cache answers the second time)
+    assert list(dict.fromkeys(fetched)) == [site, site + "kontakt"]
     assert left_out(karin, None, []) is True                    # a site that cannot be read shows no company either
     assert state.cleared == set()
     assert left_out(karin, "© 2026 Karin Lindqvist Konsult AB", []) is False

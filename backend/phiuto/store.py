@@ -838,6 +838,9 @@ def _tombstone(result: dict[str, Any], is_target: Callable[[str, str], bool],
     if named:
         rejected = [_without_names(entry, [named[0]]) if _norm_domain(str(entry.get("domain", ""))) in named[1]
                     else entry for entry in rejected]
+        # a row with no address is a target the seller wrote by name and nothing found: it goes as their list entry does
+        rejected = [entry for entry in rejected
+                    if entry.get("domain") or not names_company(str(entry.get("company_name", "")), named[0])]
         changed = changed or rejected != (result.get("rejected") or [])
     if not changed:
         return result, 0, False

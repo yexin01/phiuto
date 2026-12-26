@@ -22,7 +22,7 @@ SKIP_SWEDEN = "Skip a company based in Sweden."
 
 
 @pytest.mark.parametrize("geographies", [
-    ("Stockholm region",), ("Gothenburg area",), ("Sweden and Norway",), ("Stockholm, Sweden",), (),
+    ("Stockholm region",), ("Gothenburg area",), ("Northern Europe",), ("Stockholm, Sweden",), (),
     ("Stockholm region", "Norway"),         # one place the table cannot read may lie in Sweden
     ("Stockholm", "Norway"),                # only a part of Sweden was searched: "wrong geography" means the wrong part
 ])

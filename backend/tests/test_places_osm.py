@@ -406,7 +406,7 @@ def test_a_name_addressed_to_a_model_is_neither_recorded_nor_used_to_call_the_co
         goal, model = _goal_and_model(["Sweden"])
         disc = Discovery(ctx, goal, model, {"nordlys.example"}, [])
         out: list = []
-        kept = await disc._from_register(hit, site, resolved="", into=out, official=False)
+        kept = disc._from_register(hit, *await disc._canonical(site), resolved="", into=out, official=False)
         recorded = disc._listed(osm, hit, site)
         await ctx.gw.aclose()
         return kept, out, recorded

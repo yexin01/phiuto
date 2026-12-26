@@ -38,14 +38,14 @@ from . import continuation, extras, history, keycheck, memory, namesafe, rules, 
 from .config import BACKEND_DIR, Settings
 from .admission import RankedGate, Ticket
 from .concurrency import Background, together
-from .evaluator import Policy, WaveSnapshot, evaluate
+from .evaluator import DIMINISHING, Decision, Policy, WaveSnapshot, evaluate
 from .context import Ctx, failure_frames, person_scope_on, site_map
 from .deliver import (
     OUTSIDE_SIZE_BAND, PEOPLE_SEARCH_FAILED, apply_capacity, calibrate_lead_route, compute_confidence, cost_note,
     draft_approach, explain, gap_report, lead_allow, outside_size_band, raise_confidence, rank, recommend_route,
     scrub_lead, scrub_rejected,
 )
-from .discover import Discovery, judged, make_sources
+from .discover import NAMED_BATCH, Discovery, judged, make_sources
 from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport, front_page
 from .geo import country_code, target_countries
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
@@ -187,29 +187,13 @@ async def _in_time(ctx: Ctx, work: Awaitable[_T], default: _T, *, grace_s: float
         return default, True
 
 
-def _named_angle(names: list[str]) -> str:
-    """The one search angle that resolves the seller's own named targets."""
-    return "Find the official website of each of these named companies: " + ", ".join(names[:25])
-
-
-def _first_angles(ctx: Ctx, goal: GoalSpec, plan: Plan, names: list[str], learned: list[str]) -> list[str]:
+def _first_angles(ctx: Ctx, goal: GoalSpec, plan: Plan, learned: list[str]) -> list[str]:
     """The angles of wave one. The playbook's recipes join each wave (docs/adr/0011 §9; [] when the run has none) —
     but the PROBE keeps the plan's own first angle: the preview is extrapolated from it, and one recipe aimed at one
     segment is not a representative sample of the whole universe. ``learned``: the angles of the seller's lookalike
     rules, which come right after it (docs/adr/0031)."""
     own = list(plan.seed_queries)
-    angles = own[:1] + learned + playbook_angles(ctx, goal, 1) + own[1:]
-    if names:
-        angles.insert(0, _named_angle(names))
-    return angles
-
-
-def _as_listed(companies: list[Company], names: list[str]) -> None:
-    """A company a search resolved from the seller's own named targets says it came from their list."""
-    wanted = {n.casefold() for n in names}
-    for company in companies:
-        if company.name.casefold() in wanted:
-            company.origin, company.origin_note = "seller_list", "From your own target list"
+    return own[:1] + learned + playbook_angles(ctx, goal, 1) + own[1:]
 
 
 def _plus(earlier: Mapping[str, float], here: Mapping[str, int]) -> dict[str, float]:
@@ -734,14 +718,16 @@ class Engine:
             ctx.emit("info", f"Assumption: {note}")
 
         listed, names = ([], []) if resume else companies_from_target_list(goal, known)
-        angles = _first_angles(ctx, goal, plan, names, ruled.angles(goal))
-        asked = set(angles[:1])     # what the probe put to the search, which wave one does not put again
-        # resolving the seller's own named targets is not discovery — that one angle always runs
-        probe, cut = (held_over, False) if resume else await self._discover(
-            ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE, always_paid=bool(names)), known, rejected)
+        angles = _first_angles(ctx, goal, plan, ruled.angles(goal))
+        # the targets the seller wrote by name are looked up one by one: the probe takes the first few, the search the rest
+        looked_up = names[:_PROBE_SAMPLE]
+        named, cut = (await self._discover(ctx, disc.resolve_named(looked_up), known, rejected)
+                      if looked_up else ([], False))
         clock_hit |= cut
-        _as_listed(probe, names)
-        pool = self._not_erased(listed + probe)
+        probe, cut = (held_over, False) if resume else await self._discover(
+            ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE), known, rejected)
+        clock_hit |= cut
+        pool = self._not_erased(listed + named + probe)
         continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
         homes, cut = await _in_time(ctx, together(*(front_page(ctx.gw, c.website) for c in sample)), [])
@@ -751,7 +737,8 @@ class Engine:
                         usable=[h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS])
         paid_ok = ctx.sources.paid_allowed if ctx.sources is not None else True
         plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
-                                     queries=len(angles), thorough=options.thorough, resume=resume)
+                                     queries=len(angles) + math.ceil(len(names) / NAMED_BATCH),
+                                     thorough=options.thorough, resume=resume)
         await self._store_shown(ctx, plan_json=plan)
         ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
 
@@ -772,23 +759,24 @@ class Engine:
             if patch or goal != before:         # edited, or a deletion took something the goal was drawn from
                 if goal.geographies != disc.goal.geographies:
                     # a different market means different registers and different classes to confirm
-                    disc = Discovery(ctx, goal, model, known, rejected)
+                    earlier, disc = disc, Discovery(ctx, goal, model, known, rejected)
+                    disc.angles_sent, disc.searched = earlier.angles_sent, earlier.searched     # the probe's
+                    disc.unread_told = earlier.unread_told
                     clock_hit |= (await _in_time(ctx, disc.prepare(), None))[1]
                 disc.goal = goal
                 held_before = {c.domain for c in pool}
-                pool, names, cut = await self._repool(ctx, disc, before, goal, pool, names, known, rejected)
+                pool, names, cut = await self._repool(ctx, disc, before, goal, pool, looked_up, known, rejected)
                 clock_hit |= cut
                 continuation.dropped(store, run_id, held_before - {c.domain for c in pool})
                 plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
                                   free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
                                   people=s.people, visitor=s.visitor,
                                   people_broker=_broker_name(ctx), jev=ctx.jev is not None, unit_costs=costs.units)
-                angles = _first_angles(ctx, goal, plan, names, ruled.angles(goal))
-                if names:
-                    asked.add(_named_angle(names))      # resolved by the probe or just now
+                angles = _first_angles(ctx, goal, plan, ruled.angles(goal))
                 # the estimate the seller's edit implies, from what the probe already learned
                 plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
-                                             queries=len(angles), thorough=options.thorough, resume=resume)
+                                             queries=len(angles) + math.ceil(len(names) / NAMED_BATCH),
+                                             thorough=options.thorough, resume=resume)
                 await self._store_shown(ctx, goal_json=goal, plan_json=plan)
                 ctx.emit("plan", plan.preview.narrative, est_cost_eur=plan.preview.est_cost_eur)
             if goal.n_leads == shown_leads and plan.preview is not None:
@@ -823,9 +811,15 @@ class Engine:
                      else "Thorough search — OpenAI's long-running agentic search builds the universe (minutes)",
                      stage="find")
             found_deep, cut = await _in_time(ctx, deep_seed(ctx, goal, model, known, rejected), [])
+            disc.searched = True
             clock_hit |= cut
             pool = pool + found_deep
             continuation.found(store, ctx.s, run_id, found_deep)
+        rest = [name for name in names if name not in looked_up]      # the named targets the probe did not come to
+        if rest:
+            named, cut = await self._discover(ctx, disc.resolve_named(rest), known, rejected)
+            clock_hit |= cut
+            pool = pool + named
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
             pool = resume.reread(store, run_id, pool, ctx.s, options, goal, ruled, rejected)
             studies = dict(resume.studies)
@@ -849,7 +843,10 @@ class Engine:
         handed: list[Company] = []      # every company the spine is given, for what each source yielded
         excl = Exclusions(goal)
         termination = "goal_satisfied"
-        wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked]
+        # R3: every question this run has put to the search, so none is put twice; what was offered and not sent waits.
+        # A continued run's probe was the stopped run's
+        asked_angles: list[str] = angles[:1] if resume else list(disc.angles_sent)
+        wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked_angles]
         goal_carried = resume is not None and state.counted >= goal.n_leads     # nothing left to read or look for
         if goal_carried:
             queue = []
@@ -857,7 +854,6 @@ class Engine:
         policy = self._policy(ctx, plan, goal, state.carried)
         first_gain = 0
         held_waves = 0      # a wave that only reads what a stopped run had found is no search wave to the evaluator
-        asked_angles: list[str] = list(angles)      # R3: every question this run has put, so none is put twice
         while True:
             mark = len(rejected)
             counted_before, named_before, fit_before_wave = state.counted, state.named, state.fit_count
@@ -902,6 +898,7 @@ class Engine:
                                                      known, rejected)
                 state.time_hit |= cut
                 queue = queue + searched
+                asked_angles += [a for a in disc.angles_sent if a not in asked_angles]
             state.candidates = len(known) - 1
             queue = self._not_erased(queue)
             handed += queue
@@ -933,6 +930,10 @@ class Engine:
                 max_s=ctx.max_minutes * 60, named=state.named, named_before=named_before,
                 routes=sum(1 for lead in state.leads if lead.person and lead.person.contact_route),
                 first_gain=first_gain, rejections=bucket_counts(rejected[mark:], goal)), policy)
+            # a wave that found nothing has been to every source; one the registers filled has asked no search
+            if (decision.stop and decision.termination == DIMINISHING and queue and wave - held_waves < s.max_waves
+                    and disc.search_untried()):
+                decision = Decision(False, diagnosis=decision.diagnosis)
             # counts and enums only, to the operator's ledger (an event kind a visitor's stream never carries)
             ctx.emit("evaluation", f"Wave {wave}: {'stop' if decision.stop else 'go on'}"
                                    + (f" ({decision.termination}{', ' + decision.note if decision.note else ''})"
@@ -965,10 +966,11 @@ class Engine:
                     templated = proposed[:max(1, len(templated))]
                     ctx.emit("info", f"Wave {wave}: {len(templated)} proposed search angle"
                                      f"{'' if len(templated) == 1 else 's'}", wave=wave, proposed=len(templated))
+            unsent = [a for a in pending_angles if a not in asked_angles]     # the shortfall did not reach them
             pending_angles = playbook_angles(ctx, goal, wave, found) + templated
             if s.angle_dedupe:
-                pending_angles = dedupe_angles(pending_angles, asked_angles[-_ASKED_WINDOW:])
-            asked_angles += pending_angles
+                pending_angles = dedupe_angles(pending_angles, [*asked_angles[-_ASKED_WINDOW:], *unsent])
+            pending_angles += [a for a in unsent if a not in pending_angles]
             queue = []
             ctx.emit("replan", f"{state.counted} of {goal.n_leads} so far — re-planning: wave {wave} looks in new places "
                                "rather than asking the same question again.", wave=wave)
@@ -1117,11 +1119,11 @@ class Engine:
         return found, cut
 
     async def _repool(self, ctx: Ctx, disc: Discovery, before: GoalSpec, goal: GoalSpec, pool: list[Company],
-                      resolved: list[str], known: set[str],
+                      looked_up: list[str], known: set[str],
                       rejected: list[Rejected]) -> tuple[list[Company], list[str], bool]:
         """``(candidates, named targets, cut)`` under the goal the seller approved at the plan pause. Of what the probe
         found, those of a market that was taken out go, as do the newly excluded and the targets no longer listed; newly
-        named targets are resolved (``resolved``: the names the probe already searched for)."""
+        named targets are looked up, as many as the probe takes (``looked_up``: the names done so far, added to here)."""
         if not set(before.geographies) <= set(goal.geographies):
             known.difference_update(c.domain for c in pool if c.origin != "seller_list")
             pool = [c for c in pool if c.origin == "seller_list"]
@@ -1139,13 +1141,12 @@ class Engine:
                 continue
             kept.append(company)
         listed, _ = companies_from_target_list(goal, known)
-        fresh = [n for n in names if n.casefold() not in {r.casefold() for r in resolved}]
+        fresh = [n for n in names if n not in looked_up][:_PROBE_SAMPLE]
         cut = False
         if fresh:
-            found, cut = await self._discover(
-                ctx, disc.wave(0, [_named_angle(fresh)], need=_PROBE_SAMPLE, always_paid=True), known, rejected)
-            _as_listed(found, fresh)
+            found, cut = await self._discover(ctx, disc.resolve_named(fresh), known, rejected)
             listed += found
+            looked_up += fresh
         return listed + kept, names, cut
 
     # What became of each company the run turned away, by the stage its row records — the one classification behind

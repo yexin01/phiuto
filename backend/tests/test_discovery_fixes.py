@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import dataclasses
 import io
 import sqlite3
 from datetime import date
@@ -18,14 +19,15 @@ from phiuto import geo
 from phiuto.apiclient import ApiUnavailable
 from phiuto.context import Ctx
 from phiuto.deliver import CRM_SOURCE_HEADERS, to_crm_csv, to_csv
-from phiuto.discover import Discovery, _named_in, _next_page, _owner_name, triage_search_candidates
+from phiuto.discover import Discovery, _named_in, _next_page, _owner_name, domain_guesses, triage_search_candidates
 from phiuto.gateway import FetchResult
-from phiuto.models import BuyingRole, Company, Confidence, Evidence, GoalSpec, Icp, Lead, ModelField, ProductModel, RunResult
+from phiuto.models import (BuyingRole, Company, Confidence, Evidence, GoalSpec, Icp, Lead, ModelField, ProductModel,
+                           Rejected, RunResult)
 from phiuto.offline import OfflineLLM
 from phiuto.people import _generic_route
 from phiuto.registers import RegisterHit, RegisterPage, RegisterQuery, Wikidata
 from phiuto.registers_se import _SCHEMA, SwedenRegister
-from phiuto.schemas import CandidatesOut, DiscoveryPlanOut, SearchQueryOut
+from phiuto.schemas import CandidatesOut, DiscoveryPlanOut, LocalTermsOut, SearchQueryOut
 from phiuto.seed import Exclusions, angle_origin, companies_from_target_list, seed_wave
 from phiuto.sources import Sources
 from phiuto.urls import on_company_site
@@ -621,3 +623,154 @@ def test_a_failed_search_triage_is_logged_by_type_only(caplog):
     kept, _rejected = asyncio.run(triage_search_candidates(_Ctx(), [result]))  # type: ignore[arg-type]
     assert kept == [result] and "RuntimeError" in caplog.text
     assert secret not in caplog.text and "private.example" not in caplog.text
+
+
+# ── what a failure, a borrowed address or a second question costs ────────────
+
+
+def test_a_register_that_cannot_be_read_costs_its_own_rows_only(settings, store):
+    class _Locked(_Register):
+        async def enumerate(self, q: RegisterQuery) -> RegisterPage:
+            await asyncio.sleep(0.01)
+            raise sqlite3.OperationalError("database is locked")
+
+    registers = [_Register("no", {"NO"}, [_hit("Alfa AS", "alfa.example", country="NO")]), _Locked("fi", {"FI"}, [])]
+    disc = _discovery(settings, store, registers=registers, goal=_goal(["Norway", "Finland"]))
+    disc.codes = ["2562"]
+    assert [c.domain for c in asyncio.run(disc.wave(1, [], need=10))] == ["alfa.example"]
+
+
+def test_what_a_tier_had_accepted_is_handed_over_when_the_tier_fails(settings, store):
+    disc = _discovery(settings, store)
+
+    async def tier() -> list[Company]:
+        disc._take([("Alfa AB", "https://alfa.example/", "why", "")], "register")
+        raise RuntimeError("a fault of ours")
+
+    assert [c.domain for c in asyncio.run(disc._tier("register", tier()))] == ["alfa.example"]
+
+
+def test_a_register_row_whose_address_is_none_costs_only_itself(settings, store):
+    rows = [dataclasses.replace(_hit("Beta AB", ""), website="https://www.beta.example]"), _hit("Alfa AB", "alfa.example")]
+    disc = _discovery(settings, store, registers=[_Register("se", {"SE"}, rows)])
+    disc.codes = ["2562"]
+    assert [c.domain for c in asyncio.run(disc.wave(1, [], need=10))] == ["alfa.example"]
+
+
+def test_a_placeholder_for_an_address_costs_that_candidate_only(settings, store):
+    class _Llm(_Picks):
+        async def search(self, seam, system, user, schema, *, options=None):
+            return CandidatesOut.model_validate({"candidates": [
+                {"name": name, "website": site, "why_candidate": "Fits", "source_url": ""}
+                for name, site in (("Alfa AB", "https://[company website]"), ("Beta AB", "https://beta.example/"))]}), []
+
+    disc = _discovery(settings, store)
+    disc.ctx.llm = _Llm(settings, 4.0)
+    found = asyncio.run(seed_wave(disc.ctx, disc.goal, MODEL, ["an angle"], set(), [], 1))
+    assert [c.domain for c in found] == ["beta.example"]
+
+
+@pytest.mark.parametrize("slow", ["se", "no"])
+def test_of_two_companies_on_one_website_the_same_one_is_kept_whichever_register_answers_first(settings, store, slow):
+    class _Slow(_Register):
+        async def enumerate(self, q: RegisterQuery) -> RegisterPage:
+            await asyncio.sleep(0.03 if self.code == slow else 0)
+            return await super().enumerate(q)
+
+    registers = [_Slow("se", {"SE"}, [_hit("Group Sverige AB", "group.example")]),
+                 _Slow("no", {"NO"}, [_hit("Group Norge AS", "group.example", country="NO")])]
+    disc = _discovery(settings, store, registers=registers, goal=_goal(["Sweden", "Norway"]))
+    disc.codes = ["2562"]
+    assert [c.name for c in asyncio.run(disc.wave(1, [], need=4))] == ["Group Sverige AB"]
+
+
+def test_query_packs_are_asked_although_website_resolution_searches_first(settings, store):
+    register = _Register("se", {"SE"}, [_hit(f"Kjellsson {i} AB", "") for i in range(200)])
+    disc = _discovery(settings, store, registers=[register], search=_Search())
+    disc.codes, disc.plan = ["2562"], _plan(("verkstad skåne", "companies"))
+    disc.plan.local_terms = [LocalTermsOut(language="sv", terms=["verkstad"])]
+
+    async def go() -> None:
+        for number in (1, 2, 3):
+            await disc.wave(number, [], need=20)
+
+    asyncio.run(go())
+    assert disc._packs_asked > 0
+
+
+def test_three_results_from_one_site_are_one_candidate_website(settings, store):
+    results = [WebResult(url=f"https://naringsnytt.example/f/{i}", title="x") for i in range(3)]
+    results.append(WebResult(url="https://kj-verkstad.example/", title="Kj"))
+    disc = _discovery(settings, store, search=_Search({"Kjellssons": results}), pages=(
+        _page("https://naringsnytt.example/", "Nyheter från trakten"),
+        _page("https://kj-verkstad.example/", "Kjellssons Mekaniska AB org.nr 556123-4567")))
+    hit = _hit("Kjellssons Mekaniska AB", "", orgnr="556123-4567")
+    assert asyncio.run(disc._resolve_website(hit)) == ("https://kj-verkstad.example/", "number")
+
+
+def test_a_list_that_names_a_company_and_its_town_is_not_that_companys_site(settings, store):
+    listing, own = "https://naringsliv.example/", "https://kj-verkstad.example/"
+    disc = _discovery(settings, store, pages=(
+        _page(listing, "Medlemmar i Lund:", "Kjellssons Mekaniska AB", "Berg Metall AB", title="Näringslivet"),
+        _page(own, "Välkommen till verkstaden i Lund.", "Kjellssons Mekaniska AB", title="Kjellssons Mekaniska")))
+    hit = _hit("Kjellssons Mekaniska AB", "", orgnr="556123-4567")
+    assert asyncio.run(disc._confirmed(listing, hit)) == ""
+    assert asyncio.run(disc._confirmed(own, hit)) == "name+town"
+
+
+def test_a_lapsed_domain_that_forwards_to_a_parking_host_keeps_its_own_identity(settings, store):
+    filed = "https://gamla-verkstan.example/"
+    disc = _discovery(settings, store, pages=(
+        _page(filed, "This domain is for sale", final_url="https://sedoparking.com/lander"),))
+    assert asyncio.run(disc._canonical(filed)) == (filed, "gamla-verkstan.example")
+
+
+def test_a_domain_is_triaged_once_a_run(settings, store, monkeypatch):
+    asked: list[str] = []
+
+    async def triage(_ctx, roots):
+        asked.extend(r.domain for r in roots)
+        return [], [Rejected(company_name=r.domain, domain=r.domain, reason_code="unresolvable_entity", reason="A list.",
+                             stage="seed") for r in roots]
+
+    monkeypatch.setattr("phiuto.discover.triage_search_candidates", triage)
+    disc = _discovery(settings, store)
+    disc.ctx.s, disc.ctx.jev = dataclasses.replace(settings, use_jev=True), object()
+    results = [WebResult(url=url, title="x") for url in ("https://lista.example/", "http://www.lista.example/")]
+
+    async def go() -> None:
+        for query in ("verkstad", "gjuteri"):
+            await disc._sift(SearchQueryOut(query=query, kind="companies"), results, 4, [], [])
+
+    asyncio.run(go())
+    assert asked == ["lista.example"] and len(disc.rejected) == 1
+
+
+def test_one_list_page_and_one_question_are_asked_once_however_they_are_written(settings, store, monkeypatch):
+    disc = _discovery(settings, store)
+    mined: list[str] = []
+
+    async def mine(url: str, **_kw: Any) -> list[Company]:
+        mined.append(url)
+        return []
+
+    monkeypatch.setattr(disc, "_mine_list_page", mine)
+    asyncio.run(disc._mine_many(["https://www.x.example/medlemmar", "https://x.example/medlemmar/"], "A list page"))
+    disc.plan = _plan(("verkstad", "companies"), ("Verkstad", "companies"))
+    assert len(mined) == 1 and [q.query for q, _page_no in disc._slate()[0]] == ["verkstad"]
+
+
+def test_a_domain_guess_keeps_every_word_of_the_name():
+    assert "alltiett.se" in domain_guesses("Allt i Ett AB", "SE")
+
+
+def test_a_geography_that_opens_nothing_is_said_once(settings, store):
+    disc = _discovery(settings, store, goal=_goal(["Northern Europe", "Sweden"]))
+
+    async def go() -> None:
+        await disc.prepare()
+        await disc.prepare()
+
+    asyncio.run(go())
+    said = [e["message"] for e in store.events_after("d", 0) if "Northern Europe" in e["message"]]
+    assert len(said) == 1 and "Sweden" not in said[0]

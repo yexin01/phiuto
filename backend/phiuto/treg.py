@@ -36,7 +36,7 @@ import httpx
 from .apiclient import ApiClient, ApiUnavailable, expected_shape
 from .config import USD_TO_EUR
 from .gateway import DENY_HOSTS
-from .llm import NEVER_SENT
+from .llm import never_sent
 from .peoplesearch import Found, PersonHit
 from .urls import isolated_site, registrable_domain
 
@@ -176,6 +176,6 @@ class Treg:
             # refused it
             exc.charged_eur = _charged_eur(headers_in.get("x-treg-cost-micro"))
             exc.served = bool(headers_in) or (isinstance(exc.__cause__, httpx.HTTPError)
-                                              and not isinstance(exc.__cause__, NEVER_SENT))
+                                              and not never_sent(exc.__cause__))
             raise
         return Found(hits, charged)

@@ -193,14 +193,17 @@ website + documents ─▶ UNDERSTAND ─▶ PLAYBOOK ─▶ PLAN + preview ─�
    OpenAI web search on the operator's key only for the shortfall. The playbook's recipes lead each
    wave. Anything a search returns is **a lead to fetch, never a fact**. Two optional open-data lead
    lists join the free tier when the operator switches them on, OpenStreetMap and Overture Maps — see
-   *Places from open data*.
+   *Places from open data*. When what the register listed came to no fit, part of the next wave is
+   left for the searches. A target you name on your own list is looked up by itself; one that nothing
+   resolves is listed among the companies turned away, with the reason.
 5. **Qualify, one company at a time.** Website acceptance → criteria tested against the company's
    own words → the person who owns the problem, from their team / management / contact pages, or
    dated press if the site is silent → signals (including free Swedish job-ads data), competitor
    footprint, and an independent source corroborating the person. Cheapest disqualifier first.
 6. **Evaluate and re-plan.** Short of the goal, it tries a targeted micro-strategy for the deficit,
    then a wave that looks somewhere *different*. It stops on exactly one of: goal satisfied ·
-   diminishing returns · budget ceiling · wall-clock ceiling · unattainable within constraints.
+   diminishing returns (never before a search has been asked, while one can be) · budget ceiling ·
+   wall-clock ceiling · unattainable within constraints.
    Every one of those still delivers.
 7. **Deliver.** A ranked pipeline of dossiers, the **rejected set** with a reason and evidence per
    company, a gap report, and exports. A lead a person should check first ranks after the proven

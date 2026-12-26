@@ -229,6 +229,13 @@ def _standing(events: Iterable[MarkEvent]) -> MarkEvent | None:
     return max((e for e in leads.values() if e.mark != WITHDRAWN), key=lambda event: event.id, default=None)
 
 
+def _standing_for(store: Store, key: str) -> MarkEvent | None:
+    """``_standing`` of the company's stored events, read as the one row it is: a history is kept whole and grows."""
+    row = store.row("SELECT * FROM mark_events WHERE mark!=? AND id IN (SELECT MAX(id) FROM mark_events WHERE company_key=? "
+                    "GROUP BY run_id, lead_id) ORDER BY id DESC LIMIT 1", (WITHDRAWN, key))
+    return _event(row) if row is not None else None
+
+
 def reasons(store: Store, run_id: str) -> dict[str, str]:
     """``{lead_id: reason}`` of the run's leads whose current mark was given one."""
     return {event.lead_id: event.reason for event in current(store, run_id) if event.reason}
@@ -363,8 +370,7 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
         event = _append(store, settings, run_id, lead_id, key, WITHDRAWN, "", actor, facts, manifest)
         store.write("DELETE FROM outcomes WHERE run_id=? AND lead_id=?", (run_id, lead_id))
         if key and memory.remembers(settings):
-            _take_back(store, key, [*told, memory.seeded_mark_id(run_id, lead_id)], event.ts,
-                       _standing(history(store, company_key=key)))
+            _take_back(store, key, [*told, memory.seeded_mark_id(run_id, lead_id)], event.ts, _standing_for(store, key))
         elif key:
             _left_unread(store, settings, event.id)
     _repropose(store, settings)

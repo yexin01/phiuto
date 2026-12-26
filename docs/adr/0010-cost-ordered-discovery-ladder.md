@@ -9,6 +9,14 @@ be read as one. Revisit sooner if (a) the founder decides the engine-profile que
 real market — that is one more adapter, and the point at which a credentialed register (Sweden, UK,
 Denmark) is worth an operator-held key.
 
+> **Update 2026-12-25:** the ladder is no longer ordered by cost alone, and it no longer loses what a failure
+> interrupts. When the register's last candidates came to (almost) no fit, half of the next wave is left for the
+> search tiers and the register makes up what they cannot supply; a run does not stop on diminishing returns before
+> any search has been asked, while one could be. The targets a seller names are resolved one by one (registers and
+> free search first, then paid search ten to a call, until the run has spent half its budget), and each one nothing
+> resolves is listed with the reason. In the free search, an answer with no results and unanswered engines counts as
+> a failure, and an open circuit is probed with one query after a minute.
+
 > **Update 2026-09-23 — this record is materially out of date on Sweden and on the shape of tier 0;
 > [ADR-0012](0012-sweden-first-bulk-register-job-ads-linkedin-via-search.md) is the correction.**
 > Four statements below were true when written and are not true now. **(1) The premise.** This

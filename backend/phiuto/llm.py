@@ -30,7 +30,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterator, Literal, Protocol, TypeVar
 
-import httpx
 from pydantic import BaseModel, ValidationError
 
 from .config import (
@@ -72,8 +71,6 @@ _CLEANUP_TIMEOUT_S = 10.0         # cancelling and deleting a stored response is
 # How long a run's calls go to the next model after one did not answer a whole call. Every unanswered attempt is booked at
 # its worst case, so a first model that is down for the length of a run would spend the run's money on nothing.
 MODEL_REST_S = 120.0
-# the ways a request fails before any of it leaves this machine: nobody can have run it, so nobody billed it
-NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 # what reading a 200 of the wrong shape raises inside the SDK (a body that is not JSON is a ValueError)
 _UNREADABLE = (ValueError, TypeError, AttributeError, KeyError, IndexError)
 
@@ -544,6 +541,13 @@ def _is_response(resp: Any) -> bool:
     service's JSON an object with no output."""
     return isinstance(getattr(resp, "output", None), list) and all(
         isinstance(getattr(resp, name, None), (str, type(None))) for name in ("model", "status"))
+
+
+def never_sent(exc: BaseException | None) -> bool:
+    """Whether a request failed before any of it left this machine: nobody can have run it, so nobody billed it."""
+    import httpx        # at call time, as the SDK is: whoever only wants this module's shapes loads no network code
+
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
 
 
 def failure_outcome(exc: BaseException) -> str:
@@ -1082,7 +1086,7 @@ class OpenAILLM:
                 elif action == "raise":
                     raise
             except APIConnectionError as exc:
-                if not isinstance(exc.__cause__, NEVER_SENT):
+                if not never_sent(exc.__cause__):
                     raise
                 silent.add(model)
                 self._rest(model)
@@ -1122,7 +1126,7 @@ class OpenAILLM:
           failed (:func:`cost_unreported`), when the worst case is booked — or, for a background request, hands it to
           :meth:`_await_background`, which settles it however the job ends;
         * a refusal before any work — any 4xx — releases it, and so does a request that was never sent
-          (:data:`NEVER_SENT`): nothing was billed;
+          (:func:`never_sent`): nothing was billed;
         * a time-out, a lost connection, a 5xx, a cancel, an answer that is no response or is lost to the SDK's own
           parse: the provider may have billed it, so it stays BOOKED at the worst case (REVISION 7: a visitor's delete
           mid-call must not book the call at zero), and a retry reserves again — each attempt is booked once.
@@ -1150,7 +1154,7 @@ class OpenAILLM:
                     self.meter.note_call(seam, worst.model, time.monotonic() - started, failure_outcome(exc))
                     failure: Exception = exc
                 except APIConnectionError as exc:       # a time-out too
-                    if isinstance(exc.__cause__, NEVER_SENT):
+                    if never_sent(exc.__cause__):
                         self.meter.release(ticket)
                     else:                               # sent, perhaps run, never answered
                         self._book(ticket, worst)
@@ -1184,7 +1188,7 @@ class OpenAILLM:
                                              answer_outcome(resp, structured=schema is not None))
                     return resp
             delay = self._retry_delay(failure, attempt) if attempt < retries else None
-            if background and not (isinstance(failure.__cause__, NEVER_SENT)
+            if background and not (never_sent(failure.__cause__)
                                    or getattr(failure, "status_code", None) == 429):
                 delay = None
             # another call has found this model down meanwhile, and there is one to turn to

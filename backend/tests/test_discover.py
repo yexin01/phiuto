@@ -842,3 +842,64 @@ def test_a_finnish_page_of_dissolved_companies_does_not_end_finland_for_the_run(
     disc, found = _waves(settings, store, [prh], *_in(["Finland"]), waves=2)
     assert ("FI", "prh") not in disc._exhausted and 2 in asked and sum(len(f) for f in found) >= 10
 
+
+
+# ── what the registers cannot answer is asked of a search ────────────────────
+
+
+def _unfit_rows(count: int) -> list[RegisterHit]:
+    return [_hit(f"Nedlagd Sajt {i} AB", f"nedlagd-sajt-{i}.example", f"5561{i:06d}", 80) for i in range(count)]
+
+
+def test_a_register_full_of_rows_that_do_not_fit_does_not_end_the_run_before_a_search(run_ladder):
+    register = FakeRegister(_unfit_rows(300), counts={"2562": 300})
+    _run, result, _llm = run_ladder(Sources(registers=[register]), {"plan.discovery": PLAN}, n_leads=4)
+    assert "seed.search" in {c.seam for c in result.costs}
+
+
+def test_an_angle_the_shortfall_did_not_reach_is_offered_to_the_next_wave(run_ladder, monkeypatch):
+    waves: list[tuple[list[str], set[str]]] = []        # (what a wave was offered, what had been sent by its end)
+    real = Discovery.wave
+
+    async def spy(self, wave, angles, need, **kw):
+        out = await real(self, wave, angles, need, **kw)
+        sent = {user.split("SEARCH ANGLE FOR THIS CALL: ")[-1].strip()
+                for seam, user in self.ctx.llm.received if seam == "seed.search"}
+        waves.append((list(angles), sent))
+        return out
+
+    monkeypatch.setattr(Discovery, "wave", spy)
+    register = FakeRegister(_unfit_rows(300), counts={"2562": 300})
+    run_ladder(Sources(registers=[register]), {"plan.discovery": PLAN}, n_leads=8)
+
+    searched = waves[1:]                                 # the probe is offered one angle and no more
+    assert len(searched) > 1 and any(set(offered) - sent for offered, sent in searched[:-1])
+    for (offered, sent), (after, _sent) in zip(searched, searched[1:]):
+        assert [a for a in offered if a not in sent and a not in after] == []
+
+
+@pytest.mark.parametrize(("paid", "count"), [("never", 2), ("fallback", 40)])
+def test_every_target_the_seller_named_is_looked_up_or_listed_with_the_reason(run_ladder, paid, count):
+    names = [f"Zylqo Target {i:02d} AB" for i in range(count)]
+    _run, result, llm = run_ladder(Sources(web=RunSearch(FakeSearch({})), paid_search=paid),
+                                   {"plan.discovery": PLAN}, n_leads=3, target_list=names)
+    listed = [r.company_name for r in result.rejected if r.stage == "seed" and r.company_name.startswith("Zylqo")]
+    assert sorted(listed) == names
+    asked = " ".join(user for seam, user in llm.received if seam == "seed.search")
+    assert all((name in asked) == (paid == "fallback") for name in names)
+
+
+def test_a_named_target_is_found_by_its_name_without_any_paid_search(run_ladder):
+    search = FakeSearch({"Hallsta": [WebResult(url="https://hallsta-verkstad.example/", title="Hallsta Verkstad")]})
+    _run, result, _llm = run_ladder(Sources(web=RunSearch(search), paid_search="never"), {"plan.discovery": PLAN},
+                                    n_leads=3, target_list=["Hallsta Verkstad AB"])
+    assert [(x.company.domain, x.company.origin) for x in result.leads] == [("hallsta-verkstad.example", "seller_list")]
+
+
+def test_looking_up_a_long_list_of_names_leaves_money_to_read_what_is_found(run_ladder):
+    names = [f"Zylqo Target {i:03d} AB" for i in range(200)]
+    _run, result, llm = run_ladder(Sources(web=RunSearch(FakeSearch({})), paid_search="fallback"),
+                                   {"plan.discovery": PLAN}, n_leads=3, target_list=names, budget_eur=0.4)
+    listed = [r for r in result.rejected if r.company_name.startswith("Zylqo")]
+    assert len(listed) == 200 and {r.stage for r in listed} == {"seed", "budget"}
+    assert result.gap_report.termination != "budget_ceiling"

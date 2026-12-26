@@ -686,14 +686,17 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
    case ending, either name first (of a name of eight letters or more), the name with or without its accents (whichever
    way it was filed), and an e-mail or web address that spells it are caught, in what is stored and in what is written
    later (since 2026-12-26, by one rule, `named.py`). An address that runs a name together ("erikaberg@") does not say
-   whether it is Erik Åberg's or Erika Berg's: it goes for both. A request with more than the name in it (a title, a
-   company, an address) is refused, because it would erase nobody. A person record that gives more names than were filed ("Eva Karin Maria Lindqvist" for Karin
+   whether it is Erik Åberg's or Erika Berg's: it goes for both. A request that shows more than the name (a number, an
+   address, brackets, a title behind a comma) is refused, because it would erase nobody; a title or a company that only
+   stands beside the name ("inköpschef Karin Lindqvist") cannot be told from one, and the answer then says that nothing
+   stored named the person. A person record that gives more names than were filed ("Eva Karin Maria Lindqvist" for Karin
    Lindqvist) is taken for the same person at that company, which can remove a namesake there too. **Corrected
    2026-09-22:** a cached page is now matched twice — on its stored HTML, and on the text a reader
    sees, with tags removed and HTML entities resolved — so `<strong>Gunnar</strong> Påhittsson` and
    `P&aring;hittsson` are caught. What is still missed is a page that prints the person
    *differently*: initials, a middle name, another transliteration, or the name written together with a word beside it
-   (as Arabic and Hebrew write "and"). Such a page is not purged
+   (as Arabic and Hebrew write "and", and as Thai, Khmer, Burmese, Chinese and Japanese write everything: there a name
+   of more than six letters is found only between spaces or marks). Such a page is not purged
    unless it is on the employer's domain, and it expires at 2 days.
 10. **Not reached at all:** the container logs (§9), the `error` event of a run that failed (§3.1 row 22 — which
     since 2026-09-22 holds the exception's type and nothing it quoted),

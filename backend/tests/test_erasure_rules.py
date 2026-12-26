@@ -34,12 +34,14 @@ THEIRS = {
     "Annakarin Berg": ["Anna-Karin Berg", "Anna Karin Berg", "anna-karin.berg@firm.example"],
     "Hans Mueller": ["Hans Müller", "Hans Mueller", "hans.mueller@firm.example"],
     "Goran Persson": ["Göran Persson svarar", "Kontakta Göran Persson, tel. 070-123 45 67"],
-    "Sean O'Brien": ["Sean O’Brien, CEO", "Sean OBrien", "sean.o'brien@firm.example", "sean.o’brien@firm.example", "sean.obrien@firm.example",
+    "Sean O'Brien": ["Sean O’Brien, CEO", "Sean O\u02bcBrien, CEO", "Sean O`Brien", "Sean O' Brien", "Sean OBrien", "sean.o'brien@firm.example", "sean.o’brien@firm.example", "sean.obrien@firm.example",
                      f"{SITE}/team/sean-o'brien", f"{SITE}/team/sean-o%27brien", f"{SITE}/team/sean-o-brien", "O'Brien, Sean"],
     "Gal·la Puig": ["Gal·la Puig, directora", "Galla Puig", "galla.puig@firm.example"],
     # what a surname begins with may stand apart or not, and a double one is often one word in an address
     "Maria von Ek": ["Maria von Ek", "Ek, Maria von", "maria.vonek@firm.example", "maria.von.ek@firm.example", f"{SITE}/maria-von-ek"],
     "Jan van den Berg": ["Berg, Jan van den", "jan.vandenberg@firm.example", "van den Berg, Jan"],
+    "Jan van 't Hof": ["Jan van 't Hof, directeur", "Jan van ’t Hof", "Hof, Jan van 't", "jan.vanthof@firm.example", f"{SITE}/jan-van-t-hof"],
+    "Gerrit in 't Veld": ["Gerrit in ’t Veld", "gerrit.intveld@firm.example"],
     "Erik McDonald": ["Erik Mc Donald", "erik.mcdonald@firm.example"],
     "Anna Berg-Lind": ["Anna Berg Lind", "anna.berg-lind@firm.example", "anna.berglind@firm.example"],
     "María García López": ["Maria Garcia Lopez", "maria.garcialopez@firm.example"],
@@ -48,7 +50,13 @@ THEIRS = {
         "Lindqvist Karin, styrelseledamot", "karin.lindqvist@firm.example", "karinlindqvist@firm.example", "lindqvist.karin@firm.example",
         "karin.lindqvist2+jobb@firm.example", f"{SITE}/team/lindqvist-karin", f"{SITE}/karinlindqvist.html",
         f"{SITE}/in/karinlindqvist2", f"{SITE}/in/karin-lindqvist2", f"{SITE}/files/karinlindqvist2024.pdf",
-        "Kysy Karin Lindqvistilta", "Karin Lindqvistin nimitys", "Karin\u00a0Lindqvist", "Ka\u00adrin Lindqvist"],
+        "Kysy Karin Lindqvistilta", "Karin Lindqvistin nimitys", "Karin\u00a0Lindqvist", "Ka\u00adrin Lindqvist",
+        # words that ran together, and what an account or a hidden address is called
+        "Karin Lindqvist1, VD", "Karin Lindqvist¹, VD", "¹Karin Lindqvist", "VDKarin LindqvistCFO", "#KarinLindqvist", "Karin Lindqvist\u200bVD",
+        "karin.lindqvist (at) firm.example", "@karin_lindqvist", "VD·Karin Lindqvist", "karin83lindqvist@firm.example",
+        # a line's end: a list of a board, the cells of a table, a line that was only broken
+        "Ny styrelse\n\nLindqvist, Karin ledamot", "Berg, Anna\nLindqvist, Karin\nEk, Bo", "Namn\nLindqvist\nKarin\nLedamot",
+        "Kontakta Karin\nLindqvist i dag"],
     "Søren Møller": ["Soren Moller", "Soeren Moeller", "soeren.moeller@firm.example", "sorenmoller@firm.example"],
     "Matti Virtanen": ["Matti Virtasen mukaan", "Kysy Matti Virtaselta", "Matti Virtanenille"],
     "Juha Salo": ["Juha Salon yritys", "Juha Salolla", "ota yhteyttä Juha Saloon"],
@@ -64,11 +72,17 @@ THEIRS = {
     "Kari Saari": ["https://linkedin.example/in/karisaari-9b1", f"{SITE}/team/karisaari.html", "kari.saari@firm.example"],
     "Ragnhild Provsson Jr.": ["Ragnhild Provsson Jr. svarar", "Ragnhild Provsson Jr svarar"],
     "Bo Ek": ["Bo Eks val", "bo.ek@firm.example", f"{SITE}/team/bo-ek"],
-    "Anna Ek": [f"{SITE}/in/annaek1", f"{SITE}/in/anna-ek1"],
+    "Anna Ek": [f"{SITE}/in/annaek1", f"{SITE}/in/anna-ek1", "La nomination d'Anna Ek", "qu’Anna Ek dirige", "un messaggio all'Anna Ek"],
+    "Fred. Olsson": ["Fred. Olsson svarar", "Fred Olsson"],
     "Kajsa Provsson": [f"{SITE}/files/cv-KajsaProvsson.pdf", f"{SITE}/img/2024_kajsaprovsson.jpg"],
     "李娜": ["首席执行官李娜表示", "李 娜"],
     "山田 太郎": ["代表取締役山田太郎", "山田 太郎"],
     "김민수": ["김민수는 대표", "김 민수"],
+    # a vowel is a mark on a letter in these: some leave none out, and some always do
+    "प्रिया शर्मा": ["निदेशक प्रिया शर्मा", f"{SITE}/team/प्रिया-शर्मा"],
+    "கார்த்திக் ராஜா": ["கார்த்திக் ராஜா, இயக்குநர்"],
+    "สมชาย ใจดี": ["คุณ สมชาย ใจดี ผู้จัดการ"],
+    "דָּוִד לֵוִי": ["דוד לוי מנהל", "דָּוִד לֵוִי מנהל"],
     "Анна Берг": ["Анна Берг, директор", "АННА БЕРГ"],
     # one name alone counts as written: with its mark in a text, without it in an address
     "Pär": ["Pär svarar", "par@firm.example"],
@@ -104,7 +118,10 @@ OTHERS = {
     "Per Son": ["en person svarar", "Person i ledningen"],
     "Li Na": ["Lina Berg, vd", "Nordli Navigation"],
     "Bo Lund": ["Bolund Industri", "Anders Bolund"],
-    "Karin Lindqvist": ["Anna Lindqvist, Karin Berg", "Karin. Lindqvist Bygg", "k.lindqvist@firm.example"],
+    "Karin Lindqvist": ["Anna Lindqvist, Karin Berg", "Karin. Lindqvist Bygg", "k.lindqvist@firm.example",
+                        "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg"],
+    "Golo Kantin": ["N'Golo Kantin"], "Angelo": ["Luca D'Angelo"], "Ayan Levi": ["Ma'ayan Levi"],
+    "राम कुमार": ["रमा कुमार"], "はな さくら": ["ばな さくら"],
     "Matti Virta": ["Matti Virtanen"],
     "Pär": ["ett par skor"],
     "Due": ["vad vill du", "du@firm.example"],
@@ -212,6 +229,29 @@ def test_a_page_that_names_somebody_only_in_its_own_links_is_not_kept():
         assert named.prints_name(page, ["karin lindqvist"]), page
     for page in ('<li class="karin">lindqvist</li>', '<a href="/team/karin-lindqvistson">Anna</a>'):
         assert not named.prints_name(page, ["karin lindqvist"]), page
+
+
+def test_a_page_is_read_past_its_style_sheets_and_its_escapes():
+    """What stands between two words of a page and is no word of it: the filter before the rule once read a style sheet, and
+    such a page stayed in the cache."""
+    sheet = '<style data-emotion="css 2">.css-2{margin:0}</style>'
+    in_script = json.dumps(json.dumps({"name": "Karin\nLindqvist", "chair": "Åsa Öberg"}))
+    for page, name in ((f"<span>Karin</span>{sheet}<span>Lindqvist</span>", "karin lindqvist"),
+                       ("<h2>Karin<!-- --> <!-- -->Lindqvist</h2>", "karin lindqvist"),
+                       (f"<script>self.push([1,{in_script}])</script>", "karin lindqvist"),
+                       (f"<script>self.push([1,{in_script}])</script>", "åsa öberg")):
+        assert named.may_print(page, named.bones([name])) and named.prints_name(page, [name]), page
+
+
+def test_an_accepted_name_finds_itself_and_no_other_is_accepted():
+    """An erasure that can find nothing reports zeros, and the person believes they are gone."""
+    for name in {*THEIRS, *OTHERS}:
+        assert named.refusal(name) == "", name
+        for text in (name, f"Ny chef: {name}, sedan i mars", name.replace(" ", "\u00a0"), name.replace(" ", "\n")):
+            made = named.entry(named.person_name(name))
+            assert named.mentions(text, [named.person_name(name)]), (name, text)
+            assert any(made in named.forms(one) for one in named.offered(text)), (name, text)
+    assert named.refusal("བསྟན་འཛིན") == NAME_NOT_ALONE           # its syllables are parted by a mark this rule does not know
 
 
 @pytest.mark.parametrize(("filed", "recorded"), [
@@ -332,11 +372,11 @@ def test_a_sole_traders_company_is_known_by_its_domain_alone(store, domain):
     assert memory.companies(store) == [] and memory.is_erased_find(store, "Beratung Süd", domain)
 
 
-def test_a_page_full_of_unclosed_tags_is_read_in_a_moment():
-    page = "Karin Lindqvist " + "<style " * 20_000 + "<" * 100_000
-    started = time.perf_counter()
+def test_a_page_full_of_unclosed_tags_and_backslashes_is_read_in_a_moment():
+    page = "Karin Lindqvist " + "<style " * 20_000 + "<" * 100_000 + "\\" * 300_000
+    started = time.process_time()
     assert not named.prints_name(page, ["anna berg"]) and named.prints_name(page, ["karin lindqvist"])
-    assert time.perf_counter() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_a_name_without_a_consonant_is_looked_for_in_every_text_even_one_without_a_word():
@@ -346,11 +386,11 @@ def test_a_name_without_a_consonant_is_looked_for_in_every_text_even_one_without
 
 
 def test_a_long_text_of_near_misses_is_read_in_a_moment():
-    started = time.perf_counter()
+    started = time.process_time()
     assert named.mentions("karin " * 150_000 + "lindqvist", ["karin lindqvist"])
     assert named.without("Åsa Öberg och " * 5_000, ["åsa öberg"]).count(named.ERASED_TEXT) == 5_000
     assert not named.mentions("karin. " * 100_000, ["karin lindqvist", "åsa öberg"])
-    assert time.perf_counter() - started < 5
+    assert time.process_time() - started < 5
 
 
 @pytest.mark.parametrize("filed", ["Dr. Karin Lindqvist", "VD Karin Lindqvist", "Karin Lindqvist, VD", "Lindqvist, Karin, VD",

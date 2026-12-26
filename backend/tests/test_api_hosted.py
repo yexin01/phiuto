@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 import logging
 import re
 import sqlite3
 import stat
+import string
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -959,8 +961,8 @@ def test_transcriptions_uploads_erasures_and_run_starts_have_their_own_limits(se
 
     client = serve(hosted_config(max_documents=100), limiter=RateLimiter(clock=FakeClock()))
     karin = join(client, KARIN)
-    assert [karin.post("/api/erase", json={"name": f"Ingen Alls {i}", "domain": "ingen.example"}).status_code
-            for i in range(7)] == [200] * 6 + [429]
+    assert [karin.post("/api/erase", json={"name": f"Ingen Alls{letter}", "domain": "ingen.example"}).status_code
+            for letter in "abcdefg"] == [200] * 6 + [429]
     assert [upload(karin, f"{i}.txt", f"Bolag {i} AB".encode()).status_code for i in range(31)] == [201] * 30 + [429]
     starts = [karin.post("/api/runs", json={"website": "not a website"}).status_code for _ in range(7)]
     assert starts == [400] * 6 + [429]
@@ -1825,13 +1827,14 @@ def test_erasures_have_a_daily_allowance_per_workspace(serve):
     client = serve(hosted_config(), limiter=RateLimiter(clock=clock))
     karin, sven = join(client, KARIN), join(client, SVEN, "Dalarna Mekan AB")
     codes = []
-    for i in range(51):
-        codes.append(karin.post("/api/erase", json={"name": f"Ingen Alls {i}", "domain": "ingen.example"}).status_code)
+    for first, second in itertools.islice(itertools.product("abc", string.ascii_lowercase), 51):     # no digit in a name
+        name = f"Ingen Alls{first}{second}"
+        codes.append(karin.post("/api/erase", json={"name": name, "domain": "ingen.example"}).status_code)
         clock.advance(11)                                              # under six a minute: only the day can refuse
     assert codes == [200] * 50 + [429]
     assert sven.post("/api/erase", json={"name": "Ingen Alls", "domain": "ingen.example"}).status_code == 200
     clock.advance(86_400 / 50)
-    assert karin.post("/api/erase", json={"name": "Ingen Alls 51", "domain": "ingen.example"}).status_code == 200
+    assert karin.post("/api/erase", json={"name": "Ingen Allsson", "domain": "ingen.example"}).status_code == 200
 
 
 def test_the_re_issued_cookie_never_outlives_the_session_it_carries(serve):

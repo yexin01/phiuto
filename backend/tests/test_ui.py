@@ -274,3 +274,30 @@ def test_a_new_search_made_from_a_continuation_has_the_first_runs_ceilings(serve
         assert page.get_by_label("Time ceiling, minutes").input_value() == "20"
         assert errors == []
         browser.close()
+
+
+def test_an_erasure_that_found_nobody_does_not_say_erased(serve, store):
+    """A title beside the name cannot be told from a name, so nothing is found, and "Erased." went on to the person who asked."""
+    finished_run(store, "b" * 12)
+    store.update_run("b" * 12, result_json={"leads": [
+        {"id": "l1", "company": {"domain": "firm.example", "name": "Firma AB"}, "why": ["Kajsa Provsson leder inköpen."]}]})
+    client = Tenant(serve())
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", through(client))
+        page.goto(f"{BASE_URL}/#/run/" + "b" * 12)
+        page.get_by_role("tab", name="Report").click()
+        for name, says in (("inköpschef Kajsa Provsson", "Nothing stored here had this name in it. No later search will collect them under it. "
+                                                         "If a title or a company stands beside the name, erase the name alone as well."),
+                           ("Kajsa Provsson", "Erased. 1 stored run was rewritten"), ("Ylva Provsson", "Nothing stored here had this name")):
+            page.fill("#erase-name", name)
+            page.fill("#erase-domain", "firm.example")
+            page.get_by_role("button", name="Erase", exact=True).click()
+            page.wait_for_function("([box, text]) => document.querySelector(box).closest('.card').innerText.includes(text)",
+                                   arg=["#erase-name", says])
+        assert "alone as well" not in page.locator(".card", has=page.locator("#erase-name")).inner_text()
+        assert errors == []
+        browser.close()

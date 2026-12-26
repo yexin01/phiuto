@@ -28,7 +28,7 @@ import json
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Collection, Iterable, Iterator, Sequence
 from urllib.parse import unquote, unquote_plus
 
 from . import namesafe
@@ -67,6 +67,42 @@ def _one_form(text: str, long_dash: str = "-") -> str:
 
 
 _read = functools.partial(_one_form, long_dash="\u2013")       # a text that names are looked for in
+
+# Words can meet with nothing between them: at a footnote's number ("Karin Lindqvist¹"), where the elements of a page ran
+# together ("VDKarin Lindqvist"), at a space nobody sees. Case and figures show where, and folding loses both, so such a
+# text is read a second time, with a seam there
+_SEAM = "\x1f"
+
+
+class _Kinds(dict[int, str]):
+    """For ``str.translate``: "A" for a capital, "a" for a small letter, "o" for any other, "1" for a figure and the like."""
+
+    def __missing__(self, code: int) -> str:
+        char = chr(code)
+        kind = "A" if char.isupper() else "a" if char.islower() else "1" if char.isdigit() or char in "\u2122\u2120\u200b" \
+            else "o" if char.isalpha() else " "
+        if code < 0x3000:               # not each of the ideographs a page may have
+            self[code] = kind
+        return kind
+
+
+_KINDS = _Kinds()
+_WORDS_MEET = re.compile("(?<=[Aa]a)(?=A)|(?<=A)(?=Aa)|(?<=[Aao]{2})(?=1)|(?<=1)(?=A)")
+# A line ends what stands on it, and so does a seam (:func:`_names_from`)
+_BREAKS = f"\n\r\v\f\x1c\x1d\x1e{_SEAM}\x85\u2028\u2029"
+_BROKEN = re.compile(f"[{_BREAKS}]")
+
+
+def _seams(text: str) -> list[int]:
+    """Where in ``text`` as written two words meet with nothing between them."""
+    return [seam.start() for seam in _WORDS_MEET.finditer(text.translate(_KINDS))]
+
+
+def _readings(text: str) -> Iterator[str]:
+    """``text`` as names are looked for in it, and once more parted where words of it meet."""
+    yield _read(text)
+    if seams := _seams(text):
+        yield _read(_SEAM.join(text[start:end] for start, end in itertools.pairwise((0, *seams, len(text)))))
 
 
 def fold(text: str) -> str:
@@ -148,7 +184,7 @@ def refusal(name: str) -> str:
     surname, *rest = _comma_parts(folded)
     several = " " in surname and surname.split()[0] not in _PARTICLES
     more = _BESIDE.search(folded) or len(rest) > 1 or (rest and several) or len(_name_words(folded)) > _NAME_WORDS
-    return NAME_NOT_ALONE if more else ""
+    return NAME_NOT_ALONE if more or not mentions(name, [person_name(name)]) else ""
 
 
 def was_erased_from(text: str) -> bool:
@@ -158,6 +194,28 @@ def was_erased_from(text: str) -> bool:
 
 # ── the words of a name ──────────────────────────────────────────────────────
 
+# A mark belongs to the letter it is written on, and "\w" matches none: a Hindi name would end at each of its vowels. Only
+# the blocks where a script has marks are read, since all of Unicode would cost every process 50 ms
+_MARK_BLOCKS = ((0x300, 0x3100), (0xA000, 0xAC00), (0xFB00, 0xFE30), (0x10000, 0x12000), (0x16A00, 0x17000), (0x1E000, 0x1F000),
+                (0xE0100, 0xE01F0))
+
+
+def _marks() -> str:
+    """The marks (Unicode category M), as a character class lists them."""
+    codes = [code for low, high in _MARK_BLOCKS for code in range(low, high) if unicodedata.category(chr(code))[0] == "M"]
+    runs = itertools.groupby(enumerate(codes), lambda at: at[1] - at[0])              # those that follow each other
+    return "".join(f"{chr(run[0][1])}-{chr(run[-1][1])}" for run in (list(run) for _apart, run in runs))
+
+
+_MARKS = _marks()
+_WORD = f"[^\\W_]+(?:[{_MARKS}]+[^\\W_]*)*"
+_WORDS = re.compile(_WORD)
+# What a page may leave out, and the name stays: accents on Latin, Greek and Cyrillic letters, the vowels of Hebrew, Arabic
+# and Syriac, the dot under a Devanagari letter, and what only picks a glyph or draws a word out. Any other mark is a vowel
+# or half a letter: राम is not रमा, nor はな ばな
+_LEFT_OUT = re.compile("[\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u0640\u064b-\u065f\u0670"
+                       "\u06d6-\u06ed\u0711\u0730-\u074a\u08ca-\u08ff\u093c\u180b-\u180f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20f0\ufb1e\ufe00-\ufe0f"
+                       "\ufe20-\ufe2f\U000e0100-\U000e01ef]")
 # How a letter with a mark is written without it: left out ("Asa Oberg"), or as two letters ("Soeren Moeller"). These have no
 # decomposed form, or take two letters
 _NO_MARK = str.maketrans({"ø": "o", "æ": "ae", "œ": "oe", "đ": "d", "ł": "l", "þ": "th", "ð": "d", "ı": "i"})
@@ -165,38 +223,40 @@ _TWO_LETTERS = str.maketrans({"å": "aa", "ä": "ae", "æ": "ae", "ö": "oe", "�
 _MARKED = re.compile("[åäæöøü]")
 _PAIR = re.compile("aa|ae|oe|ue")
 _PAIRS_MAX = 4                      # pairs read both ways in one name: sixteen readings
-_WORDS = re.compile("[^\\W_]+(?:[\u0300-\u036f]+[^\\W_]*)*")       # "İlker" folds to an "i" with a loose dot over it
-_ALNUM = re.compile(r"[^\W_]+")
 # Letters that make a name long enough to be known however it stands: its order does not count then ("do an" is not An Do),
 # and it is found inside a longer address
 _LONG = 8
 _TURNED_WORDS = 4           # the most words a name may have to be read from each of them on
-# What a surname may begin with, written apart from the rest or not: "von Ek", "McDonald", "Al-Hassan"
-_PARTICLES = frozenset("abd abu af al av ben bin da dal de del della den der des di dos du el ibn la le mac mc te ten ter "
-                       "van vom von zu zum zur".split())
+# What a surname may begin with, written apart from the rest or not: "von Ek", "McDonald", "Al-Hassan", "van 't Hof"
+_PARTICLES = frozenset("aan abd abu af al av ben bin da dal de del della den der des di dos du el het ibn in int la le mac mc "
+                       "op opt t te ten ter uit van vant vom von zu zum zur".split())
 
 
 def _plain(folded: str) -> str:
     """``folded`` without the marks on its letters: "åsa öberg" is "asa oberg"."""
     if folded.isascii():
         return folded
-    apart = unicodedata.normalize("NFKD", folded.translate(_NO_MARK))
-    return "".join(itertools.filterfalse(unicodedata.combining, apart))
+    return _LEFT_OUT.sub("", unicodedata.normalize("NFKD", folded.translate(_NO_MARK)))
 
 
-_INSIDE = "'\u00b7"         # between two letters of one word: "O'Brien", and the Catalan "Gal·la"
-_NOT_INSIDE = str.maketrans("", "", _INSIDE)
+_DOTS = "\u00b7\u2027\u30fb"            # "Gal·la", and between the words of a foreign name in Japanese
+_NOT_INSIDE = str.maketrans("", "", f"'`{_DOTS}")          # what stands between two letters of one word: "O'Brien"
 
 
 @functools.lru_cache(maxsize=16_384)
 def _parts(word: str, in_two: bool) -> tuple[str, ...]:
     """``_name_words`` of one word."""
-    return tuple(_ALNUM.findall(_plain(word.translate(_TWO_LETTERS) if in_two else word).translate(_NOT_INSIDE)))
+    return tuple(_WORDS.findall(_plain(word.translate(_TWO_LETTERS) if in_two else word).translate(_NOT_INSIDE)))
+
+
+_LEANS = re.compile(r"(?<![^\W_])([^\W\d_]') (?=[^\W\d_])")          # "O' Brien"
 
 
 def _name_words(folded: str, in_two: bool = False) -> list[str]:
     """The words of a folded name, without their marks (``in_two``: a marked letter as two). A hyphen and a full stop part
     them too ("J.R."). Word by word: what a text offers is the same words again and again."""
+    if "' " in folded:
+        folded = _LEANS.sub(r"\1", folded)
     return [part for word in folded.split(" ") for part in _parts(word, in_two)] or [""]
 
 
@@ -239,10 +299,11 @@ def entry(name: str) -> str:
     return f"1{marked or ('' if name.isascii() and name.isalnum() else '+')}:{_letters(name)}"
 
 
-def forms(name: str) -> tuple[str, ...]:
+def forms(name: str, turns: int | None = None) -> tuple[str, ...]:
     """What an entry (:func:`entry`) about somebody a text writes as ``name`` may have been made from, and then how earlier
-    versions folded a name, whose entries still hold. Most of what is offered was cut from folded text, which is seen
-    without folding it again."""
+    versions folded a name, whose entries still hold. ``turns``: in how many of the orders it may be written in; one for a
+    name that runs over a line's end. Most of what is offered was cut from folded text, which is seen without folding it
+    again."""
     if name.startswith(IN_ADDRESS):
         letters = _letters(fold(name[1:]))
         alone = [f"1{marks}:{letters}" for marks in ("", "+", "~")] + [f"1~:{one}" for one in _paired(letters)]
@@ -256,12 +317,13 @@ def forms(name: str) -> tuple[str, ...]:
     if " " not in whole:
         return tuple(dict.fromkeys((entry(whole), folded, *older)))
     words = _name_words(whole)
-    said = list(_orders(words))
-    read = [f"2{marked}:{one}" for marked in ("", "~") for one in said]
+    if _BROKEN.search(name):
+        turns = 1
+    read = [f"2{marked}:{one}" for marked in ("", "~") for one in itertools.islice(_orders(words), turns)]
     if _MARKED.search(whole):           # the entry may have been made from the two-letter way of writing it
-        read += [f"2:{one}" for one in _orders(_name_words(whole, in_two=True))]
+        read += [f"2:{one}" for one in itertools.islice(_orders(_name_words(whole, in_two=True)), turns)]
     else:
-        read += [f"2~:{one}" for other in _paired(" ".join(words)) for one in _orders(other.split(" "))]
+        read += [f"2~:{one}" for other in _paired(" ".join(words)) for one in itertools.islice(_orders(other.split(" ")), turns)]
     return tuple(dict.fromkeys((*read, folded, *older)))
 
 
@@ -296,9 +358,12 @@ def same_person(written: str, name: str) -> bool:
 
 
 def known(name: str, held: Iterable[str]) -> list[str]:
-    """What to look for once the index holds ``held``, some of the ``forms`` of an offered ``name``: the name. One word of an
-    address could be several, so of those it is the ones that are held."""
-    return [IN_ADDRESS + form for form in held] if name.startswith(IN_ADDRESS) else [person_name(name)]
+    """What to look for once the index holds ``held``, some of the ``forms`` of an offered ``name``: the name, in the order
+    it was filed in. One word of an address could be several, so of those it is the ones that are held."""
+    if name.startswith(IN_ADDRESS):
+        return [IN_ADDRESS + form for form in held]
+    made = set(held)
+    return [next((one for one in turned(name) if not made.isdisjoint(forms(one, turns=1))), person_name(name))]
 
 
 def _spells(offered_names: Iterable[str], names: Iterable[str]) -> bool:
@@ -309,21 +374,21 @@ def _spells(offered_names: Iterable[str], names: Iterable[str]) -> bool:
 
 # ── what every way of writing a name keeps ───────────────────────────────────
 #
-# Its bones: the consonants, "i", "y" and the digits, in their order. A mark on a letter, a second letter for it, a space, a
+# Its bones: the consonants, "i" and "y", in their order. A mark on a letter, a second letter for it, a figure, a space, a
 # hyphen or a tag between two of them only ever change what is left out. Whatever lacks them does not name the person and is
 # passed over unread, by SQLite (``store._may_name_sql``) and here: this is the one test made before the rule, and it lets
-# through all that the rule could find.
+# through all that the rule could find, because it is made of the rule's own reading.
 
-_NO_BONE = "aeou"
+_BONES = re.compile(r"[^\W\d_aeou]+")
 
 
 def _latin_table() -> tuple[bytes, bytes]:
     """For ``bytes.translate``, on Latin-1: what each character becomes, and those that go."""
     table, gone = bytearray(256), bytearray()
     for code in range(256):
-        bone = [c for c in _letters(unicodedata.normalize("NFKC", chr(code)).casefold()) if c not in _NO_BONE]
-        if len(set(bone)) == 1 and bone[0].isascii():
-            table[code] = ord(bone[0])
+        bone = set("".join(_BONES.findall(_plain(_one_form(chr(code))))))
+        if len(bone) == 1 and max(bone) < "\x80":
+            table[code] = ord(bone.pop())
         else:
             gone.append(code)
     return bytes(table), bytes(gone)
@@ -334,7 +399,6 @@ _LATIN, _GONE = _latin_table()
 # pictures that most pages have, which are no letters at all
 _BEYOND_LATIN = re.compile("[^\x00-\xdd\xdf-\xfd\xff\u2000-\u206f\u20a0-\u20bf\u2122\u2190-\u245f\u2500-\u2bff\ufe0f\ufeff"
                            "\U0001f000-\U0001ffff]")
-_BONES = re.compile(f"[^\\W_{_NO_BONE}]+")
 
 
 def _bones(text: str) -> bytes:
@@ -342,8 +406,7 @@ def _bones(text: str) -> bytes:
     if text.isascii() or _BEYOND_LATIN.search(text) is None:
         kept = text.encode("latin-1", "ignore").translate(_LATIN, _GONE)
     else:
-        read = unicodedata.normalize("NFKC", text).casefold().translate(_NO_MARK)
-        kept = "".join(_BONES.findall(unicodedata.normalize("NFKD", read))).encode("utf-8", "surrogatepass")
+        kept = "".join(_BONES.findall(_plain(_one_form(text)))).encode("utf-8", "surrogatepass")
     while b"ss" in kept:
         kept = kept.replace(b"ss", b"s")
     return kept
@@ -368,11 +431,16 @@ def bones(names: Iterable[str]) -> list[bytes]:
 
 # What JSON writes for a character: most are letters without a bone, or none ("\u00f6", "\n")
 _ESCAPED_NO_BONE = re.compile(r"\\(?:u(?:00(?:[ce][0-689ab]|[df][2-689abc]|a0|ad)|20[0-9a-f]{2})|[^u])")
-_ESCAPED = re.compile(r"(?:\\u[0-9a-fA-F]{4})+")
+# a run of backslashes is read once, from its start: a page can have a million of them
+_ESCAPED = re.compile(r"(?:(?<!\\)\\++(?:u[0-9a-fA-F]{4}|[bfnrt]))+")
+_BACKSLASHES = re.compile(r"\\+")
 
 
 def _unescaped(text: str) -> str:
-    return _ESCAPED.sub(lambda match: json.loads(f'"{match[0]}"'), text) if "\\u" in text else text
+    """``text`` with the letters and line ends that JSON escapes, JSON inside JSON too, as they are."""
+    if "\\" not in text:
+        return text
+    return _ESCAPED.sub(lambda match: json.loads('"' + _BACKSLASHES.sub(r"\\", match[0]) + '"'), text)
 
 
 # and what a web address does ("%C3%A5sa"). Not every percent sign: in "20 %Dan Ek" the letters after it are only letters
@@ -405,9 +473,13 @@ _STYLE_END = re.compile("</style>", re.IGNORECASE)
 
 
 def _printed(body: str) -> Iterator[str]:
-    """The words of a page: those a reader sees, which it may write with entities and tags between them ("P&aring;hittsson",
-    "<strong>Gunnar</strong> Påhittsson"), and those inside its tags: an image's description, a link, a meta tag."""
+    """The words of a page: those a reader sees, which it may write with entities, tags and style sheets between them
+    ("P&aring;hittsson", "<strong>Gunnar</strong> Påhittsson"), and those inside its tags: an image's description, a link,
+    a meta tag."""
     body = _unescaped(body)                 # an answer in JSON, and the data a page carries in a script
+    # up to the last sheet that ends: from every one that does not, a search to the page's end would take minutes
+    closed = max((end.end() for end in _STYLE_END.finditer(body)), default=0)
+    body = _STYLE.sub(" ", body[:closed]) + body[closed:]
     yield html.unescape(_TAG.sub(" ", body))
     yield html.unescape(_OWN_LINK.sub(" https://own/", _MARKUP.sub(" ", " ".join(_TAG.findall(body)))))
 
@@ -432,8 +504,19 @@ _NEN_CASE = r"s(?:en|een|e(?:ll[eaä]|lt[aä]|ss[aä]|st[aä]|n[aä]|ksi)|t[aä]
 _VOWELS = "aeiouyåäö"
 _ENDING_MAX = 5             # letters of the longest ending taken off a name ("Virtaselle")
 _GOES_ON = re.compile(r"['.@_-]?[^\W_]")            # what makes one word a part of another: "Li-ion", "li@firm.example"
-_HYPHENS_OUT = str.maketrans("-\u2013", "  ")
-_THEN_A_WORD = re.compile(rf"{_GENITIVE}\s+[^\W\d_]")
+_SPACED = str.maketrans("-\u2013._", "    ")
+_THEN_A_WORD = re.compile(rf"{_GENITIVE}[^\S{_BREAKS}]+[^\W\d_]")
+# What stands between two words of one name, in folded text: a space, a line's end, a hyphen, an apostrophe, one mark of an
+# account's name ("karin.lindqvist"); a full stop and a space only after an initial or a short form ("Jr. Berg", "J.-P."), not
+# where a sentence ends. A text folded as earlier versions did keeps its own apostrophes and dashes
+_HYPHEN, _QUOTE = f"[-\u2013{_DASHES.pattern[1:]}", f"['`{_APOSTROPHES.pattern[1:]}"
+_BETWEEN = re.compile(rf"\s*|{_HYPHEN}\s*|{_QUOTE}\s*|\s+{_QUOTE}|[._{_DOTS}]")
+_AFTER_SHORT, _SHORT = re.compile(rf"\.(?:\s*|{_HYPHEN})"), 4
+# Words of the sentence that lean on the next one, in a text only before a vowel: "la nomination d'Anna Berg", "all'Anna Berg"
+_ELISION = re.compile("(?:[cdjlmnst]|(?:jus|lors|puis|quoi)?qu|(?:[ds]?a|de|ne|su)ll|quest|un)'")
+_ELIDED = re.compile(f"{_ELISION.pattern}(?=[aeiouyh\u00e0-\u00ff])")
+# The rest of a word begins there: "Li" is not in "Marie-Li" or "O'Li", nor in "Gal·li"
+_WITHIN = re.compile(rf"(?<=[\w{_MARKS}]['`-])|(?<=l[{_DOTS}])(?=l)")
 
 
 def _endings(word: str) -> str:
@@ -454,55 +537,65 @@ def _uninflected(word: str, alone: bool) -> tuple[str, ...]:
 
 
 def _one_name(gap: str, before: int) -> bool:
-    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long:
-    a space, a hyphen, an apostrophe; a full stop only after an initial or a short form ("Jr. Berg", "J.-P."), not where a
-    sentence ends."""
-    if gap[:1] == "." and before <= 3:
-        gap = gap[1:]
-    # a text folded as earlier versions did keeps its own apostrophes and dashes
-    return not gap.strip() or (len(gap) == 1 and _DASHES.sub("-", _APOSTROPHES.sub("'", gap)) in f"-\u2013{_INSIDE}")
+    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long."""
+    return _BETWEEN.fullmatch(gap) is not None or (before <= _SHORT and _AFTER_SHORT.fullmatch(gap) is not None)
 
 
 def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iterator[tuple[int, int, str]]:
     """Every name that folded ``text`` could say from its word at ``index`` on, and where: each run of ``words`` that one
     name can hold, as written and without an ending, and "Last, First" read the other way round. Where nothing sets
-    words apart, every few letters."""
+    words apart, every few letters. A name that runs over a line's end keeps it, and is read as it stands (:func:`forms`):
+    "Anna Lindqvist⏎Karin Berg" are two other people. Not where it has those lines to itself, as in the cells of a table."""
     start, stop = words[index]
     for i in (letter.start() for letter in _RUN_ON.finditer(text, start, stop)):
         yield from ((i, j, text[i:j]) for j in range(i + 2, min(i + _RUN_ON_MAX, stop) + 1))
-    if start > 1 and text[start - 1] in f"-{_INSIDE}" and text[start - 2].isalnum():
-        return                          # the rest of a word: "Li" is not in "Marie-Li" or "O'Li"
-    last_word, end = start, start       # where the last word begins, a hyphen in it or not
+    leaned_on = False                       # the rest of "d'Amico" is nobody, that of "d'Anna Berg" is
+    if _WITHIN.match(text, start):
+        elided = _ELIDED.match(text, words[index - 1][0]) if index else None
+        if elided is None or elided.end() != start:
+            return
+        leaned_on = True
+    last_word, end, broken = start, start, False       # where the last word begins, a hyphen in it or not
     for i, (begins, ends) in enumerate(words[index:index + _NAME_WORDS], index):
         if ends - begins > _WORD_MAX:
             break
         if i > index:
             gap = text[end:begins]
-            if not _one_name(gap, end - words[i - 1][0]):
-                break
-            if gap[-1:].isspace():
+            if gap == " ":
                 last_word = begins
+            elif not _one_name(gap, end - words[i - 1][0]):
+                break
+            elif gap[0].isspace() or gap[-1].isspace():
+                last_word, broken = begins, broken or _BROKEN.search(gap) is not None
         end = ends
+        said = text[start:end]
+        if broken and text[start - 1:start] in _BREAKS and text[end:end + 1] in _BREAKS:
+            said = " ".join(said.split())
         alone = last_word == start
         if alone and i > index and end - start > _LONG:            # "karin-lindqvist.jpg"
-            yield start, end, text[start:end].translate(_HYPHENS_OUT)
-        if alone and _GOES_ON.match(text, end):
+            yield start, end, said.translate(_SPACED)
+        if alone and (leaned_on or _GOES_ON.match(text, end)):
             continue
-        yield start, end, text[start:end]
+        yield start, end, said
         if end - begins <= 3 and text.startswith(".", end):         # an earlier version filed "Jr." with its full stop
-            yield start, end, text[start:end + 1]
+            yield start, end, f"{said}."
         for stem in _uninflected(text[last_word:end], alone):
             cut = last_word + len(stem) if text.startswith(stem, last_word) else end        # what follows a name stays
-            yield start, cut, text[start:last_word] + stem
+            yield start, cut, said[:len(said) - (end - last_word)] + stem
     # Not where words stand on both sides: in "Anna Lindqvist, Karin Berg" that is two other people
-    led_up_to = start > 1 and text[start - 1].isspace() and text[start - 2].isalnum()
+    led_up_to = start > 1 and text[start - 1].isspace() and text[start - 1] not in _BREAKS and text[start - 2].isalnum()
+
+    def together(place: int) -> bool:
+        gap, before = text[words[place - 1][1]:words[place][0]], words[place - 1][1] - words[place - 1][0]
+        return _one_name(gap, before) and not _BROKEN.search(gap)
+
     for i in range(index, min(index + 3, len(words) - 1)):
-        if i > index and not _one_name(text[words[i - 1][1]:words[i][0]], words[i - 1][1] - words[i - 1][0]):
+        if i > index and not together(i):
             break
         if text[words[i][1]:words[i + 1][0]].strip().lstrip(".") != ",":            # "Berg Jr., Erik"
             continue
         for j in range(i + 1, min(i + 4, len(words))):
-            if j > i + 1 and not _one_name(text[words[j - 1][1]:words[j][0]], words[j - 1][1] - words[j - 1][0]):
+            if j > i + 1 and not together(j):
                 break
             if not (led_up_to and _THEN_A_WORD.match(text, words[j][1])):
                 yield start, words[j][1], f"{text[words[i + 1][0]:words[j][1]]} {text[start:words[i][1]]}"
@@ -553,7 +646,6 @@ _HOST = re.compile(r"^[a-z]+://[^/?#]*")
 _PATH_PARTS = re.compile(r"[/?&=#]+")
 _FILE_ENDING = re.compile(r"\.[a-z]{2,5}$")
 _NUMBER = re.compile(r"\d.*")          # what a word of an address has from its first digit on ("karinlindqvist2")
-_ELISION = re.compile("^(?:[cdjlmnst]|qu)'")           # a word of the sentence that ran into the address: "d'anna.berg@"
 _LETTER_APART = re.compile(r"\b([od]) (?=\w)")          # "/sean-o-brien", which no text would write
 _SLUG_MIN = 6               # letters a part of a web address must have to be a name run together: "/bo" or "/ek" is nobody
 _DOUBLE = 3                 # and the shorter half of a double surname run together: "erik.aberg@" is no Erika Berg
@@ -590,7 +682,8 @@ def _whole(words: list[str], shortest: int = 0) -> Iterator[str]:
 def _from_email(address: str) -> Iterator[str]:
     """The names an e-mail address could spell: before the "@", less a "+tag" and digits."""
     box = fold(address.split("@")[0]).split("+")[0]
-    for said in dict.fromkeys((box, _ELISION.sub("", box))):
+    elided = _ELISION.match(box)            # a word of the sentence that ran into it: "d'anna.berg@"
+    for said in dict.fromkeys((box, box[elided.end():] if elided else box)):
         words = re.findall(r"[^\W\d_]+", said.translate(_NOT_INSIDE))
         yield from _whole(words)
         yield from _among(words)
@@ -672,7 +765,7 @@ def offered(value: Any) -> set[str]:
             names.update(name for url in _URL.findall(text) for name in _from_url(url))
         if "@" in text:
             names.update(name for address in _EMAIL.findall(text) for name in _from_email(address))
-        for read in dict.fromkeys((" ".join(_read(text).split()), _folded_before(text))):
+        for read in dict.fromkeys((*_readings(text), _folded_before(text))):
             words = [word.span() for word in _WORDS.finditer(read)]
             names.update(name for index in range(len(words)) for _start, _end, name in _names_from(read, words, index))
     return names
@@ -680,7 +773,8 @@ def offered(value: Any) -> set[str]:
 
 def _says(text: str, names: Sequence[str]) -> bool:
     """Whether ``text`` names one of ``names``, in words or in an address."""
-    return any(True for _ in _in_words(_read(text), names)) or any(True for _ in _in_addresses(text, names))
+    return any(True for read in _readings(text) for _ in _in_words(read, names)) \
+        or any(True for _ in _in_addresses(text, names))
 
 
 def mentions(line: Any, names: Sequence[str]) -> bool:
@@ -696,11 +790,8 @@ def is_name(text: str, names: Sequence[str]) -> bool:
 
 def prints_name(body: str, names: Sequence[str]) -> bool:
     """Whether a cached page prints one of ``names`` (``_printed``)."""
-    if not may_print(body, bones(names)):
-        return False
-    # up to the last sheet that ends: from every one that does not, a search to the page's end would take minutes
-    closed = max((end.end() for end in _STYLE_END.finditer(body)), default=0)
-    return any(_says(words, names) for words in _printed(_STYLE.sub(" ", body[:closed]) + body[closed:]))
+    wanted = bones(names)
+    return any(_has_one(words, wanted) and _says(words, names) for words in _printed(body))
 
 
 # ── the text without them ────────────────────────────────────────────────────
@@ -712,28 +803,29 @@ _PHONE = re.compile(r"(?<![\w+/=.:])(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))(?!
 _SENTENCE_END = re.compile(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÅÄÖÆØÜÉ])")
 
 
-def _traced(text: str) -> tuple[str, list[tuple[int, int]] | None]:
-    """``text`` folded, and where each character of that came from: a name is cut out of the text as it is written. None:
-    from the same place."""
-    if text.isascii():
+# What folds together: a letter with its marks, or with the rest of its syllable (Hangul), and what nobody sees behind it;
+# a zero-width space apart, where a seam may be
+_PIECE = re.compile(f"(?s:.)(?:[{_MARKS}\u1160-\u11ff\uff9e\uff9f]|(?!\u200b){_INVISIBLE.pattern})*")
+
+
+def _traced(text: str, seams: Collection[int]) -> tuple[str, list[tuple[int, int]] | None]:
+    """``text`` folded, with these ``seams`` in it, and where each character of that came from: a name is cut out of the text
+    as it is written. None: from the same place."""
+    if text.isascii() and not seams:
         return text.casefold(), None
     folded: list[str] = []
     origin: list[tuple[int, int]] = []
-    start = 0
-    while start < len(text):
-        end = start + 1
-        while end < len(text) and unicodedata.combining(text[end]):     # a letter and its marks fold together
-            end += 1
-        piece = _read(text[start:end])
-        folded.append(piece)
-        origin += [(start, end)] * len(piece)
-        start = end
+    parted = frozenset(seams)
+    for piece in _PIECE.finditer(text):
+        read = (_SEAM if piece.start() in parted else "") + _read(piece[0])
+        folded.append(read)
+        origin += [piece.span()] * len(read)
     return "".join(folded), origin
 
 
-def spans(text: str, find: Callable[[str], Iterable[tuple[int, int]]]) -> list[tuple[int, int]]:
+def spans(text: str, find: Callable[[str], Iterable[tuple[int, int]]], seams: Collection[int] = ()) -> list[tuple[int, int]]:
     """Where in ``text`` as written stands what ``find`` finds in it folded."""
-    folded, origin = _traced(text)
+    folded, origin = _traced(text, seams)
     found = [span for span in find(folded) if span[1] > span[0]]
     return found if origin is None else [(origin[start][0], origin[end - 1][1]) for start, end in found]
 
@@ -752,6 +844,8 @@ def _cut(text: str, names: Sequence[str]) -> str:
     """``text`` without what spells one of ``names``, and without the telephone numbers and shortened addresses of the
     sentences that did."""
     found = [*spans(text, lambda read: _in_words(read, names)), *_in_addresses(text, names)]
+    if seams := _seams(text):
+        found += spans(text, lambda read: _in_words(read, names), seams)
     edges = [0, *(m.end() for m in _SENTENCE_END.finditer(text)), len(text)]
     named = {i for first, last in found for i in range(bisect_right(edges, first) - 1, bisect_left(edges, last))}
     for i in sorted(named):
@@ -781,7 +875,7 @@ def without(value: Any, names: Sequence[str]) -> Any:
 
 # ── a company that is the person ─────────────────────────────────────────────
 
-_COMPANY_WORDS = re.compile(r"[^\W_]+(?:/[^\W_]+)*")          # "A/S" is one form
+_COMPANY_WORDS = re.compile(f"{_WORD}(?:/{_WORD})*")          # "A/S" is one form
 
 
 @functools.lru_cache(maxsize=4096)

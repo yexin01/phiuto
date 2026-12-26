@@ -823,16 +823,21 @@ function eraseCard() {
     mount(out);
     try {
       const r = await api("/api/erase", { method: "POST", body: { name: name.value, domain: dom.value } });
+      const words = name.value.trim().split(/\s+/).length;
       if (!r.searches_going) name.value = dom.value = "";     // kept, to erase again once that search has ended
       // whatever else changed is counted beside the runs (Store.erase_person_report)
       const others = ["payloads_purged", "versions_rewritten", "events_rewritten", "sources_blanked", "feature_rows",
         "assessments_purged", "profiles_rewritten"].reduce((sum, key) => sum + (r[key] || 0), 0);
-      const rewritten = `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten`
-        + (others ? `, and ${plural(others, "other record was", "other records were")} changed or removed.` : ".");
-      // "Erased." must never be said, through the seller to the person who asked, of something that has not finished
+      const nothing = !r.runs_rewritten && !others;
+      const rewritten = nothing ? "Nothing stored here had this name in it."
+        : `${plural(r.runs_rewritten || 0, "stored run was", "stored runs were")} rewritten`
+          + (others ? `, and ${plural(others, "other record was", "other records were")} changed or removed.` : ".");
+      // "Erased." must never be said, through the seller to the person who asked, of something that has not finished, nor of
+      // a name with a title or a company beside it, which cannot be told from a name and finds nobody
       const said = r.searches_going
-        ? `Not finished: a search started outside this server (the command line or a timer) is still going and may write the name back. Erase again when it has ended. So far ${rewritten}`
-        : `Erased. ${rewritten}`;
+        ? `Not finished: a search started outside this server (the command line or a timer) is still going and may write the name back. Erase again when it has ended. So far: ${rewritten}`
+        : nothing ? `${rewritten} No later search will collect them under it.` + (words > 2 ? " If a title or a company stands beside the name, erase the name alone as well." : "")
+          : `Erased. ${rewritten}`;
       out.textContent = said; say(said);
       refresh().catch(() => {});
     }

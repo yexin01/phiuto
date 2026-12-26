@@ -841,9 +841,11 @@ erasures are re-applied, one row at a time, reading the listing as you go.
 
 **After the upgrade that changed how erasures match names (2026-12-26), file every erasure in your own erasure log
 again** (`admin erase --name … --domain …`, "[A restore brings erased people back](#a-restore-brings-erased-people-back)").
-An erasure filed before still blocks the person and still takes the name out where it is written as it was filed. What it
-misses is the same name without its accents or run together in an address ("asa.oberg@", "/in/karinlindqvist"), another
-apostrophe or hyphen, and a saved default brief: filing it again removes those, now and in later searches.
+An erasure filed before still keeps the person from being recorded as the one found, or as a colleague. What it misses is
+what is stored already in another spelling (without accents, with another apostrophe or hyphen, in an address), a saved
+default brief, and the sentences later searches write about that company: one filed before 2026-12-25 does not look for the
+name in them at all. Filing it again covers all of these, now and in later searches. Ask clients to file theirs again too:
+nothing records whom an erasure made in the app concerned.
 
 ```bash
 cd /opt/phiuto && git pull            # read the diff: Dockerfile digests, deploy/, uv.lock

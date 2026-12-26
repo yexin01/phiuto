@@ -543,15 +543,18 @@ in `backend/var/`, in hosted mode in the client's own workspace directory, on th
 **Erase a person** from the Report tab, `POST /api/erase`, or across every workspace with
 `python -m phiuto admin erase`. That tombstones the stored values about them in the workspace —
 results, playbook and seller-model versions, cached pages of their employer, the saved default options — and records a
-peppered hash so that **no workspace delivers them again**. File the name alone, first name first: with a title, a company or
-an address beside it the request is refused, because it would erase nobody. A person is their given names and their surname.
-Marks on the letters, a hyphen between given names and, from eight letters up, which name comes first do not matter ("Asa
-Oberg", "Aasa Oeberg" and "Öberg, Åsa" are Åsa Öberg, however she was filed), a genitive or a Finnish case ending aside, and
+peppered hash so that **no workspace delivers them again**. File the name alone, first name first, as the person writes it. A
+request with an address, a number, or a title behind a comma beside the name is refused, because it would erase nobody; a
+title or a company that only stands beside it ("inköpschef Karin Lindqvist") cannot be told from a name, finds nothing, and
+the answer says so. A person is their given names and their surname. Marks on the letters, a hyphen between given names and,
+from eight letters up, which name comes first do not matter ("Asa Oberg", "Aasa Oeberg" and "Öberg, Åsa" are Åsa Öberg;
+one filed as "Aasa Oeberg" is not looked for as "Asa Oberg"), a genitive or a Finnish case ending aside, and
 an e-mail or web address that spells the name counts too ("oberg.asa@", "/in/asa-oberg-1a2b"). Where the name is parted does
 matter: Anna Berg is not Anna Åberg, nor Erika Berg Erik Åberg; only an address that runs a name together ("erikaberg@") is
 taken for everybody it could be. A one-word name counts as written, as a whole word. A person's own record may give more names
 than they go by ("Eva Karin Maria Lindqvist" is Karin Lindqvist at her company); a text that uses a middle name or an initial
-is another name, so file that as well. One rule says so for what is stored and for what a later search writes
+is another name, so file that as well. In a script that sets no words apart (Chinese, Japanese, Thai, Khmer, Burmese) a name
+is found between spaces or marks, and inside a line only up to six letters. One rule says so for what is stored and for what a later search writes
 (`phiuto/named.py`, `tests/test_erasure_rules.py`). An erasure that did not finish is named at the next server start and by
 `admin erase` and `admin sweep`; filing it again completes it. A search that another process is running at that moment (the
 server's, while you run `admin erase`; `phiuto run` or `watch run-due`, while you erase in the app) may write the

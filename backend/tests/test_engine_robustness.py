@@ -334,7 +334,9 @@ def test_a_news_study_that_failed_is_never_read_as_no_signal(settings, store, mo
         assert "Timing was not checked" in said, one.company.domain
         assert "no evidence that now" not in said and "No dated buying signal" not in said and "no live signal" not in said
         assert "re-check in 30 days" not in said
-        assert one.signals or one.routing.route != "hold_for_signal" or one.status == "company_only"
+        # held like a lead with no signal, and told why: the search failed, the company is not quiet
+        if one.routing.route == "hold_for_signal" and one.status != "company_only":
+            assert "timing not checked" in one.routing.reason, one.company.domain
 
 
 def test_searches_that_failed_do_not_make_the_market_look_small(settings, store, monkeypatch):

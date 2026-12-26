@@ -26,6 +26,7 @@ finds out whether the tier is back.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
@@ -45,6 +46,7 @@ _CIRCUIT_PROBE_AFTER_S = 60.0       # how long an open circuit waits before one 
 # LinkedIn: whose search results a caller may READ — a profile's title (research.profile_from_hits), a company's page
 # (research.linkedin_company_page) — and never fetch. The one constant; research imports it (B5 REVISION 8).
 PROFILE_HOST = "linkedin.com"
+_EVERY_ENGINE_KNOWS = "Sweden"      # what any search engine that works at all finds something for
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,10 @@ class _EnginesDown(ApiUnavailable):
     """SearXNG answered, with nothing, while most of its engines were not responding."""
 
 
+def _engines_of(row: dict[str, Any]) -> list[str]:
+    return [str(engine) for engine in row.get("engines") or [row.get("engine")] if engine]
+
+
 class Searxng:
     name = "searxng"
 
@@ -97,7 +103,8 @@ class Searxng:
         self._api = ApiClient({host}, user_agent=user_agent, min_interval_s=min_interval_s,
                               timeout_s=timeout_s, transport=transport)  # type: ignore[arg-type]
         self.unresponsive: dict[str, str] = {}     # engine → why, as SearXNG reported it
-        self._engines: dict[bool, set[str]] = {False: set(), True: set()}   # every engine it has named, by news or not
+        self._answering: dict[bool, set[str]] = {False: set(), True: set()}    # engines that found something, by news or not
+        self._checking = asyncio.Lock()
 
     async def aclose(self) -> None:
         await self._api.aclose()
@@ -108,30 +115,14 @@ class Searxng:
                      applied: dict[str, str] | None = None) -> list[WebResult]:
         """``applied``, when given, is told the time range the answer was really asked with — "" once the range was
         dropped below — so the record of the search (``RunSearch.on_search``) does not name a range its answer never had."""
-        params = {"q": query, "format": "json", "safesearch": "0", "pageno": str(max(1, page)),
-                  "categories": "news" if news else "general"}
+        params = {"pageno": str(max(1, page))}
         if language:
             params["language"] = language
         if time_range:
             params["time_range"] = time_range
-        try:
-            data = await self._api.get_json(f"{self.base}/search", params)
-        except ApiUnavailable as exc:
-            if exc.status == 403:
-                raise ApiUnavailable(
-                    "SearXNG refused format=json (HTTP 403): add `json` under `search.formats` in its "
-                    "settings.yml — backend/searxng/settings.yml already does.", status=403) from exc
-            raise
-        if not isinstance(data, dict):
-            raise ApiUnavailable("SearXNG answered with something that is not a result object")
+        data, silent = await self._ask(query, news, params)
         with expected_shape("SearXNG"):
             results = self._parse(data, max_results, keep_profiles, keep_hosts)
-            silent = {str(entry[0]) for entry in data.get("unresponsive_engines") or []}
-            named = self._engines[news]
-            named |= silent.union(*(result.engines for result in results))
-            # SearXNG names a suspended engine on every answer, for hours: one of several is no outage. With most of them
-            # silent, an answer with nothing in it says nothing about the question
-            down = len(silent) if 2 * len(silent) > len(named) else 0
         if not results and time_range:
             # SearXNG skips every engine that does not support a time range, and the open-index engines of Profile A
             # (Wikipedia, Wikidata, Mwmbl) support none: the query is answered with nothing, not an error. Ask again
@@ -142,21 +133,50 @@ class Searxng:
             except _EnginesDown:
                 raise                     # the engines the range had left out did not answer either
             except ApiUnavailable:
-                if not down:
-                    return results        # the first call WAS answered (empty): a failed second try is not an outage
+                pass                      # a failed second try is not an outage: what the first call said stands
             else:
                 if applied is not None:
                     applied["time_range"] = ""
                 return unranged
-        if not results and down:
-            raise _EnginesDown(f"SearXNG found nothing and {down} of its engines did not answer")
+        if not results and silent and await self._mostly_silent(silent, news):
+            raise _EnginesDown(f"SearXNG found nothing and {len(silent)} of its engines did not answer")
         return results
+
+    async def _ask(self, query: str, news: bool, params: dict[str, str]) -> tuple[dict[str, Any], set[str]]:
+        """SearXNG's answer, and the engines it says did not respond. Those that found something are noted."""
+        try:
+            data = await self._api.get_json(f"{self.base}/search", {
+                "q": query, "format": "json", "safesearch": "0", "categories": "news" if news else "general", **params})
+        except ApiUnavailable as exc:
+            if exc.status == 403:
+                raise ApiUnavailable(
+                    "SearXNG refused format=json (HTTP 403): add `json` under `search.formats` in its "
+                    "settings.yml — backend/searxng/settings.yml already does.", status=403) from exc
+            raise
+        if not isinstance(data, dict):
+            raise ApiUnavailable("SearXNG answered with something that is not a result object")
+        with expected_shape("SearXNG"):
+            found = [row for row in (*(data.get("results") or []), *(data.get("infoboxes") or [])) if isinstance(row, dict)]
+            self._answering[news].update(engine for row in found for engine in _engines_of(row))
+            silent = {str(entry[0]): str(entry[1]) for entry in data.get("unresponsive_engines") or []
+                      if isinstance(entry, (list, tuple)) and len(entry) >= 2}
+        self.unresponsive.update(silent)
+        return data, set(silent)
+
+    async def _mostly_silent(self, silent: set[str], news: bool) -> bool:
+        """Whether an answer with nothing in it says nothing about the question, because most engines were ``silent``.
+        SearXNG names one it has suspended on every answer, for hours, so one of several is no outage. Which engines work
+        is known by what they found, and before calling it an outage by one question that has an answer everywhere."""
+        def mostly() -> bool:
+            return len(silent) > len(self._answering[news] - silent)
+
+        async with self._checking:
+            if mostly():
+                await self._ask(_EVERY_ENGINE_KNOWS, news, {})
+        return mostly()
 
     def _parse(self, data: dict[str, Any], max_results: int, keep_profiles: bool = False,
                keep_hosts: frozenset[str] = frozenset()) -> list[WebResult]:
-        for entry in data.get("unresponsive_engines") or []:
-            if isinstance(entry, (list, tuple)) and len(entry) >= 2:
-                self.unresponsive[str(entry[0])] = str(entry[1])
         results: list[WebResult] = []
         seen: set[str] = set()
         for raw in data.get("results") or []:
@@ -174,10 +194,9 @@ class Searxng:
                                                 # post, a LinkedIn company page) — the gateway refuses them still
             seen.add(url)
             published = str(raw.get("publishedDate") or raw.get("pubdate") or "")[:10]
-            engines = raw.get("engines") or ([raw["engine"]] if raw.get("engine") else [])
             results.append(WebResult(url=url, title=str(raw.get("title") or "").strip(),
                                      snippet=str(raw.get("content") or "").strip(),
-                                     engines=tuple(sorted(str(e) for e in engines)), published=published))
+                                     engines=tuple(sorted(_engines_of(raw))), published=published))
             if len(results) >= max_results:
                 break
         return results

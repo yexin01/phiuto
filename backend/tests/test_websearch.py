@@ -224,27 +224,34 @@ def test_an_empty_answer_from_an_instance_whose_engines_did_not_respond_is_a_fai
     assert run.failures == 3 and not run.available and "did not answer" in run.last_error
 
 
-def test_one_suspended_engine_of_several_does_not_make_an_empty_answer_a_failure():
-    # SearXNG names it on every answer, for as long as the engine is suspended
-    def answer(request):
-        hit = {"url": "https://hallsta-verkstad.example/", "engines": ["mojeek", "wikipedia"]}
-        return httpx.Response(200, json={"results": [hit] if request.url.params["q"] == "found" else [],
-                                         "unresponsive_engines": [["ddg", "Suspended: CAPTCHA"]]})
-    sx, _seen = _searxng(answer)
-    run = RunSearch(sx, cap=60)
-    asked = [asyncio.run(run.search_ok(q))[1] for q in ("found", "a", "b", "c", "d")]
-    assert asked == [True] * 5 and run.available and run.failures == 0
-
-
-def test_an_empty_answer_with_most_engines_silent_is_a_failure_though_one_still_answers():
-    def answer(request):
-        found = request.url.params["q"] == "found"
+def _some_suspended(*suspended: str):
+    """An instance two of whose engines work and some are suspended: SearXNG names those on every answer, for hours."""
+    def answer(request: httpx.Request) -> httpx.Response:
+        q = request.url.params["q"]
         return httpx.Response(200, json={
-            "results": [{"url": "https://hallsta-verkstad.example/", "engines": ["wikipedia"]}] if found else [],
-            "unresponsive_engines": [["ddg", "CAPTCHA"], ["mojeek", "timeout"]]})
-    sx, _seen = _searxng(answer)
+            "results": [{"url": f"https://{q}.example/", "engines": ["mojeek"]}] if q in {"Sweden", "Hallsta"} else [],
+            "infoboxes": [{"infobox": q, "engine": "wikipedia"}] if q == "Sweden" else [],
+            "unresponsive_engines": [[engine, "CAPTCHA"] for engine in suspended]})
+    return _searxng(answer)
+
+
+@pytest.mark.parametrize("news", [False, True])
+@pytest.mark.parametrize("suspended, first", [(["ddg"], "a"), (["ddg", "brave"], "Hallsta")])
+def test_an_empty_answer_is_an_answer_while_as_many_engines_work_as_are_suspended(suspended, first, news):
+    sx, seen = _some_suspended(*suspended)
     run = RunSearch(sx, cap=60)
-    assert [asyncio.run(run.search_ok(q))[1] for q in ("found", "a")] == [True, False]
+
+    async def go() -> list[tuple[list, bool]]:
+        await run.search(first, news=news)
+        return await asyncio.gather(*(run.search_ok(q, news=news) for q in "bcde"))
+
+    assert asyncio.run(go()) == [([], True)] * 4 and run.available and run.failures == 0
+    assert [r.url.params["q"] for r in seen].count("Sweden") == 1, "which engines work is asked once"
+
+
+def test_an_empty_answer_with_most_engines_suspended_is_a_failure():
+    sx, _seen = _some_suspended("ddg", "brave", "mwmbl")
+    assert asyncio.run(RunSearch(sx, cap=60).search_ok("a")) == ([], False)
 
 
 @pytest.mark.parametrize("unranged, ok", [

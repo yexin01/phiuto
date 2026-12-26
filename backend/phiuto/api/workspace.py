@@ -33,8 +33,8 @@ def install(app: FastAPI) -> None:
 
 # The workspace export reads and renders every run, ledger and document of a workspace: seconds of CPU, a run or a
 # document in memory at a time. One export per workspace at a time, EXPORTS_AT_ONCE in the whole process, off the event
-# loop — and a rate scope of its own (auth.AMENDED_RATE_LIMITS). A client that stops reading keeps its place no longer
-# than EXPORT_MAX_S; at 1 Mbit/s that is 200 MB.
+# loop — and a rate scope of its own (auth.AMENDED_RATE_LIMITS). A client that stops reading loses its place after
+# middleware.SEND_IDLE_S, one that reads slowly after EXPORT_MAX_S: at 1 Mbit/s that is 200 MB.
 EXPORTS_AT_ONCE = 8
 EXPORT_MAX_S = 1_800.0
 _EXPORT_BUSY = "An export of this workspace is already being prepared. Wait for it to finish, then try again."

@@ -7,6 +7,7 @@ counts are logged as ``phiuto.server`` (the operator's alerts and two tests name
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
@@ -31,9 +32,13 @@ MAX_JSON_BODY = 1024 * 1024             # every body but an upload; an upload ha
 # ... and its clock (HANDOFF §6 "Streams and bodies"): a body with no Content-Length, or one that drips, only met the
 # byte cap, so one slow client held a connection and a request task for as long as it liked. A body that sends
 # nothing for JSON_BODY_IDLE_S, or is not whole JSON_BODY_DEADLINE_S after it was first asked for, is refused 408.
-# An upload keeps its own clock (UPLOAD_IDLE_S and after); nothing times the response or the wait after the body.
+# An upload keeps its own clock (UPLOAD_IDLE_S and after).
 JSON_BODY_IDLE_S = 10.0
 JSON_BODY_DEADLINE_S = 30.0
+# What leaves has a clock too. A client that stops reading its answer makes the next write wait for good, and the request
+# keeps its place inside the app, and whatever else it holds, for as long as the connection is open. An answer of which
+# nothing moves for SEND_IDLE_S is given up and the connection closed; one that is read slowly is not.
+SEND_IDLE_S = 60.0
 # Public mode reads no body larger than a website address (well under 2 KB) and takes no upload, so its clock is
 # shorter: every second a dripping body may take is a second it holds a place (audit B1c review, G1).
 PUBLIC_JSON_BODY_IDLE_S = 3.0
@@ -68,6 +73,10 @@ _PEER_REFUSED = ("This Phiuto runs in local mode, which has no sign-in and answe
 
 
 # ── the guards (spec §5.2) ───────────────────────────────────────────────────
+
+
+class _NotRead(Exception):
+    """The client has stopped reading its answer (``SEND_IDLE_S``)."""
 
 
 class _Body:
@@ -214,12 +223,17 @@ class Guards:
                     headers[name] = value
                 if body.unread:
                     headers["Connection"] = "close"
-            await send(message)
+            try:
+                async with asyncio.timeout(SEND_IDLE_S):
+                    await send(message)
+            except TimeoutError:
+                raise _NotRead from None
 
         async def answer(status: int, message: str, code: str, headers: dict[str, str] | None = None) -> None:
             response = JSONResponse({"detail": message, "code": code}, status_code=status,
                                     headers={**(headers or {}), "Connection": "close"})
-            await response(scope, receive, guarded_send)
+            with contextlib.suppress(_NotRead):
+                await response(scope, receive, guarded_send)
 
         async def refuse(status: int, message: str, code: str, headers: dict[str, str] | None = None, *,
                          counted_as: str = "") -> None:
@@ -282,6 +296,8 @@ class Guards:
             self._by_address[address] += 1
         try:
             await self.app(scope, read, guarded_send)
+        except _NotRead:        # the answer stays unfinished, so the server closes the connection
+            self._refusals.note("answer_not_read")
         except Exception as exc:  # noqa: BLE001 — the client gets a sentence and the headers, never a traceback
             # The type and WHERE, never the exception's text: a validation error quotes the value it
             # refused (a prospect's name from a stored row, say), and stdout goes to a log service that

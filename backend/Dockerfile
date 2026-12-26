@@ -56,8 +56,9 @@ ENV PYTHONUNBUFFERED=1 \
     # peers on loopback while it runs in LOCAL mode, and a published port does not arrive as one:
     # `docker run -p 127.0.0.1:8000:8000` (the keyless demo) answers 403 unless you add
     # PHIUTO_ALLOW_LAN=1, and then you open http://localhost:8000 on the Docker host itself. The
-    # switch opens local mode to no other device (a LAN address in the browser gets 421), because
-    # there is no sign-in: another device needs hosted mode, or a tunnel with its own sign-in.
+    # switch opens local mode to no browser on another device (a LAN address gets 421), and it has no
+    # sign-in: publish the port on 127.0.0.1 only, and use hosted mode or a tunnel with its own
+    # sign-in for another device.
     # Hosted mode has no such switch: it is meant to be reached, and guards itself with accounts,
     # the host allow-list and TLS (DEPLOY.md).
     PHIUTO_HOST=0.0.0.0 \

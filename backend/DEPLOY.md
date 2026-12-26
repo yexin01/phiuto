@@ -34,8 +34,9 @@ login, your own key in `backend/.env`. `PHIUTO_MODE=hosted` is the product for e
 
 **The image serves local mode on every address, so local mode refuses a peer that is not
 loopback** — 403 `peer_refused`, with a sentence saying what `PHIUTO_ALLOW_LAN=1` is for: a published
-port opened from the Docker host itself, at a loopback address. The switch opens local mode to no other
-device, whose browser sends an address the host check refuses (421). Measured 2026-09-22: a container with a published port and no `PHIUTO_MODE`
+port opened from the Docker host itself, at a loopback address. The switch opens local mode to no browser on
+another device: it sends an address the host check refuses (421). A program that reaches the port and writes
+`Host: localhost` itself does get in, so publish it on `127.0.0.1` only. Measured 2026-09-22: a container with a published port and no `PHIUTO_MODE`
 answered 403 from the host on `/` **and on `/healthz`**, because the peer check runs ahead of the
 host allow-list. The image's own `HEALTHCHECK` is unaffected (it calls from inside the container),
 but an external monitor pointed at a published local-mode port sees 403, not 200. Do not publish

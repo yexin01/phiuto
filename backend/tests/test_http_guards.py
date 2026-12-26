@@ -419,6 +419,30 @@ def test_a_websocket_is_closed_with_policy_violation_and_the_lifespan_passes_thr
     assert [s["type"] for s in reached] == ["lifespan"]
 
 
+def test_an_answer_nobody_reads_gives_its_place_back(monkeypatch, caplog):
+    """A client that sends requests and never reads fills the connection's buffer, and the next write waits for good: a
+    few hundred such connections once held every place inside the app, the health probe's too."""
+    monkeypatch.setattr(middleware, "SEND_IDLE_S", 0.05)
+    guards, reached = _guards()
+    scope = {**scope_of("GET", "/api/health"), "app": _stub_app(hosted_config())}
+    held: list[int] = []
+
+    async def send(message: dict) -> None:
+        held.append(guards._in_flight)
+        if message["type"] == "http.response.body":
+            await asyncio.Event().wait()
+
+    async def ask(one: dict) -> None:
+        await asyncio.wait_for(guards(one, no_body(), send), 5)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(ask(scope))
+    assert len(reached) == 1 and held == [1, 1] and guards._in_flight == 0
+    assert "answer_not_read" in caplog.text and "unhandled" not in caplog.text
+    asyncio.run(ask({**scope, "headers": [(b"host", b"evil.example")]}))        # a refusal nobody reads ends as well
+    assert len(reached) == 1 and guards._in_flight == 0
+
+
 # ── 6. refusals cannot flood the log (G7) ────────────────────────────────────
 
 

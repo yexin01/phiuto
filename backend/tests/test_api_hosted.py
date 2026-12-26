@@ -19,6 +19,7 @@ import pytest
 
 from phiuto import auth
 from phiuto.api import documents as api_documents
+from phiuto.api import middleware as api_middleware
 from phiuto.api import responses as api_responses
 from phiuto.api import runs as api_runs
 from phiuto.api import workspace as api_workspace
@@ -1389,7 +1390,8 @@ def test_the_workspace_export_is_rendered_off_the_loop_one_at_a_time_and_rate_li
     assert tenants[0].get("/api/workspace/export").status_code == 200
 
 
-@pytest.mark.parametrize("ending", ["the client goes away", "the client stops reading", "the workspace cannot be read"])
+@pytest.mark.parametrize("ending", ["the client goes away", "the client stops reading", "the client reads too slowly",
+                                    "the workspace cannot be read"])
 def test_a_download_that_does_not_finish_gives_its_place_back_and_never_looks_whole(client, monkeypatch, ending: str):
     from phiuto.store import Store
 
@@ -1398,11 +1400,19 @@ def test_a_download_that_does_not_finish_gives_its_place_back_and_never_looks_wh
     store = client.app.state.workspaces.store_for(ws_id)
     for i in range(3):
         store.create_run(f"r{i}", "https://nordlys.example", {"brief": "x" * 100_000})
-    monkeypatch.setattr(api_workspace, "EXPORT_MAX_S", 0.3)
-    if ending == "the workspace cannot be read":
-        def broken(self, run_id):
+    if ending == "the client stops reading":        # its place is free long before the last moment a download may take
+        monkeypatch.setattr(api_middleware, "SEND_IDLE_S", 0.3)
+    else:
+        monkeypatch.setattr(api_workspace, "EXPORT_MAX_S", 0.3)
+    read: list[str] = []
+    real = Store.get_run
+
+    def one_run(self, run_id):
+        read.append(run_id)
+        if ending == "the workspace cannot be read":
             raise sqlite3.OperationalError("disk I/O error")
-        monkeypatch.setattr(Store, "get_run", broken)
+        return real(self, run_id)
+    monkeypatch.setattr(Store, "get_run", one_run)
     sent: list[dict] = []
 
     async def go() -> None:
@@ -1412,6 +1422,7 @@ def test_a_download_that_does_not_finish_gives_its_place_back_and_never_looks_wh
             sent.append(message)
             if message.get("body"):
                 assert exporting == {ws_id}, "the place is held while it is written"
+                assert len(read) < 3, "written as it is read, not read whole first"
                 if ending == "the client goes away":
                     gone.set()
                 if ending != "the workspace cannot be read":

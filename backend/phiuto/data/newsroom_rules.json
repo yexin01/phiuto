@@ -42,7 +42,7 @@
         "liquidat(?:es|ed|ion)\\b",
         "(?:files?|filed|applies|applied) for (?:a )?(?:company |corporate |business )?(?:reconstruction|restructuring|reorgani[sz]ation)\\b",
         "(?:company|corporate) reconstruction\\b",
-        "(?:lay-?offs?|redundancies)\\b",
+        "(?:lay-?offs?|redundancies)\\b(?![- ]risks?\\b)",
         "(?:lays|laid|laying) off\\b",
         "(?:job|staff|workforce|headcount) (?:cuts|reductions?)\\b",
         "(?:cuts?|cutting|slash(?:es|ed|ing)?|axe[sd]?) (?:up to |around |about |some )?(?:\\d[\\d ,.]* )?(?:of (?:its )?)?(?:jobs|positions|roles|staff|employees|workers|workforce)\\b",
@@ -54,6 +54,7 @@
       ],
       "sv": [
         "i konkurs\\b",
+        "i likvidation\\b",
         "konkurs för\\b",
         "konkurs(?:ansök|hot)\\w*",
         "(?:begär(?:s|de|t)?|ansöker om|ansökt om) (?:sig )?(?:i )?konkurs\\b",
@@ -80,6 +81,7 @@
         "konkurs(?:begjæring|åpning)\\w*",
         "(?:begjærer|søker|åpnet) (?:om )?rekonstruksjon\\b",
         "rekonstruksjonsforhandling\\w*",
+        "i likvidasjon\\b",
         "permitter(?:er|te|es|ing\\w*)\\b",
         "oppsigelser\\b",
         "nedbemann\\w*",
@@ -90,13 +92,13 @@
         "(?:taper|tapte|mister|mistet) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*avtale|\\w*anbud|\\w*kunde|\\w*oppdrag)\\w*"
       ],
       "da": [
-        "(?:går|gik|gået) konkurs\\b",
+        "(?:går|gik|gået|begæret) konkurs\\b",
         "erklæret konkurs\\b",
         "konkurs(?:begæring|dekret)\\w*",
         "(?:ansøger om|begærer|indleder) rekonstruktion\\b",
         "(?:fyringer\\b|fyringsrunde\\w*|afskedigelse\\w*)",
         "(?:fyrer|afskediger|opsiger) (?:\\d[\\d ]*|medarbejdere\\b|ansatte\\b)",
-        "(?:lukker|lukkede|nedlægger) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*butikk?\\w*)\\b(?!\\W+(?:over|i) (?:jul|sommer|ferie))",
+        "(?:lukker|lukkede|nedlægger) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*fabrik\\w*|\\w*kontor\\w*|\\w*virksomhet\\w*|\\w*avdeling\\w*|\\w*afdeling\\w*|\\w*produ[kc][st]jon\\w*|\\w*produktion(?:en)?|\\w*butikk?\\w*)\\b(?!\\W+(?:over|i) (?:jul|sommer|ferie))",
         "nedlæggelse\\w*",
         "(?:taber|tabte|mistede) (?:(?:sin|sit|sitt|sine|den|det|en|et) )?(?:[\\w-]+ )?(?:\\w*kontrakt|\\w*aftale|\\w*udbud|\\w*kunde|\\w*ordre)\\w*"
       ],
@@ -112,6 +114,7 @@
       "de": [
         "(?:insolvenz\\w*|insolvent\\b)",
         "(?:sanierungsverfahren|schutzschirmverfahren|stellenabbau|kurzarbeit)\\w*",
+        "(?:streicht|streichen) (?:(?:rund|etwa|bis zu|knapp|fast) )?(?:\\d[\\d.]*|hunderte|tausende) (?:[\\w-]+ )?(?:stellen|arbeitsplätze|jobs)\\b",
         "baut (?:[\\w-]+ ){0,3}stellen ab\\b",
         "entlassungen\\b",
         "entlässt (?:\\d|mitarbeit|beschäftigte)",
@@ -1508,7 +1511,7 @@
   },
   "bad_news_unless": [
     "(?:inga|ingen|inget|no|not|ei|kein\\w*|pas de|aucun\\w*|ikke|without|utan|uten|uden|ohne|sans)\\b",
-    "(?:avoid|avert|undvik|avvärj|unngå|undgå|vermeid|évit|sauv|räddar|räddas|rädda|redder|redda|rettet|saves\\b|saved\\b|save\\b|saving|rescu|vältt)\\w*",
+    "(?:avoid|avert|prevent|undvik|avvärj|unngå|undgå|vermeid|évit|sauv|räddar|räddas|rädda|redder|redda|rettet|saves\\b|saved\\b|save\\b|saving|rescu|vältt)\\w*",
     "(?:förvärvar|köper|tar över|övertar|acquir\\w*|acquisition|buys\\b|takes over|kjøper|overtar|opkøber|køber|overtager|übernimmt|erwirbt|ostaa|rachète|acquiert)",
     "(?:hjälper|helps|hjelper|hjælper|hilft|biträd\\w*|förvaltare|advises|advised|appointed|utsedd|webinar\\w*|seminar\\w*)"
   ],

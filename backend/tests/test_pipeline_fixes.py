@@ -715,6 +715,18 @@ def test_bad_news_the_study_reports_is_shown_with_no_strength(settings):
     assert sig.strength == 0 and sig.summary == "Bad news (undated): Lay-offs announced"
 
 
+def test_news_no_rule_can_type_is_no_reason_to_get_in_touch_and_a_typed_signal_is_left_alone(settings):
+    url, quote = "https://branschnytt.example/acme", "Acme Pumpverk AB har en ny hemsida med bilder från fabriken"
+    signal = SignalOut(type="news_mention", summary="A new website", date="", url=url, quote=quote, competitor="")
+    (sig,) = _signals(settings, {url: page(url, quote)}, signal)[0].signals
+    assert sig.strength == 0 and sig.strength_label == "weak" and sig.summary == "A new website"
+    opened = "Acme Pumpverk AB öppnar ett nytt kontor i Oslo"           # a headline the newsroom's rules type
+    news = signal.model_copy(update={"summary": "A new office", "quote": opened})
+    assert _signals(settings, {url: page(url, opened)}, news)[0].signals[0].strength > 0
+    typed = signal.model_copy(update={"type": "expansion"})
+    assert _signals(settings, {url: page(url, quote)}, typed)[0].signals[0].strength > 0
+
+
 # ── 14 · a stale register index warns, then is refused ───────────────────────
 
 

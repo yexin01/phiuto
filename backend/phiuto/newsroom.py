@@ -971,6 +971,12 @@ def classify(title: str) -> EventType:
     return "other"
 
 
+def weigh_event(sig: Signal, event: EventType) -> None:
+    """Bad news, and news of no known kind, is shown and is never a reason to get in touch (:data:`_NO_REASON`)."""
+    if event in _NO_REASON:
+        sig.strength, sig.strength_label = 0.0, "weak"
+
+
 def _about_a_person(title: str) -> bool:
     """Does the headline carry a person-role word (CEO, vd, toimitusjohtaja, Geschäftsführer …) or an
     appointment, welcome or departure verb? A visitor's scout drops it whatever it was typed: keyword typing misses
@@ -2021,8 +2027,7 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
             summary=_SUMMARY[event].format(date=when.isoformat(), where=_WHERE[_where(link, press_channel)]),
             evidence=[Evidence(url=url, quote=quote, grounded=grounded, fetched_at=fetched_at or now_iso(),
                                source_kind=source_kind)]))
-        if event in _NO_REASON:
-            sig.strength, sig.strength_label = 0.0, "weak"
+        weigh_event(sig, event)
         (plain if event == "other" else bad if event == "bad_news" else typed).append((event, sig))
 
     def strongest(row: tuple[str, Signal]) -> tuple[float, int]:

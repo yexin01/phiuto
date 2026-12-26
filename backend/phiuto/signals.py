@@ -812,10 +812,14 @@ async def _research(ctx: Ctx, goal: GoalSpec, model: ProductModel, assessed: Ass
         sig = score_signal(sig)
         if ctx.jev and ctx.s.use_jev and sig.summary:
             sig = await calibrate_signal_urgency(ctx, sig)
-        if s.type == "news_mention" and "bad_news" in (newsroom.classify(s.summary), newsroom.classify(quote or s.quote)):
-            # a bankruptcy or a lay-off is no reason to get in touch, whoever reports it
-            sig.summary = f"{newsroom.BAD_NEWS} ({sig.date or 'undated'}): {sig.summary}"
-            sig.strength, sig.strength_label = 0.0, "weak"
+        if s.type == "news_mention":
+            # the study's catch-all kind is typed as the newsroom types a headline, from the page's own words: a
+            # bankruptcy or a lay-off, and news of no known kind, is no reason to get in touch, whoever reports it
+            event = newsroom.classify(quote or s.quote)
+            if "bad_news" in (event, newsroom.classify(s.summary)):
+                event = "bad_news"
+                sig.summary = f"{newsroom.BAD_NEWS} ({sig.date or 'undated'}): {sig.summary}"
+            newsroom.weigh_event(sig, event)
         return sig
 
     async def check_mention(m) -> Evidence | None:  # type: ignore[no-untyped-def]

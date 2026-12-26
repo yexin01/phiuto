@@ -1457,7 +1457,8 @@ def test_r2_a_denial_or_a_failure_is_never_typed_as_the_event_it_denies(headline
     "Acme Nordic i konkurs", "Acme Nordic ansöker om företagsrekonstruktion", "Acme Nordic varslar 40 anställda",
     "Acme Nordic closes its Oslo office", "Acme Nordic lägger ner fabriken i Nora", "Acme Nordic loses framework agreement",
     "Acme Nordic förlorar avtalet med kommunen", "Acme Nordic irtisanoo 20 työntekijää",
-    "Acme Nordic schliesst Standort in Kiel",
+    "Acme Nordic schliesst Standort in Kiel", "Acme Nordic er begæret konkurs", "Acme Nordic går i likvidation",
+    "Acme Nordic går i likvidasjon", "Acme Nordic streicht 200 Stellen", "Acme Nordic nedlægger produktionen i Odense",
 ])
 def test_bad_news_is_named_for_what_it_is(headline):
     assert classify(headline) == "bad_news"
@@ -1467,7 +1468,9 @@ def test_bad_news_is_named_for_what_it_is(headline):
     "Acme Nordic köper konkursdrabbade Fjordverk", "Acme Nordic undviker varsel", "Ingen går i konkurs här",
     "Acme Nordic closes funding round of EUR 10 million", "Acme Nordic lägger ner stor kraft på kvalitet",
     "Acme Nordic stänger kontoret över jul", "Kan varslet undvikas?", "Acme Nordic möter konkurrensen",
-    "Acme Nordic closes record business year",
+    "Acme Nordic closes record business year", "Acme Nordic wins contract to prevent insolvency fraud",
+    "Acme Nordic launches software that cuts layoffs risk", "Acme Nordic lukker produktionsaftale med Fjordverk",
+    "Acme Nordic streicht die Stellen rot an",
 ])
 def test_what_only_sounds_like_bad_news_is_not_called_it(headline):
     assert classify(headline) != "bad_news"

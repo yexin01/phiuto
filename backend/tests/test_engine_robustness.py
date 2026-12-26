@@ -261,6 +261,7 @@ def test_a_company_read_twice_is_counted_once(settings, store, monkeypatch):
     assert read.count(failed[0]) == 2 and failed[0] in [one.company.domain for one in result.leads]
     # where the leads came from, and the yield the next wave and the next run are sized by
     assert sum(final[0].source_candidates.values()) == final[0].assessed == final[0].supply.seen == len(set(read))
+    assert final[0].supply.counted == final[0].counted      # the lead the second reading gave is in the yield
 
 
 def test_a_failed_people_search_keeps_the_company_without_a_person(settings, store, monkeypatch):

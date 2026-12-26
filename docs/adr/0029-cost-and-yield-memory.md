@@ -8,6 +8,10 @@
 > `Store.estimate_calibration`. Pulled half way to the shipped constants, unit costs stayed further from what runs cost
 > than that ratio did for as many as twenty runs. `seam_costs` and `run_records` are still written, for the report.
 
+> **Update 2026-12-25:** decision 5 and "What a row can hold": an address that only its query names (a root, a
+> language or an `index`-like script with a query) is not stored at all, as without the query it is another page. A
+> list whose companies are all remembered already is not counted as one that gave nothing.
+
 > **Update 2026-12-25:** item 7: a failed lookup is also not recorded when a page that could have told could not be read
 > just then (a timeout, a dropped connection, a server error, a request to wait). That says nothing about the company,
 > and the next run looks again.

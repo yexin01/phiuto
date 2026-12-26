@@ -67,6 +67,42 @@ def _everything(store: Store) -> str:
     return json.dumps([_rows(store, t) for t in ("seam_costs", "run_records", "yield_obs", "resolved_sites")])
 
 
+# ── list pages that paid ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("members", "known"), [(10, 7), (30, 27), (4, 1), (10, 10)])
+def test_a_list_page_whose_members_are_mostly_known_is_still_a_list(settings, store, members, known):
+    url = "https://forbundet.example/medlemmar"
+    links = [(f"Medlem {i} Verkstad", f"https://medlem{i}.example/") for i in range(members)]
+    disc = _discovery(settings, store, pages=(_page(url, "Medlemmar", links=links),))
+    disc.known.update(f"medlem{i}.example" for i in range(known))      # delivered or marked in earlier runs
+    found = asyncio.run(disc.mine_many([url]))
+    assert sorted(c.domain for c in found) == sorted(f"medlem{i}.example" for i in range(known, members))
+    # with nothing new the model was not asked, so the page is not remembered as one that gave nothing
+    assert disc.looked_at((url,)) == ([url] if known < members else [])
+
+
+def test_the_next_page_of_a_list_is_read_when_the_first_is_all_known(settings, store):
+    url = "https://forbundet.example/medlemmar"
+
+    def page(address: str, members: range, head: str = ""):
+        return _page(address, "Medlemmar", head=head,
+                     links=[(f"Medlem {i} Verkstad", f"https://medlem{i}.example/") for i in members])
+
+    disc = _discovery(settings, store, pages=(page(url, range(8), f'<link rel="next" href="{url}?page=2">'),
+                                              page(f"{url}?page=2", range(8, 16))))
+    disc.known.update(f"medlem{i}.example" for i in range(8))
+    assert len(asyncio.run(disc.mine_many([url]))) == 8
+
+
+def test_a_list_page_that_only_its_query_names_is_not_remembered():
+    for url in ("https://forbundet.example/?page_id=42", "https://forbundet.example/index.php?id=7&lang=sv",
+                "https://forbundet.example/sv/?p=12"):
+        assert history._page_address(url) == "", url
+    assert history._page_address("https://forbundet.example/medlemmar?page=2#a") == "https://forbundet.example/medlemmar"
+    assert history._page_address("https://forbundet.example/") == "https://forbundet.example/"
+
+
 # ── the correction of the constants ──────────────────────────────────────────
 
 

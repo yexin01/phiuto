@@ -1885,14 +1885,15 @@ class Discovery:
             return []
         host = isolated_site(page.final_url)
         links: dict[str, tuple[str, str, str]] = {}         # company → (link text, address, the page it is on)
+        held: set[str] = set()      # companies it lists that are already known: a list still, with less of it new
         texts: list[str] = []
         seen = {page_key(url), page_key(page.final_url)}
         current = page
         while True:
             texts.append(current.page.text)
-            self._company_links(current, host, links)
+            self._company_links(current, host, links, held)
             # pages after the first are read only for a page that already looks like a list
-            if len(texts) >= _MAX_LIST_PAGES or len(links) < _MIN_LIST_LINKS:
+            if len(texts) >= _MAX_LIST_PAGES or len(links) + len(held) < _MIN_LIST_LINKS:
                 break
             following = _next_page(current, seen)
             if not following:
@@ -1904,8 +1905,10 @@ class Discovery:
                     or not model_may_read(self.ctx, current, seam="directory.extract"):
                 break
             seen.add(page_key(current.final_url))
-        if len(links) < _MIN_LIST_LINKS:
+        if len(links) + len(held) < _MIN_LIST_LINKS:
             self._looked.add(url)
+            return []
+        if not links:       # nothing to choose among, which says nothing against the page: it is not marked as looked at
             return []
         shown = list(links.values())[:_LINKS_PER_PAGE * min(len(texts), 2)]
         listing = "\n".join(f"- {text} → {href}" for text, href, _on in shown)
@@ -1937,12 +1940,15 @@ class Discovery:
             self.ctx.emit("info", f"A list page yielded {len(got)} candidate companies", domain=host, candidates=len(got))
         return got
 
-    def _company_links(self, fetched: Any, host: str, links: dict[str, tuple[str, str, str]]) -> None:
-        """The outbound links of one page of a list that could be companies, added to ``links``."""
+    def _company_links(self, fetched: Any, host: str, links: dict[str, tuple[str, str, str]], held: set[str]) -> None:
+        """The outbound links of one page of a list that could be companies: the new ones added to ``links``, the ones
+        already known to ``held``."""
         for link in fetched.page.links:
             domain = isolated_site(link.url)
-            if (not domain or domain == host or domain in links or domain in self.known
-                    or not_a_company_site(link.url)):
+            if not domain or domain == host or domain in links or domain in held:
+                continue
+            known = domain in self.known        # asked of each: a remembered company is noted as met by being asked for
+            if not_a_company_site(link.url):
                 continue
             # one line, clipped: a hostile page must not size our prompt. The words become the company's name below and
             # the address its website, so a link either of which is addressed to a model is left out, not shown
@@ -1950,7 +1956,10 @@ class Discovery:
             text = self.ctx.untrusted.value(link.text or "", _ANCHOR_CHARS)
             if len(text) < 2 or self.ctx.untrusted.addressed(unquote(link.url)):
                 continue
-            links[domain] = (text, link.url, fetched.final_url)
+            if known:
+                held.add(domain)
+            else:
+                links[domain] = (text, link.url, fetched.final_url)
 
 
 def judged(leads: list[Lead], rejected: list[Rejected]) -> tuple[dict[str, Company], set[str]]:

@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import marks
 from .adaptive import Ledger
@@ -197,11 +198,21 @@ def _as_found(store: Store, mark: marks.MarkEvent) -> list[tuple[str, str]]:
     return pairs
 
 
+# a last path segment that names no page of its own, so that only a query says which one is meant: none at all, a
+# language, or the script that serves them all
+_NAMELESS = re.compile(r"|[a-z]{2}|(?:index|default|page|view|show|main|content)(?:\.\w+)?", re.IGNORECASE)
+
+
 def _page_address(url: str) -> str:
     """A list page's address as it is kept: no query and no fragment (a search page's carries the words searched), and
-    only the host where the path reads as a person's."""
-    kept = url.split("#", 1)[0].split("?", 1)[0]
-    return str(without_personnummer(safe_url(kept))) if kept.startswith(("https://", "http://")) else ""
+    only the host where the path reads as a person's. ``""`` for a page only its query names: without it the address
+    is another page."""
+    kept, _, query = url.split("#", 1)[0].partition("?")
+    if not kept.startswith(("https://", "http://")):
+        return ""
+    if query and _NAMELESS.fullmatch(urlsplit(kept).path.rstrip("/").rsplit("/", 1)[-1]):
+        return ""
+    return str(without_personnummer(safe_url(kept)))
 
 
 def _yield_rows(countries: Collection[str], companies: Iterable[Company], counted: Mapping[str, str],

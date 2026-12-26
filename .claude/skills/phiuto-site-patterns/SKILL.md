@@ -140,8 +140,8 @@ what you get → CTA; product stays pipeline → system → source graph → CTA
   `identity/02-product.md` the loop. The backend plan is
   `identity/12-engineering-architecture.md`, `identity/13-architecture-phase-1-goals.md` and
   `identity/14-search-engine-design.md`. `backend/` holds a deliberately reduced version of that
-  plan — a local demo (ADR-0009) with a hosted mode for external clients (ADR-0011) — which the
-  site never calls.
+  plan — a local demo (ADR-0009) with a hosted mode for external clients (ADR-0011) — which only
+  the scout pages call, through `frontend/src/app/scout/engineClient.ts`.
 - Anything under `docs/backend/` is **withdrawn** — a dead DBOS + Bedrock stack from the
   pre-pivot procurement product, kept only as archive. Do not build from it or cite it.
 - `docs/SUPPLY-CHAIN.md` is the rationale and residual-risk inventory for the guard.

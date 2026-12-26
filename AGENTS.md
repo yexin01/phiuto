@@ -28,12 +28,16 @@ the pitch, `/product` the detail, `/demos` (Examples) the samples, `/scout` the 
 "Sample data" strip. `/internal/lead-engine-demo`, `/product/scout` and `/product/lead-engine`
 are retired and redirect. Nothing on a public route may say what the site may not say.
 
-What **the site** is not — and what you must not write site code, docs or copy implying: no backend, no
-database, no auth, no API route, no i18n, no test suite, no form. (`backend/` is a separate service
-with its own rules — section 7. Nothing in `frontend/` may call it.) The primary call to action is the scout (ADR-0020); the founder's LinkedIn
-(`LINKEDIN_URL` in `frontend/src/lib/site.ts`) stays as a quiet "Talk to the founder" link; the site collects nothing
-from anyone, and publishes no first-party performance numbers — the header comment in
-`frontend/src/lib/content.ts` says why, and that rule still stands.
+What **the site** is not — and what you must not write site code, docs or copy implying: no backend of
+its own, no database, no auth, no API route, no i18n, no test suite, no form on the marketing pages.
+The scout is the one exception: when the site is built with `NEXT_PUBLIC_ENGINE_URL`, the scout pages
+send what a visitor types from their browser to the engine (`backend/`, a separate service with its
+own rules — section 7), only through `frontend/src/app/scout/engineClient.ts` and the chat's client
+built on it. `tools/checks/check-engine-door.mjs` fails on any other way. The primary call to action
+is the scout (ADR-0020); the founder's LinkedIn (`LINKEDIN_URL` in `frontend/src/lib/site.ts`) stays
+as a quiet "Talk to the founder" link; the site itself stores nothing about a visitor on a server, and
+publishes no first-party performance numbers — the header comment in `frontend/src/lib/content.ts`
+says why, and that rule still stands.
 
 ## 2. Read in this order
 
@@ -176,6 +180,6 @@ and browser-security tests (`backend/tests/test_scraping_live.py`, `test_open_it
 but not `uv run scrapling install` they **fail rather than skip**: the gateway catches the launch failure
 (`ScrapingUnavailable`), logs *browser tier skipped* and falls back to the honest-HTTP tier, so what breaks is the
 assertion about the rendered page, not the import. The full run takes several minutes.
-The site must not assume or call it. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
+Only the scout pages may call it, the way section 1 says. `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub —
 never cite it**; `identity/12`–`14` supersede it. Where a convention here will obviously need to
 extend to that service one day, say so in a line rather than designing for it now.

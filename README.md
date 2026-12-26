@@ -5,7 +5,8 @@ verify the data — and return it structured, with provenance.
 
 This repository holds the web frontend, and beside it in `backend/` the **lead engine** — a
 seller's website in (documents optional), a go-to-market playbook and worked leads out, on an OpenAI key from the
-server's own environment. The two are independent: the site is static and calls nothing; the engine serves its own UI.
+server's own environment. The site is static; only its scout pages call the engine, from the visitor's
+browser, and only when it is built with `NEXT_PUBLIC_ENGINE_URL`. The engine also serves a UI of its own.
 It runs as a local single-key demo on loopback, or in hosted mode for external clients, every run
 on the operator's own key. [`backend/README.md`](backend/README.md) is how to run it,
 [`docs/adr/0009-local-single-key-demo-backend.md`](docs/adr/0009-local-single-key-demo-backend.md)

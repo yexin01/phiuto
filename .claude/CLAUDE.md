@@ -6,8 +6,10 @@ A **static Next.js marketing site** in `frontend/` with a **small public route t
 old `/product/*` pages now redirect. The primary call to action is the scout; LinkedIn is a quiet text
 link. The *site* has no backend, database,
 auth, API route, i18n or test suite — never write site code or docs that imply one. Beside it, `backend/` is a separate **lead engine** (Python, `uv`,
-SQLite, OpenAI) that the site never calls: a local single-key demo by default (ADR-0009) and, in
-`PHIUTO_MODE=hosted`, a product for external clients who bring their own OpenAI key (ADR-0011,
+SQLite, OpenAI). Only the scout pages call it, from the visitor's browser, through
+`frontend/src/app/scout/engineClient.ts`. It is a local single-key demo by default (ADR-0009), the
+engine of the public scout in `PHIUTO_MODE=public` and, in `PHIUTO_MODE=hosted`, a product for
+external clients who bring their own OpenAI key (ADR-0011,
 `docs/superpowers/specs/2026-09-21-hosted-byok-product-design.md`). `.claude/` is **partly shared**: the harness (`CLAUDE.md`, `hooks/`, `agents/`,
 `commands/`, `skills/`, `hard-stop-paths.json`) is committed so the whole team gets it; runtime
 scratch (`logs/`, `agent-sessions/`, `worktrees/`, `.audit.log`, `settings*.json`, every

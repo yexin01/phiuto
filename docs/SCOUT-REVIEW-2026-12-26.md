@@ -18,8 +18,7 @@ real companies.
 - Six rounds of review found 299 things: 24 critical, 125 major, 150 minor. All are fixed except those named in
   section 5.
 - Five things were wrong, double or without effect, and are gone (section 4).
-- What is left for you is in section 6: six parts that work but that nobody needs today, and three changes to protected
-  files.
+- What is left for you is in section 6: six parts that work but that nobody needs today.
 
 ## 1. Session by session
 
@@ -229,18 +228,18 @@ recognising a name is new, and only the person who asked knows the name.
 | Google Maps check | One button | A plain link to a Google Maps search answers the same question without a key or terms to accept. |
 | OpenStreetMap and Overture | Two sources | They do the same job. Import Overture once for real, then keep the better one. |
 
-**Changes to protected files.** Your rules ask for your yes first, so none of these is made.
+**Protected files, changed with your yes later the same day**
 
-| What | Why |
-|---|---|
-| Renew or act on the notes for `react` and `react-dom` in `tools/guard/patch-ack.txt` | They ran out on 21 October, so the weekly check reports them. |
-| Close two gaps in `.claude/hooks/safety-guard.sh` | It lets `git worktree add <path>` and `rm -rf ./` through. |
-| Correct `AGENTS.md` and `.claude/CLAUDE.md` | Both still say that the site never calls the engine and has no form. The scout page does and has. |
-
-*Made with your yes, later the same day,* because the automatic build was red for reasons outside the code: `certifi`
-2026.11.20 and `pytest` 9.1.1 instead of versions with a published fault; the four notices about `orjson` accepted until
-31 January 2027, as no version without them exists; the files three tests need copied into the engine's build job; and
-newer versions of the two tools the build itself uses. What was checked is in [`security/EVIDENCE.md`](security/EVIDENCE.md).
+- The automatic checks were red for reasons outside the code. So: `certifi` 2026.11.20 and `pytest` 9.1.1 instead of
+  versions with a published fault; `react` and `react-dom` 19.1.10 instead of nine releases behind; the four notices about
+  `orjson` accepted until 31 January 2027, as no version without them exists; the files three tests need copied into the
+  engine's build job; and newer versions of the two tools the build itself uses. What was checked is in
+  [`security/EVIDENCE.md`](security/EVIDENCE.md).
+- The command guard for Claude (`.claude/hooks/safety-guard.sh`) let `git worktree add <path>` and `rm -rf ./` through. It
+  stops both now.
+- `AGENTS.md`, `.claude/CLAUDE.md`, `README.md` and the skill file for the site said that the site never calls the engine,
+  or has no form. They say now that the scout pages do and have.
+- `.claude/CLAUDE.md` has your rule that commits carry only your account.
 
 **The older record's section 6 still holds** for Google Maps terms, paid search, open map data, who pays when hosted, the
 legal drafts, and what is kept for how long.

@@ -79,9 +79,8 @@ def _seams(result: RunResult) -> set[str]:
     return {line.seam for line in result.costs}
 
 
-def _candidates(store: Store, run_id: str) -> dict[str, str]:
-    rows = store.rows("SELECT domain,status FROM run_candidates WHERE run_id=?", (run_id,))
-    return {row["domain"]: row["status"] for row in rows}
+def _candidates(store: Store, run_id: str) -> set[str]:
+    return {row["domain"] for row in store.rows("SELECT domain FROM run_candidates WHERE run_id=?", (run_id,))}
 
 
 async def _stopped_then_continued(settings, monkeypatch, **options):
@@ -190,10 +189,8 @@ def test_what_discovery_returns_is_kept_with_the_run_and_leaves_with_it(one_at_a
     run_id, result = asyncio.run(body())
     store = Store(one_at_a_time.db_path)
     held = _candidates(store, run_id)
-    read = _domains(result) | {r.domain for r in result.rejected if r.reason_code != "not_attempted" and r.domain in held}
-    unread = {r.domain for r in result.rejected if r.reason_code == "not_attempted"}
-    assert unread <= set(held) and {held[d] for d in unread} == {"not_attempted"}
-    assert {held[d] for d in read} == {"assessed"}
+    assert _domains(result) <= held
+    assert {r.domain for r in result.rejected if r.reason_code == "not_attempted"} <= held
     assert any(row["run_id"] == run_id for row in store.export_all()["run_candidates"])
     store.sweep(payload_days=1, result_days=1, now=datetime(2099, 1, 1, tzinfo=timezone.utc))
     assert not _candidates(store, run_id)
@@ -421,6 +418,71 @@ def test_the_api_offers_and_starts_a_continuation(serve, settings, monkeypatch):
     assert client.get(f"/api/runs/{old_id}").json()["continuation"] == {"continued_by": new_id}
     again = client.post(f"/api/runs/{old_id}/continue", json={}, headers=CSRF)
     assert again.status_code == 409 and again.json()["code"] == "not_continuable"
+
+
+def test_a_run_is_continued_once_though_two_processes_ask_at_once(one_at_a_time, monkeypatch):
+    async def body():
+        one, two = Session(one_at_a_time), Session(one_at_a_time)    # two servers over one store
+        _reading(monkeypatch, stop_after=4)
+        old_id = one.runs.start(LOCAL, SITE, RunOptions(n_leads=8))
+        await one.finish(old_id)
+        _reading(monkeypatch)
+        real, started = continuation.lists_now, []
+
+        def the_other_gets_there_first(store):      # after this one's first check, before anything of it is written
+            monkeypatch.setattr(continuation, "lists_now", real)
+            started.append(two.runs.continue_run(LOCAL, old_id))
+            return real(store)
+
+        monkeypatch.setattr(continuation, "lists_now", the_other_gets_there_first)
+        with pytest.raises(continuation.NotContinuable, match="already continued"):
+            one.runs.continue_run(LOCAL, old_id)
+        await two.finish(started[0])
+        await one.runs.shutdown()
+        await two.runs.shutdown()
+        store = Store(one_at_a_time.db_path)
+        assert store.run_extras(old_id)["continued_by"] == started[0]
+        reserved = {row["run_id"] for row in store.rows("SELECT run_id FROM workspace_spend")}
+        assert reserved == {old_id, started[0]}, "nothing is held for the one that was refused"
+
+    asyncio.run(body())
+
+
+def test_a_continuation_cut_at_any_of_its_writes_leaves_neither_half(one_at_a_time, monkeypatch):
+    async def stopped():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=4)
+        old_id = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8))
+        await s.finish(old_id)
+        await s.runs.shutdown()
+        return old_id
+
+    old_id = asyncio.run(stopped())
+    store = Store(one_at_a_time.db_path)
+    real = {name: getattr(Store, name) for name in ("write", "update_run")}
+    for cut_at in range(1, 200):
+        new_id, seen = f"{cut_at:012x}", [0]
+        store.create_run(new_id, SITE, {})
+
+        def dying(name):
+            def method(self, *args, **kwargs):
+                seen[0] += 1
+                if seen[0] == cut_at:
+                    raise KeyboardInterrupt("the process dies here")
+                return real[name](self, *args, **kwargs)
+            return method
+
+        with monkeypatch.context() as patched:
+            for name in real:
+                patched.setattr(Store, name, dying(name))
+            try:
+                continuation.carry(store, old_id, new_id)
+                break
+            except KeyboardInterrupt:
+                pass
+        assert not store.get_run(new_id).get("result") and not _candidates(store, new_id), f"cut at write {cut_at}"
+        assert "continued_by" not in store.run_extras(old_id), f"cut at write {cut_at}"
+    assert cut_at > 5 and store.run_extras(old_id)["continued_by"] == new_id
 
 
 # ── 2 · one more reading for what failed for a passing reason ────────────────

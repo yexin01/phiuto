@@ -945,8 +945,11 @@ class Runs:
         safety_id = safety_identifier(ws_id, user_id) if self.hosting.hosted and user_id else ""
 
         def take_up(run_id: str) -> None:       # before the new run's first step
-            self._reserve_workspace(store, run_id, budget)
-            continuation.carry(store, old_run_id, run_id, customers)
+            # asked again in the write that claims it: another process may have continued the run since the check above
+            with store.tx():
+                continuation.check(store, store.get_run(old_run_id), now=self._clock())
+                self._reserve_workspace(store, run_id, budget)
+                continuation.carry(store, old_run_id, run_id, customers)
 
         return self._launch(ws_id, ws_dir, store, run["website"], options, safety_id=safety_id, extras=extras,
                             then=take_up)

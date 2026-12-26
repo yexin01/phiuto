@@ -111,6 +111,7 @@ def _keep(store: Store, run_id: str, companies: Iterable[Company]) -> None:
             # and a business that trades under the erased person's name must not be written back after it
             if memory.is_erased_find(store, company.name, company.domain):
                 continue
+            # ``status`` is unused; the column stays, as dropping it would need a migration
             store.write("INSERT OR IGNORE INTO run_candidates(run_id,domain,company_json,status,ts) "
                         "VALUES(?,?,?,'found',?)", (run_id, company.domain, _packed(company), ts))
         # a name erased while the run was going, out of this run's rows: the erasure itself went through the others
@@ -125,25 +126,6 @@ def found(store: Store, settings: Settings, run_id: str, companies: list[Company
         _keep(store, run_id, companies)
     except sqlite3.Error as exc:
         log.error("the companies found were not noted: %s", type(exc).__name__)
-
-
-def settled(store: Store, settings: Settings, run_id: str, queue: list[Company], leads: list[Lead],
-            rejected: list[Rejected]) -> None:
-    """What became of the companies of one wave: judged (``assessed``) or put down unread (``not_attempted``)."""
-    if settings.visitor or not queue:
-        return
-    missed = {r.domain for r in rejected if r.reason_code == "not_attempted" and r.stage not in _NEVER_AGAIN}
-    judged = ({lead.company.domain for lead in leads} | {r.domain for r in rejected}) - missed
-    try:
-        with store.tx():
-            for company in queue:
-                status = ("assessed" if company.domain in judged
-                          else "not_attempted" if company.domain in missed else "")
-                if status:
-                    store.write("UPDATE run_candidates SET status=? WHERE run_id=? AND domain=?",
-                                (status, run_id, company.domain))
-    except sqlite3.Error as exc:
-        log.error("what became of the companies was not noted: %s", type(exc).__name__)
 
 
 def dropped(store: Store, run_id: str, domains: Iterable[str]) -> None:
@@ -395,8 +377,14 @@ def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: flo
 
 def carry(store: Store, old_id: str, new_id: str, customers: Sequence[str] = ()) -> None:
     """Write into the new run everything it starts from, before its first step, so that the new run stands on its own:
-    it can be continued in turn, and it does not depend on the old one staying. Last, the old run's pointer.
+    it can be continued in turn, and it does not depend on the old one staying. And the old run's pointer. One
+    transaction: a process that dies on the way leaves neither.
     ``customers``: those of the customers lists held today, which the model carried over may not have read."""
+    with store.tx():
+        _carry(store, old_id, new_id, customers)
+
+
+def _carry(store: Store, old_id: str, new_id: str, customers: Sequence[str]) -> None:
     old = store.get_run(old_id)
     if old is None:
         raise NotContinuable("There is no such run.")

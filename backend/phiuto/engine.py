@@ -45,7 +45,7 @@ from .deliver import (
     compute_confidence, cost_note, draft_approach, explain, gap_report, lead_allow, outside_size_band, raise_confidence,
     rank, recommend_route, scrub_lead, scrub_rejected,
 )
-from .discover import NAMED_BATCH, Discovery, judged, make_sources
+from .discover import KEYED_ASKED, NAMED_BATCH, Discovery, judged, keyed_asked, make_sources
 from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport, front_page
 from .geo import country_code, target_countries
 from .htmltext import MIN_READABLE_CHARS, Page, valid_orgnr
@@ -744,6 +744,7 @@ class Engine:
             goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
             free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup, people=s.people, visitor=s.visitor,
             people_broker=_broker_name(ctx), jev=ctx.jev is not None)
+        disc.keyed_before = keyed_asked(plan.asked)
         await self._store_shown(ctx, plan_json=plan)
         for note in goal.assumptions:
             ctx.emit("info", f"Assumption: {note}")
@@ -800,7 +801,7 @@ class Engine:
                     # a different market means different registers and different classes to confirm
                     earlier, disc = disc, Discovery(ctx, goal, model, known, rejected)
                     disc.angles_sent, disc.searched = earlier.angles_sent, earlier.searched     # the probe's
-                    disc.unread_told = earlier.unread_told
+                    disc.unread_told, disc.keyed_before = earlier.unread_told, earlier.keyed_before
                     clock_hit |= (await _in_time(ctx, disc.prepare(), None))[1]
                 disc.goal = goal
                 held_before = {c.domain for c in pool}
@@ -899,7 +900,8 @@ class Engine:
         termination = "goal_satisfied"
         # R3: every question this run has put to the search, so none is put twice; what was offered and not sent waits.
         # A continued run's probe was the stopped run's
-        asked_angles: list[str] = list(plan.asked) if resume else list(disc.angles_sent)
+        asked_angles = ([a for a in plan.asked if not a.startswith(KEYED_ASKED)] if resume
+                        else list(disc.angles_sent))
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked_angles]
         goal_carried = resume is not None and state.counted >= goal.n_leads     # nothing left to read or look for
         if goal_carried:

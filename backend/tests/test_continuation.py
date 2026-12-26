@@ -27,8 +27,12 @@ from phiuto.gateway import FetchResult, Gateway
 from phiuto.hosting import Hosting
 from phiuto.llm import BudgetExceeded, LLMUnavailable, OutOfTime
 from phiuto.models import Company, CriterionResult, Evidence, Lead, Rejected, RunOptions, RunResult, short_id
+from phiuto.schemas import DiscoveryPlanOut, SearchQueryOut
+from phiuto.searchapis import KeyedSearch
+from phiuto.sources import Sources
 from phiuto.store import Store
 from phiuto.tenancy import RunRefused, Runs, Workspaces
+from phiuto.websearch import RunSearch, WebResult
 from tests.conftest import CSRF, SITE, await_status, hosted_config
 
 LOCAL = "local"
@@ -957,6 +961,59 @@ def test_a_named_target_whose_search_gave_no_answer_is_looked_up_by_the_continua
         await s.runs.shutdown()
         assert len(asked) == 2 and run["plan"]["targets_left"] == []
         assert [r.reason_code for r in last.rejected if r.company_name == "Zebulon Widgets"] == ["unresolvable_entity"]
+
+    asyncio.run(body())
+
+
+class _Searches:
+    """A keyed provider with two companies a query, and a free search that finds nothing."""
+
+    name = "linkup"
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def search(self, query, **kw):
+        self.asked.append(query)
+        n = query.rsplit(" ", 1)[-1]
+        return [WebResult(url=f"https://gjuteri{n}-{i}.example/", title=f"Gjuteri {n} {i} AB") for i in range(2)]
+
+
+class _NothingFound:
+    name = "searxng"
+
+    async def search(self, query, **kw):
+        return []
+
+
+@pytest.mark.parametrize("free", [True, False], ids=["beside a free search", "alone"])
+def test_a_query_a_keyed_provider_answered_is_not_bought_again(one_at_a_time, monkeypatch, free):
+    real = offline.OfflineLLM.structured
+
+    async def structured(self, seam, system, user, schema, **kw):
+        if seam == "plan.discovery":
+            return DiscoveryPlanOut(industry_classes=[], industry_terms=[], language="sv",
+                                    queries=[SearchQueryOut(query=f"plan query {i}", kind="companies")
+                                             for i in range(30)])
+        return await real(self, seam, system, user, schema, **kw)
+
+    monkeypatch.setattr(offline.OfflineLLM, "structured", structured)
+    keyed = _Searches()
+    monkeypatch.setattr(engine_module, "make_sources", lambda *_a: Sources(
+        web=RunSearch(_NothingFound()) if free else None, keyed=KeyedSearch([(keyed, 0.005)])))
+
+    async def body():
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=5)
+        first = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8))
+        await s.finish(first)
+        bought = list(keyed.asked)
+        keyed.asked.clear()
+        _reading(monkeypatch)
+        run, _result = await s.finish(s.runs.continue_run(LOCAL, first))
+        await s.runs.shutdown()
+        assert bought and keyed.asked and not set(bought) & set(keyed.asked)
+        assert {f"keyed: {q}" for q in bought + keyed.asked} <= set(run["plan"]["asked"])
 
     asyncio.run(body())
 

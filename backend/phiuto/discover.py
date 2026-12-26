@@ -97,6 +97,7 @@ _POOR_FIT_SHARE = 0.1         # register candidates fitting less often than this
 _SEARCH_SHARE_WHEN_POOR = 0.5
 NAMED_BATCH = 10             # named targets one paid search call is asked to find
 _NAMED_ANGLE = "Find the official website of each of these named companies: "
+KEYED_ASKED = "keyed: "      # how ``Plan.asked`` marks a query a keyed provider answered, apart from the model's angles
 _NAMED_CALLS_AT_ONCE = 4      # as a wave runs its angles
 _NAMED_BUDGET_SHARE = 0.5     # a long list is looked up until the run has spent this much: what it finds must still be read
 _FAMILY_WORDS = {"directory": "lists of companies (members, exhibitors, suppliers)",
@@ -494,6 +495,7 @@ class Discovery:
         self.searched = False                            # a search of some kind has been asked
         self.angles_sent: list[str] = []                 # the paid search's angles that were really sent
         self.answered: list[str] = []                    # …and those a search answered
+        self.keyed_before: set[str] = set()              # keyed queries a run this one continues had answered
         self.found_names: list[str] = []                 # companies the run has, for a paid search not to return
         self._triaged: dict[str, bool] = {}              # domain → Jev's triage kept it: asked once a run
         self.unread_told: set[str] = set()               # geographies the seller was told open nothing
@@ -1768,8 +1770,11 @@ class Discovery:
         dead = self.ledger.list_is_dead()
         ahead = [(0, q) for q in self._unsent] + [(i + 1, q) for i, q in enumerate(self.plan.queries)
                                                   if i >= self._query_cursor]
-        queries = [(self._query_cursor, q) for q in self._asked] or [
-            (after, q) for after, q in ahead if not (dead and q.kind == "list")][:_QUERIES_PER_WAVE]
+
+        def unbought(q: SearchQueryOut) -> bool:     # what an earlier run of the chain was answered is not billed again
+            return Ledger.key(q.query) not in self.keyed_before
+        queries = [(self._query_cursor, q) for q in self._asked if unbought(q)] or [
+            (after, q) for after, q in ahead if unbought(q) and not (dead and q.kind == "list")][:_QUERIES_PER_WAVE]
         pages: list[tuple[WebResult, str, str]] = []
         for after, q in queries:
             if len(out) >= need:
@@ -1782,6 +1787,7 @@ class Discovery:
                 self._unsent = [u for u in self._unsent if u.query != q.query]
             if results is None:
                 break
+            self.answered.append(KEYED_ASKED + q.query)
             self.ctx.record_keyed_search(provider, q.query, results, "discover.keyed")
             took = await self._sift(q, results, need, out, pages)
             tally.keyed += took
@@ -1984,6 +1990,11 @@ class Discovery:
                 held.add(domain)
             else:
                 links[domain] = (text, link.url, fetched.final_url)
+
+
+def keyed_asked(asked: list[str]) -> set[str]:
+    """The queries a keyed provider has answered, out of a plan's ``asked``."""
+    return {Ledger.key(a.removeprefix(KEYED_ASKED)) for a in asked if a.startswith(KEYED_ASKED)}
 
 
 def judged(leads: list[Lead], rejected: list[Rejected]) -> tuple[dict[str, Company], set[str]]:

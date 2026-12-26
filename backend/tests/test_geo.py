@@ -1,5 +1,7 @@
 """phiuto.geo — where a goal's geography points. One home for what context, discover, seed and strategy each held."""
 
+import time
+
 import pytest
 
 from phiuto import context, discover, geo
@@ -79,6 +81,17 @@ def test_the_towns_of_a_city_and_its_country_narrow_swedens_register():
     assert geo.swedish_areas(["Borås, Sweden"]) == ["Borås"] == geo.swedish_areas(["Borås or Oslo"])
     assert geo.swedish_areas(["Alta, Norway"]) == []          # Alta is not Älta
     assert geo.swedish_areas(["Sweden outside Stockholm, Malmö"]) == []
+
+
+@pytest.mark.parametrize("filler", [" region", " market", " ", ", Norway", " and Europe", " x"])
+def test_a_text_of_any_length_is_read_in_no_time(filler):
+    """It is read on the server's event loop, dozens of times a run, and a client may send a megabyte of it."""
+    text = "Sweden" + filler * 100_000 + " end"
+    begun = time.perf_counter()
+    assert geo.target_countries([text])[0] == "SE" and geo.country_code([text]) == "SE"
+    geo.swedish_areas([text])
+    geo.whole_countries([text])
+    assert time.perf_counter() - begun < 0.5
 
 
 @pytest.mark.parametrize("country", ["US", "CA", "AU", "GB"])

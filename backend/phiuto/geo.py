@@ -233,6 +233,9 @@ _CITY_COUNTRY: dict[str, str] = {key: code for code, cities in _CITIES.items() f
 # A goal's geography is free text: a model's reading of the seller's site, or what a client typed. It is matched against
 # the tables above and nothing is guessed: a text that names no country is told to the seller (``discover``).
 
+# A place, or a short list of them. A longer text is read to here: the patterns below take the square of its length, on the
+# event loop, many times a run.
+_MAX_GEOGRAPHY_CHARS = 300
 # words around a place's name that do not narrow it, what separates the places of a list, and what turns a name round
 _AROUND = re.compile(r"^(?:(?:the|greater) )+|(?: (?:region|area|countries|market|markets))+$")
 _LISTED = re.compile(r"\s*(?:[;/+&|]|\b(?:and|or|och|eller)\b)\s*", re.IGNORECASE)
@@ -266,9 +269,13 @@ def _named(name: str) -> tuple[list[str], bool] | None:
     return ([code], False) if code else None
 
 
+def _one_line(geo: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", geo[:_MAX_GEOGRAPHY_CHARS]).split())
+
+
 def _locate(geo: str) -> list[tuple[list[str], bool]]:
     """The places ``geo`` names, each as its countries and whether they are named whole."""
-    text = " ".join(unicodedata.normalize("NFKC", geo).split())
+    text = _one_line(geo)
     alone = _named(text)
     if alone:
         return [alone]
@@ -321,7 +328,7 @@ def swedish_areas(geographies: list[str]) -> list[str]:
     """The postal towns Sweden's register is to be read for, as it writes them — ``[]`` for the whole country: the goal
     names Sweden (or a region it is in) or a part of it no town list stands for, or names nothing in Sweden."""
     towns: list[str] = []
-    for geo in (geo for geo in geographies if "SE" in target_countries([geo])):
+    for geo in (geo for geo in map(_one_line, geographies) if "SE" in target_countries([geo])):
         if _NOT_THERE.search(geo):              # "Sweden outside Stockholm": no town list says that
             return []
         for item in _LISTED.split(geo):

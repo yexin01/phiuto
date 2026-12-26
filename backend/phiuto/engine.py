@@ -244,17 +244,20 @@ class _Calls:
     made: Counter[str] = field(default_factory=Counter)
     failed: Counter[str] = field(default_factory=Counter)
 
-    def watched(self, call: Callable[..., Awaitable[Any]], seam: str = "") -> Callable[..., Awaitable[Any]]:
-        """``call``, counted under ``seam`` — or under its own first argument, as every model call names its seam."""
+    def watched(self, call: Callable[..., Awaitable[Any]], seam: str = "", *,
+                finds: bool = True) -> Callable[..., Awaitable[Any]]:
+        """``call``, counted under ``seam`` — or under its own first argument, as every model call names its seam. One
+        that ``finds`` nothing by itself is counted only when it fails: its answer is no search that worked."""
         @functools.wraps(call)          # the signature stays readable: a caller asks it what the call accepts
         async def counted(*args: Any, **kwargs: Any) -> Any:
             name = seam or str(args[0] if args else kwargs.get("seam", ""))
-            self.made[name] += 1
+            self.made[name] += finds
             try:
                 return await call(*args, **kwargs)
             except (BudgetExceeded, LLMFatal):
                 raise
             except Exception:
+                self.made[name] += not finds
                 self.failed[name] += 1
                 raise
         return counted
@@ -267,6 +270,8 @@ class _Calls:
         for register in getattr(ctx.sources, "registers", None) or ():
             with suppress(AttributeError):      # a register that cannot be wrapped is only not counted
                 register.enumerate = self.watched(register.enumerate, "register.enumerate")
+                # one that is down when its classes are counted is not read either
+                register.count = self.watched(register.count, "register.enumerate", finds=False)
 
 
 def _source_failures(ctx: Ctx, calls: _Calls) -> dict[str, int]:

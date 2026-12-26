@@ -18,6 +18,7 @@ import pytest
 from phiuto import deliver as deliver_module
 from phiuto import engine as engine_module
 from phiuto.admission import RankedGate
+from phiuto.apiclient import ApiUnavailable
 from phiuto.context import Ctx
 from phiuto.engine import Engine
 from phiuto.gateway import Gateway
@@ -399,6 +400,15 @@ def test_a_wave_read_from_a_registers_buffer_is_not_blind(settings, store, monke
     blind, _result = _without_free_search(settings, store, monkeypatch,
                                           register=FakeRegister(hits, {"2562": len(hits)}))
     assert blind == [False, False]      # the second wave added no fit and ended the run; it bought no third
+
+
+def test_a_register_that_is_down_when_it_is_counted_is_said_not_to_have_been_read(settings, store, monkeypatch):
+    class _Down(FakeRegister):
+        async def count(self, q: Any) -> int | None:
+            raise ApiUnavailable("register.example: HTTP 503")
+
+    _blind, result = _without_free_search(settings, store, monkeypatch, register=_Down([], {}))
+    assert result.gap_report.source_failures["register.enumerate"] == 1
 
 
 def test_nothing_to_ask_is_no_failure_unless_the_search_that_is_down_is_all_there_is(settings, store):

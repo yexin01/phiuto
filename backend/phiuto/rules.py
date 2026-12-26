@@ -152,15 +152,21 @@ _MOVES = {"activate": ((PROPOSED, RETIRED), ACTIVE), "retire": ((ACTIVE,), RETIR
 
 def decide(store: Store, rule_id: int, action: str) -> Rule:
     """The seller's word on a rule: ``activate``, ``retire`` (an active one) or ``dismiss`` (a proposal). Saying what
-    already holds is not an error. ``UnknownRule`` / ``WrongState`` otherwise."""
+    already holds is not an error. ``UnknownRule`` / ``WrongState`` otherwise, also for a rule that with those already on
+    would skip companies of every size: one like it is not offered, but one switched off earlier is still listed."""
     sources, target = _MOVES[action]
     with store.tx() as db:
-        row = db.execute("SELECT state FROM rules WHERE id=?", (rule_id,)).fetchone()
+        row = db.execute("SELECT state, kind, value_json FROM rules WHERE id=?", (rule_id,)).fetchone()
         if row is None:
             raise UnknownRule(rule_id)
         if row["state"] != target:
             if row["state"] not in sources:
                 raise WrongState(f"You cannot {action} a rule that is {row['state']}.")
+            if target == ACTIVE and row["kind"] == "disqualifier":
+                on = db.execute("SELECT value_json FROM rules WHERE kind='disqualifier' AND state=?", (ACTIVE,)).fetchall()
+                if not _left([json.loads(other["value_json"]) for other in (*on, row)], "size_band", _BANDS):
+                    raise WrongState("With the rules that are on, this one would skip companies of every size. Switch one "
+                                     "of those off first.")
             db.execute("UPDATE rules SET state=?, decided_at=? WHERE id=?", (target, now_iso(), rule_id))
     return next(rule for rule in listed(store) if rule.id == rule_id)
 
@@ -429,6 +435,11 @@ def _on_file(value: dict[str, str], facts: dict[str, Any]) -> str:
     return f"their head count on file is in the {facts['size_band']} band"
 
 
+def _left(rules: Sequence[dict[str, str]], fact: str, values: Iterable[str]) -> list[str]:
+    """The ``values`` of ``fact`` ("size_band", "country") that none of these skip rules turns away."""
+    return [value for value in values if not any(_excluded(rule, {fact: value}) for rule in rules)]
+
+
 def _leaves_something(runs: _Runs, candidate: _Candidate, events: Sequence[marks.MarkEvent],
                       on: Sequence[dict[str, str]]) -> bool:
     """Whether a skip rule, beside the ones already on, still leaves a size band and a country those runs searched.
@@ -443,7 +454,7 @@ def _leaves_something(runs: _Runs, candidate: _Candidate, events: Sequence[marks
                                    target_countries(list((runs.run(run_id).get("goal") or {}).get("geographies") or []))]
     else:
         fact, values = "size_band", list(_BANDS)
-    return any(not any(_excluded(rule, {fact: value}) for rule in rules) for value in values)
+    return bool(_left(rules, fact, values))
 
 
 def _affects(kind: str, value: dict[str, str], facts: dict[str, Any], title: str) -> bool:
@@ -646,6 +657,8 @@ class Applied:
             role.titles = [t for t in role.titles if _norm(t) in asked or not any(_matches(t, p) for p in avoid)]
         tested = {c.text.casefold() for c in goal.criteria if c.id.startswith(NOT_FOR_PREFIX)}
         searching = {rule.id for rule in self._searching()}
+        searched = target_countries(goal.geographies)
+        nowhere_left = not _left([rule.value for rule in self._of("disqualifier")], "country", searched)
         for rule in self.rules:
             # a competitor is not named here: the note is also said in the run's events, which an erasure does not rewrite
             said = "A company you marked as a competitor is counted as one." if rule.kind == "competitor" else rule.sentence
@@ -654,9 +667,10 @@ class Applied:
                 if (NOT_FOR_TEXT + rule.phrase).casefold() not in tested:
                     note += (" It did not fit among the “not for” lines put to the model, so only the facts on file are "
                              "checked against it.")
-                if (rule.value["reason"] == "wrong_geo"
-                        and target_countries(goal.geographies) == [rule.value["value"]]):
-                    note += " This run searches nowhere else, so it will turn away what the facts place there."
+                if rule.value["reason"] == "wrong_geo" and rule.value["value"] in searched and nowhere_left:
+                    why = ("This run searches nowhere else" if len(searched) == 1
+                           else "Your rules skip every country this run searches")
+                    note += f" {why}, so it will turn away what the facts place there."
             elif rule.kind == "persona_title" and any(_matches(t, rule.value["title"]) for t in self.asked):
                 note += " You asked for that title on this run, so it is still approached."
             elif rule.kind == "lookalike_seed" and rule.id not in searching:

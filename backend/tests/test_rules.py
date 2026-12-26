@@ -682,6 +682,35 @@ def test_no_second_size_rule_is_offered_once_it_would_leave_no_size_at_all(store
     assert _proposals(store) == {}
 
 
+def test_a_size_rule_switched_on_again_cannot_leave_no_size_at_all(store, settings):
+    _marked(store, settings, "small", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "too_small")
+    small = _only(store).id
+    rules.decide(store, small, "activate")
+    rules.decide(store, small, "retire")
+    _marked(store, settings, "big", [_lead(n, employees="120", sector="Transport") for n in (4, 5, 6)],
+            "bad_fit", "too_big")
+    (big,) = (rule.id for rule in _proposals(store).values())
+    rules.decide(store, big, "activate")
+    with pytest.raises(rules.WrongState, match="every size"):
+        rules.decide(store, small, "activate")
+    assert {rule.id: rule.state for rule in rules.listed(store)} == {small: "retired", big: "active"}
+    rules.decide(store, big, "retire")
+    assert rules.decide(store, small, "activate").state == "active"
+
+
+@pytest.mark.parametrize(("searched", "warned"), [(["Sweden"], {"Sweden"}), (["Sweden", "Norway"], {"Sweden", "Norway"}),
+                                                  (["Sweden", "Norway", "Denmark"], set())])
+def test_the_plan_says_when_the_rules_leave_none_of_the_countries_it_searches(store, settings, searched, warned):
+    for n, code in enumerate(("SE", "NO")):
+        store.write("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
+                    "VALUES('disqualifier',?,?,'active','[]','2026-01-01','{}')",
+                    (f"wrong_geo:{n}", json.dumps({"reason": "wrong_geo", "value": code})))
+    goal = GoalSpec(statement="s", n_leads=1, geographies=searched, persona=[], criteria=[])
+    rules.active(store, settings).settle(goal, RunOptions())
+    told = [note for note in goal.assumptions if note.endswith("so it will turn away what the facts place there.")]
+    assert {country for country in ("Sweden", "Norway") if any(f"based in {country}." in note for note in told)} == warned
+
+
 def test_no_second_country_rule_is_offered_once_no_searched_country_would_be_left(store, settings):
     _marked(store, settings, "se", [_lead(n, country="SE") for n in (1, 2, 3)], "bad_fit", "wrong_geo")
     rules.decide(store, _only(store).id, "activate")

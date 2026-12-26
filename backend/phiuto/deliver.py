@@ -1028,13 +1028,10 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     if retried:
         parts.append(f"{_plural(retried, 'company', 'companies')} that failed for a passing reason "
                      f"{'was' if retried == 1 else 'were'} read again; {recovered} recovered.")
-    # one lead per corporate group is applied to what the search found (engine._roll_up_groups), after it stopped
-    grouped = [r for r in rejected if r.stage == "group"]
-    merged = sum(1 for r in grouped if r.reason_code == "duplicate")
+    merged = sum(1 for r in rejected if r.stage == "group" and r.reason_code == "duplicate")
     if merged:
         parts.append(f"{_plural(merged, 'company was', 'companies were')} merged into another of the same group: one "
                      "lead per group.")
-    short = termination == "goal_satisfied" and bool(grouped) and (named if people else co) < goal.n_leads
     why = {
         "goal_satisfied": "The goal was met.",
         "diminishing_returns": "Stopped on diminishing returns: a whole search wave added no new fitting company.",
@@ -1045,9 +1042,6 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
     }[termination]
     if visitor:
         why = _VISITOR_STOPS.get(termination, why)
-    if short:
-        why = ("The search had found as many as were asked for; one lead per group, and none where a group holds a "
-               "customer of yours, leaves fewer.")
     ours = termination == "error" and bool(broken or unread or unsearched or unfetched)
     if ours:
         why = ("Stopped short because most of what it tried to search or read failed on our side — that says nothing "
@@ -1065,8 +1059,7 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                          "owns the function.")
         if termination in {"budget_ceiling", "wall_clock_ceiling"} and not visitor:
             steps.append("Raise the budget or time ceiling and run again — the cache is warm, so the second run is cheaper.")
-        steps.append("Run again for more: what this run delivered is skipped, and each group counts once." if short else
-                     "Widen one criterion (sector or geography) to reach other companies." if unjudged else
+        steps.append("Widen one criterion (sector or geography) to reach other companies." if unjudged else
                      "Widen one criterion (sector or geography) — the rejected set shows which one is doing the most "
                      "rejecting.")
     if u:

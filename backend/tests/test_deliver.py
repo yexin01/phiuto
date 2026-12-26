@@ -9,7 +9,7 @@ from phiuto.deliver import (
     raise_confidence, rank, recommend_route, to_html,
 )
 from phiuto.models import (
-    Company, Confidence, Criterion, CriterionResult, Evidence, GoalSpec, Lead, Person, Rejected, Routing, RunResult,
+    Company, Confidence, Criterion, CriterionResult, Evidence, GoalSpec, Lead, Person, Routing, RunResult,
     Signal,
 )
 from phiuto.signals import score_signal
@@ -510,14 +510,3 @@ def test_nobody_is_said_to_be_unidentifiable_when_nobody_was_looked_for():
     assert "No person was looked for: the company's fit was not established." in lead.why_not
     page = to_html("https://seller.example", {}, {}, RunResult(leads=[lead]))
     assert "<em>not looked for</em>" in page and "publicly identifiable" not in page
-
-
-def test_after_one_lead_per_group_the_report_does_not_say_the_goal_was_met():
-    merged = [Rejected(company_name="R", reason_code="duplicate", reason="same group", stage="group")]
-    goal = GoalSpec(statement="x", n_leads=3)
-    leads = [Lead(id=str(i), status="qualifying", company=CO, person=_person()) for i in range(3)]
-    short = gap_report(goal, leads[:1], merged, "goal_satisfied", 10, 8)
-    assert "1 company was merged into another of the same group" in short.narrative
-    assert "The goal was met." not in short.narrative and "leaves fewer" in short.narrative
-    assert not any("Widen" in step for step in short.next_steps)
-    assert "The goal was met." in gap_report(goal, leads, merged, "goal_satisfied", 10, 8).narrative

@@ -272,7 +272,10 @@ def test_a_sister_company_is_merged_into_the_stronger_lead_and_listed_with_its_r
     asked: list[Any] = []
 
     def roll(ranked, groups, **kw):
-        asked.append((list(ranked), dict(groups)))
+        if len(ranked) < 2:                             # also asked as the leads arrive, to count each group once
+            return GroupRollup(kept=[cid for cid, _ in ranked])
+        if "known" in kw:                               # delivery's call: it names companies in its reasons
+            asked.append((list(ranked), dict(groups)))
         (keep, keep_name), (merge, _), *rest = ranked
         return GroupRollup(kept=[keep, *(cid for cid, _ in rest)],
                            merged=[{"company_id": merge, "into_company_id": keep, "reason_code": "duplicate",

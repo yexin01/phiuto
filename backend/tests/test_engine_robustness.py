@@ -5,6 +5,7 @@ result however its companies happen to finish."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import random
 import sqlite3
@@ -20,6 +21,7 @@ from phiuto.admission import RankedGate
 from phiuto.context import Ctx
 from phiuto.engine import Engine
 from phiuto.gateway import Gateway
+from phiuto.gleif import GroupEntry
 from phiuto.keycheck import explain_error_text
 from phiuto.llm import BudgetExceeded, LLMFatal, LLMUnavailable, OutOfTime
 from phiuto.models import GapReport, GoalSpec, RunOptions, RunResult
@@ -28,6 +30,7 @@ from phiuto.publicview import public_view
 from phiuto.store import Store
 
 from .conftest import CSRF, SITE, await_status, wait_until
+from .test_criteria_matrix import lead as a_lead
 
 TARGET = "hallsta-verkstad.example"
 
@@ -110,6 +113,50 @@ def test_drafting_that_runs_into_the_clock_delivers_what_arrived(settings, store
     assert any(approach is not None for approach in by_domain.values())
     warnings = [e["message"] for e in row["events"] if e["kind"] == "warn"]
     assert any("Wall-clock ceiling reached while drafting" in message for message in warnings)
+
+
+# ── one lead per corporate group, toward the goal as at delivery ─────────────
+
+
+def _lei(digit: str) -> str:
+    base = digit * 18
+    return base + f"{98 - int(base + '00') % 97:02d}"
+
+
+def _in_group(company_id: str, digit: str) -> Any:
+    """A company's group result: it belongs to the group ``digit`` names."""
+    return SimpleNamespace(entry=lambda name: GroupEntry(company_id, name, f"lei:{_lei(digit)}"))
+
+
+def test_sisters_of_one_group_are_one_lead_toward_the_goal(settings, store, monkeypatch):
+    """Every company read is of one group: counting each of them met the goal, and delivery then showed one."""
+    real = engine_module.finish_signals
+
+    async def finish(ctx: Any, goal: Any, model: Any, assessed: Any, owner: Any, partial: Any) -> Any:
+        found = await real(ctx, goal, model, assessed, owner, partial)
+        return dataclasses.replace(found, group_result=_in_group(assessed.company.id, "1"))
+    monkeypatch.setattr(engine_module, "finish_signals", finish)
+
+    _row, result = _go(settings, store, n_leads=2)
+
+    assert len([one for one in result.leads if one.person is not None]) == 1
+    assert result.gap_report.termination != "goal_satisfied"
+    assert "merged into another of the same group" in result.gap_report.narrative
+    assert "The goal was met." not in result.gap_report.narrative
+
+
+def test_a_group_holding_a_customer_counts_for_nothing_toward_the_goal():
+    state = engine_module._FindState(goal=GoalSpec(statement="find", n_leads=3, criteria=[]),
+                                     model=SimpleNamespace(seller_name="Nordlys"), rejected=[], people=False,
+                                     customer_keys={f"lei:{_lei('2')}": "Kund AB"})
+    added = []
+    for name, group in (("alfa", "1"), ("beta", "1"), ("gamma", "2"), ("delta", "3")):
+        state.groups[name] = _in_group(name, group)
+        state.leads.append(a_lead(name))
+        added.append(state.saw_lead(state.leads[-1]))
+    assert added == [True, False, False, True] and state.counted == 2
+    kept = Engine._roll_up_groups(SimpleNamespace(known_names=set()), state, state.leads)
+    assert [one.id for one in kept] == ["alfa", "delta"]
 
 
 # ── our own failures ─────────────────────────────────────────────────────────

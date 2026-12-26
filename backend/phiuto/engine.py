@@ -858,6 +858,7 @@ class Engine:
             resume.leads = [lead for lead in resume.leads if not memory.is_erased_company(
                 store, memory.company_key(lead.company.domain), lead.company.name)]
             resume.seed(state)
+            state.carried = state.counted      # one per corporate group: the carried leads' groups are in by now
         covered, uncovered = disc.coverage()
         state.register = {"register_count": disc.register_total, "countries": covered, "uncovered": uncovered,
                           "narrowed": bool(disc.areas) and "SE" in covered}
@@ -1788,16 +1789,14 @@ class Engine:
     @staticmethod
     def _roll_up_groups(ctx: Ctx, state: "_FindState", leads: list[Lead]) -> list[Lead]:
         """One lead per corporate group (gleif, INTEGRATION-extras §2.2): ``leads`` strongest first, less every sister
-        company merged into a stronger one and every company whose group holds the seller's customer — each of those
+        company merged into the one kept (:meth:`_FindState.rollup`) and every company whose group holds the seller's customer — each of those
         recorded as rejected at stage "group", and each kept lead's ``group.merged`` set to how many it absorbed. No
         group result, nothing to roll up; the roll-up fails open (nothing merged) on any defect."""
         if not state.groups:
             return leads
         model, goal = state.model, state.goal
         by_id = {l.company.id: l for l in leads}
-        roll = extras.group_rollup([(l.company.id, l.company.name) for l in leads], state.groups,
-                                   customer_keys=state.customer_keys, seller_keys=state.seller_keys,
-                                   allow=namesafe.allow_set(model.seller_name, *goal.competitors), known=ctx.known_names)
+        roll = state.rollup(leads, allow=namesafe.allow_set(model.seller_name, *goal.competitors), known=ctx.known_names)
         if set(roll.kept) - set(by_id):         # ids it was never given: read as a defect, nothing merged
             return leads
         for m in roll.merged + roll.siblings:
@@ -2005,10 +2004,29 @@ class _FindState:
         self.assessed += 1
         self.origin_assessed[company.origin] = self.origin_assessed.get(company.origin, 0) + 1
 
+    def counts(self, lead: Lead) -> bool:
+        """Whether the goal counts ``lead`` by itself: it names a person — or, in a run that names nobody, it is a fitting
+        company."""
+        return lead.person is not None if self.people else lead.status == "company_only"
+
+    def rollup(self, leads: list[Lead], **names: Any) -> extras.GroupRollup:
+        """Which of ``leads`` stay, one per corporate group (``extras.group_rollup``): what delivery keeps, and so what
+        the goal counts. The leads it counts go first, so a group keeps one of those wherever it has one; otherwise the
+        order given — strongest first at delivery, which is where it is decided which company of a group is shown."""
+        ordered = sorted(leads, key=lambda lead: not self.counts(lead))
+        return extras.group_rollup([(lead.company.id, lead.company.name) for lead in ordered], self.groups,
+                                   customer_keys=self.customer_keys, seller_keys=self.seller_keys, **names)
+
+    def _counted_among(self, leads: list[Lead]) -> int:
+        """How many of ``leads`` the goal counts: those that count by themselves and that delivery keeps — one a
+        corporate group, none of a group that holds the seller's customer."""
+        kept = set(self.rollup(leads).kept) if self.groups else None
+        return sum(1 for lead in leads if self.counts(lead) and (kept is None or lead.company.id in kept))
+
     def saw_lead(self, lead: Lead) -> bool:
-        """``lead`` was delivered; says whether the goal counts it, with the same rule as :attr:`counted` — a named
-        person, or in a run that names nobody a fitting company."""
-        counted = lead.person is not None if self.people else lead.status == "company_only"
+        """``lead`` was delivered; says whether it adds to :attr:`counted` — a further company of a group does not."""
+        others = [other for other in self.leads if other is not lead]
+        counted = self._counted_among([*others, lead]) > self._counted_among(others)
         if counted:
             origin = lead.company.origin
             self.origin_counted[origin] = self.origin_counted.get(origin, 0) + 1
@@ -2062,12 +2080,12 @@ class _FindState:
 
     @property
     def counted(self) -> int:
-        """What the goal counts, wherever progress is compared or shown: leads with a named person — or,
-        in a run that collects no names, fitting companies DELIVERED as leads. Counting ``named`` there never
-        reached the goal, so every public scout would have run every wave and spent its whole envelope; counting
-        ``fit_count`` counted a company the moment it passed the criteria, so one whose signal research then ran
-        out of budget still met the goal it never reached (review I-1)."""
-        return self.named if self.people else sum(1 for lead in self.leads if lead.status == "company_only")
+        """What the goal counts, wherever progress is compared or shown: leads with a named person — or, in a run that
+        collects no names, fitting companies — DELIVERED as leads, and one of each corporate group, as delivery keeps
+        them. ``fit_count`` counted a company the moment it passed the criteria, so one whose signal research then ran
+        out of budget still met the goal it never reached (review I-1); counting every sister stopped the search at a goal
+        the result then fell short of."""
+        return self._counted_among(self.leads)
 
 
 __all__ = ["Engine", "RunHandle", "make_llm", "make_gateway", "Plan"]

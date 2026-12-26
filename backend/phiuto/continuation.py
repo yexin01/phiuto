@@ -519,7 +519,6 @@ class Resume:
         state.leads.extend(self.leads)
         state.rejected.extend(self.rejected)
         state.named = sum(1 for lead in self.leads if lead.person)
-        state.carried = self.counted(state.people)
         state.fit_count = sum(1 for lead in self.leads if lead.status != "undecidable")
         state.fetched_ok = max(self.sites_read, len(self.leads))        # a lead's site was read
         count_candidates(state.source_candidates, [lead.company for lead in self.leads])

@@ -228,6 +228,17 @@ for (const payload of ddePayloads) {
 const quoteTest = sanitizeCsvCell('Company "Nordic" & Co');
 assert.equal(quoteTest, '"Company ""Nordic"" & Co"');
 
+// 3.2b A spreadsheet that splits on ";" (a Swedish locale) or on a break starts a new cell inside the quotes: no formula
+// may open one. The same rule as the engine's export (`deliver.csv_safe`), full-width marks included.
+for (const [typed, written] of [
+  ["Acme;=WEBSERVICE(B1&C1);x", "Acme;'=WEBSERVICE(B1&C1);x"],
+  ["Acme\t+1\r@x\n-y", "Acme\t'+1\r'@x\n'-y"],
+  ["Acme;\uff1d1+1", "Acme;'\uff1d1+1"],
+  ["\uff1d1+1", "'\uff1d1+1"],
+  ["\nAcme", "'\nAcme"],
+  ["Acme; a-b, c=d", "Acme; a-b, c=d"],
+]) assert.equal(sanitizeCsvCell(typed), `"${written}"`, JSON.stringify(typed));
+
 // 3.3 Full CSV generation with special characters, commas, and quotes
 const csvOutput = exportLeadsToCsv(sampleLeads, dispositions);
 assert(csvOutput.includes("\r\n"), "CSV output must use RFC 4180 CRLF line endings");

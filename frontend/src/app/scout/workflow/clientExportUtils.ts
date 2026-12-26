@@ -24,14 +24,17 @@ function draftedAngle(lead: Lead): string {
 /**
  * Sanitizes a cell value for RFC 4180 compliance and mitigates
  * CSV Formula Injection (DDE) against Excel, Google Sheets, LibreOffice.
+ * The same marks and the same places as the engine's `deliver.csv_safe`: change them together.
  */
 export function sanitizeCsvCell(value: unknown): string {
   if (value == null) return '""';
   let str = String(value);
-  // Spreadsheets also treat a formula marker after leading whitespace as a formula.
-  if (/^[\t\r\n ]*[=+\-@\t\r]/.test(str)) {
+  // Spreadsheets also treat a formula marker after leading whitespace as a formula; full-width marks count too.
+  if (/^[\t\r\n ]*[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]|^\n/.test(str)) {
     str = `'${str}`;
   }
+  // One that splits on ";" (a Swedish locale) or on a break starts a new cell inside the quotes: no formula opens one.
+  str = str.replace(/([;\t\r\n])(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/g, "$1'");
   // Double-quote escape
   const escaped = str.replace(/"/g, '""');
   return `"${escaped}"`;

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from phiuto import continuation, engine as engine_module, memory, places_google, store as store_module, understand
+from phiuto import continuation, engine as engine_module, memory, named, places_google, store as store_module, understand
 from phiuto.config import Settings
 from phiuto.control import ControlPlane
 from phiuto.engine import Engine
@@ -232,9 +232,9 @@ def test_an_erasure_finds_the_name_in_every_table_and_reads_no_row_that_cannot_h
     store.erase_person(name, "somebody.example")
     kept = [[dict(row) for row in store.rows(f"SELECT * FROM {table}")]
             for table in ("run_candidates", "mark_events", "company_memory")]
-    said = store_module._read(json.dumps(kept, ensure_ascii=False))
-    assert store_module._read(name) not in said and [len(rows) for rows in kept] == [33, 31, 31]
-    if store_module._needles(store_module._fold(name)):
+    said = named.fold(json.dumps(kept, ensure_ascii=False))
+    assert named.fold(name) not in said and [len(rows) for rows in kept] == [33, 31, 31]
+    if store_module._needles(named.fold(name)):
         assert len(read_) == 5                              # the three companies, the mark and the remembered name
 
 
@@ -242,7 +242,7 @@ def test_a_run_that_has_ended_is_forgotten_with_what_it_was_handed(store):
     _running(store, run_id="left")          # a row that says "running", which no task works on
     store.run_started(RUN)
     erase_elsewhere(store, PERSON, "syntetbygg.example")
-    assert [since.name for since in store._handed(RUN)] == [PERSON.casefold()]
+    assert [since.names for since in store._handed(RUN)] == [[PERSON.casefold()]]
     store.run_ended(RUN)
     assert store._handed() == [] and store._file not in store_module._going
 

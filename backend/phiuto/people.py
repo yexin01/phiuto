@@ -943,16 +943,6 @@ def _work_email(raw: str, company_domain: str) -> str:
     return email
 
 
-def _erased_as_spelled(ctx: Ctx, name: str, company_domain: str) -> bool:
-    """The erasure index, asked for the name as the provider spells it AND for its first and last word. A page spells a
-    name the same way each time; a provider's spelling varies between lookups and between its own sources, so a person
-    erased as "Anna Testsson" must not come back as "Anna Maria Testsson". The guarantee is still a match on a person's
-    name and employer — not on who they are."""
-    words = name.split()
-    spellings = [name] + ([f"{words[0]} {words[-1]}"] if len(words) > 2 else [])
-    return any(ctx.store.is_erased(spelling, company_domain) for spelling in spellings)
-
-
 def _profile_link(url: str) -> str:
     """A person's own LinkedIn profile as the one address ``https://<host>/in/<slug>/`` — any country subdomain, without
     the query, fragment, port or credentials a provider may append — or "" for anything else. It is a link for the
@@ -1030,7 +1020,7 @@ async def find_via_broker(ctx: Ctx, goal: GoalSpec, assessed: Assessed) -> tuple
             count_refusal(ctx.llm, "people.former")
             continue
         try:
-            erased = _erased_as_spelled(ctx, name, company.domain)
+            erased = ctx.store.is_erased(name, company.domain)
         except Exception as exc:           # the index could not be asked: not collecting is the safe side of not knowing
             log.error("erasure lookup failed with %s — a provider's person is not collected", type(exc).__name__)
             count_refusal(ctx.llm, "people.erasure_unavailable")      # an outage is not an erasure, and is counted apart

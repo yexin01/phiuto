@@ -22,12 +22,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from . import named
 from .config import Settings
 from .htmltext import _INVISIBLE
 from .models import Lead, Rejected, RunOptions, now_iso
 from .outcomes import MARKS
 from .redact import without_personnummer
-from .store import _IN_ADDRESS, Store, names_company, was_erased_from
+from .store import Store
 from .tables import KNOWN_DAYS, Scrub
 from .urls import isolated_site, registrable_domain
 
@@ -148,17 +149,22 @@ def known_companies(store: Store, settings: Settings, options: RunOptions, selle
 def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
     """Every name the company at ``key`` could be spelling: the people on its lead, every stretch of whole words of its
     name and of its domain's words (a genitive aside; a single word only where it is the whole name but its legal form,
-    ``names_company``), and the domain's label as letters run together ("lindqvistkarin")."""
-    yield from people
+    ``named.is_their_company``), in either order (``named.turned``), and the domain's label as letters run together
+    ("lindqvistkarin")."""
+    for person in people:
+        yield from named.recorded(person)
     parts = re.split(r"[-_]+", key.split(".", 1)[0])
     for text in (name, " ".join(parts)):
         text = " ".join(unicodedata.normalize("NFKC", _INVISIBLE.sub("", text)).casefold().split())
         ends = [end.start() for end in re.finditer(r"(?<=\S)(?=(?:['\u2019:]?[sn])?(?!\w))", text)]
         for word in re.finditer(r"(?<!\w)(?=\S)", text):
             for stretch in (text[word.start():end] for end in ends if end > word.start()):
-                if " " in stretch or names_company(text, stretch):
-                    yield stretch
-    yield _IN_ADDRESS + "".join(parts)
+                if " " in stretch or named.is_their_company(text, stretch):
+                    yield from named.turned(stretch)
+    label = "".join(parts)
+    yield named.IN_ADDRESS + label
+    for cut in range(1, len(label)):        # an erasure filed before a name was its letters holds the words apart
+        yield from named.turned(f"{label[:cut]} {label[cut:]}")
 
 
 def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] = ()) -> bool:
@@ -166,7 +172,7 @@ def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] =
     whole: its name holds a name the index has at this domain, or its domain spells one. Asked before writing what no
     erasure has run over: the leads a run still holds, and a mark made afterwards on a stored lead. A stored name an
     erasure has already been through says so itself."""
-    if was_erased_from(name):
+    if named.was_erased_from(name):
         return True
     name = _name(name)          # no more of it than would be written, however long a page made it
     scrub = store.erased_scrub(_spellings(key, name, people), key)
@@ -388,20 +394,9 @@ def snooze(store: Store, domain: str, until: date) -> bool:
 
 
 def spells_name(key: str, scrub: Scrub) -> bool:
-    """Whether a domain spells the erased name: its words are the company's name as ``names_company`` reads one
-    ("karin-lindqvist.example"), or it writes it with the accents left out, run together or surname first
-    ("ylvaqvarnstrom.example"). Comparing letters takes whole words or the whole label only: the name inside a longer word
-    ("boekonomi.example" for a Bo Ek) is other words that share its letters, and a match forgets a company and what the
+    """Whether a company's domain spells the erased name (``named.domain_names``): a match forgets the company and what the
     seller said about it."""
-    parts = re.split(r"[-_]+", key.split(".", 1)[0])
-    words = " ".join(parts)
-    if words and scrub.is_company(words):
-        return True
-    # ``slugs``: the erased name's words as an address may write them (``store._scrubber``)
-    runs = [run for slug in getattr(scrub, "slugs", ()) for run in (slug, slug[-1:] + slug[:-1])]
-    return any("".join(parts) == "".join(run)
-               or (len(run) > 1 and any(tuple(parts[i:i + len(run)]) == run for i in range(len(parts))))
-               for run in runs)
+    return scrub.is_domain(key.split(".", 1)[0])
 
 
 def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:

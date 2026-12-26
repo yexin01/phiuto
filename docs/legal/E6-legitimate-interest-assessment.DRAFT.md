@@ -682,12 +682,14 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
    messages (none of which is meant to hold a person).
 9. **Name matching is by form, not by person.** A name is compared after case, runs of whitespace,
    Unicode form, apostrophes, dashes and invisible characters are normalised; a Swedish genitive ("Karins"), a Finnish
-   case ending, "Last, First", the name without its accents, and an e-mail or web address that spells it in any order
-   are caught, in what is stored and in what is written later (since 2026-12-26, by one rule). **Corrected
+   case ending, either name first, the name with or without its accents (whichever way it was filed), and an e-mail or
+   web address that spells it are caught, in what is stored and in what is written later (since 2026-12-26, by one
+   rule, `named.py`). A person record that gives more names than were filed ("Eva Karin Maria Lindqvist" for Karin
+   Lindqvist) is taken for the same person at that company, which can remove a namesake there too. **Corrected
    2026-09-22:** a cached page is now matched twice — on its stored HTML, and on the text a reader
    sees, with tags removed and HTML entities resolved — so `<strong>Gunnar</strong> Påhittsson` and
    `P&aring;hittsson` are caught. What is still missed is a page that prints the person
-   *differently*: initials, a middle name, another transliteration. Such a page is not purged
+   *differently*: initials, a middle name, a transliteration nothing stored about the company uses. Such a page is not purged
    unless it is on the employer's domain, and it expires at 2 days.
 10. **Not reached at all:** the container logs (§9), the `error` event of a run that failed (§3.1 row 22 — which
     since 2026-09-22 holds the exception's type and nothing it quoted),

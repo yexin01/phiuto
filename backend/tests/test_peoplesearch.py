@@ -330,9 +330,9 @@ def test_a_provider_s_address_must_be_one_plain_mailbox(settings, email):
     assert owner is not None and owner.contact_route is None
 
 
-def test_a_person_erased_as_one_spelling_does_not_return_as_another(settings):
-    erased = lambda name, domain: name == "Anna Testsson" and domain == COMPANY.domain            # noqa: E731
-    ctx, counts, _b = _ctx(settings, FakeProvider([_hit(name="Anna Maria Testsson")]), erased=erased)
+def test_a_person_erased_as_one_spelling_does_not_return_as_another(settings, store):
+    store.erase_person("Anna Testsson", COMPANY.domain)
+    ctx, counts, _b = _ctx(settings, FakeProvider([_hit(name="Anna Maria Testsson")]), erased=store.is_erased)
     assert _find(ctx) == (None, [], []) and counts["people.erased"] == 1
 
 

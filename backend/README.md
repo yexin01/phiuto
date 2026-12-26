@@ -543,10 +543,13 @@ in `backend/var/`, in hosted mode in the client's own workspace directory, on th
 **Erase a person** from the Report tab, `POST /api/erase`, or across every workspace with
 `python -m phiuto admin erase`. That tombstones the stored values about them in the workspace —
 results, playbook and seller-model versions, cached pages of their employer, the saved default options — and records a
-peppered hash so that **no workspace delivers them again**. A name is matched from a word's start to its end (a
-genitive or a Finnish case ending aside; a one-word name only as a whole word), without its accents too ("Asa Oberg"
-for Åsa Öberg), together with an e-mail or web address that spells it in any order ("oberg.asa@", "/in/asaoberg"). One
-rule says so for what is stored and for what a later search writes (`tests/test_erasure_rules.py`). An erasure that did not finish is named at the next server start and by
+peppered hash so that **no workspace delivers them again**. A name is its letters: marks on them, hyphens and which name
+comes first do not matter ("Asa Oberg", "Aasa Oeberg" and "Öberg, Åsa" are Åsa Öberg, however she was filed; Anna Berg is not
+Anna Åberg), a genitive or a Finnish case ending aside, and an e-mail or web address that spells it counts too
+("oberg.asa@", "/in/asaoberg"). A one-word name counts as written, as a whole word. A person's own record may give more names
+than they go by ("Eva Karin Maria Lindqvist" is Karin Lindqvist at her company); a text that uses a middle name or an initial
+is another name, so file that as well. One rule says so for what is stored and for what a later search writes
+(`phiuto/named.py`, `tests/test_erasure_rules.py`). An erasure that did not finish is named at the next server start and by
 `admin erase` and `admin sweep`; filing it again completes it. A search that another process is running at that moment (the
 server's, while you run `admin erase`; `phiuto run` or `watch run-due`, while you erase in the app) may write the
 name back: the erasure then says it is **not finished** (`admin erase` exits 1) and has to be made again once that
@@ -618,6 +621,7 @@ private address, first shown to succeed unguarded, then shown to be stopped.
 phiuto/
   models.py      domain contracts           schemas.py   LLM-facing schemas (strict, one per seam)
   config.py      settings, .env             store.py     SQLite per workspace: runs, ledger, cache, documents, playbooks, erasure
+  named.py       whether a text names somebody who was erased, and the text without them
   hosting.py     local vs hosted; refuse-to-boot rules          redact.py    the last line against a leaked key
   control.py     accounts, sessions, invites, audit, the global erasure index
   auth.py        passwords, cookies, CSRF, host and rate limits  keycheck.py  the OpenAI key preflight, plain-language errors

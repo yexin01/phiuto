@@ -14,7 +14,8 @@ from .. import auth, keycheck, localprofile, tenancy
 from ..auth import Principal
 from ..control import ControlError
 from ..models import RunOptions
-from ..store import NAME_TOO_SHORT, NOT_AN_ADDRESS, Store, can_erase, is_company_address
+from ..named import NAME_TOO_SHORT, can_erase
+from ..store import NOT_AN_ADDRESS, Store, is_company_address
 from ..tenancy import RunRefused
 from .accounts import check_password
 from .bodies import DeleteWorkspaceBody, EraseBody, WorkspacePatch, invalid, refuse_unstorable, website_or_400

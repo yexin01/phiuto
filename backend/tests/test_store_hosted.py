@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 import phiuto.store as store_module
+from phiuto import named
 from phiuto.api.responses import json_pieces
 from phiuto.config import Settings
 from phiuto.engine import Engine
@@ -855,7 +856,7 @@ def test_the_same_name_in_another_unicode_form_is_the_same_person(store):
 def test_a_name_sqlite_cannot_search_for_is_still_found(store):
     """No ASCII stretch to pre-filter on: every row is read instead — slower, never less thorough."""
     name = "李 伟"
-    assert store_module._needles(store_module._fold(name)) == []
+    assert store_module._needles(named.fold(name)) == []
     assert store_module._needles("karin strauss-öberg") == ["karin", "strau", "berg"]     # never across an "ss" or an "ö"
     store.create_run("r1", "https://nordlys.example", {})
     store.update_run("r1", result_json={"leads": [{"company": {"domain": HALLSTA}, "person": {"name": name}}]})

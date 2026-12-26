@@ -561,7 +561,8 @@ def _admin_erase(args: argparse.Namespace, settings: Settings, hosting: Hosting,
     A workspace where a search was going, or that could not be opened, is named and the command exits
     non-zero, because an operator handling a data subject request — or a script reading the exit
     code — must never be told an erasure finished when part of it did not."""
-    from .store import NAME_TOO_SHORT, NOT_AN_ADDRESS, Store, can_erase, is_company_address
+    from .named import NAME_TOO_SHORT, can_erase
+    from .store import NOT_AN_ADDRESS, Store, is_company_address
     from .tenancy import searched_elsewhere
 
     name, domain = args.name.strip(), args.domain.strip()

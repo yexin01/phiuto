@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from phiuto import marks, memory
+from phiuto import marks, memory, named
 from phiuto import store as store_module
 from phiuto import tenancy
 from phiuto.config import BACKEND_DIR
@@ -296,19 +296,20 @@ def as_before(store: Store, values: list, company: str) -> set[str]:
     """What the index answers when every name the values could spell is folded and asked afresh."""
     index = store._index()
     found = set()
-    for name in store_module._offered(values):
-        hashes = [store_module._index_hash(store._pepper, form, store_module._norm_domain(company))
-                  for form in store_module._name_forms(name)]
-        if store_module.can_erase(name) and any(h in index or store._is_globally_erased(h) for h in hashes):
-            found.add(store_module._norm_name(name))
+    for name in named.offered(values):
+        hashes = {form: store_module._index_hash(store._pepper, form, store_module._norm_domain(company))
+                  for form in named.forms(name)}
+        held = [form for form, h in hashes.items() if h in index or store._is_globally_erased(h)]
+        if held and named.can_erase(name):
+            found.update(named.known(name, held))
     return found
 
 
-def test_the_foldings_asked_are_those_is_erased_asks():
-    names = {name for name in store_module._offered(SPELT) if not name.startswith(store_module._IN_ADDRESS)}
+def test_a_name_is_asked_for_as_it_would_be_filed_now_and_as_it_was_filed_before():
+    names = {name for name in named.offered(SPELT) if name[:1] not in "@/"}
     for name in names | set(SPELT) | {"", "  Åsa   ÖBERG ", "㎒", "ᴬ b"}:
-        folded, older = store_module._norm_name(name), " ".join(name.casefold().split())
-        assert store_module._name_forms(name) == tuple(dict.fromkeys((store_module._key(folded), folded, older))), name
+        asked = named.forms(name)
+        assert {named.entry(named.fold(name)), named.fold(name), " ".join(name.casefold().split())} <= set(asked), name
 
 
 def shared(tmp_path: Path, *names: str, together: bool = True) -> tuple[ControlPlane, list[Store], list[str]]:
@@ -377,9 +378,9 @@ def test_a_runs_next_snapshot_asks_only_about_what_is_new(tmp_path):
 
     mine.update_run("r1", result_json=result)
 
-    # the person record is asked about every time (``is_erased``: one name, this pepper, either word first, and as it was
-    # folded before), the words only once
-    assert len(asked) <= 3, len(asked)
+    # the person record is asked about every time (``is_erased``: one name, this pepper, with and without a mark, and as it
+    # was folded before, either word first), the words only once
+    assert len(asked) <= 4, len(asked)
 
     lead["why"] = [*lead["why"], "Firman drivs av Karin Lindqvist."]
     mine.update_run("r1", result_json=result)

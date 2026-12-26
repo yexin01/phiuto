@@ -11,7 +11,7 @@ import pytest
 from phiuto.config import Settings
 from phiuto.engine import Engine
 from phiuto.models import RunOptions, RunResult
-from phiuto.store import Store
+from phiuto.store import TERMINAL, Store
 
 
 @pytest.fixture
@@ -98,8 +98,6 @@ def await_status(client, run_id: str, status: str, workspace_id: str = "local") 
     """Wait for a run to reach ``status`` by reading the workspace's Store, not the API: polling over
     HTTP would spend the 300-a-minute allowance of the address the test comes from. A run that ends
     some other way fails the test at once, with its error, instead of timing out."""
-    from phiuto.store import TERMINAL
-
     store = client.app.state.workspaces.store_for(workspace_id)
 
     def reached() -> bool:
@@ -171,6 +169,8 @@ class Tenant:
         assert started.status_code == 200, started.text
         run_id = started.json()["run_id"]
         await_status(self.client, run_id, status, self.workspace_id)
+        if status in TERMINAL:          # its row says so a moment before its slot is free for the next one
+            wait_until(lambda: run_id not in self.client.app.state.runs.live_run_ids())
         return run_id
 
 

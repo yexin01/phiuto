@@ -105,15 +105,15 @@ def test_a_rejected_request_is_named_as_such():
     assert set(llm.meter.calls["s"].outcomes) == {"rejected"}
 
 
-@pytest.mark.parametrize("lost, outcome, booked", [(httpx.ReadTimeout, "timeout", RETRIES + 1),
-                                                   (httpx.ConnectError, "connection", 0)])
-def test_an_attempt_that_got_no_answer_is_named_by_how_it_was_lost(lost, outcome, booked):
+@pytest.mark.parametrize("lost, outcome, attempts, booked", [(httpx.ReadTimeout, "timeout", 2, 2),
+                                                             (httpx.ConnectError, "connection", RETRIES + 1, 0)])
+def test_an_attempt_that_got_no_answer_is_named_by_how_it_was_lost(lost, outcome, attempts, booked):
     def handler(request: httpx.Request) -> httpx.Response:
         raise lost("no answer", request=request)
     llm, _ = _llm(handler, model_fast=MODEL)
     with pytest.raises(openai.APIConnectionError):      # APITimeoutError is one
         _ask(llm)
-    assert llm.meter.calls["s"].outcomes == {outcome: RETRIES + 1}
+    assert llm.meter.calls["s"].outcomes == {outcome: attempts}
     line = llm.meter.lines.get("s")
     assert (line.calls if line else 0) == booked, "lost in flight: booked at the worst case; never sent: nothing"
 

@@ -320,7 +320,7 @@ to make the search better, and it must not move fetching outside the gateway.
 | **`web_search`** | The *fallback* tier of discovery, and signal research. Always sent an approximate `user_location` (with the goal's country when there is one; omitted, OpenAI localises to the United States); narrowed with `filters.allowed_domains` when a lane asks. No domain block-list is sent: social and profile hosts are refused after the search, by the candidate filter and the gateway. Every consulted URL is requested with `include`, because each one is a lead worth fetching. |
 | **Function calling** | The bounded exploration loops — finding a person, and the playbook's specialists. Their only fetch tool runs in our process through our gateway; when the operator runs SearXNG their search tool does too, so OpenAI's metered search is not used at all. |
 | **File inputs** (`input_file`, inline) | Transcribing an uploaded PDF — the one file type with no local parser. |
-| **Background mode** | Opt-in **Thorough search**: OpenAI's long-running agentic search builds the universe in one pass. |
+| **Background mode** | Opt-in **Thorough search**: OpenAI's long-running agentic search builds the universe in one pass. It starts only when the worst case of its one job fits what is left of the run's budget ceiling; otherwise the run says so, with both amounts, and goes on without it. |
 | **Prompt caching** | Automatic; the meter prices cached reads and cache writes at their real rates. |
 
 Requests are sent with **`store=false`**, **`service_tier="default"`** (so a project set to Fast mode does
@@ -344,10 +344,13 @@ decided against them for the first build. Batch / Flex — half price, but laten
 
 Models: `gpt-6.1-sol` for planning, search, the playbook and the approach draft; `gpt-6-luna` for
 per-page extraction, PDF transcription and the buyers specialist. An account without one falls through to
-the next in `STRONG_MODELS` / `FAST_MODELS` (`phiuto/config.py`). A model that still does not answer after its
-retries (a server error, or no connection) is passed over: that call asks each later model once, the run's next
-calls leave it alone for two minutes, and then a single request finds out whether it is back. A request that
-never left the machine costs nothing; one that may have been received is booked at its worst case. The cost meter
+the next in `STRONG_MODELS` / `FAST_MODELS` (`phiuto/config.py`). A refusal that costs nothing, a rate limit among
+them, is retried; a call whose model stays down, silent or rate-limited turns to the next in the list. A request
+that timed out is waited for on one further model at most, and repeated on the same model only where there is no
+other to ask. A model that was silent (a server error, a time-out, no connection) is left alone by the run's next
+calls for two minutes, and then a single request finds out whether it is back; one that only rate-limits is not. A
+background job is never sent again where it may already exist. A request that never left the machine costs
+nothing; one that may have been received is booked at its worst case. The cost meter
 prices each call by the model that answered and the service tier it reports, from OpenAI's list prices, including the
 long-context and cache-write surcharges; an unknown model is priced at the most expensive row, an unknown
 `-pro` model at the pro rate and an unknown tier at six times Standard, so the ceiling can run high but

@@ -177,6 +177,20 @@ _DEEP_SYSTEM = _SYSTEM.replace("Aim for 10-14 distinct companies.", "Be exhausti
                                "regional business press and supplier directories.")
 
 
+_DEEP_SEARCHES = 40         # the provider's own searches the one job may run
+
+
+def _deep_question(goal: GoalSpec, model: ProductModel) -> str:
+    return _brief(goal, model) + "\n\nFind as many genuinely fitting companies as you can."
+
+
+def deep_seed_worst_eur(ctx: Ctx, goal: GoalSpec, model: ProductModel) -> float:
+    """The most the thorough search could cost, as the meter would hold it; 0 for a model that states no figure (the
+    offline fixtures)."""
+    worst = getattr(ctx.llm, "deep_search_worst_eur", None)
+    return worst(_DEEP_SYSTEM, _deep_question(goal, model), max_tool_calls=_DEEP_SEARCHES) if worst else 0.0
+
+
 async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains: set[str],
                     rejected: list[Rejected]) -> list[Company]:
     """Opt-in: OpenAI's long-running agentic search builds the universe in one pass — minutes and
@@ -184,9 +198,8 @@ async def deep_seed(ctx: Ctx, goal: GoalSpec, model: ProductModel, known_domains
     standard waves; a tuning option must never cost the run."""
     found = await soft(ctx, "Thorough search was unavailable ({kind}) — continuing with the standard search.",
                        lambda: ctx.llm.deep_search(
-                           "seed.deep", _DEEP_SYSTEM,
-                           _brief(goal, model) + "\n\nFind as many genuinely fitting companies as you can.",
-                           CandidatesOut, options=search_options(goal), max_tool_calls=40, max_wait_s=540),
+                           "seed.deep", _DEEP_SYSTEM, _deep_question(goal, model), CandidatesOut,
+                           options=search_options(goal), max_tool_calls=_DEEP_SEARCHES, max_wait_s=540),
                        None, on_budget="default")
     if found is None:
         return []

@@ -185,7 +185,7 @@ function optionsForm(profile, session) {
       fld("exclusions", "Exclude these companies", "customers, open deals — one per line", true),
       fld("target_list", "Your own target list", "names or domains — worked first", true),
       fld("brief", "Anything else Phiuto should know", "in your words", true)),
-    h("label", { class: "check" }, thorough, h("span", {}, h("b", {}, "Thorough search. "), "Add OpenAI's long-running agentic search to build the company universe: more companies considered, several extra minutes, and roughly €1–2 more (an estimate, not measured). Off = four fast search angles.")),
+    h("label", { class: "check" }, thorough, h("span", {}, h("b", {}, "Thorough search. "), "Add OpenAI's long-running agentic search to build the company universe: more companies considered, several extra minutes, and roughly €1–2 more (an estimate, not measured). It runs only while the budget ceiling still has its worst case free (about €3 with the standard models); otherwise the run says so and goes on without it. Off = four fast search angles.")),
     h("label", { class: "check" }, review, h("span", {}, h("b", {}, "Pause for my review. "), "Stop after reading my site and documents to show the Product Model and the playbook, and again to approve the plan — before the search runs. Off = fully automatic.")));
   const collect = () => {
     const out = {};

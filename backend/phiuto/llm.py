@@ -55,7 +55,8 @@ MAX_OUTPUT_TOKENS: dict[str, int] = {"fast": 8_000, "strong": 16_000, "backgroun
 # The provider's client retries nothing itself (``max_retries=0``): a retry the SDK made was billed by the provider and
 # seen by no meter. OUR loop (``OpenAILLM._send``) retries what the SDK retried — a lost connection, a time-out, 408,
 # 409, 429, 5xx, and whatever ``x-should-retry`` says — as often as this service let the SDK (three), on the SDK's own
-# schedule, and books every attempt that may have been billed at its worst case (ledger Ruling 37).
+# schedule, and books every attempt that may have been billed at its worst case (ledger Ruling 37). The one it repeats
+# less is a time-out, where another model can be asked instead (``_send``).
 RETRIES = 3
 CALL_TIMEOUT_S = 180.0
 _BACKOFF_MAX_S = 8.0
@@ -713,6 +714,9 @@ async def aclose_llm(llm: Any) -> None:
         log.warning("closing the provider client failed with %s", type(exc).__name__)
 
 
+# what a search asked in two steps is told, so that its notes can be structured (``_search_then_structure``)
+_PROSE = "\n\nAnswer in plain prose. For every item give its exact URL and copy any supporting quote verbatim."
+
 _STRUCTURE_SYSTEM = ("Convert the research notes into the required structure. Use ONLY what the notes say: "
                      "copy names, URLs and quotes exactly, and never add an item the notes do not contain.")
 
@@ -930,6 +934,15 @@ class OpenAILLM:
         return _Worst(seam=seam, model=model, tokens_in=tokens_in, tokens_out=out_cap, searches=searches,
                       search_usd=search_usd or USD_PER_WEB_SEARCH_CALL, service_tier=self._tier_seen)
 
+    def _reasons(self, model: str) -> bool:
+        return model.startswith(("gpt-5", "gpt-6", "o")) and model not in self._no_reasoning
+
+    def _search_usd(self, model: str) -> float:
+        """What one search of ``model``'s costs, by the tool that runs it: the preview tool on a model that does not
+        reason is $25 / 1k calls, everything else $10 (pricing page, 2026-09-29; security handoff llm-09)."""
+        return (USD_PER_WEB_SEARCH_PREVIEW_CALL if self._search_tool == "web_search_preview"
+                and not self._reasons(model) else USD_PER_WEB_SEARCH_CALL)
+
     def _time_left(self) -> float | None:
         return None if self._deadline is None else self._deadline - time.monotonic()
 
@@ -981,7 +994,7 @@ class OpenAILLM:
         """The one call path: model fallback, and recovery from every rejection that is about an
         *optional* parameter rather than about the request itself. The budget, the clock and the
         retries are per attempt, in :meth:`_send`; the answer comes back already metered."""
-        from openai import APIConnectionError, APIStatusError, BadRequestError, NotFoundError
+        from openai import APIConnectionError, APIStatusError, APITimeoutError, BadRequestError, NotFoundError
 
         # at once, not after waiting for a slot: what is BOOKED only — holds of calls in flight are _send's admission
         # to weigh, and it waits for them rather than refusing (L1 review I-1)
@@ -997,10 +1010,13 @@ class OpenAILLM:
         # (the operator's, in every mode) for this one request, until _await_background deletes it.
         store = True if background else self._store
         last_error: Exception | None = None
-        # rungs that did not answer THIS call: passed over for it, left alone by the next ones for a while and then asked
-        # again. Never dropped: a short outage of the provider would empty the ladder for the rest of the run
+        # Which rung answers, in one rule: a refusal that costs nothing is retried; a call whose rung stays silent or
+        # refuses to the end turns to the next one; a rung that was silent is rested. ``silent`` are the rungs that did
+        # not answer THIS call: passed over for it, and the rested ones left alone by the next calls for a while and then
+        # asked again. Never dropped: a short outage of the provider would empty the ladder for the rest of the run
         silent: set[str] = set()
         silence: Exception | None = None
+        waited_out = False          # one rung of this call has let a sent request time out
         # every retry that is not the last changes something — a model dropped from the ladder or passed over, an
         # optional extra dropped, reasoning switched off for a model, the search tool renamed — so the loop is bounded by
         # how much there is to change, not by a number that a longer ladder outgrows
@@ -1009,13 +1025,14 @@ class OpenAILLM:
             if not left:
                 break
             model = next(iter(self._awake(left)), left[0])      # all of them resting: the provider is down, so as ever
+            others = [name for name in left if name != model]   # what this call could turn to instead
             # whether a rested model is back is for one call to find out, with one request; the others go on without it
             trying = model in self._resting and model in self._awake(left)
             if trying:
                 self._rest(model)
             kwargs: dict[str, Any] = {"model": model, "instructions": system, "input": input,
                                       "store": store, **extra}
-            reasons = model.startswith(("gpt-5", "gpt-6", "o")) and model not in self._no_reasoning
+            reasons = self._reasons(model)
             tools: list[dict[str, Any]] = []
             include: list[str] = []
             search_usd: float | None = None
@@ -1023,10 +1040,7 @@ class OpenAILLM:
                 tools.append(self._search_tool_spec(search, unlimited=unlimited))
                 if "include_sources" not in self._dropped:
                     include.append("web_search_call.action.sources")
-                # priced by the tool that runs it: the preview tool on a model that does not reason is $25 / 1k
-                # calls, everything else $10 (pricing page, 2026-09-29; security handoff llm-09)
-                search_usd = (USD_PER_WEB_SEARCH_PREVIEW_CALL if self._search_tool == "web_search_preview"
-                              and not reasons else USD_PER_WEB_SEARCH_CALL)
+                search_usd = self._search_usd(model)
             for fn in functions or []:
                 tools.append({"type": "function", "name": fn.name, "description": fn.description,
                               "parameters": fn.parameters, "strict": True})
@@ -1060,9 +1074,11 @@ class OpenAILLM:
                 kwargs["text"] = {"verbosity": "low"}       # the SDK adds the schema's ``format`` beside it
             worst = self._worst(seam, model, system, input, out_cap, kwargs, search_usd)
             try:
-                # a stand-in rung is asked once: every unanswered attempt may be billed
+                # an attempt that may be billed is not repeated on a stand-in rung, nor by the one call that finds out
+                # whether a rested model is back; a refusal that costs nothing is, on every rung (:meth:`_send`)
                 resp = await self._send(seam, tier, schema, kwargs, worst, background=background,
-                                        retries=0 if silent or trying else RETRIES)
+                                        retries=0 if silent or trying and others else RETRIES, waited=waited_out,
+                                        others=others, probe=trying)
                 self._resting.pop(model, None)
                 return resp
             except ValidationError as exc:
@@ -1085,11 +1101,17 @@ class OpenAILLM:
                         break
                 elif action == "raise":
                     raise
-            except APIConnectionError as exc:
-                if not never_sent(exc.__cause__):
-                    raise
-                silent.add(model)
+            except APIConnectionError as exc:       # a time-out too
+                if background and not never_sent(exc.__cause__):
+                    raise           # the job may have been made: it is not asked for a second time
                 self._rest(model)
+                if isinstance(exc, APITimeoutError) and not never_sent(exc.__cause__):
+                    # each wait is CALL_TIMEOUT_S of the run's clock: the next rung is waited for once, and where none
+                    # is awake the one repeat :meth:`_send` made was all
+                    if waited_out or not self._awake(others):
+                        raise
+                    waited_out = True
+                silent.add(model)
                 silence = exc
             except APIStatusError as exc:
                 last_error = exc
@@ -1103,20 +1125,28 @@ class OpenAILLM:
                 elif exc.status_code in {401, 403}:
                     PROVIDER_HEALTH.fault()
                     raise LLMFatal(f"OpenAI rejected the API key ({exc.status_code}).") from exc
-                elif exc.status_code == 429 and (money := _out_of_money(exc)):
-                    # money, not pace: no retry restores it and no later call of the run can succeed. Worded as the
-                    # SDK words its errors, with the code and never the provider's message, so keycheck reads it as
-                    # "no_credit" (Ruling 30: class and status only)
-                    PROVIDER_HEALTH.fault()
-                    raise LLMFatal(f"{type(exc).__name__}: Error code: 429 - {money}") from exc
+                elif exc.status_code == 429:
+                    if money := _out_of_money(exc):
+                        # money, not pace: no retry restores it and no later call of the run can succeed. Worded as the
+                        # SDK words its errors, with the code and never the provider's message, so keycheck reads it as
+                        # "no_credit" (Ruling 30: class and status only)
+                        PROVIDER_HEALTH.fault()
+                        raise LLMFatal(f"{type(exc).__name__}: Error code: 429 - {money}") from exc
+                    # pace: the next rung is asked. This one answered, so it is not rested — and a probe that heard no
+                    # worse than this takes back the rest it put on the model itself
+                    if trying:
+                        self._resting.pop(model, None)
+                    silent.add(model)
+                    silence = exc
                 else:
                     raise
         if silence is not None:
-            raise silence       # a rung that is down passes by itself: not a model the account does not have
+            # a rung that is down or rate-limited passes by itself: not a model the account does not have
+            raise silence
         raise LLMFatal(f"no usable {tier} model for seam {seam}: {_failure(last_error)}")
 
     async def _send(self, seam: str, tier: Tier, schema: type[T] | None, kwargs: dict[str, Any], worst: _Worst, *,
-                    background: bool, retries: int) -> Any:
+                    background: bool, retries: int, others: list[str], probe: bool, waited: bool) -> Any:
         """One request, retried where the SDK would have retried it (:meth:`_retry_delay`). Each attempt runs inside
         a concurrency slot and, first, is ADMITTED by the meter at its worst case (L1 REVISION 2: a check made before
         the slot let twelve queued calls each pass it at €0), waiting there while only the holds of calls in flight
@@ -1131,11 +1161,15 @@ class OpenAILLM:
           parse: the provider may have billed it, so it stays BOOKED at the worst case (REVISION 7: a visitor's delete
           mid-call must not book the call at zero), and a retry reserves again — each attempt is booked once.
 
-        At most ``retries`` retries. A background request creates a job, so it is sent again only where no job can
-        have been made: a lost answer would leave one running, billed, with no id to cancel or delete it by."""
-        from openai import APIConnectionError, APIStatusError
+        A refusal before any work is retried :data:`RETRIES` times; any other failure ``retries`` times. ``others`` are
+        the rungs this call could turn to instead: while one of them is awake, a request that was sent and timed out is
+        not sent to this model again, and a model another call has found down is not retried (``probe``: this call put
+        the rest on it itself, to ask alone). With none awake, a time-out is repeated once, unless the call has already
+        ``waited`` one out on another rung. A background request creates a job, so it is sent again only where no job
+        can have been made: a lost answer would leave one running, billed, with no id to cancel or delete it by."""
+        from openai import APIConnectionError, APIStatusError, APITimeoutError
 
-        attempt = -1
+        attempt, timed_out = -1, int(waited)
         while True:
             attempt += 1
             async with self._sem:
@@ -1187,12 +1221,17 @@ class OpenAILLM:
                         self.meter.note_call(seam, getattr(resp, "model", "") or worst.model, time.monotonic() - started,
                                              answer_outcome(resp, structured=schema is not None))
                     return resp
-            delay = self._retry_delay(failure, attempt) if attempt < retries else None
-            if background and not (never_sent(failure.__cause__)
-                                   or getattr(failure, "status_code", None) == 429):
+            status = getattr(failure, "status_code", None)
+            refused = isinstance(status, int) and status < 500          # before any work: it cost nothing
+            delay = self._retry_delay(failure, attempt) if attempt < (RETRIES if refused else retries) else None
+            if background and not (never_sent(failure.__cause__) or status == 429):
                 delay = None
+            if isinstance(failure, APITimeoutError) and not never_sent(failure.__cause__):
+                timed_out += 1          # each one is CALL_TIMEOUT_S of the run's clock, and is booked
+                if timed_out > 1 or self._awake(others):
+                    delay = None
             # another call has found this model down meanwhile, and there is one to turn to
-            if worst.model not in self._awake([worst.model]) and self._awake(self._models[tier]):
+            if not probe and not self._awake([worst.model]) and self._awake(others):
                 delay = None
             if delay is None:
                 raise failure
@@ -1344,9 +1383,7 @@ class OpenAILLM:
                                      options: SearchOptions, **extra: Any) -> tuple[T, list[SearchHit]]:
         max_wait_s = float(extra.pop("max_wait_s", 0) or 0)      # ours, not OpenAI's — never sent
         background = bool(extra.get("background"))
-        prose = ("\n\nAnswer in plain prose. For every item give its exact URL and copy any "
-                 "supporting quote verbatim.")
-        resp = await self._request(seam, "strong", system=system + prose, input=user, search=options,
+        resp = await self._request(seam, "strong", system=system + _PROSE, input=user, search=options,
                                    effort=options.effort, **extra)
         if background:          # stored, however it answered: read to its end, then deleted
             resp = await self._await_background(seam, resp, max_wait_s)
@@ -1452,6 +1489,14 @@ class OpenAILLM:
         return await self._search_then_structure(
             seam, system, user, schema, options, background=True, max_tool_calls=max_tool_calls,
             unlimited_search=True, max_wait_s=max_wait_s)
+
+    def deep_search_worst_eur(self, system: str, user: str, *, max_tool_calls: int = 40) -> float:
+        """What :meth:`deep_search`'s job for this question would be held at, for whoever decides to start one: the
+        meter admits a call of any size while anything is left, so a job several times the ceiling is booked in full."""
+        ladder = self._models["strong"]
+        model = next(iter(self._awake(ladder)), ladder[0])          # the one that would be asked now
+        return self._worst("seed.deep", model, system + _PROSE, user, MAX_OUTPUT_TOKENS["background"],
+                           {"max_tool_calls": max_tool_calls}, self._search_usd(model)).eur
 
     async def _await_background(self, seam: str, resp: Any, max_wait_s: float) -> Any:
         """Poll a background response to its end; one whose POST already answered it ended needs no poll.

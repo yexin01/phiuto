@@ -11,10 +11,13 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from phiuto import engine as engine_module
 from phiuto.config import Settings
 from phiuto.engine import Engine
 from phiuto.models import RunOptions
+from phiuto.offline import OfflineLLM
 from phiuto.store import Store
 
 
@@ -44,6 +47,25 @@ def test_thorough_search_still_runs_under_the_default_rule(settings, run_engine,
     run, _result = run_engine(thorough=True)
     assert calls == [1]
     assert not any("Thorough search was skipped" in e["message"] for e in run["events"])
+
+
+@pytest.mark.parametrize(("ceiling", "runs"), [(0.5, False), (4.0, True)])
+def test_the_thorough_search_starts_only_where_its_worst_case_fits_the_ceiling(settings, run_engine, monkeypatch,
+                                                                              ceiling: float, runs: bool):
+    """The meter admits a call of any size while anything is left: one job was booked at four times a small ceiling."""
+    calls = _spy_deep_seed(monkeypatch)
+    monkeypatch.setattr(OfflineLLM, "deep_search_worst_eur", lambda self, system, user, max_tool_calls: 2.731,
+                        raising=False)
+    run, result = run_engine(thorough=True, budget_eur=ceiling)
+    assert calls == ([1] if runs else [])
+    said = [e["message"] for e in run["events"] if e["message"].startswith("The thorough search you asked for")]
+    narrative = run["plan"]["preview"]["narrative"]
+    if runs:
+        assert said == [] and "is not priced in that figure" in narrative
+        return
+    assert len(said) == 1 and "up to ≈€2.74, more than the €0." in said[0], said
+    assert narrative.count("The thorough search you asked for does not run") == 1 and "€2.74" in narrative
+    assert "not priced in that figure" not in narrative and result.gap_report is not None
 
 
 def test_an_offline_run_builds_no_jev_client_even_when_a_key_is_set(tmp_path: Path):

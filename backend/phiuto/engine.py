@@ -68,7 +68,9 @@ from .publicview import PUBLIC_VOCAB
 from .qualify import Assessed, assess_company, looked_again, page_allowance, page_shares, screen_fit
 from .redact import without_personnummer
 from .research import linkedin_company_page
-from .seed import _NOT_A_COMPANY_SITE, Exclusions, angle_origin, companies_from_target_list, deep_seed
+from .seed import (
+    _NOT_A_COMPANY_SITE, Exclusions, angle_origin, companies_from_target_list, deep_seed, deep_seed_worst_eur,
+)
 from .sourceyield import count_candidates
 from .signals import find_company_signals, find_signals, finish_signals
 from .store import Store
@@ -165,6 +167,20 @@ def _broker_name(ctx: Ctx) -> str:
     no names. The plan the seller reads before anything is searched says it, so it is decided in one place."""
     people = getattr(ctx.sources, "people", None)
     return people.backend.name if people is not None and ctx.s.people and not ctx.s.visitor else ""
+
+
+_THOROUGH_NOT_RUN = "The thorough search you asked for does not run"
+
+
+def _thorough_too_dear(ctx: Ctx, goal: GoalSpec, model: ProductModel) -> str:
+    """Why the thorough search is not started, "" when its worst case fits what is left of the run's ceiling. Asked
+    before anything is sent, as for a PDF (``understand._transcribe_waiting``): the meter admits a call of any size."""
+    worst = deep_seed_worst_eur(ctx, goal, model)
+    left = max(0.0, ctx.llm.meter.budget_eur - ctx.llm.meter.committed_eur)
+    if worst <= left:
+        return ""
+    return (f"{_THOROUGH_NOT_RUN}: it could cost up to ≈€{math.ceil(worst * 100) / 100:.2f}, more than the "
+            f"€{math.floor(left * 100) / 100:.2f} left under this run's budget ceiling.")
 
 
 def _passes(exc: BaseException) -> bool:
@@ -833,15 +849,22 @@ class Engine:
         if options.thorough and not paid_ok:            # ``paid_ok``: Sources.paid_allowed, read for the preview above
             ctx.emit("info", "Thorough search was skipped: paid search is switched off (PHIUTO_PAID_SEARCH=never).")
         elif options.thorough and not ctx.llm.meter.exhausted:
-            # a visitor's scout never runs it (Ruling 12), and never names a provider if it one day does (Ruling 20)
-            ctx.emit("stage", "Thorough search — a long-running agentic search builds the universe (minutes)" if s.visitor
-                     else "Thorough search — OpenAI's long-running agentic search builds the universe (minutes)",
-                     stage="find")
-            found_deep, cut = await _in_time(ctx, deep_seed(ctx, goal, model, known, rejected), [])
-            disc.searched = True
-            clock_hit |= cut
-            pool = pool + found_deep
-            continuation.found(store, ctx.s, run_id, found_deep)
+            if too_dear := _thorough_too_dear(ctx, goal, model):
+                ctx.emit("warn", too_dear)
+                if _THOROUGH_NOT_RUN not in plan.preview.narrative:      # the estimate could not know yet
+                    plan.preview.narrative += " " + too_dear
+                    await self._store_shown(ctx, plan_json=plan)
+            else:
+                # a visitor's scout never runs it (Ruling 12), and never names a provider if it one day does (Ruling 20)
+                ctx.emit("stage", "Thorough search — a long-running agentic search builds the universe (minutes)"
+                         if s.visitor else
+                         "Thorough search — OpenAI's long-running agentic search builds the universe (minutes)",
+                         stage="find")
+                found_deep, cut = await _in_time(ctx, deep_seed(ctx, goal, model, known, rejected), [])
+                disc.searched = True
+                clock_hit |= cut
+                pool = pool + found_deep
+                continuation.found(store, ctx.s, run_id, found_deep)
         rest = [name for name in names if name not in looked_up]      # the named targets the probe did not come to
         if rest:
             named, cut = await self._discover(ctx, disc.resolve_named(rest), known, rejected)
@@ -1121,9 +1144,11 @@ class Engine:
                              else (False, True))
         cost_scale, time_scale = probed.scales
         keyed = ctx.sources.keyed if ctx.sources is not None and paid_ok and not s.visitor else None
+        too_dear = _thorough_too_dear(ctx, goal, model) if thorough and paid_ok else ""
         note = unpriced_search(keyed.names if keyed else [],
-                               min(keyed.most_eur, ctx.llm.meter.budget_eur) if keyed else 0.0, thorough and paid_ok,
-                               people_data=_broker_name(ctx))
+                               min(keyed.most_eur, ctx.llm.meter.budget_eur) if keyed else 0.0,
+                               thorough and paid_ok and not too_dear, people_data=_broker_name(ctx))
+        note += too_dear + " " if too_dear else ""
         money = ctx.llm.meter.budget_eur - ctx.llm.meter.total_eur      # what the ceiling leaves for all of this
         if resume:      # ``candidates``: what the stopped run found and never read
             return preview_of_remainder(

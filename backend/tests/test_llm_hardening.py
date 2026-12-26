@@ -26,6 +26,7 @@ import asyncio
 import dataclasses
 import json
 import logging
+import random
 import re
 import time
 import uuid
@@ -146,10 +147,10 @@ def test_a_call_that_times_out_every_time_is_billed_at_its_worst_case_and_surfac
     llm, sent = _llm(handler, model_fast="gpt-6-luna")
     with pytest.raises(openai.APITimeoutError):                  # the same exception the SDK's own retries ended on
         asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
-    assert len(sent) == RETRIES + 1
+    assert len(sent) == 2, "no other model to ask: one repeat, for each wait is the whole time-out"
     line = llm.meter.lines["s"]
-    assert (line.calls, line.output_tokens) == (RETRIES + 1, (RETRIES + 1) * 8_000)
-    assert line.est_eur == pytest.approx((RETRIES + 1) * _worst_structured("gpt-6-luna"), abs=1e-5)
+    assert (line.calls, line.output_tokens) == (2, 2 * 8_000)
+    assert line.est_eur == pytest.approx(2 * _worst_structured("gpt-6-luna"), abs=1e-5)
     assert llm.meter.held == {}
 
 
@@ -241,6 +242,148 @@ def test_a_provider_that_is_down_is_asked_once_per_later_rung_and_is_no_missing_
     with pytest.raises(openai.InternalServerError):                    # not LLMFatal: it passes by itself
         asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
     assert [b["model"] for b in sent] == [FAST_MODELS[0]] * (RETRIES + 1) + FAST_MODELS[1:]
+
+
+def _limited() -> httpx.Response:
+    return _error(429, "Rate limit reached for requests", code="rate_limit_exceeded")
+
+
+def _asked(sent: list[dict]) -> list[str]:
+    return [b["model"] for b in sent]
+
+
+def _ok(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=_wire(_body(request)["model"]))
+
+
+def _one(llm: OpenAILLM) -> Any:
+    return asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast"))
+
+
+def test_a_stand_in_that_is_only_rate_limited_loses_no_call():
+    """Rung 1 is down and the next refuses the first burst: each call it refused once was lost."""
+    refusals = [6]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if _body(request)["model"] == FAST_MODELS[0]:
+            return _error(503, "The server is overloaded.", code="server_error")
+        if refusals[0]:
+            refusals[0] -= 1
+            return _limited()
+        return _ok(request)
+    llm, _sent = _llm(handler)
+
+    async def twelve() -> None:
+        await asyncio.gather(*(llm.structured("s", SYS, USER, QuoteCheckOut, tier="fast") for _ in range(12)))
+    asyncio.run(twelve())
+    assert refusals == [0] and llm.meter.held == {}
+
+
+def test_a_rung_that_refuses_to_the_end_is_passed_on_from_and_not_rested():
+    first, second, third = FAST_MODELS
+    llm, sent = _llm(lambda r: _limited() if _body(r)["model"] == first else _ok(r))
+    _one(llm)
+    assert _asked(sent) == [first] * (RETRIES + 1) + [second] and llm._resting == {}          # noqa: SLF001
+    assert llm.meter.lines["s"].calls == 1, "a pace refusal costs nothing"
+    none, sent = _llm(lambda r: _limited())
+    with pytest.raises(openai.RateLimitError):                 # no rung left: the 429, as before
+        _one(none)
+    assert _asked(sent) == [m for m in (first, second, third) for _ in range(RETRIES + 1)]
+    assert "s" not in none.meter.lines and none.meter.held == {}
+
+
+@pytest.mark.parametrize("refused", [1, RETRIES + 1])
+def test_the_one_call_that_tries_a_rested_model_again_is_retried_on_a_429(refused: int):
+    """The probe put the rest on the model itself, then read it as another call's and gave up after one 429."""
+    first, second = FAST_MODELS[:2]
+    llm, sent = _llm(lambda r: _limited() if _body(r)["model"] == first and len(sent) <= refused else _ok(r))
+    llm._resting[first] = 0.0          # noqa: SLF001 - its rest is over
+    _one(llm)
+    assert _asked(sent) == ([first, first] if refused == 1 else [first] * (RETRIES + 1) + [second])
+    assert llm._resting == {}, "it answers, so it is not rested"          # noqa: SLF001
+
+
+def test_a_call_waiting_to_retry_turns_to_the_next_rung_when_another_has_found_the_model_down():
+    first, second = FAST_MODELS[:2]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if _body(request)["model"] != first:
+            return _ok(request)
+        llm._resting[first] = time.monotonic() + 60          # noqa: SLF001 - another call's 503, meanwhile
+        return _limited()
+    llm, sent = _llm(handler)
+    _one(llm)
+    assert _asked(sent) == [first, second]
+
+
+def test_a_model_that_never_answers_is_waited_for_once_and_then_passed_over():
+    """It was asked four times a call, 180 s and a worst-case price each, until the ceiling was booked out."""
+    first, second = FAST_MODELS[:2]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if _body(request)["model"] == first:
+            raise httpx.ReadTimeout("no answer", request=request)
+        return _ok(request)
+    llm, sent = _llm(handler)
+    for _ in range(12):
+        _one(llm)
+    assert _asked(sent) == [first] + [second] * 12 and llm.meter.held == {}
+    assert llm.meter.total_eur == pytest.approx(_worst_structured(first) + 12 * _eur(second, 1000, 200), abs=1e-3)
+
+
+def test_a_call_waits_out_two_silent_requests_at_most():
+    """Each is the whole time-out of the run's clock. With another model awake: that one, once; with none: once more."""
+    first, second, third = FAST_MODELS
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("no answer", request=request)
+    llm, sent = _llm(handler)
+    for asked in ([first, second], [third, third], [first, first]):
+        sent.clear()
+        with pytest.raises(openai.APITimeoutError):
+            _one(llm)
+        assert _asked(sent) == asked
+    llm, sent = _llm(handler)
+    llm._resting[third] = time.monotonic() + 60          # noqa: SLF001 - no other left to turn to after the second
+    with pytest.raises(openai.APITimeoutError):
+        _one(llm)
+    assert _asked(sent) == [first, second]
+
+
+def test_a_lost_connection_is_retried_before_the_next_rung_is_asked():
+    first, second = FAST_MODELS[:2]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if _body(request)["model"] == first:
+            raise httpx.ReadError("connection reset", request=request)
+        return _ok(request)
+    llm, sent = _llm(handler)
+    _one(llm)
+    assert _asked(sent) == [first] * (RETRIES + 1) + [second] and first in llm._resting          # noqa: SLF001
+
+
+def test_the_only_model_there_is_keeps_its_retries_after_it_has_been_rested():
+    llm, sent = _llm(lambda r: _ok(r) if len(sent) > 2 else _lose(r), model_fast="gpt-6-luna")
+    llm._resting["gpt-6-luna"] = 0.0          # noqa: SLF001 - its rest is over
+    _one(llm)
+    assert len(sent) == 3
+
+
+def _lose(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadError("connection reset", request=request)
+
+
+def test_a_background_job_turns_to_the_next_rung_only_where_none_can_have_been_made():
+    first, second = STRONG_MODELS[:2]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if _body(request)["model"] == first:
+            return _limited()
+        raise httpx.ReadTimeout("no answer", request=request)          # this POST may have made its job
+    llm, sent = _llm(handler, budget=50.0)
+    with pytest.raises(openai.APITimeoutError):
+        asyncio.run(_deep(llm))
+    assert _asked(sent) == [first] * (RETRIES + 1) + [second] and llm.meter.held == {}
 
 
 @pytest.mark.parametrize("lost", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout])
@@ -662,6 +805,19 @@ def _deep(llm: OpenAILLM, max_wait_s: float = 30) -> Any:
                            max_tool_calls=40, max_wait_s=max_wait_s)
 
 
+def test_the_worst_case_stated_for_a_thorough_search_is_what_the_meter_holds_for_it():
+    held: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        held.append(llm.meter.held_eur)
+        raise httpx.ReadTimeout("no answer", request=request)
+    llm, _sent = _llm(handler, budget=50.0, model_strong="gpt-6.1-sol")
+    worst = llm.deep_search_worst_eur("sys", "user", max_tool_calls=40)
+    with pytest.raises(openai.APITimeoutError):
+        asyncio.run(_deep(llm))
+    assert held == [pytest.approx(worst)] and worst > 2.0
+
+
 def test_a_thorough_search_deletes_its_stored_response_once_it_is_read():
     llm, seen = _background(lambda n: _wire("gpt-5.6-terra", "notes", rid="resp_bg", searches=3,
                                             status="completed" if n >= 2 else "in_progress"))
@@ -990,8 +1146,8 @@ def test_a_priority_answer_makes_the_next_worst_case_priority_too():
     asyncio.run(llm.structured("a", SYS, USER, QuoteCheckOut, tier="fast"))
     with pytest.raises(openai.APITimeoutError):
         asyncio.run(llm.structured("b", SYS, USER, QuoteCheckOut, tier="fast"))
-    assert llm.meter.lines["b"].est_eur == pytest.approx(                  # four bookings, each kept to 5 decimals
-        (RETRIES + 1) * _eur("gpt-6-luna", EST_IN, 8_000, factor=2.5), abs=5e-5)
+    assert llm.meter.lines["b"].est_eur == pytest.approx(                  # two bookings, each kept to 5 decimals
+        2 * _eur("gpt-6-luna", EST_IN, 8_000, factor=2.5), abs=5e-5)
 
 
 # ── 11. llm.soft: the one soft-fail rule ──────────────────────────────────────────────────────────────────────────
@@ -1227,3 +1383,89 @@ def test_a_plain_rate_limit_is_still_retried_and_is_not_the_accounts_fault():
     with pytest.raises(openai.RateLimitError):
         asyncio.run(llm.structured("s", SYS, USER, QuoteCheckOut))
     assert len(attempts) > 1 and PROVIDER_HEALTH.faults == 0
+
+
+# ── 12. the meter against a provider's own bill, over random schedules of faults and cancels ──────────────────────
+
+
+class _Billing:
+    """A stand-in provider that keeps its own bill, by its own rules: a request never sent and a 4xx are free; a 5xx,
+    a lost or unreadable answer and a request cancelled mid-flight are billed some share of what it could have cost; an
+    answer its usage and its searches."""
+
+    KINDS = {"ok": 60, "cut": 4, "nousage": 3, "failed": 3, "500": 6, "429": 10, "connect": 3, "timeout": 6,
+             "reset": 3, "hang": 2, "html": 2}
+
+    def __init__(self, seed: int) -> None:
+        self.rng, self.bill, self.jobs = random.Random(seed), 0.0, {}
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":                                 # the poll of a background job
+            return httpx.Response(200, json=self.jobs[request.url.path.rsplit("/", 1)[-1]])
+        if request.method == "DELETE" or request.url.path.endswith("/cancel"):
+            return httpx.Response(200, json={"id": "x", "object": "response"})
+        rng, body = self.rng, _body(request)
+        kind = rng.choices(list(self.KINDS), list(self.KINDS.values()))[0]
+        model, cap = body["model"], body["max_output_tokens"]
+        searching = any(t["type"].startswith("web_search") for t in body.get("tools") or [])
+        searches = rng.randint(0, body.get("max_tool_calls") or 10) if searching else 0
+        tokens_in = (len(body["instructions"]) + len(json.dumps(body["input"]))) // 4 + searches * 5_000
+        share = Meter.cost_eur(model, tokens_in, cap, searches) * rng.random()
+        await asyncio.sleep(rng.random() * 0.002)
+        if kind == "connect":
+            raise httpx.ConnectError("no route", request=request)
+        if kind == "429":
+            return _limited()
+        if kind in ("500", "timeout", "reset", "hang", "html"):
+            self.bill += share
+            if kind == "500":
+                return _error(500, "boom", code="server_error")
+            if kind == "html":
+                return httpx.Response(200, text="<html></html>")
+            if kind == "hang":
+                await asyncio.sleep(3600)                           # only the schedule's cancel ends it
+            raise (httpx.ReadTimeout if kind == "timeout" else httpx.ReadError)("lost", request=request)
+        used = cap if kind == "cut" else rng.randint(10, 3000)
+        self.bill += Meter.cost_eur(model, tokens_in, used, searches)
+        answer = json.dumps({"candidates": []} if searching else json.loads(NO))
+        wire = _wire(model, answer, tokens=(tokens_in, used), searches=searches, rid=f"resp_{len(self.jobs)}",
+                     status={"cut": "incomplete", "failed": "failed"}.get(kind, "completed"))
+        if kind in ("nousage", "failed"):
+            wire["usage"] = None
+        if body.get("background"):
+            self.jobs[wire["id"]] = wire
+            return httpx.Response(200, json={**wire, "status": "queued", "usage": None, "output": []})
+        return httpx.Response(200, json=wire)
+
+
+async def _schedule(seed: int, budget: float) -> tuple[OpenAILLM, _Billing]:
+    rng, provider = random.Random(seed), _Billing(seed + 1)
+    llm, _sent = _llm(provider, budget=budget, llm_concurrency=4)
+    llm.poll_interval_s = 0.0
+
+    async def call(shape: str) -> None:
+        if shape == "search":
+            await llm.search("seed.search", "s" * 800, "u" * 800, CandidatesOut,
+                             options=SearchOptions(max_tool_calls=rng.choice([None, 2, 6])))
+        elif shape == "agent":
+            await llm.agent("people.explore", "s" * 800, "u" * 800, CandidatesOut, tools=[_fetch_spec()], max_rounds=2)
+        elif shape == "deep":
+            await llm.deep_search("seed.deep", "s" * 800, "u" * 800, CandidatesOut, max_wait_s=5)
+        else:
+            await llm.structured("s", "s" * rng.randint(10, 4000), "u" * rng.randint(10, 20_000), QuoteCheckOut,
+                                 tier=shape)
+    shapes = ["fast", "strong", "search", "agent", "deep"]
+    tasks = [asyncio.create_task(call(rng.choice(shapes))) for _ in range(rng.randint(2, 10))]
+    await asyncio.wait(tasks, timeout=0.05 if seed % 3 else 0.01)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    await llm.aclose()
+    return llm, provider
+
+
+def test_over_random_faults_and_cancels_the_meter_never_counts_less_than_was_billed():
+    for seed in range(60):
+        llm, provider = asyncio.run(_schedule(seed, [0.3, 1.0, 50.0][seed % 3]))
+        assert not llm.meter.held, seed
+        assert llm.meter.total_eur >= provider.bill - 1e-3, (seed, llm.meter.total_eur, provider.bill)

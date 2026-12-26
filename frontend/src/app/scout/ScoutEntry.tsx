@@ -220,7 +220,7 @@ export function ScoutEntry() {
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!hydrated || busy || blocked) return;
+    if (!hydrated || busy || previewing || blocked) return;
     const unfit = websiteProblem(website);
     if (unfit) {
       refuse(["website"], unfit);
@@ -367,7 +367,10 @@ export function ScoutEntry() {
           <button
             type="submit"
             className={buttonClass("ink")}
-            disabled={!hydrated || busy || previewing || blocked}
+            // `disabled` only before the page is live: it would drop the keyboard focus to the page after a
+            // refusal, so afterwards `submit` turns the press away
+            disabled={!hydrated}
+            aria-disabled={busy || previewing || blocked || undefined}
             style={{ minHeight: 50, padding: "0 26px", fontSize: 16, minWidth: "min(160px, 100%)" }}
           >
             {busy ? "Starting…" : previewing ? "Reading the brief…" : readback ? (stale ? "Update the plan" : "Confirm and scout") : "Review the brief"}

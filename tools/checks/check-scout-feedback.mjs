@@ -412,6 +412,10 @@ answers.push([200, { mode: "public", accepting: false, reason: "storage" }]);
 assert.equal((await client.probeCapacity()).data.reason, "storage");
 assert.ok(REFUSAL_CODES.includes("storage"));
 assert.match(source("RunStatusBanner.tsx"), /case "storage":\s+return "There is no room for new scouts right now\. Try again later\.";/);
+// a refused start leaves the keyboard on the button: `disabled` would drop the focus to the page, so once the page is
+// live the button only says it cannot be pressed, and `submit` turns the press away, the one in flight included
+assert.match(source("ScoutEntry.tsx"), /disabled=\{!hydrated\}\s+aria-disabled=\{busy \|\| previewing \|\| blocked \|\| undefined\}/);
+assert.match(source("ScoutEntry.tsx"), /if \(!hydrated \|\| busy \|\| previewing \|\| blocked\) return;/);
 // the acceptable-use refusal is about the brief's fields, not the website
 assert.match(source("ScoutEntry.tsx"), /const PLAN_REFUSALS = \[[^\]]*"acceptable_use"/);
 assert.match(source("BriefFields.tsx"), /case "acceptable_use":/);

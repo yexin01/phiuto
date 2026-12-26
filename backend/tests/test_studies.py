@@ -291,11 +291,21 @@ def test_a_study_whose_lane_the_record_does_not_keep_is_not_run(tmp_path, monkey
 # ── 5. the engine studies the market through the runner ──────────────────────
 
 
-def test_the_engine_studies_the_market_through_the_runner(run_engine, monkeypatch):
+@pytest.mark.parametrize("visitor", [True, False])
+def test_the_engine_studies_the_market_through_the_runner(settings, run_engine, monkeypatch, visitor):
+    """A public scout's pages are the only place a study or the market card is shown: a seller's own run buys neither."""
+    settings.visitor, settings.linkedin_company_lookup = visitor, False
     stand = _Stand(_found(n_hits=1, source="api"))
     _register(monkeypatch, ("reddit", reddit_study), ("hackernews", stand))
+    carded: list[str] = []
+    real = Engine._start_market
+    monkeypatch.setattr(Engine, "_start_market",
+                        staticmethod(lambda ctx, *args: carded.append(ctx.run_id) or real(ctx, *args)))
     run, result = run_engine(n_leads=2)
-    assert set(result.studies) == {"reddit", "hackernews"} and stand.lanes == ["hackernews"]
+    if not visitor:
+        assert (result.studies, stand.lanes, carded) == ({}, [], [])
+        return
+    assert set(result.studies) == {"reddit", "hackernews"} and stand.lanes == ["hackernews"] and carded == [run["id"]]
     assert result.studies["hackernews"] == _found(n_hits=1, source="api")
     said = [e["data"] for e in run["events"] if e["kind"] == "study" and e["data"]["study"] == "hackernews"]
     assert said == [{"study": "hackernews", "engine": "api", "n_hits": 1, "company": ""}]

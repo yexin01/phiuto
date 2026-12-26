@@ -1051,13 +1051,16 @@ def test_every_reddit_account_contact_catches_the_study_catches_too(text):
 
 
 def test_the_study_estimate_counts_no_reddit_search_when_the_operators_api_answers_it():
-    assert study_searches(4, free_web=False, company_pages=False, visitor=False, cap=12) == 1
-    assert study_searches(4, free_web=False, company_pages=False, visitor=False, cap=12, reddit_api=True) == 0
+    assert study_searches(4, free_web=False, company_pages=False, visitor=True, cap=12) == 1
+    assert study_searches(4, free_web=False, company_pages=False, visitor=True, cap=12, reddit_api=True) == 0
     assert study_searches(4, free_web=False, company_pages=True, visitor=True, cap=12, reddit_api=True) == 4
+    assert study_searches(4, free_web=False, company_pages=True, visitor=False, cap=12) == 0     # no study runs there
     goal = GoalSpec(statement="", n_leads=4)
-    with_api = preview_from_probe(goal, 10, 6, 5, 3, 3, 4, free_web=False, study_cap=12, reddit_api=True)
-    without = preview_from_probe(goal, 10, 6, 5, 3, 3, 4, free_web=False, study_cap=12)
+    with_api = preview_from_probe(goal, 10, 6, 5, 3, 3, 4, visitor=True, free_web=False, study_cap=12, reddit_api=True)
+    without = preview_from_probe(goal, 10, 6, 5, 3, 3, 4, visitor=True, free_web=False, study_cap=12)
     assert with_api.est_cost_eur < without.est_cost_eur
+    local = preview_from_probe(goal, 10, 6, 5, 3, 3, 4, free_web=False, study_cap=12)
+    assert local._planned["study_themes"] == local._planned["study_search"] == 0     # nor is one in the estimate
 
 
 # ── REVISIONS 3 and 4 · shared homes ─────────────────────────────────────────

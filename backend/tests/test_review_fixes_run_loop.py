@@ -200,5 +200,6 @@ def test_a_finished_study_survives_the_clock_that_cuts_the_next_one(settings, st
 
     monkeypatch.setattr(studies_module, "RUN_STUDIES", (("reddit", quick), ("hackernews", endless)))
     _at_the_clock(monkeypatch, "find", seconds=2.0)
+    settings.visitor, settings.linkedin_company_lookup = True, False
     _row, result = _go(settings, store, n_leads=3)
     assert list(result.studies) == ["reddit"]

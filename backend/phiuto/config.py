@@ -325,10 +325,10 @@ class Settings:
     # page. On unless the operator switches it off: Algolia receives the market words the study asks (the category, its
     # competitors, value phrases), and its terms for commercial use are the operator's to accept.
     hackernews: bool = True
-    # progress Ruling 63: every provider search the studies buy in one run counts here — in a visitor's scout, one for a
-    # study lane its free search answered with nothing (a company's LinkedIn page, the Reddit study, a company's news)
-    # and a LinkedIn lookup with no working free tier; in any run, the Reddit study's one when no free search tier is
-    # configured or it failed
+    # progress Ruling 63: every provider search the studies buy in one run counts here. The studies run in a visitor's
+    # scout: one for a study lane its free search answered with nothing (a company's LinkedIn page, the Reddit study, a
+    # company's news), a LinkedIn lookup with no working free tier, and the Reddit study's one when no free search tier
+    # is configured or it failed
     study_paid_cap: int = 12
     # docs/adr/0013, founder decision relayed 2026-09-28: a PUBLIC scout collects and shows companies and
     # the ROLE to reach, never a named person. tenancy.run_settings sets people=False for a public run;

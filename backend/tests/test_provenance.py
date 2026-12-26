@@ -100,7 +100,9 @@ def test_every_value_is_scrubbed_capped_and_meta_is_plain_json(store):
 
 
 @pytest.mark.full_spine
-def test_an_offline_run_records_its_pages_and_searches_and_the_ledger_carries_counts_only(run_engine, store):
+def test_an_offline_run_records_its_pages_and_searches_and_the_ledger_carries_counts_only(settings, run_engine, store):
+    # the Reddit study, and so its lane, runs in a public scout; the company-page lookup has a test of its own
+    settings.visitor, settings.linkedin_company_lookup = True, False
     run, _result = run_engine(n_leads=4)
     rows = _rows(store, run["id"])
     fetches = [r for r in rows if r["kind"] == "fetch"]

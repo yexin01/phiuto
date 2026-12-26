@@ -218,10 +218,9 @@ def test_consulted_but_uncited_sources_corroborate_a_person_for_free(run_engine)
 def test_every_search_is_localised_and_has_social_hosts_filtered_at_source(run_engine):
     run, _result = run_engine(n_leads=4)
     seen = [o for o in run["_llm"].search_options_seen if o is not None]
-    # a study's search is restricted TO one platform instead (B5 REVISION 6: allowed_domains, no deny-list): it reads
-    # that platform's results as links and the gateway never opens them
-    assert seen and all(o.country == "SE" and ("linkedin.com" in o.blocked_domains or o.allowed_domains) for o in seen)
-    assert [o.allowed_domains for o in seen if o.allowed_domains] == [["reddit.com"]]
+    assert seen and all(o.country == "SE" and "linkedin.com" in o.blocked_domains for o in seen)
+    # a study's search is restricted TO one platform, and the studies run in a public scout only
+    assert not any(o.allowed_domains for o in seen)
     assert any(o.effort == "medium" for o in seen)       # the universe search is the agentic one
 
 

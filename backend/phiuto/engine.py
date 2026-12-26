@@ -789,14 +789,16 @@ class Engine:
 
         # the market card's study (INTEGRATION-extras §2.2): only here are the target countries and the register's
         # classes final; it runs beside the studies and the search and is ended at delivery (or by ``_guarded``)
-        handle.market = None if resume or standing else self._start_market(ctx, goal, model, disc)
+        # Only a public scout's pages show the card and the studies: a seller's own run reads them nowhere, buys neither
+        handle.market = None if resume or standing or not s.visitor else self._start_market(ctx, goal, model, disc)
 
         # ── studies of the market (plan workstream E): once per run, beside the lead search, by the one runner
         # (phiuto.studies). Optional: a failure, a budget or a clock stop costs a study, never the run; a refused key
         # (LLMFatal) still ends it, as anywhere
         studies: dict[str, Study] = dict(resume.studies) if resume else {}
         # a continued run carries the stopped run's studies, and a scout's run is for new companies: neither buys any
-        handle.studies = None if resume or standing else asyncio.create_task(self._study(ctx, model, goal, studies))
+        handle.studies = (None if resume or standing or not s.visitor
+                          else asyncio.create_task(self._study(ctx, model, goal, studies)))
 
         # ── find ──
         store.update_run(run_id, stage="find")

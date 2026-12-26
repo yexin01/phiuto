@@ -166,10 +166,9 @@ def test_the_offline_run_puts_the_model_searches_signal_research_in_the_news_lan
     run, _result = run_engine(n_leads=4)
     rows = rows_of(store, run["id"])
     lanes = {r["lane"] for r in rows}
-    # no free tier, no register here; the Reddit study's one search restricted to reddit.com (B5) is Reddit's, the
-    # Hacker News study's questions to the fixture API are its own lane's (C3), and what Hallsta's own pages load is
-    # the tech lane's (C2)
-    assert lanes == {"website", "web_search", "news", "reddit", "hackernews", "tech"}, lanes
+    # no free tier, no register here, and no study of the market: those run in a public scout only; what Hallsta's own
+    # pages load is the tech lane's (C2)
+    assert lanes == {"website", "web_search", "news", "tech"}, lanes
     assert_counts_match(store, run["id"], rows)
     seed = [r for r in rows if r["kind"] == "query" and r["meta"].get("seam") == "seed.search"]
     research = [r for r in rows if r["kind"] == "query" and r["meta"].get("seam") == "signals.research"]

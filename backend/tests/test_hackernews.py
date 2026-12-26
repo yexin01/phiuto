@@ -409,14 +409,13 @@ def _offline_run(settings: Settings) -> tuple[dict, RunResult, Store]:
     return got, RunResult.model_validate(got["result"]), store
 
 
-def test_an_offline_run_carries_a_hackernews_study_from_the_fixture_api(tmp_path):
-    got, result, store = _offline_run(_settings(tmp_path))
+def test_an_offline_scout_carries_a_hackernews_study_from_the_fixture_api(tmp_path):
+    got, result, store = _offline_run(_settings(tmp_path, visitor=True, people=False, linkedin_lookup=False))
     study = result.studies["hackernews"]
     assert (study.study, study.source, study.n_queries) == ("hackernews", "api", 4)
     assert study.n_hits == 5, "five stories: a duplicate, a malformed id, a comment and an account's name are not read"
     assert [t.theme for t in study.themes] == ["Teams want CSRD reporting out of spreadsheets",
-                                               "Buyers look for open data models for ESRS",
-                                               "Anna Svensson says the ESRS deadline is unrealistic"]
+                                               "Buyers look for open data models for ESRS"]     # not the one naming somebody
     assert all(t.posts and all(0 <= i < len(study.top) for i in t.posts) for t in study.themes)
     text = json.dumps(study.model_dump())
     assert "phiuto-scout.example" not in text and "nstructions" not in text and "does not exist" not in text

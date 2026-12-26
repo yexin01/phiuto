@@ -1044,7 +1044,7 @@ def test_a_standing_run_delivers_only_new_companies_and_nothing_new_pays_for_no_
     assert gap["next_steps"] == []
     assert {c["seam"] for c in third["result"]["costs"]} == {"seed.search", "replan.angles"}, "nobody assessed or studied"
     assert "company.assess" in {c["seam"] for c in first["result"]["costs"]}
-    assert {entry.split()[1] for entry in studied} == {first["id"]}, "a scout's run buys no market study"
+    assert not studied, "neither a scout's run nor the run it came from buys a market study: no screen of theirs shows one"
     assert second["result"]["gap_report"]["skipped_known"] == sum(
         r["stage"] == "memory" for r in second["result"]["rejected"])
 

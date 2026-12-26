@@ -260,15 +260,15 @@ def build_plan(goal: GoalSpec, model: ProductModel, candidate_multiplier: int,
 
 def study_searches(fits: float, *, free_web: bool, company_pages: bool, visitor: bool, cap: int,
                    reddit_api: bool = False) -> int:
-    """The provider searches the studies are expected to buy (progress Ruling 63): with no free search tier, the Reddit
-    study's one — none when the operator's Reddit API answers the study (``reddit_api``: configured, and the run is not
-    offline; B5 re-review minor, Q1 REVISION 7) — and, in a visitor's scout with ``Settings.linkedin_company_lookup``,
-    one LinkedIn lookup per company that fits; all within the run's study cap (``cap``: 0 when paid search is off).
-    With a free tier nothing is expected: a lookup the tier answers with nothing buys one too, but how often it will
-    is not knowable here."""
-    if free_web:
+    """The provider searches the studies are expected to buy (progress Ruling 63): none outside a visitor's scout, which
+    alone runs them. There, with no free search tier, the Reddit study's one — none when the operator's Reddit API
+    answers the study (``reddit_api``: configured, and the run is not offline; B5 re-review minor, Q1 REVISION 7) — and,
+    with ``Settings.linkedin_company_lookup``, one LinkedIn lookup per company that fits; all within the run's study cap
+    (``cap``: 0 when paid search is off). With a free tier nothing is expected: a lookup the tier answers with nothing
+    buys one too, but how often it will is not knowable here."""
+    if free_web or not visitor:
         return 0
-    return min(cap, (0 if reddit_api else 1) + (round(fits) if visitor and company_pages else 0))
+    return min(cap, (0 if reddit_api else 1) + (round(fits) if company_pages else 0))
 
 
 def unpriced_search(keyed: list[str], keyed_eur: float, thorough: bool, people_data: str = "") -> str:
@@ -323,9 +323,9 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     register's own count of matching companies, when there is one: the only number in this
     paragraph that is a fact rather than an extrapolation. ``people`` off: every company that fits is
     delivered as one and nobody is looked for. ``visitor``: the cost is estimated and kept in the
-    preview, but the sentence does not say it. The studies of the market (B5) add their themes call and
-    what :func:`study_searches` expects them to buy (``free_web``: the run has a free search tier for
-    per-company work; ``company_pages``: the LinkedIn company-page lookup is on; ``study_cap``: the run's
+    preview, but the sentence does not say it; and only there do the studies of the market (B5) run, adding
+    their themes call and what :func:`study_searches` expects them to buy (``free_web``: the run has a free search
+    tier for per-company work; ``company_pages``: the LinkedIn company-page lookup is on; ``study_cap``: the run's
     study cap, 0 when paid search is off; ``reddit_api``: the operator's Reddit API answers the Reddit study).
     ``unit_costs``: EUR per unit as earlier runs showed it (``history.unit_costs``, from ``history_runs`` runs),
     in place of :data:`_EST`; ``basis``: what the sentence says the cost rests on; ``note``: what it says the figure
@@ -365,11 +365,12 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
     fits = min(est_fit, n * 1.5)            # the companies that reach signals — and the LinkedIn lookup
     studies = study_searches(fits, free_web=free_web, company_pages=company_pages, visitor=visitor, cap=study_cap,
                              reddit_api=reddit_api)
+    themes = 1 if visitor else 0
     seeds = 1 if free_seed else 4
     cost = (seeds * unit["seed_query"] + universe * unit["assess"]
             + (est_fit * unit["people"] if people else 0.0)
             + fits * unit["signals"] + n * unit["approach"]
-            + unit["study_themes"] + studies * unit["study_search"])
+            + themes * unit["study_themes"] + studies * unit["study_search"])
     raw_minutes = 3 + universe * 0.12
     cost *= cost_scale              # what earlier runs of this store showed the constants above to be off by
     share = _paid_share(cost, budget_eur)
@@ -412,7 +413,7 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
                           narrative=narrative, cost_scale=cost_scale, time_scale=time_scale,
                           history_runs=history_runs)
     preview._planned = {"seed_query": seeds, "assess": universe, "people": est_fit if people else 0.0,
-                        "signals": fits, "approach": n, "study_themes": 1, "study_search": studies}
+                        "signals": fits, "approach": n, "study_themes": themes, "study_search": studies}
     return preview
 
 

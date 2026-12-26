@@ -343,8 +343,16 @@ def _never_fetched_a_platform(store: Store, run_id: str) -> None:
     assert not [r for r in fetches if r["lane"] in {"reddit", "linkedin"}]
 
 
-def test_an_offline_local_run_has_a_reddit_study_from_the_paid_fallback_and_no_linkedin_study(tmp_path):
+def test_an_offline_local_run_buys_no_study_of_the_market(tmp_path):
     got, result, store = _offline_run(_settings(tmp_path))
+    assert result.studies == {}, "no screen of a seller's own run shows one"
+    assert not [s for s in got["_llm"].meter.lines if s.startswith(("reddit.", "hackernews.", "linkedin."))]
+    _never_fetched_a_platform(store, got["id"])
+
+
+def test_an_offline_visitor_scout_studies_reddit_from_the_paid_fallback(tmp_path):
+    settings = _settings(tmp_path, visitor=True, people=False, linkedin_lookup=False)
+    got, result, store = _offline_run(settings)
     reddit = result.studies["reddit"]
     assert (reddit.study, reddit.source, reddit.n_queries) == ("reddit", "search", 1)
     assert [t.theme for t in reddit.themes] == ["Teams want CSRD reporting off spreadsheets",
@@ -353,7 +361,6 @@ def test_an_offline_local_run_has_a_reddit_study_from_the_paid_fallback_and_no_l
     assert reddit.top and all(p.url.startswith("https://www.reddit.com/r/") and "/r/u_" not in p.url for p in reddit.top)
     text = json.dumps(reddit.model_dump())
     assert "phiuto-scout.example" not in text and "nstructions" not in text and "canary_poster" not in text
-    assert "linkedin" not in result.studies, "outside a visitor's scout the lookup needs a free tier the fixture lacks"
     assert "reddit.themes" in got["_llm"].meter.lines and "reddit.search" in got["_llm"].meter.lines
     _never_fetched_a_platform(store, got["id"])
     assert [e["data"] for e in got["events"] if e["kind"] == "study" and e["data"]["study"] == "reddit"] == [

@@ -265,6 +265,7 @@ def test_the_search_does_not_wait_for_the_studies(settings, store, monkeypatch):
         return await real(*args)
     monkeypatch.setattr(engine_module, "run_studies", studies)
     monkeypatch.setattr(engine_module, "assess_company", assess)
+    settings.visitor = True          # the studies run in a public scout
 
     _go(settings, store, n_leads=3)
     assert order.index("a company read") < order.index("studies ended")
@@ -274,6 +275,7 @@ def test_a_refused_key_in_a_study_still_fails_the_run(settings, store, monkeypat
     async def studies(ctx: Any, model: Any, goal: Any, into: Any = None) -> dict:
         raise LLMFatal("the key was refused")
     monkeypatch.setattr(engine_module, "run_studies", studies)
+    settings.visitor = True
 
     row = asyncio.run(_finished(Engine(settings, store), store, n_leads=3))
     assert row["status"] == "failed" and "the key was refused" in row["error"]

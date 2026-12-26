@@ -865,7 +865,8 @@ install -m 0755 -o root -g root egress-firewall.sh /usr/local/sbin/phiuto-egress
   seconds (`stop_grace_period`). On `SIGTERM` uvicorn stops accepting, gives open requests up to
   25 s (an event-stream response ends by itself within 15 s), then the server cancels its runs,
   gives them 20 s to unwind and marks each one **`interrupted`**; the next boot marks any row it
-  left behind the same way. The progress stream ends, the partial result stays exportable, and
+  left behind the same way, and a run whose end could not be written (a full disk) is marked within a minute of
+  there being room again. The progress stream ends, the partial result stays exportable, and
   the UI offers **Run again** — cheaper the second time because fetched pages are cached.
 - **Measured on 2026-09-22** (offline fixtures, a run parked at its review pause):
   `docker compose stop app` took **13.8 s** with a browser-style event stream open — the stream

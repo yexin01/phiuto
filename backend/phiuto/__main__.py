@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import json
 import logging
 import os
@@ -49,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Sequence
 
-from .config import Settings, get_settings
+from .config import Settings, SettingsError, get_settings
 from .hosting import Hosting, HostingConfigError, load_hosting
 from .models import RunOptions
 
@@ -71,15 +72,25 @@ def _hosting_or_exit() -> Hosting | None:
 def _settings_or_exit() -> Settings | None:
     """``None`` after printing why. ``get_settings`` creates the data directory, and one it cannot create (a path under a
     regular file) or a ``~name/`` for a user this machine does not have (``Path.expanduser`` raises RuntimeError) was a
-    traceback out of every command but the doctor."""
+    traceback out of every command but the doctor. One that can only be read let the server start and every request fail;
+    a full disk is not refused, because some commands free room."""
     try:
-        return get_settings()
+        settings = get_settings()
+        try:
+            tempfile.TemporaryFile(dir=settings.data_dir).close()
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                raise
+        return settings
+    except SettingsError as exc:
+        print(f"\n{exc}\n", file=sys.stderr)
+        return None
     except (OSError, RuntimeError, ValueError) as exc:
         from .config import load_env       # read as get_settings read it, backend/.env included
 
         where = load_env().get("PHIUTO_DATA_DIR") or str(Settings().data_dir)
         print(f"\nThe data directory {where} cannot be used ({type(exc).__name__}): the server and every command keep "
-              "their data there. Point PHIUTO_DATA_DIR at a directory this user can create; a ~name/ prefix must name "
+              "their data there. Point PHIUTO_DATA_DIR at a directory this user can create and write to; a ~name/ prefix must name "
               "a user on this machine.\n", file=sys.stderr)
         return None
 
@@ -137,6 +148,9 @@ def _serve(args: argparse.Namespace) -> int:
     if settings is None:
         return 2
     host, port = args.host or settings.host, args.port or settings.port
+    if not 1 <= port <= 65535:
+        print(f"\n{port} is not a port: PHIUTO_PORT or --port must be 1 to 65535.\n", file=sys.stderr)
+        return 2
     _one_process()
     if hosting.internet_facing:
         if hosting.hosted:
@@ -176,11 +190,15 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _yes(question: str) -> bool:
-    """A question at the terminal; anything but yes, the end of input included, is no."""
+    """A question at the terminal; anything but yes, Ctrl-C and the end of input included, is no. Asked inside the event
+    loop, whose own Ctrl-C only cancels the task: ``input`` went on waiting."""
+    loops_handler = signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         return input(f"  {question} [y/N] ").strip().lower() in {"y", "yes"}
-    except EOFError:
+    except (EOFError, KeyboardInterrupt):
         return False
+    finally:
+        signal.signal(signal.SIGINT, loops_handler)
 
 
 def _answer_review(store, engine, run_id: str, *, plan_only: bool) -> bool:

@@ -53,7 +53,7 @@ import threading
 import time
 import uuid
 from collections import Counter
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -79,7 +79,7 @@ from .models import RunOptions
 from .publicplane import AdmissionReason, PublicScout
 from .publicview import PUBLIC_VOCAB
 from .scoutbrief import CompanyInputs
-from .store import TERMINAL, WORKSPACE_LEDGER, Store
+from .store import LOST_ERROR, LOST_MESSAGE, TERMINAL, WORKSPACE_LEDGER, Store
 from .store import fingerprint_keys
 
 try:
@@ -365,17 +365,21 @@ def claim_run(ws_dir: Path, run_id: str) -> int | None:
     path = _claim_path(ws_dir, run_id)
     if fcntl is None or path is None:
         return None
-    try:
-        path.parent.mkdir(mode=0o700, exist_ok=True)
-        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    except OSError:
-        return None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    for _ in range(5):
+        try:
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            return None
+        # a look (:func:`claimed_elsewhere`) between the two calls holds the file for a moment, or has taken it for a dead
+        # process's and removed it: a lock on a file nobody can find claims nothing
+        with suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.path.samestat(os.fstat(fd), os.stat(path)):
+                return fd
         os.close(fd)
-        return None
-    return fd
+        time.sleep(0.01)
+    return None
 
 
 def release_run(ws_dir: Path, run_id: str, fd: int | None) -> None:
@@ -937,6 +941,8 @@ class Runs:
         self._store_closes: dict[str, asyncio.Future[None]] = {}
         # the tasks of runs taken off the books before they ended (_off_the_books), until they end: _gate's bound
         self._off_books: set[asyncio.Task[None]] = set()
+        # workspaces with a run whose end could not be written (a full disk): reconcile_lost closes it once it can be
+        self._unwritten: set[str] = set()
 
     # ── starting ─────────────────────────────────────────────────────────────
 
@@ -1565,7 +1571,10 @@ class Runs:
 
     def cancel(self, ws_id: str, run_id: str) -> bool:
         live = self._scoped(ws_id, run_id)
-        return live.engine.cancel(run_id) if live else False
+        if live:
+            return live.engine.cancel(run_id)
+        store = self.workspaces.store_for(_workspace_id(ws_id))
+        return run_id in store.active_run_ids() and self._close_lost(store, run_id)
 
     def live_run_ids(self, ws_id: str | None = None) -> list[str]:
         return [r.run_id for r in self._live.values() if not r.task.done() and ws_id in (None, r.ws_id)]
@@ -1752,8 +1761,7 @@ class Runs:
             log.error("run %s ended outside the engine's handler: %s", live.run_id, type(failure).__name__)
         self._close_row(live, failure)
 
-    @staticmethod
-    def _close_row(live: _LiveRun, failure: BaseException | None = None) -> None:
+    def _close_row(self, live: _LiveRun, failure: BaseException | None = None) -> None:
         """The net under the engine's own closing of a run's row: still open, it becomes ``cancelled`` — or
         ``failed``, by the failure's type — with a final event so its stream ends. Never raises."""
         try:
@@ -1767,6 +1775,10 @@ class Runs:
                 message = f"The run stopped on an internal error: {type(failure).__name__}."
                 live.store.update_run(live.run_id, status="failed", error=message)
                 live.store.add_event(live.run_id, "error", message, {})
+        except sqlite3.OperationalError as exc:      # a full disk, a write lock held too long
+            log.error("run %s: its end could not be written (%s); trying again every minute", live.run_id,
+                      type(exc).__name__)
+            self._unwritten.add(live.ws_id)
         except sqlite3.Error:
             pass                     # the store was closed under it: the workspace is being deleted
 
@@ -1916,6 +1928,36 @@ class Runs:
             except Exception as exc:  # noqa: BLE001 — see each_store: the next workspace still gets its turn
                 _skipped(ws_id, "could not be reconciled at boot", exc, None)
         return closed
+
+    def reconcile_lost(self) -> int:
+        """Between two boots, what :meth:`reconcile_on_boot` does at one: a row that says it is going and has nothing
+        behind it — its end could not be written, or the terminal it ran in was closed — becomes ``interrupted``, or it
+        would say "running" until the next restart. Returns how many. Asked every minute (``server``), so it looks only
+        where there can be one: a local server's workspace, and those whose run could not write its end. A row younger
+        than a minute is left alone, because a terminal's run is written a moment before it is claimed."""
+        settled = (self._clock() - timedelta(minutes=1)).isoformat(timespec="seconds")
+        closed = 0
+        for ws_id in list(self._unwritten) if self.hosting.internet_facing else [LOCAL]:
+            try:
+                # a scout's own Store is closed once its run has ended (Workspaces.evict)
+                with (self.workspaces.reading(ws_id) if self.hosting.public
+                      else nullcontext(self.workspaces.store_for(ws_id))) as store:
+                    closed += sum(self._close_lost(store, run_id) for run_id in store.active_run_ids(settled))
+                    if all(run_id in self._live for run_id in store.active_run_ids()):
+                        self._unwritten.discard(ws_id)       # not while a row is too young to be judged
+            except ValueError:
+                self._unwritten.discard(ws_id)               # the workspace was removed: nothing is left to close
+            except sqlite3.Error:
+                continue             # still full, or busy: the next minute
+        return closed
+
+    def _close_lost(self, store: Store, run_id: str) -> bool:
+        """Close a run's open row as ``interrupted``, unless something stands behind it: a task of this process, or a
+        claim (:func:`claim_run`). Where there are no claims to read, a terminal's run cannot be told from a lost one."""
+        if run_id in self._live or (fcntl is None and not self.hosting.internet_facing) \
+                or claimed_elsewhere(store.path.parent, run_id):
+            return False
+        return store.mark_interrupted(run_id, error=LOST_ERROR, message=LOST_MESSAGE)
 
     def sweep_all(self, now: datetime | None = None, failures: list[tuple[str, str]] | None = None, *,
                   results: bool = True) -> dict[str, int]:

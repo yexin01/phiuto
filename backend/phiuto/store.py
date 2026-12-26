@@ -190,6 +190,9 @@ DOCUMENT_STATUSES = {"ready", "needs_transcription", "failed"}
 INTERRUPTED_ERROR = "The server restarted while this run was in progress."
 INTERRUPTED_MESSAGE = ("Interrupted by a server restart — what was found so far is kept. "
                        "Run again to continue.")
+# ... and of a run that ended without being able to say so, while the server went on (tenancy.Runs.reconcile_lost)
+LOST_ERROR = "This run stopped without finishing: the program running it was closed, or could not save."
+LOST_MESSAGE = "This run stopped without finishing. What was found so far is kept. Run again to continue."
 _ERASED_MESSAGE = "A person was erased on request — the values stored about them in this run were removed."
 _ERASED_NOTE = "An erasure request was applied to this workspace."
 _ERASED_TEXT = "[erased on request]"
@@ -1191,22 +1194,23 @@ class Store:
         row = self._one("SELECT COUNT(*) AS n FROM runs WHERE created_at>=?", (iso_ts,))
         return int(row["n"]) if row else 0
 
-    def active_run_ids(self) -> list[str]:
+    def active_run_ids(self, created_before: str | None = None) -> list[str]:
         marks = ",".join("?" * len(_LIVE))
-        rows = self._all(f"SELECT id FROM runs WHERE status IN ({marks}) ORDER BY created_at", _LIVE)
+        rows = self._all(f"SELECT id FROM runs WHERE status IN ({marks}) AND (? IS NULL OR created_at < ?) "
+                         "ORDER BY created_at", (*_LIVE, created_before, created_before))
         return [str(r["id"]) for r in rows]
 
-    def mark_interrupted(self, run_id: str) -> bool:
+    def mark_interrupted(self, run_id: str, *, error: str = INTERRUPTED_ERROR, message: str = INTERRUPTED_MESSAGE) -> bool:
         """Close one run as ``interrupted``. A run that already reached ``done`` or ``failed`` keeps
         its own ending; ``cancelled`` does not, because a shutdown cancels tasks to stop them."""
         with self._tx() as db:
             cur = db.execute(
                 "UPDATE runs SET status='interrupted', error=?, updated_at=? "
                 "WHERE id=? AND status NOT IN ('done','failed','interrupted')",
-                (INTERRUPTED_ERROR, now_iso(), run_id))
+                (error, now_iso(), run_id))
             if cur.rowcount:
                 # kind "done" is what ends the event stream a browser may still be holding open
-                self.add_event(run_id, "done", INTERRUPTED_MESSAGE, {"status": "interrupted"})
+                self.add_event(run_id, "done", message, {"status": "interrupted"})
             return bool(cur.rowcount)
 
     def reconcile_interrupted(self, keep: Iterable[str] = ()) -> int:

@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import Settings, get_settings, load_env
+from .config import Settings, SettingsError, get_settings, load_env
 from .places_google import OPERATOR_NOTICE, key_usable
 from .redact import looks_like_key, scrub
 
@@ -310,6 +310,9 @@ def main(settings: Settings | None = None, *, check_online: bool = False, out=No
     if settings is None:
         try:
             settings = get_settings()
+        except SettingsError as exc:
+            print(render([*_boot(None), Check(FAIL, "Settings", str(exc))]), file=out)
+            return 1
         except (OSError, RuntimeError, ValueError) as exc:
             data = load_env().get("PHIUTO_DATA_DIR") or str(Settings().data_dir)
             try:

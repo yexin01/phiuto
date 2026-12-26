@@ -93,6 +93,10 @@ def env_int(env: Mapping[str, str], key: str, default: int, *, low: int | None =
                          high=math.inf if high is None else high))
 
 
+class SettingsError(ValueError):
+    """A setting that cannot be used, as a sentence for the operator."""
+
+
 def _ceiling_eur(env: Mapping[str, str], key: str) -> float:
     """A spending ceiling; unset or 0 is none. Unlike the other numbers, one that cannot be read stops the boot: the
     default here is NO ceiling, so ``10,5`` falling back to it would drop the protection the operator wrote down."""
@@ -102,7 +106,7 @@ def _ceiling_eur(env: Mapping[str, str], key: str) -> float:
     except (ValueError, OverflowError):
         value = math.nan
     if not math.isfinite(value) or value < 0:
-        raise ValueError(f"{key} must be a number of euros, 0 (no ceiling) or more, with a decimal point.")
+        raise SettingsError(f"{key} must be a number of euros, 0 (no ceiling) or more, with a decimal point.")
     return value
 
 

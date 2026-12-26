@@ -264,6 +264,9 @@ _OUR_ERRORS: tuple[tuple[re.Pattern[str], str, str], ...] = (
     (re.compile(r"\s*the server restarted while this run was in progress"), "interrupted",
      "Phiuto was restarted while this run was in progress. What it had found is kept and can be exported. Run "
      "again to continue: pages it already read are cached, so the second run is cheaper."),
+    (re.compile(r"\s*this run stopped without finishing"), "interrupted",
+     "This run stopped without finishing: the program running it was closed, or could not save. What it had found is "
+     "kept and can be exported. Run again to continue: pages it already read are cached, so the second run is cheaper."),
     (re.compile(r"\s*(?:llmunavailable:\s*)?could not read \S+:"), "site_unreadable",
      "Phiuto could not read your website, so it had nothing to derive your offer from. Check the address, and "
      "that the site answers an ordinary browser without a login. A site that refuses automated readers is "

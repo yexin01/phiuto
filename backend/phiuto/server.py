@@ -77,6 +77,7 @@ from .policy import recruiting_refusal  # noqa: F401
 log = logging.getLogger("phiuto.server")
 
 SWEEP_EVERY_S = 24 * 60 * 60
+RECONCILE_EVERY_S = 60
 # what a start-up key check can answer that says nothing about the key or the account: the provider is down, out of
 # reach or throttling at this moment
 _PASSING_FAULTS = ("unreachable", "rate_limited")
@@ -125,6 +126,20 @@ async def _sweep_daily(app: FastAPI) -> None:
     while True:
         await _sweep(app)
         await asyncio.sleep(SWEEP_EVERY_S)
+
+
+async def _close_lost_runs(app: FastAPI) -> None:
+    """Once every RECONCILE_EVERY_S, runs that ended without being able to say so are closed
+    (``Runs.reconcile_lost``). In a thread: an erasure can hold a workspace's store for a while."""
+    while True:
+        await asyncio.sleep(RECONCILE_EVERY_S)
+        try:
+            closed = await asyncio.to_thread(app.state.runs.reconcile_lost)
+        except Exception as exc:  # noqa: BLE001 — the next minute tries again
+            log.error("lost runs could not be looked for: %s", type(exc).__name__)
+        else:
+            if closed:
+                log.warning("%d run(s) had stopped without finishing; they are now marked interrupted", closed)
 
 
 _UNSENDABLE = ("{mode} mode cannot start: the crawler's User-Agent cannot be sent. A run's User-Agent and its "
@@ -225,6 +240,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # retention at boot, then daily (identity/12 §6.4), in the background (_sweep_daily); a sweep that fails is logged and
     # never keeps every tenant offline (_sweep does not raise). A local server clears the page cache only
     sweeper = asyncio.create_task(_sweep_daily(app))
+    closer = asyncio.create_task(_close_lost_runs(app))
     if not hosting.internet_facing:
         _tick_standing(app, reconcile_only=True)        # after the runs' own reconcile: stale claims go at boot
         if settings.scheduler:
@@ -233,7 +249,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        for task in (sweeper, scouts, ticker):
+        for task in (sweeper, closer, scouts, ticker):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):

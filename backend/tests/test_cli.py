@@ -1475,6 +1475,59 @@ def test_test_jev_posts_to_the_address_it_prints_with_a_key_from_the_environment
     assert jev_key not in out + err
 
 
+@pytest.mark.parametrize("raw", ["10,5", "nan", "-1"])
+def test_a_spend_ceiling_that_cannot_be_read_is_named_by_every_command(cli, env, raw):
+    """Each said that the data directory could not be used."""
+    env.update({"PHIUTO_MODE": "local", "PHIUTO_DAY_EUR": raw})
+    for argv in (["serve"], ["run", "nordlys.example"], ["watch", "list"], ["doctor"]):
+        code, out, err = cli(*argv)
+        assert code != 0 and "PHIUTO_DAY_EUR must be a number of euros" in out + err, argv
+        assert "data directory" not in (out + err).lower(), argv
+
+
+def test_a_data_directory_that_can_only_be_read_is_refused_at_the_start_and_a_full_disk_is_not(cli, env, monkeypatch, tmp_path):
+    """The server started, answered its health check and failed every request."""
+    import errno
+    import tempfile
+
+    env["PHIUTO_MODE"] = "local"
+
+    def refuse(code: int):
+        def probe(*_args, **_kw):
+            raise OSError(code, "no")
+        monkeypatch.setattr(tempfile, "TemporaryFile", probe)
+    refuse(errno.EROFS)
+    code, _out, err = cli("watch", "list")
+    assert code == 2 and f"The data directory {tmp_path} cannot be used (OSError)" in err and "write to" in err
+    refuse(errno.ENOSPC)
+    assert cli("watch", "list")[0] == 0
+
+
+@pytest.mark.parametrize("port", ["70000", "-5"])
+def test_a_number_that_is_no_port_is_a_sentence(cli, env, port):
+    env.update({"PHIUTO_MODE": "local", "PHIUTO_PORT": port})
+    code, _out, err = cli("serve")
+    assert code == 2 and f"{port} is not a port" in err
+
+
+def test_one_ctrl_c_at_the_question_before_the_search_is_a_no(monkeypatch):
+    """Inside the event loop it only cancelled the task, and ``input`` went on waiting; a "y" then started the search."""
+    import asyncio
+    import signal
+
+    from phiuto.__main__ import _yes
+
+    def ctrl_c_then_yes(_prompt: str) -> str:
+        signal.raise_signal(signal.SIGINT)
+        return "y"
+    monkeypatch.setattr("builtins.input", ctrl_c_then_yes)
+
+    async def ask() -> tuple[bool, bool]:
+        before = signal.getsignal(signal.SIGINT)
+        return _yes("Search now?"), signal.getsignal(signal.SIGINT) is before
+    assert asyncio.run(ask()) == (False, True)
+
+
 @pytest.mark.parametrize("wrong", ["noul", "choice", "score"])
 def test_test_jev_fails_when_an_answer_is_wrong(cli, env, monkeypatch, wrong):
     """It said "All Invariants Satisfied: True" and exited 0 whatever came back, as long as something did."""

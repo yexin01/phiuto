@@ -9,18 +9,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from starlette.testclient import TestClient
 
+from phiuto import server, tenancy
 from phiuto.config import Settings
 from phiuto.engine import RunHandle
 from phiuto.hosting import Hosting
 from phiuto.models import RunOptions
 from phiuto.server import create_app
-from phiuto.store import INTERRUPTED_ERROR, INTERRUPTED_MESSAGE, Store
+from phiuto.store import INTERRUPTED_ERROR, INTERRUPTED_MESSAGE, LOST_ERROR, LOST_MESSAGE, Store
 from tests.conftest import BASE_URL, CSRF, PASSWORD, SITE, Tenant, await_status, hosted_config, join, wait_until
 
 KARIN, SVEN = "karin@nordlys.example", "sven@dalarna-mekan.example"
@@ -75,6 +77,79 @@ def test_local_mode_reconciles_its_one_database_too(settings):
     with boot(settings, Hosting()) as client:
         assert client.get(f"/api/runs/{'d' * 12}").json()["status"] == "interrupted"
         assert "event: end" in client.get(f"/api/runs/{'d' * 12}/events").text
+
+
+def full_disk(monkeypatch) -> None:
+    """From the search on, no run's row can be written."""
+    real = Store.update_run
+
+    def update(self, run_id, **fields):
+        if fields.get("stage") == "find" or fields.get("status") in ("failed", "cancelled", "done"):
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(self, run_id, **fields)
+    monkeypatch.setattr(Store, "update_run", update)
+
+
+@pytest.mark.parametrize("hosting", [Hosting(), hosted_config()], ids=["local", "hosted"])
+def test_a_run_whose_end_could_not_be_written_is_closed_once_it_can_be(settings, monkeypatch, hosting):
+    """The disk was full while it ended: it said "running" until the next restart, and Cancel did nothing."""
+    with boot(settings, hosting) as client:
+        them = join(client, KARIN) if hosting.hosted else Tenant(client)
+        runs = client.app.state.runs
+        with monkeypatch.context() as full:
+            full_disk(full)
+            run_id = them.post("/api/runs", json={"website": SITE, "options": {"n_leads": 3}}).json()["run_id"]
+            wait_until(lambda: not runs.live_run_ids())
+            assert runs.reconcile_lost() == 0, "a row younger than a minute may be about to be claimed"
+        assert them.get(f"/api/runs/{run_id}").json()["status"] == "running"
+        runs._clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=2)  # noqa: SLF001
+        assert runs.reconcile_lost() == 1 and runs.reconcile_lost() == 0
+        run = them.get(f"/api/runs/{run_id}").json()
+        assert (run["status"], run["error"], run["error_help"]["code"]) == ("interrupted", LOST_ERROR, "interrupted")
+        stream = them.get(f"/api/runs/{run_id}/events").text
+        assert LOST_MESSAGE in stream and stream.rstrip().endswith('data: {"status": "interrupted"}')
+
+
+def test_cancel_closes_a_run_whose_terminal_was_closed_and_leaves_one_that_is_still_going(settings):
+    """``python -m phiuto run`` beside the server. The kernel drops the claim of a process that dies."""
+    with boot(settings, Hosting()) as client:
+        store = client.app.state.workspaces.store_for("local")
+        for run_id in ("a" * 12, "b" * 12):
+            store.create_run(run_id, f"https://{SITE}/", {})
+            store.update_run(run_id, status="running")
+        claim = tenancy.claim_run(settings.data_dir, "b" * 12)
+        client.app.state.runs._clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=2)  # noqa: SLF001
+        cancel = {run_id: Tenant(client).post(f"/api/runs/{run_id}/cancel").json()["ok"] for run_id in ("a" * 12, "b" * 12)}
+        assert cancel == {"a" * 12: True, "b" * 12: False}
+        assert client.app.state.runs.reconcile_lost() == 0
+        assert [store.get_run(run_id)["status"] for run_id in ("a" * 12, "b" * 12)] == ["interrupted", "running"]
+        tenancy.release_run(settings.data_dir, "b" * 12, claim)
+        assert client.app.state.runs.reconcile_lost() == 1
+
+
+def test_a_look_at_a_claim_while_it_is_being_made_does_not_lose_it(tmp_path, monkeypatch):
+    """The server looks every minute; one look between the file and its lock made a terminal's run unclaimed for good."""
+    lock, looks = tenancy.fcntl.flock, []
+
+    def a_look_first(fd, how):
+        if not looks:
+            looks.append("now")
+            assert not tenancy.claimed_elsewhere(tmp_path, "a" * 12)
+        return lock(fd, how)
+    monkeypatch.setattr(tenancy.fcntl, "flock", a_look_first)
+    claim = tenancy.claim_run(tmp_path, "a" * 12)
+    assert looks and claim is not None and tenancy.claimed_elsewhere(tmp_path, "a" * 12)
+    tenancy.release_run(tmp_path, "a" * 12, claim)
+    assert not tenancy.claimed_elsewhere(tmp_path, "a" * 12)
+
+
+def test_the_server_looks_for_lost_runs_by_itself(settings, monkeypatch):
+    monkeypatch.setattr(server, "RECONCILE_EVERY_S", 0.01)
+    with boot(settings, Hosting()) as client:
+        store = client.app.state.workspaces.store_for("local")
+        store.create_run("a" * 12, f"https://{SITE}/", {})
+        client.app.state.runs._clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=2)  # noqa: SLF001
+        wait_until(lambda: store.get_run("a" * 12)["status"] == "interrupted")
 
 
 def test_a_shutdown_marks_live_runs_interrupted_not_cancelled(settings):

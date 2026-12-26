@@ -469,11 +469,13 @@ class Engine:
             # a finite, positive number or nothing (Q1 item 11): NaN passed every "<= 0" test and then every "spent >=
             # ceiling" test too — a run with no ceiling at all — and an infinite one is no ceiling either
             if not (math.isfinite(budget) and budget > 0):
-                raise LLMUnavailable(f"A budget ceiling of €{budget:.2f} cannot pay for a run. Ask for at least "
-                                     "€0.50, or leave budget_eur out to use the service's default.")
+                raise LLMUnavailable(f"A budget ceiling of €{budget:.2f} cannot pay for a run. Ask for at least €0.50"
+                                     + (", or leave budget_eur out to use the service's default." if self.s.budget_eur > 0
+                                        else "."))
             if not (math.isfinite(minutes) and minutes > 0):
-                raise LLMUnavailable(f"A wall-clock ceiling of {minutes:g} minutes cannot run anything. Ask for at "
-                                     "least a minute, or leave max_minutes out to use the service's default.")
+                raise LLMUnavailable(f"A wall-clock ceiling of {minutes:g} minutes cannot run anything. Ask for at least a "
+                                     "minute" + (", or leave max_minutes out to use the service's default."
+                                                 if self.s.max_minutes > 0 else "."))
             llm = make_llm(self.s, budget)
             gw = make_gateway(self.s, self.store)
             jev = None

@@ -321,7 +321,7 @@ function scoutList(first) {
 }
 
 function runStatusText(r) {
-  if (r.status === "interrupted") return "interrupted — the server restarted during the run";
+  if (r.status === "interrupted") return "interrupted before it finished";
   if (r.status === "awaiting_user") return "waiting for your review";
   return r.status;
 }

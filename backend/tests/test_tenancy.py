@@ -280,27 +280,6 @@ def test_an_erasure_is_in_progress_until_its_thread_is_done_even_when_its_caller
     asyncio.run(body())
 
 
-def _fingerprints(ws_dir: Path, identifiers: list[str]) -> Path:
-    """Scrapling's adaptive store as the crawler leaves it: one row per fingerprinted page, keyed
-    ``<company domain>:<path>`` — which is what ``Store._forget_adaptive`` deletes by prefix."""
-    path = ws_dir / "adaptive.sqlite3"
-    con = sqlite3.connect(str(path))
-    con.execute("CREATE TABLE IF NOT EXISTS storage (identifier TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    con.executemany("INSERT OR REPLACE INTO storage(identifier,value) VALUES(?,'{}')",
-                    [(i,) for i in identifiers])
-    con.commit()
-    con.close()
-    return path
-
-
-def _rows_in(adaptive: Path) -> list[str]:
-    con = sqlite3.connect(str(adaptive))
-    try:
-        return [r[0] for r in con.execute("SELECT identifier FROM storage ORDER BY identifier")]
-    finally:
-        con.close()
-
-
 def test_a_global_suppression_records_the_workspace_that_filed_it_and_the_operator_can_lift_it(settings):
     """The shared index reaches every tenant by design, which is also how one tenant could blank a
     person in everybody else's results. So the entry carries the workspace that filed it, and the
@@ -319,80 +298,6 @@ def test_a_global_suppression_records_the_workspace_that_filed_it_and_the_operat
         assert control.recent_audit(WS_A)[0]["action"] == "erasure.removed"
         ws.close_all()
         control.close()
-
-    asyncio.run(body())
-
-
-def test_an_erasure_that_really_cleared_the_fingerprints_says_nothing_extra(settings):
-    """The counts the API and the first UI read are the three the report has always carried; a
-    fingerprint key appears only when there is a failure to report."""
-    async def body() -> None:
-        ws = Workspaces(settings, hosted())
-        adaptive = _fingerprints(ws.dir_for(WS_A), [f"{PERSON_DOMAIN}:/om-oss", f"{PERSON_DOMAIN}:/team/karin",
-                                                    "ostgota-gjuteri.example:/om-oss"])
-        counts = await ws.erase_person(WS_A, PERSON, PERSON_DOMAIN)
-        assert set(counts) == {"runs_rewritten", "people_removed", "payloads_purged"}
-        assert _rows_in(adaptive) == ["ostgota-gjuteri.example:/om-oss"], "hers went, nobody else's is touched"
-        ws.close_all()
-
-    asyncio.run(body())
-
-
-@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root writes a read-only file anyway")
-def test_an_erasure_that_cannot_clear_the_fingerprint_store_does_not_report_success(settings, caplog):
-    """``Store._forget_adaptive`` swallows every ``sqlite3.Error``: a fingerprint store that is
-    read-only, locked by a crawl still running, or damaged kept the company's layout fingerprints
-    while the report said the erasure was done. Telling a data subject their data is gone when it is
-    not is the one failure an erasure primitive must never have."""
-    async def body() -> None:
-        ws = Workspaces(settings, hosted())
-        adaptive = _fingerprints(ws.dir_for(WS_A), [f"{PERSON_DOMAIN}:/om-oss", f"{PERSON_DOMAIN}:/team/karin"])
-        adaptive.chmod(0o400)
-        try:
-            counts = await ws.erase_person(WS_A, PERSON, PERSON_DOMAIN)
-        finally:
-            adaptive.chmod(0o600)
-        assert counts["fingerprints_failed"] == 2 and counts["fingerprints_removed"] == 0
-        assert len(_rows_in(adaptive)) == 2, "the rows really are still there — this is not a false alarm"
-        assert counts["runs_rewritten"] == 0, "the rest of the report is unchanged"
-
-        ledger = [e for e in ws.store_for(WS_A).events_after(WORKSPACE_LEDGER, 0)
-                  if e["kind"] == "erasure_incomplete"]
-        assert len(ledger) == 1 and ledger[0]["data"]["fingerprints_failed"] == 2
-        assert "Karin" not in json.dumps(ledger, ensure_ascii=False)
-        ws.close_all()
-
-    with caplog.at_level(logging.ERROR, logger="phiuto.tenancy"):
-        asyncio.run(body())
-    said = [r.getMessage() for r in caplog.records if r.levelname == "ERROR" and "fingerprint" in r.getMessage()]
-    assert len(said) == 1 and WS_A in said[0]
-    assert "Karin" not in caplog.text and "Lindqvist" not in caplog.text
-
-
-def test_a_fingerprint_store_that_cannot_be_read_at_all_is_reported_as_a_failure(settings):
-    """Not knowing is not success: a store that will not open counts as one that was not cleared."""
-    async def body() -> None:
-        ws = Workspaces(settings, hosted())
-        (ws.dir_for(WS_A) / "adaptive.sqlite3").write_bytes(b"this is not a SQLite file")
-        counts = await ws.erase_person(WS_A, PERSON, PERSON_DOMAIN)
-        assert counts["fingerprints_failed"] == 1 and counts["fingerprints_removed"] == 0
-        ws.close_all()
-
-    asyncio.run(body())
-
-
-def test_a_workspace_without_a_fingerprint_store_reports_nothing_to_remove(settings):
-    """A workspace that never crawled has no ``adaptive.sqlite3``, and one that opened Scrapling's
-    store without writing has no ``storage`` table. Neither is a failure."""
-    async def body() -> None:
-        ws = Workspaces(settings, hosted())
-        counts = await ws.erase_person(WS_A, PERSON, PERSON_DOMAIN)
-        assert "fingerprints_failed" not in counts
-        empty = ws.dir_for(WS_B) / "adaptive.sqlite3"
-        sqlite3.connect(str(empty)).close()
-        counts = await ws.erase_person(WS_B, PERSON, PERSON_DOMAIN)
-        assert "fingerprints_failed" not in counts
-        ws.close_all()
 
     asyncio.run(body())
 

@@ -699,32 +699,13 @@ def test_the_erasure_finds_the_name_however_a_cached_page_spells_it(store):
     assert {r["url"] for r in store._all("SELECT url FROM payloads")} == set(others)       # nobody else's page goes
 
 
-def test_erasing_a_company_leaves_no_fingerprint_bytes_in_the_adaptive_store(settings, store):
-    """Scrapling's adaptive store runs in WAL mode on a connection without secure_delete: the deleted
-    row stayed readable in the file and in its -wal side file."""
-    from tests.conftest import adaptive_rows
-    adaptive = store.path.parent / "adaptive.sqlite3"
-    scrapling = sqlite3.connect(str(adaptive))            # as Scrapling's lru-cached storage holds it: open, idle
-    scrapling.execute("PRAGMA journal_mode=WAL")
-    scrapling.execute("CREATE TABLE storage (id INTEGER PRIMARY KEY, url TEXT, identifier TEXT, element_data TEXT, "
-                      "UNIQUE (url, identifier))")
-    scrapling.execute("INSERT INTO storage (url, identifier, element_data) VALUES (?, ?, ?)",
-                      (HALLSTA, f"{HALLSTA}:/team:people",
-                       json.dumps({"tag": "ul", "parent_text": "Kontakta vår VD Olle Parentsson direkt."})))
-    scrapling.execute("INSERT INTO storage (url, identifier, element_data) VALUES (?, ?, ?)",
-                      ("other.example", "other.example:/team:people", json.dumps({"tag": "ul"})))
-    scrapling.commit()
-
-    def raw() -> bytes:
-        return b"".join(p.read_bytes() for p in adaptive.parent.glob("adaptive.sqlite3*") if p.is_file())
-
-    try:
-        assert b"Parentsson" in raw()                                            # the control
-        store.erase_person("Olle Parentsson", HALLSTA)
-        assert adaptive_rows(adaptive) == ["2 | other.example | other.example:/team:people | {\"tag\": \"ul\"}"]
-        assert b"Parentsson" not in raw()
-    finally:
-        scrapling.close()
+def test_page_layouts_an_earlier_version_remembered_go_when_the_workspace_opens(store):
+    """Nothing reads that file any more, no erasure looks in it, and a page's address in it can spell a name."""
+    left = [store.path.parent / f"adaptive.sqlite3{tail}" for tail in ("", "-wal", "-shm")]
+    for path in left:
+        path.write_bytes(b"hallsta-verkstad.example:/team/karin-lindqvist:people")
+    Store(store.path, pepper="p").close()
+    assert not any(path.exists() for path in left) and store.path.is_file()
 
 
 def test_a_buying_group_member_is_erased_like_an_owner(settings, store):

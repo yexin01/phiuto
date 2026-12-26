@@ -57,17 +57,6 @@ def jev_echo(probability: float):
     return handler
 
 
-def adaptive_rows(path):
-    """Read Scrapling's adaptive store through SQLite, not as raw bytes: it runs in WAL mode, so
-    the main file can look empty while everything sits in the -wal side file."""
-    import sqlite3
-    con = sqlite3.connect(str(path))
-    try:
-        return [" | ".join(str(c) for c in row) for row in con.execute("SELECT * FROM storage")]
-    finally:
-        con.close()
-
-
 # ── the HTTP app (docs/adr/0011): helpers the API tests share ────────────────
 # Everything below drives ``phiuto.server.create_app`` through starlette's TestClient: offline
 # fixtures, no network, no key. ``BASE_URL`` is loopback so local mode answers, and hosted test

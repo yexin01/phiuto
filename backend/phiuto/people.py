@@ -862,7 +862,7 @@ def _card_names(goal: GoalSpec, pages: list[FetchResult]) -> set[str]:
     for page in pages:
         if not page.ok:
             continue
-        try:        # no adaptive storage: a visitor's scout keeps no fingerprint of anyone's page
+        try:
             cards = dom.people_cards(page.html[:_CARD_HTML_MAX], page.final_url or page.url, pattern)
         except Exception:       # a parser surprise on one odd page costs this page's names, nothing more
             continue

@@ -66,7 +66,7 @@ import time
 import unicodedata
 import uuid
 from bisect import bisect_left, bisect_right
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -348,13 +348,6 @@ def _company_marks(pepper: str, domain: str) -> frozenset[str]:
     """The entries that would say somebody was erased at ``domain``, under either reading of it. Cached: every event and
     provenance row of a run asks about each company the run has written about."""
     return frozenset(_index_hash(pepper, _SOMEBODY, d) for d in (_norm_domain(domain), _legacy_domain(domain)))
-
-
-def fingerprint_keys(company_domain: str) -> tuple[str, str]:
-    """The ``LIKE`` patterns a company's page fingerprints are filed under in Scrapling's store (``people._grid_people``):
-    its registrable domain, and the reading before the public-suffix table (``_legacy_domain``), under which a firm under
-    "co.at" saved them then. For most domains the two are the same."""
-    return _norm_domain(company_domain) + ":%", _legacy_domain(company_domain) + ":%"
 
 
 def _scrubbed(value: Any) -> Any:
@@ -1040,6 +1033,10 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._path = path
         self._file = os.path.realpath(path)         # the key of ``_going`` and ``_since``
+        # Page layouts were once remembered in a file of their own. Nothing reads it any more, and no erasure looks there
+        for left in path.parent.glob("adaptive.sqlite3*"):
+            with suppress(OSError):
+                left.unlink()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.create_function("hides", -1, _hides, deterministic=True)
         self._db.row_factory = sqlite3.Row
@@ -2050,26 +2047,6 @@ class Store:
         names = self._erased_written(index, run_id, _sites(version), [version])
         return _rewrite(version, **_erasing(names))[0] if names else version
 
-    def _forget_adaptive(self, company_domain: str) -> None:
-        """Adaptive fingerprints are structure-only by construction (``dom.people_cards``), but an
-        erasure request is not the moment to rely on that: every fingerprint saved for the
-        person's company is dropped from Scrapling's store."""
-        adaptive = self._path.parent / "adaptive.sqlite3"
-        if adaptive.is_file():
-            con = sqlite3.connect(str(adaptive))
-            try:
-                # deleted must mean gone from the FILE, as in the workspace database: zeroed, not left in a
-                # free page, and folded out of the write-ahead log Scrapling's store may keep beside it
-                con.execute("PRAGMA secure_delete=ON")
-                for like in fingerprint_keys(company_domain):
-                    con.execute("DELETE FROM storage WHERE identifier LIKE ?", (like,))
-                con.commit()
-                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")      # runs on its first step; close() finalises it
-            except sqlite3.Error:
-                pass
-            finally:
-                con.close()
-
     def _purge_payloads(self, name: str, company_domain: str) -> int:
         """Cached page bodies are person-bearing: the company's own pages (its team page is where
         the person was read) and any other cached page that prints the name, such as a press
@@ -2264,11 +2241,11 @@ class Store:
         stored about that company that spells the name out), ``runs.error``, the Product Model and
         playbook each run worked from, the stored model and playbook versions a later run reuses
         (a playbook quotes pages somebody else wrote: a trade-press sentence naming a prospect's
-        head of sustainability is on nobody's company domain), the cached pages, the adaptive
-        fingerprints, the provenance record with the studies' posts (a search result's title, a
-        profile address), and the options the workspace saved for later runs (``erase_profile``, which
-        is kept outside this database). NOT searched: the seller's own uploaded documents — that is the
-        seller's material, and taking a name out of it is the seller's decision (``delete_document``).
+        head of sustainability is on nobody's company domain), the cached pages, the provenance record
+        with the studies' posts (a search result's title, a profile address), and the options the
+        workspace saved for later runs (``erase_profile``, which is kept outside this database). NOT
+        searched: the seller's own uploaded documents — that is the seller's material, and taking a name
+        out of it is the seller's decision (``delete_document``).
 
         The counts returned always carry the three the API has had from the start; whatever else
         was rewritten is counted beside them, so that a report of zeroes and nothing more means
@@ -2302,7 +2279,6 @@ class Store:
                         self._on_erase(entry)
         except Exception as exc:  # noqa: BLE001 — the local erasure still happens; the caller then hears of this
             unshared = exc
-        self._forget_adaptive(company_domain)
         purged = self._purge_payloads(name, company_domain)
         assessed = self._purge_assessments(name, company_domain)
         needles = _needles(target)

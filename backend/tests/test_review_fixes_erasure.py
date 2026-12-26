@@ -17,7 +17,6 @@ from phiuto import continuation, marks, memory
 from phiuto.engine import Engine
 from phiuto.models import Company, GoalSpec, Lead, Plan, RunOptions, short_id
 from phiuto.store import Store
-from phiuto.tenancy import _fingerprints_for
 
 RUN = "aaaaaaaaaaaa"
 KARIN, NILS = "Karin Lindqvist", "Nils Provsson"
@@ -421,26 +420,6 @@ def test_an_erasure_at_another_company_changes_nothing(store):
 
 
 # -- what was stored under a company's older reading -------------------------------------------------------------------
-
-def test_an_erasure_reaches_fingerprints_saved_before_the_suffix_table_knew_the_domain(store):
-    """A firm under "co.at" was once read as "co.at" itself, and its page fingerprints are still filed so."""
-    adaptive = store.path.parent / "adaptive.sqlite3"
-    saved = ["co.at:/team:people",                       # as keyed then
-             "co.at:acme.co.at/team:people",             # and with the site's own name after it
-             "acme.co.at:/team:people",                  # as keyed now
-             "other.example:/team:people"]
-    con = sqlite3.connect(str(adaptive))
-    con.execute("CREATE TABLE storage (id INTEGER PRIMARY KEY, url TEXT, identifier TEXT, element_data TEXT)")
-    con.executemany("INSERT INTO storage(identifier,element_data) VALUES(?,'{}')", [(key,) for key in saved])
-    con.commit()
-    assert _fingerprints_for(store.path.parent, "acme.co.at") == 3      # what the report counts is what is deleted
-
-    store.erase_person(KARIN, "acme.co.at")
-
-    assert [r[0] for r in con.execute("SELECT identifier FROM storage")] == ["other.example:/team:people"]
-    assert _fingerprints_for(store.path.parent, "acme.co.at") == 0
-    con.close()
-
 
 def test_an_erasure_reaches_an_assessment_cached_under_the_older_reading(store):
     store._run("INSERT INTO assessments(key,domain,created_at,json) VALUES('old','co.at','2026-12-01T00:00:00+00:00','{}')")

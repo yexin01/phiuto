@@ -1,9 +1,8 @@
 """Workspaces and the run supervisor — isolation by file, governance in one place (``docs/adr/0011``).
 
-**Isolation is by file, not by column.** One directory per workspace holds its SQLite database, its
-Scrapling adaptive store and its uploads. ``Store``'s queries carry no tenant column, so a forgotten
-``WHERE`` cannot leak; the payload cache and the fingerprints are per workspace, which is what
-``identity/12`` requires for person pages; deleting a workspace is deleting a directory. The engine
+**Isolation is by file, not by column.** One directory per workspace holds its SQLite database and
+its uploads. ``Store``'s queries carry no tenant column, so a forgotten ``WHERE`` cannot leak; the
+payload cache is per workspace, which is what ``identity/12`` requires for person pages; deleting a workspace is deleting a directory. The engine
 needs no change, because everything it touches hangs off ``ctx.s.data_dir`` and every run gets its
 own copy of ``Settings`` pointing there.
 
@@ -81,7 +80,6 @@ from .publicplane import AdmissionReason, PublicScout
 from .publicview import PUBLIC_VOCAB
 from .scoutbrief import CompanyInputs
 from .store import LOST_ERROR, LOST_MESSAGE, TERMINAL, WORKSPACE_LEDGER, Store, without_named
-from .store import fingerprint_keys
 
 try:
     import fcntl
@@ -101,8 +99,6 @@ LOCAL = "local"                       # the one implicit workspace of local mode
 _WORKSPACE_ID = re.compile(r"[a-f0-9]{12}")      # used with fullmatch — "$" would let a trailing newline through
 _RUN_ID = re.compile(r"[a-f0-9]{12}")
 _DB_NAME = "phiuto.sqlite3"
-_ADAPTIVE_NAME = "adaptive.sqlite3"           # Scrapling's adaptive store; see _fingerprints_for
-_WORKSPACE_FILES = (_DB_NAME, _ADAPTIVE_NAME)
 _MAX_LIST, _MAX_BRIEF, _MAX_LEADS = 500, 4000, 50
 _MAX_CAPACITY = 1000                  # first conversations a week; the 30/60/90 targets are computed from it
 _RUN_CLAIMS = "run-locks"
@@ -430,64 +426,9 @@ def searched_elsewhere(store: Store) -> set[str]:
     return found - ours - store.going()     # ours, as they were before and after the claims were read
 
 
-# What the workspace ledger is told when an erasure could not finish. ``Store._forget_adaptive``
-# swallows every sqlite3.Error — a fingerprint store that is read-only, locked by a crawl that is
-# still running, or damaged leaves the rows where they are — and an erasure that reports success it
-# did not have is the one failure an erasure primitive must never have (see :func:`_fingerprint_note`).
-_FINGERPRINTS_LEFT = ("An erasure request did not remove every layout fingerprint stored for the person's "
-                      "company. Everything else the erasure reached was removed.")
 _SEARCHES_GOING = ("An erasure request was made while a search run by another process was still going. It holds what "
                    "was read before the erasure and may write it back: the request is not finished until it is made "
                    "again after that search has ended.")
-
-
-def _fingerprints_for(ws_dir: Path, company_domain: str) -> int | None:
-    """How many adaptive fingerprints Scrapling's store holds for one company — the rows
-    ``Store._forget_adaptive`` deletes — or ``None`` when that cannot be read at all.
-
-    The predicate is the delete's own, so the count and the delete can never disagree about which
-    rows belong to the company. A store that was never written has no ``storage`` table and holds
-    nothing about anybody: that is zero, not a failure."""
-    path = ws_dir / _ADAPTIVE_NAME
-    if not path.is_file():
-        return 0
-    try:
-        con = sqlite3.connect(str(path))
-    except sqlite3.Error:
-        return None
-    try:
-        row = con.execute("SELECT count(*) FROM storage WHERE identifier LIKE ? OR identifier LIKE ?",
-                          fingerprint_keys(company_domain)).fetchone()
-        return int(row[0])
-    except sqlite3.OperationalError as exc:
-        return 0 if "no such table" in str(exc) else None
-    except (sqlite3.Error, TypeError, ValueError):
-        return None
-    finally:
-        con.close()
-
-
-def _fingerprint_note(ws_id: str, ws_dir: Path, company_domain: str, before: int | None) -> dict[str, int]:
-    """What an erasure report owes about the fingerprint store, read from the file AFTER the erasure
-    rather than believed: ``{}`` when the company's rows really are gone, otherwise
-    ``fingerprints_failed`` — the rows still there, or ``1`` when the store could not be read at
-    all, because an erasure that cannot show it happened is reported as one that did not — with
-    ``fingerprints_removed`` beside it.
-
-    Nothing is added when it worked: the three counts the report has always carried are what the API
-    and the first UI read, and a shape that grows a key only when something went wrong is a signal a
-    caller that checks the report at all cannot read as success.
-
-    Counts only, never the name: this goes into the API response and the audit row."""
-    after = _fingerprints_for(ws_dir, company_domain)
-    failed = 1 if after is None else after
-    if not failed:
-        return {}
-    removed = 0 if before is None or after is None else max(0, before - after)
-    # the id and the counts; the person's name is what this log line must never carry
-    log.error("workspace %s: an erasure removed %d of the company's layout fingerprint rows from %s and left %d "
-              "behind; the rest of the erasure was applied", ws_id, removed, _ADAPTIVE_NAME, failed)
-    return {"fingerprints_removed": removed, "fingerprints_failed": failed}
 
 
 def _skipped(ws_id: str, what: str, exc: BaseException, failures: list[tuple[str, str]] | None) -> None:
@@ -682,9 +623,8 @@ class Workspaces:
                 return
             # the local workspace IS the data dir, which also holds the control database and every
             # hosted workspace — only the workspace's own files go
-            for name in _WORKSPACE_FILES:
-                for suffix in ("", "-wal", "-shm"):
-                    (path / (name + suffix)).unlink(missing_ok=True)
+            for suffix in ("", "-wal", "-shm"):
+                (path / (_DB_NAME + suffix)).unlink(missing_ok=True)
             if (path / "uploads").is_dir():
                 shutil.rmtree(path / "uploads")
 
@@ -718,17 +658,10 @@ class Workspaces:
     async def erase_person(self, ws_id: str, name: str, company_domain: str) -> dict[str, int]:
         """How a route erases: off the event loop. The Store reads every cached page and every
         stored result that could hold the name; done on the loop, one tenant's request would stall
-        every other tenant's. Returns counts only (``Store.erase_person_report``, plus the fingerprint
-        counts below when there are any) — what the audit row may carry. The route still needs its
+        every other tenant's. Returns counts only (``Store.erase_person_report``, and ``searches_going``
+        when a search of another process was going, which the ledger is told too: nobody may hear that
+        an erasure finished when it did not) — what the audit row may carry. The route still needs its
         own tight rate limit.
-
-        The fingerprint store is checked, not believed. ``Store._forget_adaptive`` swallows every
-        ``sqlite3.Error``, so a read-only, locked or damaged ``adaptive.sqlite3`` leaves the
-        company's layout fingerprints in place while everything else is erased. The rows are counted
-        before and after; when any survive, the report gains ``fingerprints_failed`` and
-        ``fingerprints_removed`` (:func:`_fingerprint_note`), the ledger gains an entry and the log
-        an ERROR — a client or a data subject must never be told an erasure finished when part of it
-        did not.
 
         On a PRIVATE connection, closed afterwards, not the cached one: the cached Store's lock is
         what the event loop takes for the workspace's live run and its event stream, and the scan
@@ -746,27 +679,16 @@ class Workspaces:
         def erase() -> dict[str, int]:
             store = self._open(ws_id)
             try:
-                ws_dir = store.path.parent
-                before = _fingerprints_for(ws_dir, company_domain)
                 # asked before and after: one that started meanwhile may have read what was not yet rewritten
                 elsewhere = searched_elsewhere(store)
                 report = store.erase_person_report(name, company_domain,
                                                    functools.partial(self.erase_saved_profile, ws_id, name))
-                report.update(_fingerprint_note(ws_id, ws_dir, company_domain, before))
                 elsewhere |= searched_elsewhere(store)
                 if elsewhere:
                     report["searches_going"] = len(elsewhere)
                     try:
                         store.add_event(WORKSPACE_LEDGER, "erasure_incomplete", _SEARCHES_GOING,
                                         {"searches_going": len(elsewhere)})
-                    except sqlite3.Error:
-                        pass        # as below: the counts still go back
-                if report.get("fingerprints_failed"):
-                    try:
-                        # in the ledger beside the erasure's own entry: the workspace's record of
-                        # what was done is also the record of what was not
-                        store.add_event(WORKSPACE_LEDGER, "erasure_incomplete", _FINGERPRINTS_LEFT,
-                                        {"fingerprints_failed": report["fingerprints_failed"]})
                     except sqlite3.Error:
                         pass        # the ledger entry is the record, not the report: the counts still go back
                 return report

@@ -21,7 +21,7 @@ Hosted client data (Phiuto as processor): tell **each affected client without un
    - infrastructure access lost: follow `docs/INCIDENT-RESPONSE.md` Phase 1–2 for host and registry credentials.
 4. **Scope**: which stores could have been read or changed? (inventory below). Whose data? How many people? What kinds?
 
-**What holds personal data:** `var/ws/<id>/phiuto.sqlite3` (results, cached pages ≤ 2 days, sources), `var/ws/<id>/adaptive.sqlite3`, `control.sqlite3` (client e-mails, sessions as HMACs, audit log, keyed-hash suppression list), backups (outside the sweep), container logs (types and frames), the OpenAI project's abuse-monitoring logs (up to 30 days) and any stored response, Vercel edge logs (site visitors' IP and request line — **not** a run link if it is a fragment).
+**What holds personal data:** `var/ws/<id>/phiuto.sqlite3` (results, cached pages ≤ 2 days, sources), `control.sqlite3` (client e-mails, sessions as HMACs, audit log, keyed-hash suppression list), backups (outside the sweep), container logs (types and frames), the OpenAI project's abuse-monitoring logs (up to 30 days) and any stored response, Vercel edge logs (site visitors' IP and request line — **not** a run link if it is a fragment).
 
 ## 3. Risk assessment (write the answers down)
 

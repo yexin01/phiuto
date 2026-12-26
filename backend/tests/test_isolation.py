@@ -249,7 +249,6 @@ def test_an_erasure_is_scoped_to_the_workspace_and_suppresses_collection_everywh
     audit = control.recent_audit(a.id)[0]
     assert audit["action"] == "person.erased" and set(audit["detail"]) == {
         "runs_rewritten", "people_removed", "payloads_purged", "feature_rows"}
-    assert "fingerprints_failed" not in audit["detail"], "the fingerprint store really was cleared"
     assert "Karin" not in json.dumps(control.recent_audit(), ensure_ascii=False)
     assert control.recent_audit(b.id)[0]["action"] != "person.erased"
 

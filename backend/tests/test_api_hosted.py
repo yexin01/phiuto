@@ -744,15 +744,13 @@ def test_offline_fixtures_skip_the_boot_key_check(serve):
 
 
 def test_the_erase_card_does_not_tell_the_seller_an_incomplete_erasure_finished(client):
-    """``Workspaces.erase_person`` reports ``fingerprints_failed`` precisely so that nobody is told
-    an erasure finished when part of it did not — and ``/api/erase`` hands that report straight to
-    the browser. The card read ``runs_rewritten`` alone and printed "Erased." whatever came back,
-    so in the one case the honesty fix exists for, the person still heard that it was done."""
+    """``Workspaces.erase_person`` reports ``searches_going`` precisely so that nobody is told an
+    erasure finished when a search of another process may still write the name back — and
+    ``/api/erase`` hands that report straight to the browser, which must not print "Erased." then."""
     served = client.get("/ui/run.js")
     assert served.status_code == 200
     card = served.text.split("function eraseCard()", 1)[1].split("\n/*", 1)[0]
-    assert "fingerprints_failed" in card, "the card still reads only the counts of what worked"
-    assert "layout fingerprint" in card, "and never says what was left behind"
+    assert "r.searches_going" in card and "Not finished: a search started outside this server" in card
 
 
 def test_the_ui_files_are_revalidated_so_an_update_reaches_every_browser(client):

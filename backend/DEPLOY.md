@@ -708,9 +708,8 @@ personal data: never let it land in the checkout.
 - **It covers the databases**, which hold every run, every account and the text Phiuto kept of
   every uploaded document. Not included, and the command says so: PDF originals still waiting to
   be read (each workspace's `uploads/` directory — the only originals Phiuto keeps; they are
-  deleted once transcribed) and Scrapling's page fingerprints (`adaptive.sqlite3`, a cache). Copy
-  `uploads/` yourself if a pending PDF must survive a restore; otherwise the client uploads it
-  again. **Anonymous scouts' workspaces are left out on purpose** (decision 2026-10-07): they are
+  deleted once transcribed). Copy `uploads/` yourself if a pending PDF must survive a restore;
+  otherwise the client uploads it again. **Anonymous scouts' workspaces are left out on purpose** (decision 2026-10-07): they are
   disposable and kept 30 days, and a copy would hold what a visitor deleted, or retention removed,
   long after the promise ended. The control-plane copy still lists their hashed handles, so after
   a restore run `admin reapply-deletions`.

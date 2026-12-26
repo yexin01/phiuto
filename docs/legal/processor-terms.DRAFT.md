@@ -292,8 +292,8 @@ until the run's retention period ends (E6 §9).
 spec §15.*
 
 9.2 **Everything.** `DELETE /api/workspace`, after you re-enter your password, stops your
-workspace's runs, removes your workspace directory — database, PDF originals, page cache,
-fingerprints — and your users, sessions, invitations and reset links; the control database zeroes
+workspace's runs, removes your workspace directory — database, PDF originals, page
+cache — and your users, sessions, invitations and reset links; the control database zeroes
 the deleted rows in its file. The directory's files are removed, not overwritten: their blocks stay
 on the server's disk until the file system reuses them. What remains:
 - operator audit rows: identifiers and counts, no e-mail address, no content. They include your
@@ -315,13 +315,13 @@ with what export window]`. The operator commands are `admin disable` and `admin 
 contains the deleted data until the backup expires. *`backend/DEPLOY.md` (re-read on 2026-09-22)
 states this and calls 14 daily copies "a reasonable start". `admin backup` copies the databases
 only, as owner-readable files, and says on every run that PDF originals still waiting to be read
-and the scraping fingerprints are not included (`__main__._admin_backup`); `DEPLOY.md` tells the
+are not included (`__main__._admin_backup`); `DEPLOY.md` tells the
 operator to copy `uploads/` separately. It is advice to whoever deploys; the application neither
 schedules nor prunes backups. A backup taken after a deletion or an erasure does not carry the
 removed values in free pages (`secure_delete`; E6 §6). All of this describes the compose
 deployment. The untested Fly.io alternative (`backend/deploy/fly.toml`) also turns on the hosting
-provider's scheduled snapshots of the whole data volume, kept 30 days — PDF originals and the
-fingerprint store included — which no deletion, sweep or erasure reaches (E6 §9). If it is used,
+provider's scheduled snapshots of the whole data volume, kept 30 days — PDF originals included —
+which no deletion, sweep or erasure reaches (E6 §9). If it is used,
 this clause must say so.*
 
 **After a restore** (draft position): deletions you made after the backup was taken are re-applied
@@ -407,10 +407,10 @@ client.*
 | A.6 | **Accounts**: passwords hashed with scrypt on a bounded pool; session tokens stored only as an HMAC; cookie `Secure`, `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed; 14-day sliding and 90-day absolute session lifetime; invitation-only sign-up by default. | §5.1 | ✓ `auth.py`, `control.py`; `tests/test_auth.py` |
 | A.7 | **Request guards**: host allow-list, custom-header, `Origin` and `Sec-Fetch-Site` CSRF checks, security headers, per-scope rate limits that fail closed, body-size cap, validation errors that never echo input. | §5.2, §15 | ✓ `server.py` (`Guards`), `auth.py`; `tests/test_api_hosted.py` |
 | A.8 | **Secrets stay out of storage and logs**: Phiuto's OpenAI key is read from the environment and never stored by the application; key-shaped strings are redacted from anything persisted or logged, including every log record of the process. | §5.3 | ✓ `redact.py`, `keycheck.py`; `tests/test_tenancy.py` (a canary key, absent from the run record, its events, exports and every byte on disk), `test_keycheck.py` (absent from log lines) |
-| A.9 | **Not present: application-level encryption at rest.** No vetted cipher is available under the dependency freeze (spec §1). Disk encryption is the hosting provider's. The control database file is created owner-readable only; deleted values are zeroed in each workspace's database and in the control database (`secure_delete`). Not in the scraping-fingerprint store, whose rows an erasure deletes over a plain connection, and not in a deleted workspace's files, which are removed, not overwritten. | §3 | ✓ `control.py` (`_owner_only`), `store.py` (`_SCHEMA`; `_forget_adaptive` without it), `tenancy.py` (`Workspaces.delete`: `shutil.rmtree`); `tests/test_store_hosted.py` |
+| A.9 | **Not present: application-level encryption at rest.** No vetted cipher is available under the dependency freeze (spec §1). Disk encryption is the hosting provider's. The control database file is created owner-readable only; deleted values are zeroed in each workspace's database and in the control database (`secure_delete`). Not in a deleted workspace's files, which are removed, not overwritten. | §3 | ✓ `control.py` (`_owner_only`), `store.py` (`_SCHEMA`), `tenancy.py` (`Workspaces.delete`: `shutil.rmtree`); `tests/test_store_hosted.py` |
 | A.10 | **Deployment**: one app container, non-root user, read-only root filesystem, every capability dropped and one added back (`SYS_CHROOT`, which Chromium's sandbox needs), no privilege escalation, no access logs; host firewall rules drop container egress to private and metadata address ranges. These are instructions to whoever deploys. | §5.5, §13 | ✓ `backend/deploy/docker-compose.yml` (`user: "10001:10001"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`) and `backend/deploy/Caddyfile` (no access log; a filter deletes client IP, port, URI and headers from Caddy's runtime log) — re-read 2026-09-22; container logs rotated at 10 MB × 5 (SearXNG 1 MB × 1). The firewall rules (`backend/deploy/egress-firewall.sh`) take effect only when the operator installs them. `backend/DEPLOY.md` notes that the app's own warning-level log can still carry the URL of a page it failed to fetch |
 | A.11 | **The only path to an untrusted URL is the fetch gateway** (SSRF rules, deny-list, `robots.txt`). Three kinds of fixed, configured host are reached outside it, by design: the open company registers and the operator's metasearch, through a client with a host allow-list that follows no redirects (`apiclient.py`), and OpenAI, through its own SDK client. Evasion cannot be enabled when hosted. | §4, §5.5; `docs/adr/0010` | ✓ `hosting.py`, `gateway.py`, `apiclient.py` |
-| A.12 | **Backups** through SQLite's online backup with an integrity check; each copy owner-readable only. Not included: PDF originals awaiting transcription and the scraping fingerprints. | §9 | ✓ `control.py`, `store.py` (`backup`), `__main__.py` (`admin backup`); `tests/test_cli.py`, `test_store_hosted.py` |
+| A.12 | **Backups** through SQLite's online backup with an integrity check; each copy owner-readable only. Not included: PDF originals awaiting transcription. | §9 | ✓ `control.py`, `store.py` (`backup`), `__main__.py` (`admin backup`); `tests/test_cli.py`, `test_store_hosted.py` |
 
 ## Annex B — Where to check, before these terms are offered to anyone
 

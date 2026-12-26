@@ -677,7 +677,7 @@ function knownCard() {
   if (state.known && state.known.runId === state.runId) return state.known.el;
   const body = h("div", {}, h("p", { class: "empty" }, "Loading…"));
   const el = h("div", { class: "card" }, h("h3", {}, "Known companies"),
-    h("p", { class: "src" }, "Companies you were given, marked or dismissed, in any run." + (state.session.memory ? " A later search skips them unless you restore them." : "")), body);
+    h("p", { class: "src" }, "Companies you were given, marked or dismissed, in any run and for any website." + (state.session.memory ? " A later search skips them, whichever website it is for, unless you restore them." : "")), body);
   state.known = { runId: state.runId, el };
   const row = (c) => {
     const item = h("div", { class: "claim" }, h("b", {}, c.name || c.company_key), h("span", { class: "src" }, "  " + c.company_key), " ",
@@ -709,10 +709,10 @@ function learnedCard() {
   const rulesBox = h("div", {}, h("p", { class: "empty" }, "Loading…"));
   const lessonsBox = h("div", {});
   const el = h("div", {}, h("div", { class: "card" }, h("h3", {}, "What the scout learned"),
-    h("p", { class: "src" }, "Marks that agree are proposed as rules. Nothing changes until you switch a rule on, the next search reads the rules that are on, and switching one off undoes it."), rulesBox), lessonsBox);
+    h("p", { class: "src" }, "Marks that agree are proposed as rules for the website they were made for: here ", h("b", {}, run.website), ". Nothing changes until you switch a rule on, the next search for that website reads the rules that are on, and switching one off undoes it."), rulesBox), lessonsBox);
   state.learned = { runId, ended, el };
   const failed = (box) => (e) => mount(box, h("p", { class: "notice", role: "alert" }, e.message));
-  const load = () => api("/api/rules").then((r) => mount(rulesBox, ruleList(r, load))).catch(failed(rulesBox));
+  const load = () => api("/api/rules?run_id=" + encodeURIComponent(runId)).then((r) => mount(rulesBox, ruleList(r, load))).catch(failed(rulesBox));
   load();
   if (ended) api(`/api/runs/${runId}/lessons`).then((l) => mount(lessonsBox, lessonsCard(l, run))).catch(failed(lessonsBox));
   return el;
@@ -723,7 +723,7 @@ function learnedCard() {
 function rulePreview(rule) {
   const p = rule.preview || {};
   if (rule.kind === "competitor") return [h("p", { class: "src" }, "Leaves that company out, and tells the next search who you compete with.")];
-  const effect = rule.kind === "lookalike_seed" ? `${p.affected} of ${p.companies} past companies are like these.`
+  const effect = rule.kind === "lookalike_seed" ? `${p.affected} of ${p.companies} past companies are like these: you marked ${p.marked_good_count} well and ${p.marked_bad_count} as wrong.`
     : rule.kind === "persona_title" ? `At ${p.affected} of ${p.companies} past companies it concerns the contact that was chosen.`
     : `It would have turned away ${p.affected} of ${p.companies} past companies, ${p.marked_bad_count} of them marked by you as wrong.`;
   return [h("p", {}, effect),
@@ -746,6 +746,7 @@ function ruleList(data, reload) {
     id: `rule-${action}-${rule.id}`, on: { click: act(rule, action, said) } }, attrs), label);
   const marked = (m) => (m.company || "a company") + " (" + (BAD_FIT_REASONS[m.reason] || m.mark.replace(/_/g, " ")) + ")";
   const row = (rule) => h("div", { class: "claim" }, h("b", {}, rule.sentence),
+    rule.site ? null : h("p", { class: "src" }, "For every website: it was made before rules were kept apart by website."),
     rule.evidence.length ? h("p", { class: "src" }, "From your marks: " + rule.evidence.map(marked).join(", ")) : null,
     rulePreview(rule),
     rule.state === "proposed" ? h("p", {},
@@ -970,7 +971,7 @@ function openDossier(l, opener) {
     l.person ? sec("Provenance for the person", evidence(l.person.evidence), h("p", { class: "src" }, l.person.corroborated ? "Corroborated by a second, independent source." : l.person.evidence[0] && l.person.evidence[0].source_kind === "broker" ? "Single source: a people-data provider. No page names this person — confirm the role." : "Single source. The role is as current as that page.")) : null,
     mapsCheck(l, run),
     // a mark is kept with the company's facts, and tells the next search not to deliver the company again (ADR-0024)
-    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. " + (state.session.memory ? "Later searches skip a company you were given or marked (see Known companies). " : "Company memory is off (PHIUTO_MEMORY), so a later search may deliver this company again. ") + "Marks that agree may be proposed as a rule (see Learned); a mark changes nothing about how companies are found until you switch one on."),
+    sec("What happened?", h("p", { class: "src" }, "One click, and a second takes it back. Recorded for your own tracking, and included in this run's JSON export and in “Download everything”. " + (state.session.memory ? "Later searches skip a company you were given or marked (see Known companies). " : "Company memory is off (PHIUTO_MEMORY), so a later search may deliver this company again. ") + "Marks that agree may be proposed as a rule (see Learned), which changes nothing until you switch it on." + (state.session.history ? " A bad fit also counts against the source that found the company, so later searches for this website may ask others first." : "")),
       outcomeControls(run, l)));
   $drawer.setAttribute("aria-labelledby", "dossier-title");
   $drawer.removeAttribute("aria-label");

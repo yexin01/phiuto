@@ -89,17 +89,20 @@ def test_the_reopened_dossier_shows_the_reason_last_saved():
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_the_session_says_whether_company_memory_is_on(serve, settings, on):
-    settings.memory = on
-    assert serve().get("/api/session").json()["memory"] is on
+@pytest.mark.parametrize("kept", ["memory", "history"])
+def test_the_session_says_whether_company_memory_and_source_history_are_on(serve, settings, kept, on):
+    setattr(settings, kept, on)
+    assert serve().get("/api/session").json()[kept] is on
 
 
-@pytest.mark.parametrize("promise", ["Companies you already know are skipped.",
-                                     "A later search skips them unless you restore them.",
-                                     "Later searches skip a company you were given or marked"])
-def test_every_promise_to_skip_known_companies_depends_on_memory(promise):
+@pytest.mark.parametrize("kept, promise", [
+    ("memory", "Companies you already know are skipped."),
+    ("memory", "A later search skips them, whichever website it is for, unless you restore them."),
+    ("memory", "Later searches skip a company you were given or marked"),
+    ("history", "A bad fit also counts against the source that found the company")])
+def test_every_promise_about_later_searches_depends_on_what_is_kept(kept, promise):
     lines = [line for line in UI.read_text(encoding="utf-8").splitlines() if promise in line]
-    assert len(lines) == 1 and "state.session.memory ?" in lines[0]
+    assert len(lines) == 1 and f"state.session.{kept} ?" in lines[0]
 
 
 # ── the funnel's usable websites ─────────────────────────────────────────────

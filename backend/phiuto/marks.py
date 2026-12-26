@@ -285,7 +285,7 @@ def record(store: Store, settings: Settings, run_id: str, lead_id: str, mark: st
                              ts=event.ts)
         elif key:
             _left_unread(store, settings, event.id)
-    _repropose(store, settings)
+    _repropose(store, settings, run_id)
     return event
 
 
@@ -347,10 +347,12 @@ def _take_back(store: Store, key: str, event_ids: list[int], ts: str, last: Mark
                            reason=last.reason if last else "", mark_id=last.id if last else 0)
 
 
-def _repropose(store: Store, settings: Settings) -> None:
+def _repropose(store: Store, settings: Settings, run_id: str) -> None:
     """The marks changed, so what they suggest may have: outside the mark's own transaction, and never failing it."""
     from . import rules         # at call time: ``rules`` reads the marks
-    rules.propose_quietly(store, settings)
+    run = store.row("SELECT website FROM runs WHERE id=?", (run_id,))
+    if run is not None:
+        rules.propose_quietly(store, settings, run["website"])
 
 
 def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, actor: str = "") -> bool:
@@ -373,7 +375,7 @@ def withdraw(store: Store, settings: Settings, run_id: str, lead_id: str, *, act
             _take_back(store, key, [*told, memory.seeded_mark_id(run_id, lead_id)], event.ts, _standing_for(store, key))
         elif key:
             _left_unread(store, settings, event.id)
-    _repropose(store, settings)
+    _repropose(store, settings, run_id)
     return True
 
 

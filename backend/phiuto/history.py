@@ -132,12 +132,13 @@ def _same_market(recorded: str, countries: Collection[str]) -> bool:
     return bool(set(recorded.split(",")) & set(countries))
 
 
-def source_history(store: Store | None, settings: Settings, countries: Collection[str], *, multiplier: int,
-                   now: datetime | None = None) -> SourceHistory:
-    """The yields of earlier runs in (or partly in) ``countries`` — with none, of runs that had none either — each
-    observation weighed :data:`RUN_WEIGHT` and halved every :data:`HALF_LIFE_DAYS`. A company the seller has since
-    marked a bad fit counts as a miss of the source that found it ("already a customer" does not: that source was right
-    about the fit)."""
+def source_history(store: Store | None, settings: Settings, website: str, countries: Collection[str], *,
+                   multiplier: int, now: datetime | None = None) -> SourceHistory:
+    """The yields of earlier runs for the seller's ``website`` in (or partly in) ``countries`` — with none, of runs that
+    had none either — each observation weighed :data:`RUN_WEIGHT` and halved every :data:`HALF_LIFE_DAYS`. A company the
+    seller has since marked a bad fit counts as a miss of the source that found it ("already a customer" does not: that
+    source was right about the fit). Another website's runs looked for other companies: a list page that paid there is no
+    place to start here."""
     if store is None or not remembers(settings):
         return SourceHistory()
     now = now or _now()
@@ -145,6 +146,8 @@ def source_history(store: Store | None, settings: Settings, countries: Collectio
         rows = store.rows("SELECT run_id, ts, kind, key, country, candidates, fit, miss, delivered, leads_json, page "
                           "FROM yield_obs WHERE offline=? AND kind IN ('origin','list_host') ORDER BY ts, rowid",
                           (int(settings.offline),))
+        sites, site = (store.run_sites(), isolated_site(website)) if rows else ({}, "")
+        rows = [row for row in rows if sites.get(row["run_id"]) == site]
         if not rows:
             return SourceHistory()
         bad = {pair for m in marks.judging(store, "company_fit") if m.mark == "bad_fit" and m.reason != "already_customer"

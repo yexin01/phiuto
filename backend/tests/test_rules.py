@@ -12,7 +12,7 @@ import pytest
 from phiuto import engine, marks, rules, seed
 from phiuto.config import Settings, get_settings
 from phiuto.discover import Discovery
-from phiuto.models import Criterion, GoalSpec, Person, Rejected, RunOptions, RunResult
+from phiuto.models import Company, Criterion, GoalSpec, Person, Rejected, RunOptions, RunResult
 from tests.conftest import CSRF, SITE, _run, await_status, hosted_config, join
 
 MACHINERY = "Manufacture of machinery"
@@ -29,8 +29,9 @@ def _lead(n: int, *, sector: str = MACHINERY, employees: str = "120", country: s
             "confidence": {"company_fit": 0.7}}
 
 
-def _stored(store, run_id: str, leads: list[dict], geographies: tuple[str, ...] = ("Sweden", "Norway")) -> None:
-    store.create_run(run_id, "https://nordlys.example", {})
+def _stored(store, run_id: str, leads: list[dict], geographies: tuple[str, ...] = ("Sweden", "Norway"),
+            website: str = "https://nordlys.example") -> None:
+    store.create_run(run_id, website, {})
     store.update_run(run_id, status="done", result_json={"leads": leads}, goal_json={"geographies": list(geographies)})
 
 
@@ -222,6 +223,7 @@ def test_a_rule_that_is_on_changes_the_next_run_and_switching_it_off_changes_it_
     report = result.gap_report
     assert report.skipped_rules == 1 and report.disqualified == before.gap_report.disqualified
     assert "1 company was skipped because of a rule you switched on" in report.narrative
+    assert not any("rules you switched on" in step for step in report.next_steps), "the criteria turned away more"
 
     rules.decide(store, _only(store).id, "retire")
     run_after, after = run_engine(n_leads=6, include_seen=True)
@@ -446,8 +448,8 @@ def test_the_setting_switches_rules_off(store, settings, monkeypatch, tmp_path):
     _too_big(store, settings)
     _activate_all(store)
     off = replace(settings, rules=False)
-    assert not rules.active(store, off).rules and rules.propose(store, off) == []
-    assert rules.active(store, settings).rules
+    assert not rules.active(store, off, SITE).rules and rules.propose(store, off) == []
+    assert rules.active(store, settings, SITE).rules
 
 
 def test_a_finished_run_counts_again_what_a_pending_rule_would_do(run_engine, store, settings):
@@ -640,7 +642,122 @@ def test_the_preview_still_counts_a_good_company_after_it_was_contacted(store, s
     assert (rule.preview["marked_good_count"], rule.preview["judged"]) == (2, 5)
 
 
+# ── one website's rules are not another's ────────────────────────────────────
+
+OTHER = "https://www.sydlog.example/en"
+
+
+def test_a_rule_is_for_the_website_whose_runs_were_marked(store, settings):
+    big = [_lead(n, employees="300") for n in (1, 2, 3)]
+    _marked(store, settings, "a1", big, "bad_fit", "too_big")
+    # the same three companies are just what the workspace's other website looks for
+    _marked(store, settings, "b1", big, "won", website=OTHER)
+
+    skip, more = rules.listed(store)
+    assert (skip.kind, skip.site, skip.state) == ("disqualifier", "nordlys.example", "proposed")
+    assert (more.kind, more.site) == ("lookalike_seed", "sydlog.example")
+    # what each would have done is counted over its own website's results and marks
+    assert (skip.preview["marked_bad_count"], skip.preview["marked_good_count"], skip.preview["companies"]) == (3, 0, 3)
+    assert (more.preview["marked_bad_count"], more.preview["marked_good_count"], more.preview["companies"]) == (0, 3, 3)
+    assert [{e["mark"] for e in shown["evidence"]} for shown in rules.view(store)] == [{"bad_fit"}, {"won"}]
+    assert [shown["site"] for shown in rules.view(store)] == ["nordlys.example", "sydlog.example"]
+
+    _activate_all(store)
+    company = Company(id="c", name="Stor AB", domain="stor.example", website="https://stor.example", employees="400")
+    assert rules.active(store, settings, SITE).check(company) is not None
+    # however the address of a run was typed, it is the same website
+    assert rules.active(store, settings, "http://nordlys.example/om-oss?x=1").check(company) is not None
+    there = rules.active(store, settings, OTHER)
+    assert there.check(company) is None and [rule.id for rule in there.rules] == [more.id]
+    assert rules.active(store, settings, "https://tredje.example").rules == []
+
+
+def test_marks_made_for_two_websites_are_not_added_up(store, settings):
+    _marked(store, settings, "a1", [_lead(n) for n in (1, 2)], "bad_fit", "wrong_sector")
+    _marked(store, settings, "b1", [_lead(3)], "bad_fit", "wrong_sector", website=OTHER)
+    assert rules.listed(store) == []
+
+
+def test_the_size_rules_of_two_websites_do_not_stand_in_each_others_way(store, settings):
+    _marked(store, settings, "a1", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "too_small")
+    _marked(store, settings, "b1", [_lead(n, employees="120") for n in (1, 2, 3)], "bad_fit", "too_big", website=OTHER)
+    _activate_all(store)            # together they would leave no size: each is on for its own website
+    rules.propose(store, settings)
+    assert [(rule.site, rule.state) for rule in rules.listed(store)] == [
+        ("nordlys.example", "active"), ("sydlog.example", "active")]
+
+
+def test_a_mark_looks_at_the_rules_of_its_own_website_only(store, settings, monkeypatch):
+    _marked(store, settings, "a1", [_lead(n) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    _marked(store, settings, "b1", [_lead(n) for n in (4, 5, 6)], "bad_fit", "wrong_sector", website=OTHER)
+    pending = [(rule.id, rule.site) for rule in rules.listed(store)]
+    read, real = [], rules._delivered
+    monkeypatch.setattr(rules, "_delivered",
+                        lambda store, said, runs, site: read.append(site) or real(store, said, runs, site))
+    marks.withdraw(store, settings, "b1", "lead6")
+    assert read == [] and [(rule.id, rule.site) for rule in rules.listed(store)] == pending[:1]
+    _mark(store, settings, "b1", [_lead(6)], "bad_fit", "wrong_sector")
+    assert read == ["sydlog.example"], "the results of the other website's runs are not read again"
+    rules.propose(store, settings)          # as the rules page asks: every website
+    assert sorted(read[1:]) == ["nordlys.example", "sydlog.example"]
+
+
+def test_a_rule_made_before_rules_were_kept_apart_stays_for_every_website_and_is_not_offered_twice(store, settings):
+    _marked(store, settings, "a1", [_lead(n) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    (rule,) = rules.listed(store)
+    store.write("UPDATE rules SET ident=?, value_json=?, state='active' WHERE id=?",
+                (rule.ident.partition("|")[2], json.dumps(rule.value), rule.id))
+    rules.propose(store, settings)
+    (kept,) = rules.listed(store)
+    assert (kept.id, kept.site, kept.state) == (rule.id, "", "active")
+    for website in (SITE, OTHER):
+        assert [r.id for r in rules.active(store, settings, website).rules] == [rule.id]
+    # one that was only offered is offered for its website instead
+    store.write("UPDATE rules SET state='proposed' WHERE id=?", (rule.id,))
+    rules.propose(store, settings)
+    (offered,) = rules.listed(store)
+    assert (offered.site, offered.state) == ("nordlys.example", "proposed")
+
+
+def test_a_run_works_under_the_rules_of_its_own_website(run_engine, store, settings):
+    _too_big(store, settings)
+    _activate_all(store)
+    (rule,) = rules.listed(store)
+    run, result = run_engine(n_leads=6)
+    assert _turned(result) and any(note.startswith("Your rule") for note in run["goal"]["assumptions"])
+    store.write("UPDATE rules SET value_json=? WHERE id=?",
+                (json.dumps({**rule.value, "site": "sydlog.example"}), rule.id))
+    run, result = run_engine(n_leads=6)
+    assert not _turned(result) and not any(note.startswith("Your rule") for note in run["goal"]["assumptions"])
+
+
+def test_the_page_of_a_run_shows_the_rules_of_its_website(serve, settings):
+    client = serve()
+    store = client.app.state.workspaces.store_for("local")
+    _marked(store, settings, "a" * 12, [_lead(n) for n in (1, 2, 3)], "bad_fit", "wrong_sector")
+    _marked(store, settings, "b" * 12, [_lead(n) for n in (1, 2, 3)], "won", website=OTHER)
+
+    def shown(**params: str) -> list[tuple[str, str]]:
+        return [(rule["site"], rule["kind"]) for rule in client.get("/api/rules", params=params).json()["rules"]]
+
+    assert shown(run_id="a" * 12) == [("nordlys.example", "disqualifier")]
+    assert shown(run_id="b" * 12) == [("sydlog.example", "lookalike_seed")]
+    assert shown() == [*shown(run_id="a" * 12), *shown(run_id="b" * 12)]
+
+
 # ── what was said the other way ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("reason", ["", "competitor", "too_big"])
+def test_no_search_is_offered_for_a_kind_most_marks_turned_down_for_whatever_reason(store, settings, reason):
+    _marked(store, settings, "r1", [_lead(n) for n in (1, 2, 3)], "won")
+    assert [rule.kind for rule in _proposals(store).values()] == ["lookalike_seed"]
+    _marked(store, settings, "r2", [_lead(n, name=f"Annan{n} AB") for n in (11, 12, 13)], "bad_fit", reason)
+    assert [rule for rule in _proposals(store).values() if rule.kind == "lookalike_seed"] == []
+    # of another size they say nothing about this one
+    marks.withdraw(store, settings, "r2", "lead13")
+    _marked(store, settings, "r3", [_lead(13, employees="900")], "bad_fit", reason)
+    assert "lookalike_seed" in [rule.kind for rule in _proposals(store).values()]
+
 
 def test_a_sector_most_marks_call_good_is_not_proposed_for_skipping(store, settings):
     _marked(store, settings, "r1", [_lead(n) for n in range(1, 5)], "won")
@@ -706,7 +823,7 @@ def test_the_plan_says_when_the_rules_leave_none_of_the_countries_it_searches(st
                     "VALUES('disqualifier',?,?,'active','[]','2026-01-01','{}')",
                     (f"wrong_geo:{n}", json.dumps({"reason": "wrong_geo", "value": code})))
     goal = GoalSpec(statement="s", n_leads=1, geographies=searched, persona=[], criteria=[])
-    rules.active(store, settings).settle(goal, RunOptions())
+    rules.active(store, settings, SITE).settle(goal, RunOptions())
     told = [note for note in goal.assumptions if note.endswith("so it will turn away what the facts place there.")]
     assert {country for country in ("Sweden", "Norway") if any(f"based in {country}." in note for note in told)} == warned
 
@@ -735,7 +852,7 @@ def test_no_search_is_offered_for_companies_a_skip_rule_turns_away(run_engine, s
                 (lookalike.kind, lookalike.ident, json.dumps(lookalike.value)))
     for rule in _proposals(store).values():
         rules.decide(store, rule.id, "activate")
-    applied = rules.active(store, settings)
+    applied = rules.active(store, settings, SITE)
     goal = GoalSpec(statement="s", n_leads=1, geographies=["Sweden"], persona=[], criteria=[])
     applied.settle(goal, RunOptions())
     assert applied.angles(goal) == []
@@ -780,7 +897,7 @@ def test_a_register_note_kept_as_a_sector_makes_no_rule_and_a_stored_one_touches
         store.write("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
                     "VALUES(?,?,?,'active','[1,2,3]','2026-09-21','{\"affected\": 3}')",
                     (kind, ident, json.dumps(value)))
-    assert rules.active(store, settings).rules == []
+    assert rules.active(store, settings, SITE).rules == []
     rules.propose(store, settings)
     assert [(shown["state"], shown["preview"]["affected"]) for shown in rules.view(store)] == [("active", 0)] * 2
     for shown in rules.view(store):
@@ -833,6 +950,8 @@ def test_the_api_lists_switches_and_reports(serve):
 
     listed = client.get("/api/rules").json()
     assert listed["enabled"] is True
+    assert client.get("/api/rules", params={"run_id": run_id}).json() == listed
+    assert client.get("/api/rules", params={"run_id": "0" * 12}).status_code == 404
     (rule,) = listed["rules"]
     assert rule["kind"] == "lookalike_seed" and rule["state"] == "proposed" and len(rule["evidence"]) == 3
 
@@ -867,7 +986,7 @@ def test_one_workspace_never_sees_or_switches_anothers_rule(serve):
 def test_the_engines_page_offers_the_rules_and_the_lessons():
     from pathlib import Path
     page = (Path(rules.__file__).parent / "ui" / "run.js").read_text(encoding="utf-8")
-    for asked in ('"/api/rules"', '"/api/rules/" + action', "/lessons`", '["learned", "Learned"]'):
+    for asked in ('"/api/rules?run_id="', '"/api/rules/" + action', "/lessons`", '["learned", "Learned"]'):
         assert asked in page, asked
 
 

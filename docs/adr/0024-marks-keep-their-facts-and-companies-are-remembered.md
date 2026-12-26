@@ -23,6 +23,12 @@
 > the memory when the workspace is next opened with it on (off still writes nothing to it; a snooze made after such a
 > mark stays). A company is keyed in exactly the spelling discovery uses, so a domain with "ß" is recognised.
 
+> **Update 2026-12-26:** the memory stays one for the workspace, also where it scouts for several websites, unlike the
+> rules (ADR-0031) and the source yields (ADR-0029): those say what fits a website's offer, this says whom the same
+> people have already been given or have contacted. The Known companies tab says so. Whoever wants a company again for
+> another website restores it there or runs with `include_seen`; clients whose searches must not touch each other belong
+> in workspaces of their own.
+
 ## Context
 
 A seller's mark on a lead was one row in `outcomes`, replaced by the next one, with nothing about the lead. The run's result, which said what the mark was about, is swept after 180 days, and a mark could name a lead that was in no run. Nothing carried from one run to the next either: the same search delivered, and billed for, the same companies again.

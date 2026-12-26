@@ -12,6 +12,7 @@ from phiuto.adaptive import Ledger
 from phiuto.discover import Discovery
 from phiuto.llm import CostLine
 from phiuto.models import BuyingRole, Company, GoalSpec, Person, Plan, PlanPreview, Rejected, RunOptions
+from tests.conftest import SITE
 from tests.test_history import _obs, _rows
 from tests.test_rules import _activate_all, _lead, _marked, _proposals, _too_big
 
@@ -220,8 +221,8 @@ def test_a_search_area_the_table_cannot_read_takes_nothing_from_a_known_market(s
          page="https://forbundet.example/medlemmar")
     _obs(store, "se", "origin", "search", country="", fit=4, delivered=4)
 
-    unread = history.source_history(store, settings, [], multiplier=4)          # "Stockholm region"
-    german = history.source_history(store, settings, ["DE"], multiplier=4)
+    unread = history.source_history(store, settings, SITE, [], multiplier=4)          # "Stockholm region"
+    german = history.source_history(store, settings, SITE, ["DE"], multiplier=4)
 
     assert unread.list_pages == ("https://forbundet.example/medlemmar",) and set(unread.assessed) == {"search"}
     assert german.list_pages == ("https://verband.example/mitglieder",) and set(german.assessed) == {"lookalike"}
@@ -236,3 +237,18 @@ def test_a_run_whose_companies_a_rule_turned_away_is_not_reported_as_one_that_ju
             Rejected(company_name="B", domain="b.example", reason_code="failed_hard_criterion", reason="rule", stage="rule")]
     said = gap_report(goal, [], rows, "diminishing_returns", 2, 1).narrative
     assert "without assessing any company" not in said
+
+
+@pytest.mark.parametrize("by_rule, by_criterion, advice", [
+    (3, 2, "Look again at the rules you switched on, under Learned"), (2, 2, "Widen one criterion"),
+    (0, 2, "Widen one criterion")])
+def test_a_short_run_is_told_what_stood_in_its_way(by_rule, by_criterion, advice):
+    from phiuto.deliver import gap_report
+    from phiuto.models import GoalSpec, Rejected
+
+    rows = [Rejected(company_name=f"{stage}{n}", domain=f"{stage}{n}.example", reason_code="failed_hard_criterion",
+                     reason="said", stage=stage)
+            for stage, count in (("rule", by_rule), ("criteria", by_criterion)) for n in range(count)]
+    goal = GoalSpec(statement="Five leads in Sweden", brief="", n_leads=5, geographies=["Sweden"])
+    (step,) = gap_report(goal, [], rows, "diminishing_returns", 9, 5).next_steps
+    assert step.startswith(advice)

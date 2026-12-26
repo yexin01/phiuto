@@ -5,6 +5,9 @@ marks behind it and what it would have done to past results. A proposal changes 
 read by the next run through the places a run already has (its "not for" lines, its competitors, its job titles, its
 search angles), and switching it off puts the next run back as it was.
 
+Marks are read one website at a time, and a rule is for the runs of the website it was read from: a workspace that
+scouts for two has two sellers in it, and what is wrong for one may be what the other looks for.
+
 A rule holds a closed vocabulary only: a reason code, a size band, a country code, a screened sector label or job title,
 a company's domain and name. Never a person's name, never a title tied to one company, never a sentence a page or a model
 wrote. No model is asked anything here, a rule is read from one workspace's database alone, and a public scout neither
@@ -19,7 +22,7 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import marks, memory, namesafe, untrusted
@@ -32,7 +35,7 @@ from .seed import Exclusions
 from .store import Store
 from .strategy import NOT_FOR_PREFIX, SEGMENT_CRITERION_PREFIX
 from .tables import Scrub
-from .urls import registrable_domain
+from .urls import isolated_site, registrable_domain
 
 log = logging.getLogger("phiuto.rules")
 
@@ -89,13 +92,20 @@ class WrongState(ValueError):
 class Rule:
     id: int
     kind: str                       # one of KINDS
-    ident: str                      # what makes it the same rule when the marks are read again
+    ident: str                      # what makes it the same rule when the marks are read again (``_ident``)
     value: dict[str, str]           # closed fields per kind, see the module docstring
     state: str                      # PROPOSED, ACTIVE or RETIRED
     source_mark_ids: list[int]
     created_at: str
     decided_at: str
     preview: dict[str, Any]         # ``preview_of`` when it was proposed
+    # the seller's website (``Store.run_sites``) it was read from and is for. "" for a rule made before rules were kept
+    # apart by website: it was approved for every run, and every run still reads it
+    site: str = ""
+
+    def is_for(self, site: str) -> bool:
+        """Whether the runs for ``site`` read it."""
+        return self.site in ("", site)
 
     @property
     def phrase(self) -> str:
@@ -138,7 +148,8 @@ def enabled(settings: Settings) -> bool:
 # ── reading the table ────────────────────────────────────────────────────────
 
 def _rule(row: sqlite3.Row) -> Rule:
-    return Rule(id=row["id"], kind=row["kind"], ident=row["ident"], value=json.loads(row["value_json"]),
+    value = json.loads(row["value_json"])
+    return Rule(id=row["id"], kind=row["kind"], site=value.pop("site", ""), ident=row["ident"], value=value,
                 state=row["state"], source_mark_ids=json.loads(row["source_mark_ids"]), created_at=row["created_at"],
                 decided_at=row["decided_at"], preview=json.loads(row["preview_json"]))
 
@@ -156,17 +167,22 @@ def decide(store: Store, rule_id: int, action: str) -> Rule:
     would skip companies of every size: one like it is not offered, but one switched off earlier is still listed."""
     sources, target = _MOVES[action]
     with store.tx() as db:
-        row = db.execute("SELECT state, kind, value_json FROM rules WHERE id=?", (rule_id,)).fetchone()
+        row = db.execute("SELECT * FROM rules WHERE id=?", (rule_id,)).fetchone()
         if row is None:
             raise UnknownRule(rule_id)
-        if row["state"] != target:
-            if row["state"] not in sources:
-                raise WrongState(f"You cannot {action} a rule that is {row['state']}.")
-            if target == ACTIVE and row["kind"] == "disqualifier":
-                on = db.execute("SELECT value_json FROM rules WHERE kind='disqualifier' AND state=?", (ACTIVE,)).fetchall()
-                if not _left([json.loads(other["value_json"]) for other in (*on, row)], "size_band", _BANDS):
-                    raise WrongState("With the rules that are on, this one would skip companies of every size. Switch one "
-                                     "of those off first.")
+        rule = _rule(row)
+        if rule.state != target:
+            if rule.state not in sources:
+                raise WrongState(f"You cannot {action} a rule that is {rule.state}.")
+            if target == ACTIVE and rule.kind == "disqualifier":
+                on = [_rule(other) for other in db.execute(
+                    "SELECT * FROM rules WHERE kind='disqualifier' AND state=?", (ACTIVE,)).fetchall()]
+                # a rule for every website stands beside the rules of each
+                for site in {rule.site} if rule.site else {"", *(other.site for other in on)}:
+                    beside = [other.value for other in on if other.is_for(site)]
+                    if not _left([*beside, rule.value], "size_band", _BANDS):
+                        raise WrongState("With the rules that are on, this one would skip companies of every size. Switch "
+                                         "one of those off first.")
             db.execute("UPDATE rules SET state=?, decided_at=? WHERE id=?", (target, now_iso(), rule_id))
     return next(rule for rule in listed(store) if rule.id == rule_id)
 
@@ -181,29 +197,31 @@ def _supports(rule: Rule, event: marks.MarkEvent) -> bool:
     return event.mark == "bad_fit" and event.reason == reason
 
 
-def view(store: Store) -> list[dict[str, Any]]:
-    """Every rule as the page shows it, with the companies whose marks it was read from, as they are marked now: a mark
-    taken back or changed to another word is no longer shown as a reason for it."""
-    ruled = listed(store)
+def view(store: Store, website: str = "") -> list[dict[str, Any]]:
+    """The rules for the runs of ``website``, or of every website, as the page shows them, with the companies whose marks
+    each was read from, as they are marked now: a mark taken back or changed to another word is no longer shown as a
+    reason for it."""
+    ruled = [rule for rule in listed(store) if not website or rule.is_for(isolated_site(website))]
     if not ruled:
         return []
-    events = marks.history(store)
-    by_id = {event.id: event for event in events}
-    companies = {_case_key(e): e for e in marks.judging_of(events, "company_fit")}
-    contacts = {(e.run_id, e.lead_id): e for e in marks.judging_of(events, "person_identification")}
+    said = _Said(store)
+    by_id = {event.id: event for event in said.events}
+    companies = {site: {_case_key(e): e for e in said.standing(site, "company_fit")}
+                 for site in {rule.site for rule in ruled}}
+    contacts = {(e.run_id, e.lead_id): e for e in said.standing("", "person_identification")}
 
     def evidence(rule: Rule) -> list[dict[str, str]]:
         out = []
         for source in filter(None, (by_id.get(i) for i in rule.source_mark_ids)):
             # a title is a matter of the one contact marked; the rest, of what was said of the company last
             now = (contacts.get((source.run_id, source.lead_id)) if rule.kind == "persona_title"
-                   else companies.get(_case_key(source)))
+                   else companies[rule.site].get(_case_key(source)))
             if now is not None and _supports(rule, now):
                 out.append({"company": now.company_key, "mark": now.mark, "reason": now.reason})
         return out
 
-    return [{"id": rule.id, "kind": rule.kind, "state": rule.state, "sentence": rule.sentence, "value": rule.value,
-             "created_at": rule.created_at, "decided_at": rule.decided_at, "preview": rule.preview,
+    return [{"id": rule.id, "kind": rule.kind, "state": rule.state, "site": rule.site, "sentence": rule.sentence,
+             "value": rule.value, "created_at": rule.created_at, "decided_at": rule.decided_at, "preview": rule.preview,
              "evidence": evidence(rule)}
             for rule in ruled]
 
@@ -216,23 +234,63 @@ class _Candidate:
     ident: str
     value: dict[str, str]
     mark_ids: list[int]
+    site: str = ""
 
 
 class _Runs:
-    """The stored runs a proposal reads, each parsed once."""
+    """What a proposal reads of the stored runs: their goals and their leads, each parsed once and only when asked for."""
 
     def __init__(self, store: Store) -> None:
         self._store = store
-        self._runs: dict[str, dict[str, Any]] = {}
+        self._goals: dict[str, dict[str, Any]] = {}
+        self._leads: dict[str, list[dict[str, Any]]] = {}
 
-    def run(self, run_id: str) -> dict[str, Any]:
-        if run_id not in self._runs:
-            self._runs[run_id] = self._store.get_run(run_id) or {}
-        return self._runs[run_id]
+    def _parsed(self, column: str, run_id: str) -> dict[str, Any]:
+        row = self._store.row(f"SELECT {column} FROM runs WHERE id=?", (run_id,))
+        found = json.loads(row[column]) if row is not None and row[column] else {}
+        return found if isinstance(found, dict) else {}
+
+    def goal(self, run_id: str) -> dict[str, Any]:
+        """``{}`` once retention has taken it."""
+        if run_id not in self._goals:
+            self._goals[run_id] = self._parsed("goal_json", run_id)
+        return self._goals[run_id]
+
+    def leads(self, run_id: str) -> list[dict[str, Any]]:
+        if run_id not in self._leads:
+            self._leads[run_id] = self._parsed("result_json", run_id).get("leads") or []
+        return self._leads[run_id]
 
     def lead(self, run_id: str, lead_id: str) -> dict[str, Any] | None:
-        leads = (self.run(run_id).get("result") or {}).get("leads") or []
-        return next((lead for lead in leads if lead.get("id") == lead_id), None)
+        return next((lead for lead in self.leads(run_id) if lead.get("id") == lead_id), None)
+
+
+class _Said:
+    """The marks of a workspace, one website's at a time. ``""`` stands for every website, which is what a rule made
+    before rules were kept apart was read from."""
+
+    def __init__(self, store: Store) -> None:
+        self.events, self._sites = marks.history(store), store.run_sites()
+        self._standing: dict[tuple[str, str], list[marks.MarkEvent]] = {}
+
+    def site(self, run_id: str) -> str:
+        return self._sites.get(run_id, "")
+
+    def sites(self) -> set[str]:
+        """The websites something was marked for."""
+        return {self.site(event.run_id) for event in self.events}
+
+    def standing(self, site: str, dial: str) -> list[marks.MarkEvent]:
+        """``marks.judging`` over the runs for ``site``."""
+        if (site, dial) not in self._standing:
+            own = [event for event in self.events if not site or self.site(event.run_id) == site]
+            self._standing[site, dial] = marks.judging_of(own, dial)
+        return self._standing[site, dial]
+
+
+def _ident(site: str, ident: str) -> str:
+    """What a rule of one website is found again by: the website, then what the marks have in common."""
+    return f"{site}|{ident}"
 
 
 def _case_key(event: marks.MarkEvent) -> str:
@@ -286,7 +344,7 @@ def _says_against(runs: _Runs, run_id: str, country: str) -> bool:
     """Whether "wrong geography", said in this run, speaks against ``country`` itself: the run's goal is still on file
     (retention takes it long before the marks), every place in it is one the geo table reads, it looked somewhere else
     too, and it did not ask for a part of ``country`` alone, where the words mean the wrong part."""
-    places = list((runs.run(run_id).get("goal") or {}).get("geographies") or [])
+    places = list(runs.goal(run_id).get("geographies") or [])
     searched = target_countries(places)
     return (all(target_countries([place]) for place in places) and any(code != country for code in searched)
             and (country not in searched or country in whole_countries(places)))
@@ -312,8 +370,8 @@ def _can_filter(runs: _Runs, run_id: str, reason: str, value: str) -> bool:
     """Whether "wrong sector" or "too small" or "too big", said in this run, can become a rule: the run's goal is still
     on file, as for a country, and did not ask for what the rule would take away. A size the run only read off the
     seller's site may be corrected: that is what the mark is for."""
-    goal = runs.run(run_id).get("goal")
-    asked = [c for c in (goal or {}).get("criteria") or [] if c.get("id") != "C-size" or c.get("status") == "stated"]
+    goal = runs.goal(run_id)
+    asked = [c for c in goal.get("criteria") or [] if c.get("id") != "C-size" or c.get("status") == "stated"]
     return bool(goal) and not _takes_away(asked, reason, value)
 
 
@@ -369,15 +427,21 @@ def _lookalikes(latest: Sequence[marks.MarkEvent], skips: Sequence[dict[str, str
         if sector:
             groups.setdefault(sector.casefold(), []).append((sector, event))
     for ident, members in groups.items():
-        against = sum(1 for e in latest if e.mark == "bad_fit" and e.reason == "wrong_sector"
-                      and str(e.facts.get("sector") or "").casefold() == ident)
-        if len(members) < MIN_WON or len(members) <= against:
+        if len(members) < MIN_WON:
             continue
         shared = {}
         for fact in ("size_band", "country"):           # only what every one of them has in common
             found = {str(event.facts.get(fact) or "") for _sector, event in members}
             shared[fact] = found.pop() if len(found) == 1 else ""
         value = {"sector": members[0][0], **shared}
+        # more like these are worth a paid search only while more of that kind were good than not, whatever was wrong
+        # with the others; and a sector said to be wrong is wrong at any size and in any country
+        good = sum(1 for e in latest if _fits("company_fit", e) and _affects("lookalike_seed", value, e.facts, ""))
+        against = sum(1 for e in latest if not _fits("company_fit", e) and (
+            _affects("lookalike_seed", value, e.facts, "")
+            or (e.reason == "wrong_sector" and str(e.facts.get("sector") or "").casefold() == ident)))
+        if good <= against:
+            continue
         # no paid search for companies a skip rule, on or offered beside it, would turn away
         if not any(_excluded(skip, value) for skip in skips):
             yield _Candidate("lookalike_seed", ident, value, [event.id for _sector, event in members])
@@ -396,18 +460,19 @@ def _competitors(store: Store, runs: _Runs, latest: Sequence[marks.MarkEvent]) -
             yield _Candidate("competitor", event.company_key, {"domain": event.company_key, "name": name}, [event.id])
 
 
-def _delivered(store: Store) -> dict[str, dict[str, Any]]:
-    """The companies the newest finished runs delivered, one stored lead per company."""
+def _delivered(store: Store, said: _Said, runs: _Runs, site: str) -> dict[str, dict[str, Any]]:
+    """The companies the newest finished runs for ``site`` delivered, one stored lead per company."""
     out: dict[str, dict[str, Any]] = {}
-    for row in store.rows("SELECT id, result_json FROM runs WHERE status='done' AND result_json IS NOT NULL "
-                          "ORDER BY created_at DESC, id LIMIT ?", (_PREVIEW_RUNS,)):
+    finished = [row["id"] for row in store.rows("SELECT id FROM runs WHERE status='done' AND result_json IS NOT NULL "
+                                                "ORDER BY created_at DESC, id")]
+    for run_id in [run_id for run_id in finished if not site or said.site(run_id) == site][:_PREVIEW_RUNS]:
         try:
-            leads = json.loads(row["result_json"]).get("leads") or []
-        except (ValueError, AttributeError):
+            leads = runs.leads(run_id)
+        except ValueError:
             continue
         for lead in leads:
             domain = str((lead.get("company") or {}).get("domain") or "")
-            out.setdefault(memory.company_key(domain) or f"{row['id']}/{lead.get('id')}", lead)
+            out.setdefault(memory.company_key(domain) or f"{run_id}/{lead.get('id')}", lead)
     return out
 
 
@@ -451,7 +516,7 @@ def _leaves_something(runs: _Runs, candidate: _Candidate, events: Sequence[marks
     if reason == "wrong_geo":
         behind = {event.run_id for event in events if event.id in candidate.mark_ids}
         fact, values = "country", [code for run_id in behind for code in
-                                   target_countries(list((runs.run(run_id).get("goal") or {}).get("geographies") or []))]
+                                   target_countries(list(runs.goal(run_id).get("geographies") or []))]
     else:
         fact, values = "size_band", list(_BANDS)
     return bool(_left(rules, fact, values))
@@ -500,9 +565,11 @@ class _Draft:
     """A proposal worked out and not yet written."""
 
     stamp: tuple[Any, ...]                              # ``_stamp`` as it was before anything was read
-    known: dict[tuple[str, str], Rule]                  # the table as it was read, by (kind, ident)
-    found: dict[tuple[str, str], _Candidate]            # what the marks support now
-    previews: dict[tuple[str, str], dict[str, Any]]     # of what is pending and of what is on
+    known: dict[tuple[str, str], Rule]                  # the rules it looks at as they were read, by (kind, ident)
+    # what the marks support now
+    found: dict[tuple[str, str], _Candidate] = field(default_factory=dict)
+    # of what is pending and of what is on
+    previews: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
 def _stamp(store: Store) -> tuple[Any, ...]:
@@ -514,27 +581,43 @@ def _stamp(store: Store) -> tuple[Any, ...]:
             tuple((row["id"], row["state"]) for row in store.rows("SELECT id, state FROM rules ORDER BY id")))
 
 
-def _draft(store: Store) -> _Draft:
-    stamp = _stamp(store)
-    known = {(rule.kind, rule.ident): rule for rule in listed(store)}
-    runs, events = _Runs(store), marks.history(store)
-    standing = {dial: marks.judging_of(events, dial) for dial in ("company_fit", "person_identification")}
-    latest = _latest(standing["company_fit"])
-    on = [rule.value for rule in known.values()
+def _found(store: Store, runs: _Runs, said: _Said, site: str, listed_now: Sequence[Rule]) -> Iterable[_Candidate]:
+    """What the marks made in the runs for ``site`` support now."""
+    beside = [rule for rule in listed_now if rule.is_for(site)]
+    on = [rule.value for rule in beside
           if rule.state == ACTIVE and rule.kind == "disqualifier" and not rule.reads_a_file_note]
-    skips = [c for c in _disqualifiers(runs, latest) if _leaves_something(runs, c, events, on)]
+    decided = {(rule.kind, rule.ident) for rule in beside if rule.state != PROPOSED}
+    # one decided on for every website is not offered again for this one
+    everywhere = {(rule.kind, rule.ident) for rule in beside if not rule.site and rule.state != PROPOSED}
+    standing = said.standing(site, "company_fit")
+    latest = _latest(standing)
+    skips = [c for c in _disqualifiers(runs, latest)
+             if (c.kind, c.ident) not in everywhere and _leaves_something(runs, c, standing, on)]
     # a skip rule the seller dismissed or switched off stands in nothing's way
-    offered = [c.value for c in skips
-               if (rule := known.get((c.kind, c.ident))) is None or rule.state == PROPOSED]
-    found = {(c.kind, c.ident): c for c in (*skips, *_personas(runs, standing["person_identification"]),
-                                            *_lookalikes(latest, [*on, *offered]),
-                                            *_competitors(store, runs, latest))}
-    wanted = {key: (c.kind, c.value) for key, c in found.items() if key not in known or known[key].state == PROPOSED}
-    wanted.update({key: (rule.kind, rule.value) for key, rule in known.items() if rule.state == ACTIVE})
-    delivered = _delivered(store) if wanted else {}
-    previews = {key: preview_of(kind, value, delivered, standing[_dial(kind)])
-                for key, (kind, value) in wanted.items()}
-    return _Draft(stamp, known, found, previews)
+    offered = [c.value for c in skips if (c.kind, _ident(site, c.ident)) not in decided]
+    for c in (*skips, *_personas(runs, said.standing(site, "person_identification")),
+              *_lookalikes(latest, [*on, *offered]), *_competitors(store, runs, latest)):
+        if (c.kind, c.ident) not in everywhere:
+            yield replace(c, site=site, ident=_ident(site, c.ident))
+
+
+def _draft(store: Store, website: str) -> _Draft:
+    """Over ``website``, or with "" over every website there is a mark or a rule for."""
+    stamp, listed_now, runs, said = _stamp(store), listed(store), _Runs(store), _Said(store)
+    # "": the rules that are for every website, whichever was asked about
+    looked_at = {"", *([isolated_site(website)] if website else [*said.sites(), *(rule.site for rule in listed_now)])}
+    draft = _Draft(stamp, {(rule.kind, rule.ident): rule for rule in listed_now if rule.site in looked_at})
+    for site in looked_at:
+        found = {(c.kind, c.ident): c for c in _found(store, runs, said, site, listed_now)} if site else {}
+        wanted = {key: (c.kind, c.value) for key, c in found.items()
+                  if key not in draft.known or draft.known[key].state == PROPOSED}
+        wanted.update({key: (rule.kind, rule.value) for key, rule in draft.known.items()
+                       if rule.site == site and rule.state == ACTIVE})
+        delivered = _delivered(store, said, runs, site) if wanted else {}
+        draft.found.update(found)
+        draft.previews.update({key: preview_of(kind, value, delivered, said.standing(site, _dial(kind)))
+                               for key, (kind, value) in wanted.items()})
+    return draft
 
 
 def _write(db: sqlite3.Connection, draft: _Draft) -> None:
@@ -551,15 +634,15 @@ def _write(db: sqlite3.Connection, draft: _Draft) -> None:
         db.execute("INSERT INTO rules(kind,ident,value_json,state,source_mark_ids,created_at,preview_json) "
                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind,ident) DO UPDATE SET value_json=excluded.value_json, "
                    "source_mark_ids=excluded.source_mark_ids, preview_json=excluded.preview_json",
-                   (c.kind, c.ident, json.dumps(c.value, ensure_ascii=False, sort_keys=True), PROPOSED,
+                   (c.kind, c.ident, json.dumps({**c.value, "site": c.site}, ensure_ascii=False, sort_keys=True), PROPOSED,
                     json.dumps(c.mark_ids), now_iso(), counted))
 
 
-def propose(store: Store, settings: Settings) -> list[Rule]:
+def propose(store: Store, settings: Settings, website: str = "") -> list[Rule]:
     """Brings the rules up to date with the marks: a new pattern is proposed, a pending one is counted again, and one the
     marks no longer support is withdrawn. A rule the seller has decided on keeps their decision, so one they dismissed
-    or switched off is not offered again; one that is on has what it touches counted again. Returns the pending
-    proposals."""
+    or switched off is not offered again; one that is on has what it touches counted again. ``website``: the one whose
+    runs, marks or rules changed, so that no other's results are read again. Returns the pending proposals."""
     if not enabled(settings):
         return []
     # nothing to say takes no write lock: this runs at the end of every run
@@ -567,20 +650,20 @@ def propose(store: Store, settings: Settings) -> list[Rule]:
         return []
     # worked out from reads outside any transaction: parsing every marked run takes long enough to hold up a running
     # engine's writes behind the lock
-    draft = _draft(store)
+    draft = _draft(store, website)
     # and written in one, only over what it was worked out from: an erasure rewrites these same tables, and a proposal
     # worked out from what it has since taken a name out of must not be written back over it
     with store.tx() as db:
         if _stamp(store) != draft.stamp:
-            draft = _draft(store)           # holding the lock this time, so nothing can arrive meanwhile
+            draft = _draft(store, website)  # holding the lock this time, so nothing can arrive meanwhile
         _write(db, draft)
     return [rule for rule in listed(store) if rule.state == PROPOSED]
 
 
-def propose_quietly(store: Store, settings: Settings) -> None:
+def propose_quietly(store: Store, settings: Settings, website: str = "") -> None:
     """``propose`` for the callers whose own work must not fail on it (recording a mark, finishing a run)."""
     try:
-        propose(store, settings)
+        propose(store, settings, website)
     except Exception as exc:        # noqa: BLE001 — a proposal is extra: by type, its message can quote a stored row
         log.warning("rules could not be proposed: %s", type(exc).__name__)
 
@@ -752,10 +835,13 @@ class Applied:
                 f"Your rule puts the {chosen.title} first instead of the {owner.title}.")
 
 
-def active(store: Store, settings: Settings) -> Applied:
+def active(store: Store, settings: Settings, website: str) -> Applied:
+    """The rules a run for the seller's ``website`` works under."""
     if not enabled(settings):
         return Applied()
-    return Applied([rule for rule in listed(store) if rule.state == ACTIVE and not rule.reads_a_file_note])
+    site = isolated_site(website)
+    return Applied([rule for rule in listed(store)
+                    if rule.state == ACTIVE and rule.is_for(site) and not rule.reads_a_file_note])
 
 
 # ── what a run learned ───────────────────────────────────────────────────────
@@ -816,8 +902,9 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
             value, preview = json.loads(row["value_json"]), json.loads(row["preview_json"])
         except ValueError:                      # nothing can read it: it does not stay
             value, preview = None, {}
-        # a competitor rule's ``name`` is a company's: it names the person only as a company's name does
-        read = {k: v for k, v in (value or {}).items() if k != "name" or scrub.is_company(str(v))}
+        # a competitor rule's ``name`` is a company's: it names the person only as a company's name does. ``site`` is
+        # the seller's own, as it stands on their runs
+        read = {k: v for k, v in (value or {}).items() if k != "site" and (k != "name" or scrub.is_company(str(v)))}
         if value is None or scrub(read) != read or theirs(str(value.get("domain") or "")):
             db.execute("DELETE FROM rules WHERE id=?", (row["id"],))
             changed += 1

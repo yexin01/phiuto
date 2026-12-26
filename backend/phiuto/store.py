@@ -80,7 +80,7 @@ from .lanes import LANE_POLICY
 from .models import now_iso
 from .outcomes import MARKS
 from .redact import mask_personnummer, scrub, without_personnummer
-from .urls import ascii_host, registrable_domain
+from .urls import ascii_host, isolated_site, registrable_domain
 
 # A lead's booking page (K1; K1g LOW g — one time of change, no column nobody reads): ``invitees`` is a JSON list of
 # the Calendly invitee URIs reports named, at most booking.MAX_REPORTED_INVITEES of them (K1g M1.3). One statement, so
@@ -1466,6 +1466,14 @@ class Store:
             (limit,),
         )
         return [dict(r) for r in rows]
+
+    def run_sites(self) -> dict[str, str]:
+        """``{run id: the seller's website}``, spelled as discovery keys a site (``urls.isolated_site``). Two websites in
+        one workspace are two sellers: what runs for one teach is not read by runs for the other (``rules``,
+        ``history``)."""
+        rows = self._all("SELECT id, website FROM runs")
+        site = {website: isolated_site(website) for website in {row["website"] for row in rows}}
+        return {row["id"]: site[row["website"]] for row in rows}
 
     # what a run spends BEFORE the plan is made (the seller's site read, the playbook): the preview does not estimate it
     _PRE_PLAN_SEAMS = ("product.model", "doc.transcribe", "strategy.%")

@@ -447,7 +447,7 @@ def test_a_mark_on_a_carried_lead_counts_against_the_source_that_found_it(one_at
         now = datetime.now(timezone.utc) + timedelta(seconds=1)     # one instant for both readings: age is weighed
 
         def counted() -> float:
-            return sum(history.source_history(s.store, one_at_a_time, {"SE"}, multiplier=4, now=now).counted.values())
+            return sum(history.source_history(s.store, one_at_a_time, SITE, {"SE"}, multiplier=4, now=now).counted.values())
 
         before = counted()
         marks.record(s.store, one_at_a_time, last, marked.id, "bad_fit", reason="wrong_sector")

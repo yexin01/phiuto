@@ -31,6 +31,15 @@
 > meanwhile, else worked out again inside it. "Not built" below is wrong about priors: which sources found companies that
 > were later marked a bad fit does lower those sources for later runs (ADR-0029, `history.source_history`).
 
+> **Update 2026-12-26:** a rule belongs to one website. Marks were read for the workspace as a whole, so in a workspace
+> that scouts for two websites the rules learned from the first also turned away what the second looks for (in a
+> simulation of 15 runs each, 171 of its own good companies, against 9 with a workspace of its own). Marks, previews and
+> rules are now read one website at a time (`Store.run_sites`), a run works under the rules of its own website, and the
+> Learned tab shows those of the run's. The website is kept in the rule's stored value and identity, so no column was
+> added. A rule made before this names no website: it stays as it was approved, for every run. A search for more
+> companies of a kind (`lookalike_seed`) is offered only while the good ones of that kind outnumber all the bad ones,
+> no longer only those marked "wrong sector".
+
 ## Context
 
 A seller marks leads (ADR-0024), and apart from skipping the companies already known, the marks changed nothing about the next search. A seller who said "too big" three times was offered a fourth company of the same size. Changing the search behind their back would be worse: they could not tell why a result differed, or put it back.

@@ -20,6 +20,10 @@
 > whole-run cost ratio, and a thorough run corrects no time estimate. A seller ticks it for one run and no plan counts
 > it; the preview of a thorough run says that its figure leaves it out.
 
+> **Update 2026-12-26:** decision 5: a run reads the yields of earlier runs for the same website only. A list page or an
+> origin that paid for one seller says nothing about where another one's buyers are found. The website of a register row
+> (decision 7) is a fact about that company and stays shared.
+
 **Review trigger:** the first twenty live runs of one workspace. Compare what the preview said with what the runs cost, and look at which list pages were mined again, before changing any constant here.
 
 > **Update 2026-12-25:** A run is comparable only if it also assessed at least one company (decision 2), and one that

@@ -369,7 +369,7 @@ def offer(store: Store, run: dict[str, Any], settings: Settings, ledger_eur: flo
     excl = Exclusions(GoalSpec.model_construct(
         exclusions=[*(run["goal"].get("exclusions") or []), *saved_exclusions, *do_not_contact, *customers]))
     aside = _left_out(store, settings, RunOptions.model_validate(run.get("options") or {}), delivered, excl,
-                      rules.active(store, settings))
+                      rules.active(store, settings, run["website"]))
     again = _read_again(store)
     return {"budget_eur": money, "max_minutes": minutes, "leads": len(delivered) - len(aside),
             "rejected": sum(1 for r in result.get("rejected") or [] if not again(r)) + len(aside),

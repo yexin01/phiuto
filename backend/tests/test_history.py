@@ -27,6 +27,7 @@ from phiuto.seed import angle_origin
 from phiuto.store import Store
 from phiuto.websearch import WebResult
 from phiuto.yields import SourceBandit, YieldEstimator
+from tests.conftest import SITE
 from tests.test_discovery_fixes import _discovery, _hit, _page, _Search
 
 NOW = datetime(2027, 3, 1, tzinfo=timezone.utc)
@@ -48,7 +49,9 @@ def _record(store: Store, run_id: str, *, planned: dict[str, float], seams: dict
 
 def _obs(store: Store, run_id: str, kind: str, key: str, *, ts: str = "", offline: int = 1, country: str = "SE",
          candidates: int = 0, fit: int = 0, miss: int = 0, delivered: int = 0, leads: tuple[str, ...] = (),
-         page: str = "") -> None:
+         page: str = "", website: str = SITE) -> None:
+    if store.get_run(run_id) is None:
+        store.create_run(run_id, website, {})
     store.write("INSERT INTO yield_obs(run_id,ts,offline,kind,key,country,candidates,fit,miss,delivered,leads_json,"
                 "page) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (run_id, ts or now_iso(), offline, kind, key, country,
                                                           candidates or fit + miss, fit, miss, delivered,
@@ -202,7 +205,7 @@ def test_a_public_scout_reads_and_writes_nothing(settings, store):
     _obs(store, "r0", "list_host", "forbundet.example", fit=2, delivered=2, page="https://forbundet.example/medlemmar")
     before = _everything(store)
 
-    assert history.source_history(store, visitor, ["SE"], multiplier=4) == history.SourceHistory()
+    assert history.source_history(store, visitor, SITE, ["SE"], multiplier=4) == history.SourceHistory()
     history.remember_site(store, visitor, _hit("Berg Metall AB", "", orgnr="556123-4567"), "v", "https://x.example/",
                           "number", erased_since=history.erasure_mark(store))
     run = asyncio.run(_finish(visitor, store))
@@ -257,7 +260,7 @@ def test_a_past_source_counts_half_and_half_again_for_every_ninety_days(settings
     _obs(store, "de", "origin", "lookalike", ts=_stamp(0), country="DE", miss=40)        # another market
     _obs(store, "live", "origin", "lookalike", ts=_stamp(0), offline=0, miss=40)          # a fixture run says nothing
 
-    past = history.source_history(store, settings, ["SE"], multiplier=4, now=NOW)
+    past = history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW)
 
     assert past.assessed == {"lookalike": pytest.approx(0.5 * 8 + 0.125 * 8)}
     assert past.counted == {"lookalike": pytest.approx(0.5 * 6)}
@@ -265,9 +268,23 @@ def test_a_past_source_counts_half_and_half_again_for_every_ninety_days(settings
     assert past.list_pages == ()
 
 
+def test_the_runs_for_another_website_say_nothing_about_where_to_look(settings, store):
+    """An agency's workspace: what paid for one client is not mined, or put first, for the other."""
+    _obs(store, "a", "origin", "search", fit=8, delivered=8)
+    _obs(store, "a", "list_host", "tandlakare.example", fit=5, delivered=5, page="https://tandlakare.example/medlemmar")
+    _obs(store, "b", "origin", "lookalike", miss=6, website="https://www.sydlog.example/en")
+
+    ours = history.source_history(store, settings, "https://nordlys.example/om", ["SE"], multiplier=4)
+    theirs = history.source_history(store, settings, "sydlog.example", ["SE"], multiplier=4)
+
+    assert set(ours.assessed) == {"search"} and ours.list_pages == ("https://tandlakare.example/medlemmar",)
+    assert set(theirs.assessed) == {"lookalike"} and theirs.list_pages == ()
+    assert history.source_history(store, settings, "tredje.example", ["SE"], multiplier=4) == history.SourceHistory()
+
+
 def test_no_history_however_long_outweighs_forty_companies(settings, store):
     _obs(store, "a", "origin", "search", ts=_stamp(0), fit=200, delivered=200)
-    past = history.source_history(store, settings, ["SE"], multiplier=4, now=NOW)
+    past = history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW)
     assert past.assessed == {"search": 40.0} and past.counted == {"search": 40.0}
 
 
@@ -277,7 +294,7 @@ def test_a_lead_later_marked_a_bad_fit_counts_against_the_source_that_found_it(s
         store.write("INSERT INTO mark_events(ts,run_id,lead_id,mark,reason) VALUES(?,?,?,'bad_fit',?)",
                     (now_iso(), "a", lead_id, reason))
 
-    past = history.source_history(store, settings, ["SE"], multiplier=4, now=NOW)
+    past = history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW)
 
     assert past.counted == {"search": pytest.approx(0.5 * 2)}       # "already a customer" did fit
     assert past.assessed == {"search": pytest.approx(0.5 * 4)}
@@ -286,7 +303,7 @@ def test_a_lead_later_marked_a_bad_fit_counts_against_the_source_that_found_it(s
     for lead_id, mark in (("l1", "contact"), ("l2", "lost")):
         store.write("INSERT INTO mark_events(ts,run_id,lead_id,mark,reason) VALUES(?,?,?,?,'')",
                     (now_iso(), "a", lead_id, mark))
-    assert history.source_history(store, settings, ["SE"], multiplier=4, now=NOW).counted == past.counted
+    assert history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW).counted == past.counted
 
 
 def test_list_pages_that_paid_come_best_first_and_a_dry_or_foreign_one_is_left_out(settings, store):
@@ -300,7 +317,7 @@ def test_list_pages_that_paid_come_best_first_and_a_dry_or_foreign_one_is_left_o
     listed("b", "spent.example", ts=_stamp(1), page="")                       # mined again: nothing new on it
     listed("a", "abroad.example", ts=_stamp(10), fit=5, delivered=5, country="DE")
 
-    past = history.source_history(store, settings, ["SE"], multiplier=4, now=NOW)
+    past = history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW)
 
     assert past.list_pages == ("https://good.example/medlemmar", "https://fair.example/medlemmar")
 
@@ -308,7 +325,7 @@ def test_list_pages_that_paid_come_best_first_and_a_dry_or_foreign_one_is_left_o
 def test_the_origin_that_paid_is_asked_first_and_one_never_tried_still_gets_its_turn(settings, store):
     _obs(store, "a", "origin", "search", ts=_stamp(0), fit=2, miss=10, delivered=1)
     _obs(store, "a", "origin", "lookalike", ts=_stamp(0), fit=8, delivered=8)
-    past = history.source_history(store, settings, ["SE"], multiplier=4, now=NOW)
+    past = history.source_history(store, settings, SITE, ["SE"], multiplier=4, now=NOW)
     angles = list(SOURCES)
 
     ranked = [SourceBandit(random.Random(seed)).rank(angles, SOURCES.__getitem__, past.assessed, past.counted)
@@ -386,7 +403,7 @@ def test_list_pages_that_paid_are_mined_before_anything_else_is_searched(setting
     # it gave nothing this time, so that look counts and it is not mined for ever
     dry = [r for r in _rows(store, "yield_obs") if r["key"] == "forbundet.example" and r["run_id"] != "a"]
     assert [(r["asked"], r["candidates"]) for r in dry] == [(1, 0)]
-    assert history.source_history(store, settings, ["SE"], multiplier=4).list_pages == (unread,)
+    assert history.source_history(store, settings, SITE, ["SE"], multiplier=4).list_pages == (unread,)
 
 
 # ── what is written ──────────────────────────────────────────────────────────
@@ -543,7 +560,7 @@ def test_history_is_kept_400_days_exported_erased_and_one_workspaces_own(setting
         "run_records": 1, "seam_costs": 1, "yield_obs": 2, "resolved_sites": 2}
 
     other = Store(tmp_path / "other" / "phiuto.sqlite3")
-    assert history.source_history(other, settings, ["SE"], multiplier=4) == history.SourceHistory()
+    assert history.source_history(other, settings, SITE, ["SE"], multiplier=4) == history.SourceHistory()
 
     store.erase_person("Karin Testperson", "karin-testperson.example")
 

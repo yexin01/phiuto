@@ -703,7 +703,7 @@ class Engine:
         model = self._as_handed(run_id, "model_json", model)
         options = self._as_handed(run_id, "options_json", options)
         model = scoutbrief.sized(model, options.size_band)  # a size the seller chose; model_json stays as read
-        ruled = rules.active(store, s)          # what the seller switched on; nothing for a public scout
+        ruled = rules.active(store, s, website)     # what the seller switched on; nothing for a public scout
         goal = compile_goal(model, ruled.options(options), default_n=s.default_n_leads, max_n=s.max_n_leads,
                             people=s.people)
         ruled.settle(goal, options)
@@ -774,7 +774,7 @@ class Engine:
             if patch:
                 options = options.model_copy(update=patch)
                 self._apply_envelope(ctx, options)
-            ruled = rules.active(store, s)      # the pause can last hours: what was switched off or erased is gone
+            ruled = rules.active(store, s, website)     # the pause can last hours: what was switched off or erased is gone
             before, goal = goal, compile_goal(model, ruled.options(options), default_n=s.default_n_leads,
                                               max_n=s.max_n_leads, people=s.people)
             ruled.settle(goal, options)
@@ -852,8 +852,8 @@ class Engine:
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
             pool = resume.reread(store, run_id, pool, ctx.s, options, goal, ruled, rejected)
             studies = dict(resume.studies)
-        # what earlier runs of this workspace's sources yielded (docs/adr/0029); empty changes nothing
-        past = history.source_history(store, ctx.s, target_countries(goal.geographies),
+        # what sources yielded in this website's earlier runs (docs/adr/0029); empty changes nothing
+        past = history.source_history(store, ctx.s, website, target_countries(goal.geographies),
                                       multiplier=s.candidate_multiplier)
         supply = YieldEstimator(prior_rate=past.prior_rate or 1.0 / max(1, s.candidate_multiplier),
                                 learned=past.prior_rate is not None)
@@ -1081,7 +1081,8 @@ class Engine:
             _write_again(run_id, lambda: store.update_run(run_id, status="done", stage="done"))
         except Exception as exc:        # noqa: BLE001
             log.error("run %s: it delivered, and that could not be written: %s", run_id, type(exc).__name__)
-        rules.propose_quietly(store, ctx.s)     # the proposals' previews count this run's result too
+        # the proposals' previews count this run's result too. In a thread: it parses the results of many runs
+        await asyncio.to_thread(rules.propose_quietly, store, ctx.s, website)
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
         ctx.emit("done", result.gap_report.narrative if result and result.gap_report else "Done.",

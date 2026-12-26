@@ -1100,9 +1100,13 @@ def gap_report(goal: GoalSpec, leads: list[Lead], rejected: list[Rejected], term
                          "owns the function.")
         if termination in {"budget_ceiling", "wall_clock_ceiling"} and not visitor:
             steps.append("Raise the budget or time ceiling and run again — the cache is warm, so the second run is cheaper.")
-        steps.append("Widen one criterion (sector or geography) to reach other companies." if unjudged else
-                     "Widen one criterion (sector or geography) — the rejected set shows which one is doing the most "
-                     "rejecting.")
+        if ruled > failed:      # what stands in the way is no criterion of this run
+            steps.append("Look again at the rules you switched on, under Learned: they turned away more companies than "
+                         "your criteria did.")
+        else:
+            steps.append("Widen one criterion (sector or geography) to reach other companies." if unjudged else
+                         "Widen one criterion (sector or geography) — the rejected set shows which one is doing the "
+                         "most rejecting.")
     if u:
         steps.append(f"For the {_plural(u, 'unreachable lead, the employer', 'unreachable leads, the employers')} "
                      "published no route; that is a fact about them, not a gap in the search.")

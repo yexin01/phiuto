@@ -37,7 +37,8 @@ from .urls import registrable_domain
 log = logging.getLogger("phiuto.continuation")
 
 # a company put down at one of these stages was left unread by something that passes
-_UNFINISHED_STAGES = frozenset({"clock", "budget", "fatal", "internal_error", "fetch_failed"})
+_UNFINISHED_STAGES = frozenset({"clock", "budget", "fatal", "internal_error", "fetch_failed",
+                                "seed"})     # "seed": a named target whose search gave no answer
 _EARLY_ENDS = frozenset({"wall_clock_ceiling", "budget_ceiling", "cancelled", "error"})
 _APPROVED_STAGES = frozenset({"find", "deliver", "done"})    # the stages a run reaches only past both review pauses
 # the site asks not to be read by AI systems, or an earlier run of a standing scout turned it away: neither passes

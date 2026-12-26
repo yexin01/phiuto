@@ -25,7 +25,7 @@ from phiuto.control import over_ceiling, reserve_workspace_spend, spend_window
 from phiuto.deliver import to_csv
 from phiuto.gateway import FetchResult, Gateway
 from phiuto.hosting import Hosting
-from phiuto.llm import LLMUnavailable, OutOfTime
+from phiuto.llm import BudgetExceeded, LLMUnavailable, OutOfTime
 from phiuto.models import Company, CriterionResult, Evidence, Lead, Rejected, RunOptions, RunResult, short_id
 from phiuto.store import Store
 from phiuto.tenancy import RunRefused, Runs, Workspaces
@@ -926,6 +926,36 @@ def test_a_named_target_there_was_no_money_to_look_up_is_looked_up_by_the_contin
         run, last = await s.finish(ids[-1])
         await s.runs.shutdown()
         assert len([q for q in sent if "Zebulon" in q]) == 1 and run["plan"]["targets_left"] == []
+        assert [r.reason_code for r in last.rejected if r.company_name == "Zebulon Widgets"] == ["unresolvable_entity"]
+
+    asyncio.run(body())
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("slow"), BudgetExceeded("does not fit")], ids=["timeout", "budget"])
+def test_a_named_target_whose_search_gave_no_answer_is_looked_up_by_the_continuation(one_at_a_time, monkeypatch,
+                                                                                    failure):
+    real = offline.OfflineLLM.search
+    asked: list[str] = []
+
+    async def search(self, seam, system, user, schema, *, options=None):
+        if seam == "seed.search" and "Zebulon Widgets" in user:
+            asked.append(user)
+            if len(asked) == 1:
+                raise failure
+        return await real(self, seam, system, user, schema, options=options)
+
+    monkeypatch.setattr(offline.OfflineLLM, "search", search)
+
+    async def body():
+        s = Session(one_at_a_time)
+        first = s.runs.start(LOCAL, SITE, RunOptions(n_leads=8, target_list=["Zebulon Widgets"]))
+        run, result = await s.finish(first)
+        [row] = [r for r in result.rejected if r.company_name == "Zebulon Widgets"]
+        assert (row.reason_code, row.stage) == ("not_attempted", "seed") and "did not complete" in row.reason
+        assert run["plan"]["targets_left"] == ["Zebulon Widgets"]
+        run, last = await s.finish(s.runs.continue_run(LOCAL, first))
+        await s.runs.shutdown()
+        assert len(asked) == 2 and run["plan"]["targets_left"] == []
         assert [r.reason_code for r in last.rejected if r.company_name == "Zebulon Widgets"] == ["unresolvable_entity"]
 
     asyncio.run(body())

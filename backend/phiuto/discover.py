@@ -1323,7 +1323,8 @@ class Discovery:
     async def resolve_named(self, names: list[str]) -> list[Company]:
         """The targets the seller wrote by name, each resolved on its own: the open registers and the free search first,
         then the paid search, :data:`NAMED_BATCH` names a call, while it is allowed. A name nothing resolves is a
-        rejected row with its reason, never silence."""
+        rejected row with its reason, never silence — and one a search of ours did not answer for is not attempted, not
+        a company without a website."""
         self._in_hand = []
         excluded = Exclusions(self.goal)
         left: list[str] = []
@@ -1335,16 +1336,20 @@ class Discovery:
             elif not memory.is_erased_find(self.ctx.store, name, ""):   # an erased name is not looked up, or listed
                 left.append(name)
         out: list[Company] = []
+        lost: set[str] = set()          # names a look-up of ours failed for, and no paid search has answered since
         try:
             listed = list(left)
             # a few at a time, as a register wave resolves its rows (a list may run to hundreds); taken in the list's order
             for batch in [listed[i:i + _RESOLVE_BATCH] for i in range(0, len(listed), _RESOLVE_BATCH)]:
-                sites = await together(*(self._row(functools.partial(self._site_of, name), None) for name in batch))
+                sites = await together(*(self._row(functools.partial(self._site_of, name, lost), False)
+                                         for name in batch))
                 for name, site in zip(batch, sites):
-                    if site:
+                    if site is False:           # the look-up itself broke (:meth:`_row`)
+                        lost.add(name)
+                    elif site:
                         left.remove(name)
                         self._accept_named(name, out, *site)
-            unasked = await self._ask_for(left, out)
+            unasked = await self._ask_for(left, out, lost)
         except asyncio.CancelledError:
             self._cut_off()
             self.rejected.extend(
@@ -1356,6 +1361,8 @@ class Discovery:
             code, stage, why = (
                 ("not_attempted", "budget", "Not looked up by web search: finding your named targets had used half of the "
                                             "run's budget.") if name in unasked else
+                ("not_attempted", "seed", f"The search for {name}, a target you named, did not complete, so it was not "
+                                          "read.") if name in lost else
                 ("unresolvable_entity", "seed", f"No website could be found for {name}, a target you named, so it was not "
                                                 "read."))
             self.rejected.append(Rejected(company_name=name, reason_code=code, stage=stage,
@@ -1365,10 +1372,11 @@ class Discovery:
                                   "with the companies turned away.", targets=len(left))
         return out
 
-    async def _site_of(self, name: str) -> tuple[str, str, str] | None:
+    async def _site_of(self, name: str, lost: set[str]) -> tuple[str, str, str] | None:
         """``(website, town, registration number)`` of a company the seller named, or ``None``. A register that knows
         exactly one company by that name gives the number and town a site is confirmed by; failing that, a site is
-        taken only where the name is its own: in its title, header or footer, or as its domain."""
+        taken only where the name is its own: in its title, header or footer, or as its domain. ``lost`` is given the
+        name when the free search did not answer."""
         matched: tuple[Any, ...] = ()
         try:
             async with self._one_at_a_time.setdefault("lookup", asyncio.Lock()):     # an open register allows only so much
@@ -1403,9 +1411,15 @@ class Discovery:
                 return f"https://{domain}/", "", ""
         web = self.resolve_web
         if web is None:
+            tier = self.sources.web
+            if tier is not None and not tier.available and not tier.capped:      # down, so not asked
+                lost.add(name)
             return None
         self._resolve_searches += 1
-        results = await web.search(name, max_results=6, seam="register.resolve", language=LANGUAGE.get(country, ""))
+        results, answered = await web.search_ok(name, max_results=6, seam="register.resolve",
+                                                language=LANGUAGE.get(country, ""))
+        if not answered:
+            lost.add(name)
         self._refused_in_flight(web, [name], [results])
         for root in [normalise_url(_front_page(r.url)) for r in results if not not_a_company_site(r.url)][
                 :_RESOLVE_CANDIDATES]:
@@ -1413,9 +1427,10 @@ class Discovery:
                 return root, "", ""
         return None
 
-    async def _ask_for(self, left: list[str], out: list[Company]) -> set[str]:
-        """The paid search asked for the names nothing free resolved, while it is allowed; ``left`` loses those it found.
-        Returns the names it did not come to because the money for looking names up was spent."""
+    async def _ask_for(self, left: list[str], out: list[Company], lost: set[str]) -> set[str]:
+        """The paid search asked for the names nothing free resolved, while it is allowed; ``left`` loses those it found,
+        ``lost`` gains the names it gave no answer for and loses those it did. Returns the names it did not come to
+        because the money for looking names up was spent."""
         meter = self.ctx.llm.meter
         batches = [left[i:i + NAMED_BATCH] for i in range(0, len(left), NAMED_BATCH)]
         for start in range(0, len(batches), _NAMED_CALLS_AT_ONCE):
@@ -1426,8 +1441,14 @@ class Discovery:
             group = batches[start:start + _NAMED_CALLS_AT_ONCE]
             turned_away: list[Rejected] = []
             # nothing is known to this call: only what answers to one of the names is taken, below
-            found = await seed_wave(self.ctx, self.goal, self.model, [_NAMED_ANGLE + ", ".join(b) for b in group], set(),
-                                    turned_away, 0)
+            angles = [_NAMED_ANGLE + ", ".join(b) for b in group]
+            answered: list[str] = []
+            found = await seed_wave(self.ctx, self.goal, self.model, angles, set(), turned_away, 0, (), answered)
+            for batch, angle in zip(group, angles):
+                if angle in answered:
+                    lost.difference_update(batch)
+                else:
+                    lost.update(batch)
             for name in [name for batch in group for name in batch]:
                 company = next((c for c in found if _same_company(name, c.name, c.domain)), None)
                 if company is not None:

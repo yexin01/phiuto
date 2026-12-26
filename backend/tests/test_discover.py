@@ -913,6 +913,31 @@ def test_every_target_the_seller_named_is_looked_up_or_listed_with_the_reason(ru
     assert all((name in asked) == (paid == "fallback") for name in names)
 
 
+def test_a_named_target_the_free_search_never_answered_for_is_not_said_to_have_no_website(run_ladder):
+    class _Down(FakeSearch):
+        async def search(self, query: str, **_kw: Any) -> list[WebResult]:
+            raise RuntimeError("down")
+
+    names = [f"Zylqo Target {i:02d} AB" for i in range(5)]     # more than the circuit lets through
+    _run, result, _llm = run_ladder(Sources(web=RunSearch(_Down({})), paid_search="never"), {"plan.discovery": PLAN},
+                                    n_leads=3, target_list=names)
+    rows = [r for r in result.rejected if r.company_name.startswith("Zylqo")]
+    assert sorted(r.company_name for r in rows) == names
+    assert {(r.reason_code, r.stage) for r in rows} == {("not_attempted", "seed")}
+    assert all("did not complete" in r.reason and "No website" not in r.reason for r in rows)
+
+
+def test_a_named_target_whose_look_up_broke_is_not_said_to_have_no_website(run_ladder, monkeypatch):
+    async def broken(self, name: str, *_args: Any) -> None:
+        raise ValueError("a defect in one look-up")
+
+    monkeypatch.setattr(Discovery, "_site_of", broken)
+    _run, result, _llm = run_ladder(Sources(web=RunSearch(FakeSearch({})), paid_search="never"), {"plan.discovery": PLAN},
+                                    n_leads=3, target_list=["Zylqo Target AB"])
+    [row] = [r for r in result.rejected if r.company_name == "Zylqo Target AB"]
+    assert (row.reason_code, row.stage) == ("not_attempted", "seed")
+
+
 def test_a_named_target_is_found_by_its_name_without_any_paid_search(run_ladder):
     search = FakeSearch({"Hallsta": [WebResult(url="https://hallsta-verkstad.example/", title="Hallsta Verkstad")]})
     _run, result, _llm = run_ladder(Sources(web=RunSearch(search), paid_search="never"), {"plan.discovery": PLAN},

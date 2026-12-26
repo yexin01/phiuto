@@ -1358,11 +1358,6 @@ def table_warnings(rows: list[list[str]], *, as_material: bool = False) -> list[
     return ([TABLE_KEPT_WITHOUT_PEOPLE] if as_material and dropped else []) + ([TABLE_NOT_REDUCED] if unlabelled else [])
 
 
-def dropped_columns(rows: list[list[str]]) -> int:
-    """How many columns :func:`_without_people` drops from ``rows`` — 0 means it dropped none."""
-    return _reduction_report(rows)[0]
-
-
 def _reduction_report(rows: list[list[str]]) -> tuple[int, bool]:
     """(columns dropped, whether a table of several columns had no header Phiuto recognised)."""
     dropped, unlabelled = 0, False

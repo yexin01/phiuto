@@ -97,13 +97,17 @@ def _signature(angle: str) -> frozenset[str]:
     return frozenset(w for w in _WORD.findall(fold_letters(angle[:_CLIP])) if w not in _FRAME)
 
 
-def similarity(a: str, b: str) -> float:
-    """Jaccard overlap of what two angles ask for, 0 (nothing in common) to 1 (the same question)."""
-    left, right = _signature(a), _signature(b)
+def _asks(angle: str) -> tuple[frozenset[str], str]:
+    return _signature(angle), angle.strip().casefold()
+
+
+def _overlap(a: tuple[frozenset[str], str], b: tuple[frozenset[str], str]) -> float:
+    """Jaccard overlap of what two angles ask for (:func:`_asks`), 0 (nothing in common) to 1 (the same question). Two
+    without a telling word are the same question only when they are the same sentence."""
+    (left, left_text), (right, right_text) = a, b
     if not left and not right:
-        return 1.0 if a.strip().casefold() == b.strip().casefold() else 0.0
-    union = left | right
-    return len(left & right) / len(union) if union else 0.0
+        return float(left_text == right_text)
+    return len(left & right) / len(left | right)
 
 
 def dedupe_angles(new: Sequence[str], asked: Sequence[str], *, threshold: float = 0.6, keep_one: bool = True) -> list[str]:
@@ -111,26 +115,18 @@ def dedupe_angles(new: Sequence[str], asked: Sequence[str], *, threshold: float 
     the order given. A wave is never left empty while it had angles (``keep_one``): when every one is a repeat, the one that
     repeats least stays — a caller that has a fallback of its own passes ``keep_one=False``. The result is a subsequence of ``new`` (never longer, nothing invented)."""
     kept: list[str] = []
-    least: tuple[float, int] | None = None
-    signatures = [_signature(a) for a in asked]
-    for index, angle in enumerate(new):
-        mine = _signature(angle)
-        worst = 0.0
-        for other, text in [*zip(signatures, asked), *((_signature(k), k) for k in kept)]:
-            if not mine and not other:
-                score = 1.0 if angle.strip().casefold() == text.strip().casefold() else 0.0
-            else:
-                union = mine | other
-                score = len(mine & other) / len(union) if union else 0.0
-            worst = max(worst, score)
-            if worst >= threshold:
-                break
-        if worst < threshold:
+    seen = [_asks(a) for a in asked]
+    least: tuple[float, str] | None = None
+    for angle in new:
+        mine = _asks(angle)
+        nearest = max((_overlap(mine, other) for other in seen), default=0.0)
+        if nearest < threshold:
             kept.append(angle)
-        elif least is None or worst < least[0]:
-            least = (worst, index)
+            seen.append(mine)
+        elif least is None or nearest < least[0]:
+            least = (nearest, angle)
     if keep_one and not kept and least is not None:
-        kept.append(new[least[1]])
+        kept.append(least[1])
     return kept
 
 

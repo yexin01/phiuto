@@ -43,7 +43,7 @@ TimeRange = Literal["", "day", "week", "month", "year"]
 _CIRCUIT_OPENS_AFTER = 3
 _CIRCUIT_PROBE_AFTER_S = 60.0       # how long an open circuit waits before one query may test the tier again
 # LinkedIn: whose search results a caller may READ — a profile's title (research.profile_from_hits), a company's page
-# (research.linkedin_company_from_hits) — and never fetch. The one constant; research imports it (B5 REVISION 8).
+# (research.linkedin_company_page) — and never fetch. The one constant; research imports it (B5 REVISION 8).
 PROFILE_HOST = "linkedin.com"
 
 

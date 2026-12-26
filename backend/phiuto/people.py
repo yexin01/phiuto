@@ -191,10 +191,6 @@ def _seniority(title: str) -> str:
 _ADJACENT_CHARS = 120
 
 
-def _title_on_page(title: str, text: str) -> bool:
-    return _title_in(title, normalise(text))
-
-
 def _title_in(title: str, hay: str) -> bool:
     """A title has to be a WORD on the page, not letters inside another one. "VD" is a real Swedish
     title and must pass at two characters — but a plain substring test also finds it inside

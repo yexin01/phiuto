@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from phiuto.context import Ctx
 from phiuto.deliver import gap_report
 from phiuto.gateway import FetchResult
-from phiuto.htmltext import company_anchor, names_company, valid_orgnr
+from phiuto.htmltext import distinctive_words, names_company, valid_orgnr
 from phiuto.models import (
     BuyingRole, Company, CriterionResult, GoalSpec, Lead, ModelField, ProductModel, Criterion,
 )
@@ -66,12 +66,12 @@ def test_an_excluded_organisation_number_is_matched_as_a_number_not_as_a_name():
 
 # ── the same-company anchor ──────────────────────────────────────────────────
 
-def test_a_legal_form_or_a_word_every_swedish_page_carries_is_never_the_anchor():
-    assert company_anchor("AB Fiktivia Pumpar") == "fiktivia"
-    assert company_anchor("Aktiebolaget Påhittade Verken") == "påhittade"
-    assert company_anchor("Svenska Testmaskiner AB") == "testmaskiner"
-    assert company_anchor("Nordic Provbolaget AB") == "provbolaget"
-    assert company_anchor("Hallsta Verkstad AB") == "hallsta"
+def test_a_legal_form_or_a_word_every_swedish_page_carries_never_identifies_a_company():
+    assert distinctive_words("AB Fiktivia Pumpar")[0] == "fiktivia"
+    assert distinctive_words("Aktiebolaget Påhittade Verken")[0] == "påhittade"
+    assert distinctive_words("Svenska Testmaskiner AB")[0] == "testmaskiner"
+    assert distinctive_words("Nordic Provbolaget AB")[0] == "provbolaget"
+    assert distinctive_words("Hallsta Verkstad AB")[0] == "hallsta"
 
 
 def test_a_page_about_an_ab_name_now_grounds_and_a_language_switcher_does_not():

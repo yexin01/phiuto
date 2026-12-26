@@ -87,7 +87,7 @@ MIN_READABLE_CHARS = 120
 # What a quote needs to be EVIDENCE for a claim (Q1 item 1): at least this many characters and this many words. A
 # shorter one is grounded by accident, not by evidence — "Hallsta" is on every page about Hallsta and says nothing
 # about whether Hallsta fits a criterion. A name or a title is not a quote and keeps its own, shorter test ("VD" is a
-# Swedish title: ``people._title_on_page``). The playbook (``strategy``) reads the same rule from here.
+# Swedish title: ``people._title_in``). The playbook (``strategy``) reads the same rule from here.
 MIN_QUOTE = 12
 MIN_QUOTE_WORDS = 2
 # Every format character (Unicode category Cf): the soft hyphen a CMS puts inside "Hållbarhetschef", zero-width
@@ -680,9 +680,8 @@ _AFTER_THE_BRAND = frozenset({
     # so they follow the brand like the rest (Q1 N-2, review 3).
     "as", "ou", "ag", "kg", "bv", "nv", "sa", "sl", "se", "hf", "lp", "ug",
 })
-# Every form ``namesafe.LEGAL_FORMS`` knows is one of these: a test holds the two lists together, as namesafe imports
+# Every form ``namesafe.LEGAL_FORMS`` knows is in one of the two: a test holds the lists together, as namesafe imports
 # this module and cannot be imported by it.
-_NOT_DISTINCTIVE = _DROPPED | _AFTER_THE_BRAND
 
 
 def _name_words(name: str) -> list[str]:
@@ -695,14 +694,6 @@ def _name_words(name: str) -> list[str]:
 def distinctive_words(name: str) -> list[str]:
     """The words of a company name that identify it, normalised: legal forms and filler dropped."""
     return [w for w in _name_words(name) if len(w) >= 3 and not w.isdigit()]
-
-
-def company_anchor(name: str) -> str:
-    """The one word a page must carry to be about this company. It used to be the name's first
-    token, which for "AB Volvo"-style names is "AB" — two letters, which ``is_grounded`` never
-    grounds, so every page was dropped — and for "Svenska …" a word nearly every Swedish page has."""
-    words = distinctive_words(name)
-    return words[0] if words else ""
 
 
 def _starts_word(word: str) -> str:

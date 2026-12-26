@@ -1043,7 +1043,7 @@ def test_a_title_row_above_the_header_neither_hides_the_person_columns_nor_becom
     kept = storable_text("lost_deals", lost)
     assert kept.split("\n") == ["Företag\tOrsak", "Hallsta Verkstad AB\tpris"]
     assert not [marker for marker in LOST_MARKERS if marker in kept] and "Förlorade affärer" not in kept
-    assert documents.dropped_columns(lost.rows) == 2 and documents.table_warnings(lost.rows) == []
+    assert documents._reduction_report(lost.rows) == (2, False) and documents.table_warnings(lost.rows) == []
     # …as material too: the route stores a material table the lost-deals way, and says what that did
     assert documents.table_warnings(lost.rows, as_material=True) == [documents.TABLE_KEPT_WITHOUT_PEOPLE]
     customers = bounded(extract, "kunder.csv", (f"Kundlista 2026-09\nNamn,Webbplats\n{LOST_PERSON},"
@@ -1064,7 +1064,7 @@ def test_a_title_row_above_the_header_neither_hides_the_person_columns_nor_becom
 def test_a_table_kept_whole_for_want_of_a_header_says_so_instead_of_claiming_columns_were_dropped():
     headerless = Extracted(doc_type="csv", rows=[[LOST_PERSON, "Hallsta Verkstad AB", "price"],
                                                  ["Bo Planted-Berg", "Dalarna Mekan AB", "timing"]])
-    assert documents.dropped_columns(headerless.rows) == 0
+    assert documents._reduction_report(headerless.rows) == (0, True)
     assert documents.table_warnings(headerless.rows, as_material=True) == [documents.TABLE_NOT_REDUCED]
     assert documents.table_warnings(headerless.rows) == [documents.TABLE_NOT_REDUCED]
     assert "no column could be removed" in documents.TABLE_NOT_REDUCED

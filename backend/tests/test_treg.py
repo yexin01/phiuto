@@ -61,9 +61,13 @@ def test_a_row_without_a_name_and_a_title_is_dropped_and_one_bad_row_costs_nothi
 def test_an_address_is_kept_only_where_the_row_itself_says_it_was_verified():
     base = {"name": "Eva Mejl", "title": "CTO", "email": f"eva.mejl@{DOMAIN}"}
     kept = [hits_from_rows([{**base, **extra}], DOMAIN, 1)[0] for extra in
-            ({"email_verified": True}, {"email_status": "valid"}, {"emailStatus": "Deliverable"})]
+            ({"email_verified": True}, {"email_status": "valid"}, {"emailStatus": "Deliverable"}, {"verified": True},
+             {"is_verified": True, "email_status": ""})]
     assert all(h.email == base["email"] and h.email_verified for h in kept)
-    for extra in ({}, {"email_verified": False}, {"email_status": "catch-all"}, {"verified": "yes"}):
+    for extra in ({}, {"email_verified": False}, {"email_status": "catch-all"}, {"verified": "yes"},
+                  # a record that is verified around an address that is not
+                  {"verified": True, "email_status": "invalid"}, {"email_verified": False, "verified": True},
+                  {"email_status": "catch_all", "is_verified": True}, {"email_verified": True, "email_status": "invalid"}):
         dropped = hits_from_rows([{**base, **extra}], DOMAIN, 1)[0]
         assert dropped.email == "" and dropped.email_verified is False       # an unconfirmed address is not a lead's address
 

@@ -143,8 +143,10 @@ class CompanyPage:
 
 
 def _company_page_in(hits: Sequence[SearchHit | WebResult], company_name: str) -> CompanyPage | None:
-    """The first of ``hits`` that is the company's own page and names it — the one rule the evidence and the study's
-    title both come from."""
+    """The first of ``hits`` that is the company's LinkedIn page, from what a search result SHOWS of it (docs/adr/0012):
+    the page is never fetched, so it is evidence of a search result (``grounded=False``), not of the page. Accepted only
+    on a company page (:func:`company_page_url`, whose address it keeps) whose title carries every distinctive word of
+    the company's name, each as a word (:func:`_names_the_company`). The quote is the result's title and snippet."""
     for hit in hits:
         url = company_page_url(hit.url)
         if url and _names_the_company(hit.title, company_name):
@@ -152,15 +154,6 @@ def _company_page_in(hits: Sequence[SearchHit | WebResult], company_name: str) -
             quote = " — ".join(part for part in (title, getattr(hit, "snippet", "").strip()) if part)
             return CompanyPage(Evidence(url=url, quote=quote[:240], grounded=False, source_kind="search_hit"), title)
     return None
-
-
-def linkedin_company_from_hits(hits: Sequence[SearchHit | WebResult], company_name: str) -> Evidence | None:
-    """``linkedin.company``: the company's LinkedIn page, from what a search result SHOWS of it (docs/adr/0012) — the
-    page is never fetched, so it is evidence of a search result (``grounded=False``), not of the page. Accepted only on
-    a company page (:func:`company_page_url`, whose address it keeps) whose title carries every distinctive word of the
-    company's name, each as a word (:func:`_names_the_company`). The quote is the result's title and snippet."""
-    page = _company_page_in(hits, company_name)
-    return page.evidence if page is not None else None
 
 
 # ── the studies' provider search (progress Ruling 63) ────────────────────────

@@ -32,7 +32,7 @@ from phiuto.models import (
     RunOptions, RunResult, Routing, Signal,
 )
 from phiuto.offline import OfflineLLM
-from phiuto.people import _named_with_title, _people_on_page, _title_on_page
+from phiuto.people import _named_with_title, _people_on_page, _title_in
 from phiuto.plan import preview_from_probe, study_searches
 from phiuto.qualify import Assessed, assess_company
 from phiuto.registers import RegisterQuery
@@ -102,7 +102,7 @@ def test_a_seven_letter_single_word_quote_no_longer_grounds_a_claim_while_vd_sti
     assert htmltext.grounds_claim("Hallsta Verkstad investerar 40 miljoner", text)
     assert not htmltext.grounds_claim("investerarna i Köping", text)       # long enough, and not on the page
     # the Swedish two-letter title still grounds AS A TITLE (the repo's earlier "VD" lesson)
-    assert _title_on_page("VD", text) and _named_with_title("Olle Provsson", "VD", text)
+    assert _title_in("VD", normalise(text)) and _named_with_title("Olle Provsson", "VD", text)
     assert (htmltext.MIN_QUOTE, htmltext.MIN_QUOTE_WORDS) == (12, 2)
 
 
@@ -404,7 +404,7 @@ def test_names_company_drops_every_legal_form_namesafe_knows():
     """One list of legal forms (review N-1). htmltext cannot import it — namesafe imports htmltext — so this holds the
     two together: a form namesafe learns and htmltext does not is a second telling word no page prints. ("a/s" and
     "i/s" are two words to htmltext's split, each of one letter: never telling.)"""
-    assert {form for form in namesafe.LEGAL_FORMS if "/" not in form} <= htmltext._NOT_DISTINCTIVE
+    assert {form for form in namesafe.LEGAL_FORMS if "/" not in form} <= htmltext._DROPPED | htmltext._AFTER_THE_BRAND
 
 
 # ── 7 · a quote cannot forge a numbered fact ─────────────────────────────────
@@ -833,7 +833,7 @@ def test_a_twin_reached_on_a_second_domain_is_rejected_as_a_duplicate(settings, 
 def test_an_invisible_character_inside_a_word_does_not_break_grounding(mark):
     text = f"Vår Hållbarhets{mark}chef Anna Svensson leder arbetet med rapporten."
     assert is_grounded("Hållbarhetschef Anna Svensson leder arbetet", text)
-    assert _title_on_page("Hållbarhetschef", text)
+    assert _title_in("Hållbarhetschef", normalise(text))
     assert normalise(f"Hållbarhets{mark}chef") == "hållbarhetschef"
     assert htmltext._INVISIBLE.search(mark)
 

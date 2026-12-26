@@ -54,8 +54,9 @@ _TITLE = ("title", "job_title", "jobTitle", "headline", "position", "current_tit
 _PROFILE = ("linkedin_url", "linkedinUrl", "linkedin", "profile_url", "profileUrl", "linkedin_profile_url", "url")
 _EMAIL = ("work_email", "workEmail", "email")
 _COMPANY_DOMAIN = ("company_domain", "companyDomain", "organization_domain", "domain", "company_website", "website")
-_VERIFIED_FLAG = ("email_verified", "emailVerified", "verified", "is_verified")
-_VERIFIED_STATUS = ("email_status", "emailStatus", "verification_status", "email_verification_status")
+_EMAIL_CHECKED = ("email_verified", "emailVerified", "email_status", "emailStatus", "verification_status",
+                  "email_verification_status")
+_VERIFIED = ("verified", "is_verified")         # of the person or the record as easily as of the address
 _GOOD_STATUS = frozenset({"valid", "verified", "deliverable", "safe", "ok"})
 
 
@@ -68,10 +69,12 @@ def _first(row: dict[str, Any], keys: tuple[str, ...]) -> str:
 
 
 def _verified(row: dict[str, Any]) -> bool:
-    """The row's OWN claim that its address was checked — a flag set to true, or a status word that says deliverable."""
-    if any(row.get(key) is True for key in _VERIFIED_FLAG):
-        return True
-    return any(isinstance(row.get(key), str) and row[key].strip().lower() in _GOOD_STATUS for key in _VERIFIED_STATUS)
+    """The row's OWN claim that its address was checked: a flag set to true, or a status word that says deliverable. What
+    it says of the address decides, one word against it is enough, and a bare ``verified`` counts only where it says none."""
+    said = [row[key] for key in _EMAIL_CHECKED if row.get(key) not in (None, "")]
+    if said:
+        return all(value is True or (isinstance(value, str) and value.strip().lower() in _GOOD_STATUS) for value in said)
+    return any(row.get(key) is True for key in _VERIFIED)
 
 
 def hits_from_rows(rows: Any, domain: str, limit: int, *, require_company: bool = False) -> list[PersonHit]:

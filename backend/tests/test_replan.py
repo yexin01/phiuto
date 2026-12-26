@@ -102,11 +102,15 @@ def test_the_engine_passes_the_digest_to_the_next_wave(run_engine, monkeypatch):
 # ── R3: a wave never re-asks a question ─────────────────────────────────────────────────────────────────────────────
 import random                                           # noqa: E402
 
-from phiuto.replan import dedupe_angles, similarity     # noqa: E402
+from phiuto.replan import _asks, _overlap, dedupe_angles     # noqa: E402
 
 A = "Operating companies in Sweden in the sector: Plastic injection moulding."
 B = "Member lists of plastic injection moulding companies in Sweden — return the member companies, not the directory."
 C = "Companies in Sweden that are right now hiring for a Sustainability manager role."
+
+
+def similarity(a: str, b: str) -> float:
+    return _overlap(_asks(a), _asks(b))
 
 
 def test_the_same_question_in_other_words_is_a_repeat_and_a_different_one_is_not():
@@ -126,6 +130,12 @@ def test_dedupe_drops_repeats_of_earlier_waves_and_of_the_same_wave_and_keeps_or
 def test_a_wave_is_never_left_empty_while_it_had_angles():
     out = dedupe_angles([A, A.replace("Sweden", "Sweden ")], [A])
     assert len(out) == 1 and out[0] in (A, A.replace("Sweden", "Sweden "))
+
+
+def test_of_repeats_only_the_one_that_repeats_least_stays():
+    near = "Operating companies in Sweden in the sector: plastic injection moulding, Skåne"
+    assert similarity(near, A) >= 0.6
+    assert dedupe_angles([A, near], ["Companies hiring for a Sustainability manager role", A, near[:-7]]) == [near]
 
 
 def test_accents_and_case_do_not_hide_a_repeat():

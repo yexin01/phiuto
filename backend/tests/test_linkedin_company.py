@@ -24,7 +24,7 @@ from phiuto.llm import SearchHit
 from phiuto.models import Company, Evidence, Lead, RunOptions, RunResult
 from phiuto.plan import preview_from_probe
 from phiuto.qualify import Assessed
-from phiuto.research import free_research, linkedin_company_from_hits, linkedin_company_page
+from phiuto.research import _company_page_in, free_research, linkedin_company_page
 from phiuto.schemas import ResearchOut
 from phiuto.signals import find_signals
 from phiuto.sources import Sources
@@ -58,13 +58,13 @@ SERP = [
 
 
 def test_the_exact_company_page_is_accepted_from_a_search_result_and_never_marked_grounded():
-    found = linkedin_company_from_hits(SERP, "Hallsta Verkstad AB")
+    found = _company_page_in(SERP, "Hallsta Verkstad AB").evidence
     assert found == Evidence(url=CANONICAL,
                              quote="Hallsta Verkstad AB | LinkedIn — Tillverkare i Hallstahammar. 240 följare.",
                              grounded=False, source_kind="search_hit", fetched_at=found.fetched_at)
     assert found.independence_group == "linkedin.com"
     as_hits = [SearchHit(url=PAGE, title="Hallsta Verkstad AB | LinkedIn")]
-    assert linkedin_company_from_hits(as_hits, "Hallsta Verkstad AB").quote == "Hallsta Verkstad AB | LinkedIn"
+    assert _company_page_in(as_hits, "Hallsta Verkstad AB").evidence.quote == "Hallsta Verkstad AB | LinkedIn"
 
 
 @pytest.mark.parametrize("url", [PAGE + "?trk=public_profile", PAGE + "/", PAGE + "#about",
@@ -72,8 +72,8 @@ def test_the_exact_company_page_is_accepted_from_a_search_result_and_never_marke
                                  "http://user@se.linkedin.com:443/company/hallsta-verkstad"])
 def test_a_company_page_is_kept_at_its_one_canonical_address(url):
     """Review B5-1 M-5: the address loses its query, fragment, port and credentials, and ends in one slash."""
-    assert linkedin_company_from_hits([_result(url, "Hallsta Verkstad AB | LinkedIn")], "Hallsta Verkstad AB").url \
-        == CANONICAL
+    found = _company_page_in([_result(url, "Hallsta Verkstad AB | LinkedIn")], "Hallsta Verkstad AB")
+    assert found.evidence.url == CANONICAL
 
 
 @pytest.mark.parametrize("hit", [
@@ -90,11 +90,11 @@ def test_a_company_page_is_kept_at_its_one_canonical_address(url):
     _result(PAGE + "/posts/?feedView=all", "Hallsta Verkstad AB: Posts | LinkedIn"),
 ])
 def test_a_namesake_a_profile_another_host_or_another_kind_of_page_is_refused(hit):
-    assert linkedin_company_from_hits([hit], "Hallsta Verkstad AB") is None
+    assert _company_page_in([hit], "Hallsta Verkstad AB") is None
 
 
 def test_a_name_with_no_distinctive_word_finds_nothing():
-    assert linkedin_company_from_hits(SERP, "Svenska AB") is None
+    assert _company_page_in(SERP, "Svenska AB") is None
 
 
 # ── 2. the lookup, on the free tier ──────────────────────────────────────────

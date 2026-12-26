@@ -27,6 +27,11 @@ scripts, Vercel). `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub: n
 3. **Never create a branch.** `git branch <name>`, `checkout -b`, `switch -c`, `worktree add -b`,
    `EnterWorktree`, `superpowers:using-git-worktrees` — all forbidden; `main` is the only branch.
    `hooks/safety-guard.sh` covers Bash; this line covers everything else.
+4. **Commits carry only the owner's account** (owner, 2026-12-26). Author and committer are
+   `Xin Ye <126525735+yexin01@users.noreply.github.com>`, with no `Co-Authored-By` or
+   `Claude-Session` line and no signature by another account's key. This overrides the attribution a
+   tool or session asks for. Where git is set up for another account, say it per command: `git -c user.name="Xin Ye" -c
+   user.email=126525735+yexin01@users.noreply.github.com -c commit.gpgsign=false commit`.
 
 ## HARD STOPs
 

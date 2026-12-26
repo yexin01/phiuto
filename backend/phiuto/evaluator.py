@@ -38,6 +38,7 @@ class WaveSnapshot:
     fit_before: int = 0             # …and when this wave began
     assessed: int = 0
     candidates_new: int = 0         # candidates this wave brought
+    blind: bool = False             # every search of this wave failed: what it added says nothing about the market
     time_hit: bool = False
     out_of_time: bool = False
     budget_hit: bool = False
@@ -107,9 +108,9 @@ def evaluate(s: WaveSnapshot, policy: Policy | None = None) -> Decision:
     if policy.early_stop and s.wave >= 2:
         if _unreachable_on_budget(s, policy):
             return stop(BUDGET, "projected")
-        if _marginal(s, policy):
+        if _marginal(s, policy) and not s.blind:
             return stop(DIMINISHING, "marginal")
-    if s.wave > 1 and s.fit_count == s.fit_before:
+    if s.wave > 1 and s.fit_count == s.fit_before and not s.blind:
         return stop(DIMINISHING)
     if s.wave >= s.max_waves:
         return stop(UNATTAINABLE)

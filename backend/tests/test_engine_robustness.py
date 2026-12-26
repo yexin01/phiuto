@@ -239,6 +239,27 @@ def _failing_search(monkeypatch, *seams: str) -> None:
     monkeypatch.setattr(OfflineLLM, "search", search)
 
 
+def test_a_wave_whose_searches_all_failed_is_no_finding_about_the_market(settings, store, monkeypatch):
+    """The searches stop answering after the first wave: a later wave that adds nothing has looked nowhere."""
+    real = OfflineLLM.search
+    asked = 0
+
+    async def search(self: OfflineLLM, seam: str, *args: Any, **kwargs: Any) -> Any:
+        nonlocal asked
+        if seam == "seed.search":
+            asked += 1
+            if asked > 4:                       # the probe's and the first wave's are answered
+                raise LLMUnavailable("the search did not answer")
+        return await real(self, seam, *args, **kwargs)
+    monkeypatch.setattr(OfflineLLM, "search", search)
+
+    row, result = _go(settings, store, n_leads=30)
+
+    waves = [e["message"] for e in row["events"] if e["kind"] == "evaluation"]
+    assert waves[1] == "Wave 2: go on" and len(waves) == settings.max_waves
+    assert result.gap_report.termination == "error" and "failed on our side" in result.gap_report.narrative
+
+
 def test_searches_that_failed_do_not_make_the_market_look_small(settings, store, monkeypatch):
     _failing_search(monkeypatch, "seed.search")
     _row, result = _go(settings, store, n_leads=4)

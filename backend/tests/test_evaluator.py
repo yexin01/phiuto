@@ -3,6 +3,7 @@
 ``legacy_decision`` below is the engine's own if-chain, copied verbatim from before the refactor: it is the oracle."""
 from __future__ import annotations
 
+import dataclasses
 import random
 
 import pytest
@@ -86,6 +87,13 @@ def test_a_wave_that_counted_little_next_to_the_first_ends_the_run():
     assert evaluate(s, Policy.legacy()).stop is False                              # the old chain would have gone on
     assert evaluate(_snap(wave=2, counted=12, counted_before=6, first_gain=6, n=20, budget_eur=40.0, fit_count=9,
                           fit_before=8), ON).stop is False
+
+
+def test_a_wave_whose_searches_all_failed_ends_nothing_for_adding_little():
+    s = _snap(wave=2, counted=6, counted_before=6, first_gain=6, fit_count=8, fit_before=8, budget_eur=4.0, spent_eur=0.4)
+    for policy in (ON, Policy.legacy()):
+        assert evaluate(s, policy).termination == DIMINISHING
+        assert evaluate(dataclasses.replace(s, blind=True), policy).stop is False
 
 
 def test_a_goal_that_the_money_left_cannot_reach_ends_the_run_now():

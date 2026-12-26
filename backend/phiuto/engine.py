@@ -41,9 +41,9 @@ from .concurrency import Background, together
 from .evaluator import DIMINISHING, Decision, Policy, WaveSnapshot, evaluate
 from .context import Ctx, failure_frames, person_scope_on, site_map
 from .deliver import (
-    OUTSIDE_SIZE_BAND, PEOPLE_SEARCH_FAILED, apply_capacity, calibrate_lead_route, compute_confidence, cost_note,
-    draft_approach, explain, gap_report, lead_allow, outside_size_band, raise_confidence, rank, recommend_route,
-    scrub_lead, scrub_rejected,
+    OUTSIDE_SIZE_BAND, PEOPLE_SEARCH_FAILED, TIMING_NOT_CHECKED, apply_capacity, calibrate_lead_route,
+    compute_confidence, cost_note, draft_approach, explain, gap_report, lead_allow, outside_size_band, raise_confidence,
+    rank, recommend_route, scrub_lead, scrub_rejected,
 )
 from .discover import NAMED_BATCH, Discovery, judged, make_sources
 from .gateway import DENY_HOSTS, FetchResult, Gateway, fixture_transport, front_page
@@ -881,6 +881,7 @@ class Engine:
         while True:
             mark = len(rejected)
             counted_before, named_before, fit_before_wave = state.counted, state.named, state.fit_count
+            searches_before = self._searches(ctx, state)
             # the approved playbook's recipes enter the FREE tiers first (docs/adr/0011 §9): its verified
             # list pages are mined and its queries queued for the operator's search — the paid rung,
             # which only ever runs for a shortfall, would otherwise be the only place a recipe could run
@@ -923,6 +924,7 @@ class Engine:
                 state.time_hit |= cut
                 queue = queue + searched
                 asked_angles += [a for a in disc.angles_sent if a not in asked_angles]
+            blind = self._all_failed(ctx, state, searches_before)     # its own searches, before any company is read
             state.candidates = len(known) - 1
             queue = self._not_erased(queue)
             handed += queue
@@ -948,6 +950,7 @@ class Engine:
                 wave=wave - held_waves, max_waves=s.max_waves, n=goal.n_leads, counted=state.counted,
                 counted_before=counted_before,
                 fit_count=state.fit_count, fit_before=fit_before, assessed=state.assessed, candidates_new=len(queue),
+                blind=blind,
                 time_hit=state.time_hit, out_of_time=ctx.out_of_time, budget_hit=state.budget_hit,
                 meter_exhausted=bool(ctx.llm.meter.exhausted), spent_eur=ctx.llm.meter.total_eur,
                 budget_eur=float(getattr(ctx.llm.meter, "budget_eur", 0.0) or 0.0), elapsed_s=ctx.elapsed,
@@ -1003,13 +1006,15 @@ class Engine:
         # re-planned one found nobody either is there nobody new
         state.nothing_new = bool(standing) and not handed
         # a short result is blamed on the market only when the run's own searching and reading mostly worked
-        if termination in ("diminishing_returns", "unattainable_within_constraints") and self._mostly_ours(ctx, state):
+        if (termination in ("diminishing_returns", "unattainable_within_constraints")
+                and (blind or self._mostly_ours(ctx, state))):
             termination, state.stop_note = "error", ""
 
         # ── deliver ──
         store.update_run(run_id, stage="deliver")
         ctx.emit("stage", "Delivering — confidence, routing and an evidence-bound approach per lead", stage="deliver")
         leads = self._roll_up_groups(ctx, state, rank(state.leads))
+        state.leads = leads     # one lead per group from here on: what any write of this run stores
         # the top n + 3 get an approach: the leads with a named person — or, in a run that collects no
         # names, every company that fits, as a company-level brief with no opener
         eligible = [l for l in leads if (l.person is not None if s.people else l.status != "undecidable")]
@@ -1018,7 +1023,10 @@ class Engine:
         to_draft = [l for l in eligible[: goal.n_leads + (max(1, s.deep_slack) if s.draft_cap else 3)]
                     if l.approach is None]
         if not ctx.llm.meter.exhausted:
-            refused, cut = await self._draft(ctx, to_draft, model, goal)
+            try:
+                refused, cut = await self._draft(ctx, to_draft, model, goal)
+            finally:    # however drafting ends, and before anything after it can: the drafts paid for are stored
+                self._write_live(ctx, state)
             if refused is not None or cut:
                 timed = cut or isinstance(refused, OutOfTime)       # the clock, not money (L1 review I-2)
                 ctx.emit("warn", (f"This scout's {'time ' if timed else ''}limit was reached while drafting approaches — "
@@ -1032,9 +1040,8 @@ class Engine:
             handle.studies = None
         apply_capacity(leads, goal.capacity_per_week)
         rank(leads)
-        state.leads = leads
         if handle.market is not None:
-            # after ``state.leads``: the scout's own sentence counts what this result delivers (marketsize §4). Ends
+            # the scout's own sentence counts what this result delivers (marketsize §4). Ends
             # by the study's own deadline; only the run's budget stop is raised, and that one ends the run
             # cleared only after the wait: a cancel mid-wait leaves it set, so _stop_market still stops the study
             got, cut = await _in_time(ctx, handle.market.result(), None, grace_s=_DELIVERY_GRACE_S)
@@ -1192,12 +1199,25 @@ class Engine:
     _OUR_FAULT_STAGES = ("fetch_failed", "internal_error")
     _TRIED_NO_FAULT_STAGES = ("website", "criteria", rules.RULE_STAGE, "ai_preference")
 
+    @staticmethod
+    def _searches(ctx: Ctx, state: "_FindState") -> tuple[int, int]:
+        """The searches and register reads the run has made to find companies, and how many of them failed."""
+        web = getattr(getattr(ctx, "sources", None), "web", None)
+        return (sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0),
+                sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "failures", 0))
+
+    def _all_failed(self, ctx: Ctx, state: "_FindState", before: tuple[int, int]) -> bool:
+        """Whether every search made since ``before`` (:meth:`_searches`) failed — none answered, so what was not found
+        is no finding. A free search that is down and no longer asked has failed too, until something else answers."""
+        made, failed = (now - then for now, then in zip(self._searches(ctx, state), before))
+        web = getattr(getattr(ctx, "sources", None), "web", None)
+        down = web is not None and not web.available and not web.capped
+        return failed >= made and (made > 0 or down)
+
     def _mostly_ours(self, ctx: Ctx, state: "_FindState") -> bool:
         """Whether most of the run's own work failed: its searches and register reads, or what it tried to read of the
         companies it found (the classification above; a lead whose people search failed is a failure too)."""
-        web = getattr(getattr(ctx, "sources", None), "web", None)
-        made = sum(state.calls.made[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "used", 0)
-        failed = sum(state.calls.failed[seam] for seam in _DISCOVERY_SEAMS) + getattr(web, "failures", 0)
+        made, failed = self._searches(ctx, state)
         own_leads = [lead for lead in state.leads if not lead.carried]     # this run's own work, not what it carried
         own_rejected = [r for r in state.rejected if not r.carried]
         ours = (sum(r.stage in self._OUR_FAULT_STAGES for r in own_rejected)
@@ -1270,7 +1290,8 @@ class Engine:
             state.prior_asked += asked
         queue = sorted(queue, key=(lambda c: queue_key(c, _ORIGIN_PRIORITY)) if self.s.candidate_prior
                        else (lambda c: _ORIGIN_PRIORITY[c.origin]))
-        count_candidates(state.source_candidates, queue)
+        if not retrying:                # a second reading is no second candidate
+            count_candidates(state.source_candidates, queue)
         sem = asyncio.Semaphore(self.s.company_concurrency)
         priors = [prior_of(c) for c in queue]
         # admission follows the candidates' rank, so which of them are researched does not depend on who finished first
@@ -1406,8 +1427,12 @@ class Engine:
                     ctx.emit("lead", f"{outcome.company.name}: {outcome.status.replace('_', ' ')}",
                              lead_id=outcome.id, status=outcome.status, confidence=outcome.confidence.headline)
                     self._snapshot_soon(ctx, state)
-                if held.assessed:
-                    state.supply.observe(counted)
+                if held.assessed:       # seen once a company: a second reading adds only the lead it now gives
+                    if company.domain in state.observed_domains:
+                        state.supply.counted += int(counted)
+                    else:
+                        state.observed_domains.add(company.domain)
+                        state.supply.observe(counted)
             finally:
                 try:
                     await held.drain()
@@ -1548,7 +1573,9 @@ class Engine:
         if turned:
             return turned
         assessed = await assess_company(ctx, goal, model, company, excl)
-        state.saw_assessed(company)
+        if company.domain not in state.assessed_domains:        # a company read twice was assessed once
+            state.assessed_domains.add(company.domain)
+            state.saw_assessed(company)
         if isinstance(assessed, Assessed):      # one that was assessed was read
             company._site_read = True
         current = _CURRENT_HELD.get()
@@ -1631,6 +1658,8 @@ class Engine:
                                 stage="queue", reason=f"Not researched further — {self._why_not(ctx, state)}.",
                                 criteria=assessed.criteria)     # they were judged, so the funnel counts it
             lead.signals, lead.competitor_view = research.signals, research.competitor_view
+            if research.unchecked:      # said before anything is scored or routed: no signal is not a finding here
+                lead.gaps = [TIMING_NOT_CHECKED]
             # INTEGRATION-extras §2.2: the facts are stored as the facade screened them (scrub_lead screens them
             # again), and the group result waits for the deliver-time roll-up, keyed by company.id as it joins
             lead.extra_facts = research.extra_facts
@@ -1679,7 +1708,8 @@ class Engine:
             nobody if lead.status == "company_only" else "",
             "contact_route_not_published" if lead.status == "unreachable" else "",
             "criteria_untestable" if lead.status == "undecidable" else "",
-            OUTSIDE_SIZE_BAND if outside_size_band(goal, lead) else "") if g]
+            OUTSIDE_SIZE_BAND if outside_size_band(goal, lead) else "",
+            TIMING_NOT_CHECKED if TIMING_NOT_CHECKED in lead.gaps else "") if g]
         routing = recommend_route(lead, self.s)
         if ctx.jev and self.s.use_jev:
             routing = await calibrate_lead_route(ctx, lead, routing)
@@ -1706,11 +1736,15 @@ class Engine:
 
     def _flush_snapshot(self, ctx: Ctx, state: "_FindState") -> None:
         """Write what :meth:`_snapshot_soon` held back, if anything. Also on a cancel or a failure, so a lead already
-        paid for is stored; a write that fails here is only logged, never put in the place of what ended the run."""
+        paid for is stored."""
         due, state.snapshot_due = state.snapshot_due, None
         if due is None:
             return
         due.cancel()
+        self._write_live(ctx, state)
+
+    def _write_live(self, ctx: Ctx, state: "_FindState") -> None:
+        """The live result as it stands, where a failing write must not take the place of what the run is doing."""
         try:
             self._snapshot(ctx, state, termination="", final=False)
         except Exception as exc:        # noqa: BLE001 — see the docstring
@@ -1956,6 +1990,8 @@ class _FindState:
     gate: RankedGate | None = None  # the wave's admission gate (D1), None between waves and when switched off
     supply: YieldEstimator = field(default_factory=YieldEstimator)   # D4: candidates needed per counted lead
     assessed: int = 0
+    assessed_domains: set[str] = field(default_factory=set)
+    observed_domains: set[str] = field(default_factory=set)     # read and ended: what the yield estimate has seen
     origin_assessed: dict[str, int] = field(default_factory=dict)
     origin_counted: dict[str, int] = field(default_factory=dict)
     source_candidates: dict[str, int] = field(default_factory=dict)    # by ``Company.source_name`` (``sourceyield``)

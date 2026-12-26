@@ -20,9 +20,8 @@ from phiuto.discover import Discovery
 from phiuto.engine import Engine
 from phiuto.evalkit.__main__ import main as evalkit_main
 from phiuto.llm import CostLine, LLMUnavailable
-from phiuto.models import Company, GoalSpec, Plan, PlanPreview, RunOptions, now_iso
+from phiuto.models import Company, RunOptions, now_iso
 from phiuto.offline import OfflineLLM
-from phiuto.plan import preview_from_probe
 from phiuto.seed import angle_origin
 from phiuto.store import Store
 from phiuto.websearch import WebResult
@@ -38,11 +37,9 @@ def _stamp(days_ago: float = 0.0, now: datetime = NOW) -> str:
     return (now - timedelta(days=days_ago)).isoformat(timespec="seconds")
 
 
-def _record(store: Store, run_id: str, *, planned: dict[str, float], seams: dict[str, float], comparable: int = 1,
-            offline: int = 1, ts: str = "", manifest: str = "{}") -> None:
+def _record(store: Store, run_id: str, *, seams: dict[str, float], ts: str = "") -> None:
     ts = ts or now_iso()
-    store.write("INSERT INTO run_records(run_id,ts,offline,comparable,planned_json,manifest_json) VALUES(?,?,?,?,?,?)",
-                (run_id, ts, offline, comparable, json.dumps(planned), manifest))
+    store.write("INSERT INTO run_records(run_id,ts,offline) VALUES(?,?,1)", (run_id, ts))
     for seam, cost in seams.items():
         store.write("INSERT INTO seam_costs(run_id,ts,seam,calls,cost_eur) VALUES(?,?,?,1,?)", (run_id, ts, seam, cost))
 
@@ -167,7 +164,6 @@ def test_after_three_runs_the_estimate_is_what_runs_cost_and_every_run_records_w
     records = _rows(store, "run_records")
     stamp, manifest = marks.version_stamp(settings)
     assert len(records) == 4 and all(r["manifest"] == stamp and r["manifest_json"] == manifest for r in records)
-    assert all(r["comparable"] and json.loads(r["planned_json"])["assess"] > 0 for r in records)
 
     first = {r["seam"]: r for r in _rows(store, "seam_costs") if r["run_id"] == runs[0]["id"]}
     lines = runs[0]["llm"].meter.lines
@@ -200,7 +196,7 @@ def test_a_workspace_with_no_history_plans_and_delivers_as_one_that_keeps_none(t
 def test_a_public_scout_reads_and_writes_nothing(settings, store):
     visitor = _visitor(settings)
     for i in range(3):
-        _record(store, f"r{i}", planned={"assess": 10}, seams={"company.assess": 0.5})
+        _record(store, f"r{i}", seams={"company.assess": 0.5})
     _obs(store, "r0", "origin", "lookalike", fit=4, delivered=4)
     _obs(store, "r0", "list_host", "forbundet.example", fit=2, delivered=2, page="https://forbundet.example/medlemmar")
     before = _everything(store)
@@ -212,18 +208,6 @@ def test_a_public_scout_reads_and_writes_nothing(settings, store):
 
     assert _everything(store) == before
     assert "from your last" not in run["plan"]["preview"]["narrative"]
-
-
-@pytest.mark.parametrize("partial", [False, True])
-def test_a_partial_run_is_recorded_and_prices_nothing(settings, store, partial):
-    preview = preview_from_probe(GoalSpec(statement="x", n_leads=4, geographies=["Sweden"]), 8, 6, 6, 5, 4, 1)
-    history.record_run(store, settings, "r1", plan=Plan(preview=preview), termination="goal_satisfied", reviewed=False,
-                       countries=["SE"], companies=[], leads=[], fit=set(), missed=set(),
-                       lines={"company.assess": CostLine(seam="company.assess", model="m", calls=2, est_eur=0.1)},
-                       failed={}, assessed=2, fits=1, ledger=Ledger(), erased_since=history.erasure_mark(store),
-                       partial=partial)
-    (record,) = _rows(store, "run_records")
-    assert record["comparable"] == (0 if partial else 1)
 
 
 @pytest.mark.full_spine
@@ -247,8 +231,9 @@ def test_a_reviewed_run_calibrates_cost_only_when_the_lead_count_was_left_alone(
 
     assert kept["plan"]["preview"]["same_count_at_review"] is True
     assert "same_count_at_review" not in raised["plan"]["preview"]
-    comparable = {r["run_id"]: r["comparable"] for r in _rows(store, "run_records")}
-    assert comparable == {kept["id"]: 1, raised["id"]: 0}
+    assert store.estimate_calibration(minimum=1)[0] < 1.0       # the constants are far too high for a fixture run
+    store.write("DELETE FROM runs WHERE id=?", (kept["id"],))
+    assert store.estimate_calibration(minimum=1)[0] == 1.0
 
 
 # ── what the sources yielded ─────────────────────────────────────────────────
@@ -425,12 +410,9 @@ def test_a_querys_words_are_never_stored_and_a_page_address_keeps_no_query(setti
                  source_url="https://forbundet.example/sok?q=kundfirma+exempel#kundfirma"),
         _company("mine.example", origin="seller_list"),
     ]
-    preview = PlanPreview()
-    preview._planned = {"assess": 4}
-
-    history.record_run(store, settings, "r1", plan=Plan(preview=preview), termination="goal_satisfied", reviewed=False,
-                       countries=["SE"], companies=companies, leads=[], fit={"direct.example", "listed.example"},
-                       missed=set(), lines={"company.assess": CostLine(seam="company.assess", calls=3, est_eur=0.2)},
+    history.record_run(store, settings, "r1", countries=["SE"], companies=companies, leads=[],
+                       fit={"direct.example", "listed.example"}, missed=set(),
+                       lines={"company.assess": CostLine(seam="company.assess", calls=3, est_eur=0.2)},
                        failed={"company.assess": 1}, assessed=2, fits=2, ledger=ledger,
                        erased_since=history.erasure_mark(store))
 
@@ -442,17 +424,6 @@ def test_a_querys_words_are_never_stored_and_a_page_address_keeps_no_query(setti
     assert ("origin", "seller_list") not in rows
     [seam] = _rows(store, "seam_costs")
     assert (seam["calls"], seam["units"]) == (2, 2)                  # a failed call is not a unit of work
-
-
-def test_a_run_a_ceiling_cut_short_is_recorded_and_prices_nothing(settings, store):
-    preview = PlanPreview()
-    preview._planned = {"assess": 4}
-    history.record_run(store, settings, "r1", plan=Plan(preview=preview), termination="budget_ceiling", reviewed=False,
-                       countries=[], companies=[], leads=[], fit=set(), missed=set(),
-                       lines={"company.assess": CostLine(seam="company.assess", calls=1, est_eur=0.2)}, failed={},
-                       assessed=1, fits=0, ledger=Ledger(), erased_since=history.erasure_mark(store))
-    assert [r["comparable"] for r in _rows(store, "run_records")] == [0]
-    assert len(_rows(store, "seam_costs")) == 1
 
 
 # ── websites of register rows ────────────────────────────────────────────────
@@ -545,7 +516,7 @@ def test_only_a_limited_companys_number_is_ever_kept(settings, store):
 def test_history_is_kept_400_days_exported_erased_and_one_workspaces_own(settings, store, tmp_path):
     now = datetime.now(timezone.utc)
     for run_id, age in (("old", 401), ("new", 1)):
-        _record(store, run_id, planned={"assess": 1}, seams={"company.assess": 0.1}, ts=_stamp(age, now))
+        _record(store, run_id, seams={"company.assess": 0.1}, ts=_stamp(age, now))
         _obs(store, run_id, "list_host", "karin-testperson.example", ts=_stamp(age, now), fit=1, delivered=1,
              page="https://karin-testperson.example/medlemmar")
         _obs(store, run_id, "list_host", "forbundet.example", ts=_stamp(age, now), fit=1, delivered=1,
@@ -575,9 +546,9 @@ def test_what_a_run_read_before_an_erasure_is_not_written_after_it(settings, sto
                       source_url="https://forbundet.example/medlemmar")
 
     def write(run_id: str, since: tuple[int, int]) -> set[str]:
-        history.record_run(store, settings, run_id, plan=Plan(), termination="goal_satisfied", reviewed=False,
-                           countries=["SE"], companies=[listed], leads=[], fit={"listed.example"}, missed=set(),
-                           lines={}, failed={}, assessed=1, fits=1, ledger=Ledger(), erased_since=since,
+        history.record_run(store, settings, run_id, countries=["SE"], companies=[listed], leads=[],
+                           fit={"listed.example"}, missed=set(), lines={}, failed={}, assessed=1, fits=1,
+                           ledger=Ledger(), erased_since=since,
                            proven=["https://annat-forbund.example/medlemmar"])
         return {r["kind"] for r in _rows(store, "yield_obs") if r["run_id"] == run_id}
 
@@ -622,7 +593,7 @@ def test_history_can_be_switched_off(monkeypatch, tmp_path, store, settings):
 
 def test_the_report_gives_cost_per_seam_and_the_sources_that_paid(monkeypatch, capsys, tmp_path, settings, store):
     for i in range(2):
-        _record(store, f"r{i}", planned={"assess": 4}, seams={})
+        _record(store, f"r{i}", seams={})
         store.write("INSERT INTO seam_costs(run_id,ts,seam,calls,cost_eur,unit,units) "
                     "VALUES(?,?,'company.assess',4,0.1,'companies read',5)", (f"r{i}", now_iso()))
         _obs(store, f"r{i}", "origin", "search", fit=1, miss=1, delivered=1)

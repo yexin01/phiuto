@@ -6,6 +6,7 @@ import time
 import pytest
 
 from phiuto.calibration import INDICATIVE, brier, ece, isotonic_fit, platt_fit, reliability, report
+from phiuto.evalkit.dbread import ReadOnlyStore
 
 
 def _sample(rng, n, honest=True):
@@ -66,14 +67,14 @@ def test_a_hundred_thousand_pairs_in_two_seconds():
     assert time.perf_counter() - t < 2
 
 
-# ── the SQL reader ──
+# ── what is read from a workspace ──
 
 
 def _lead(i, fit, person):
     return {"id": f"l{i}", "confidence": {"company_fit": fit, "person_identification": person}}
 
 
-def test_the_reader_joins_marks_to_scores_and_survives_malformed_runs(store):
+def test_the_reader_joins_marks_to_scores_and_survives_malformed_runs(settings, store):
     for run_id, result in (("a", json.dumps({"leads": [_lead(i, 0.8, 0.6) for i in range(50)]})),
                            ("bad", "{not json"), ("scalar", json.dumps({"leads": 7})), ("list", json.dumps([1, 2])),
                            ("mixed", json.dumps({"leads": [1, None, "x", _lead(0, "high", None), _lead(1, 0.2, 0.2)]}))):
@@ -85,21 +86,25 @@ def test_the_reader_joins_marks_to_scores_and_survives_malformed_runs(store):
                                ("scalar", "l0", "won"), ("list", "l0", "won"), ("none", "l0", "won"),
                                ("mixed", "l0", "won"), ("mixed", "l1", "bad_fit"), ("ghost", "l0", "won")):
         store.set_outcome(run_id, lead, mark)
-    assert sorted(store.calibration_pairs("company_fit")) == [(0.2, False), (0.8, False), (0.8, True)]
-    assert sorted(store.calibration_pairs("person_identification")) == [(0.6, False), (0.6, True)]
+    reader = ReadOnlyStore(settings.db_path)
+    assert sorted(reader.calibration_pairs("company_fit")) == [(0.2, False), (0.8, False), (0.8, True)]
+    assert sorted(reader.calibration_pairs("person_identification")) == [(0.6, False), (0.6, True)]
     with pytest.raises(ValueError):
-        store.calibration_pairs("timing")
-    assert store.calibration_pairs("company_fit", limit=1) and len(store.calibration_pairs("company_fit", limit=1)) <= 1
+        reader.calibration_pairs("timing")
+    assert len(reader.calibration_pairs("company_fit", limit=1)) == 1
+    reader.close()
 
 
-def test_the_reader_is_fast_on_a_thousand_runs(store):
+def test_the_reader_is_fast_on_a_thousand_runs(settings, store):
     for r in range(1000):
         store.create_run(f"r{r}", "https://x.example", {})
         store.update_run(f"r{r}", result_json=json.dumps({"leads": [_lead(i, 0.5, 0.5) for i in range(50)]}))
         store.set_outcome(f"r{r}", "l1", "meeting")
+    reader = ReadOnlyStore(settings.db_path)
     t = time.perf_counter()
-    assert len(store.calibration_pairs("company_fit")) == 1000
+    assert len(reader.calibration_pairs("company_fit")) == 1000
     assert time.perf_counter() - t < 3
+    reader.close()
 
 
 def test_the_cli_prints_the_report_for_a_store(tmp_path, capsys, monkeypatch):

@@ -3,8 +3,8 @@
 One loop that needs no model: discovery starts with the sources that paid before; and what each run cost by seam is
 noted for the report (``python -m phiuto history``). Everything is a count, weighed against a fixed prior and bounded,
 so a workspace with no history behaves as if this module were not there. Nothing here is a score or filters a
-company — history changes order and estimates — and nothing leaves the workspace's own file. A public scout neither
-reads nor writes it, and fixture runs and live runs are never mixed.
+company — history changes order — and nothing leaves the workspace's own file. A public scout neither reads nor writes
+it, and fixture runs and live runs are never mixed.
 
 No row names a person: seam names, counts and euros; hashes of queries (never their words) and of leads; hosts and
 register names; the organisation number and website of a limited company; and list-page addresses, which any erasure
@@ -29,7 +29,7 @@ from . import marks
 from .adaptive import Ledger
 from .config import Settings
 from .htmltext import fold_letters, valid_orgnr
-from .models import Company, Lead, Plan, now_iso, short_id
+from .models import Company, Lead, now_iso, short_id
 from .namesafe import LEGAL_FORMS, safe_url
 from .redact import without_personnummer
 from .registers import RegisterHit
@@ -283,24 +283,18 @@ def erasure_mark(store: Store | None) -> tuple[int, int]:
     return _erasure_hooks_run, int(row["n"]) if row is not None else 0
 
 
-def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Plan, termination: str, reviewed: bool,
-               countries: Collection[str], companies: Iterable[Company], leads: Sequence[Lead],
-               fit: Collection[str], missed: Collection[str], lines: Mapping[str, Any],
-               failed: Mapping[str, int], assessed: int, fits: int, ledger: Ledger,
-               erased_since: tuple[int, int], proven: Sequence[str] = (), partial: bool = False) -> None:
-    """What a finished run cost by seam and yielded by source, written once.
+def record_run(store: Store | None, settings: Settings, run_id: str, *, countries: Collection[str],
+               companies: Iterable[Company], leads: Sequence[Lead], fit: Collection[str], missed: Collection[str],
+               lines: Mapping[str, Any], failed: Mapping[str, int], assessed: int, fits: int, ledger: Ledger,
+               erased_since: tuple[int, int], proven: Sequence[str] = ()) -> None:
+    """What a finished run cost by seam and yielded by source, and the version of the engine that made it, written once.
 
     ``lines`` is the meter's cost lines and ``failed`` the calls that failed, which are not units of work. ``fit`` and
-    ``missed`` are the domains the run judged (``discover.judged``). The report counts a run as comparable only if it ran
-    its course: one that assessed no company shows nothing of what one costs, one a ceiling cut short never spent what
-    its plan counted on, one that did a part of it only (``partial``: a continuation, a standing scout's run) neither,
-    and one whose lead count was changed at the plan pause is left out as ``Store.estimate_calibration`` leaves it out.
-    ``erased_since``: the run's :func:`erasure_mark`; after an erasure no list host or page address is written."""
+    ``missed`` are the domains the run judged (``discover.judged``). ``erased_since``: the run's :func:`erasure_mark`;
+    after an erasure no list host or page address is written."""
     if store is None or not remembers(settings):
         return
     try:
-        preview = plan.preview
-        planned = dict(preview._planned) if preview is not None else {}
         groups = {seam: group_of(seam) for seam in lines}
         done = {seam: max(0, line.calls - failed.get(seam, 0)) for seam, line in lines.items()}
         # a free tier's line counts results, not calls, so it is no unit of work
@@ -308,10 +302,6 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
                             and lines[seam].model != "free source")
                  for group, starts in _COUNTED_CALLS.items()}
         drivers = {"assess": assessed, "people": fits, "signals": fits, "study_themes": 1, **calls}
-        spent = sum(float(line.est_eur) for seam, line in lines.items() if groups[seam])
-        comparable = (not partial and termination in ("goal_satisfied", "diminishing_returns") and bool(planned)
-                      and spent > 0 and assessed > 0
-                      and (not reviewed or bool(preview and preview.same_count_at_review)))
         # the leads the goal counts: with a named person, or every fitting company in a run that names nobody
         counted = {l.company.domain: l.id for l in leads
                    if (l.person is not None if settings.people else l.status == "company_only")}
@@ -321,9 +311,8 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
         with store.tx():
             if erasure_mark(store) != erased_since:      # read before the erasure: hosts and addresses are not written
                 yields = [y for y in yields if y["kind"] != "list_host"]
-            store.write("INSERT OR REPLACE INTO run_records(run_id,ts,offline,comparable,planned_json,manifest,"
-                        "manifest_json) VALUES(?,?,?,?,?,?,?)",
-                        (run_id, ts, offline, int(comparable), json.dumps(planned), stamp, manifest or "{}"))
+            store.write("INSERT OR REPLACE INTO run_records(run_id,ts,offline,manifest,manifest_json) VALUES(?,?,?,?,?)",
+                        (run_id, ts, offline, stamp, manifest or "{}"))
             for seam, line in lines.items():
                 group = groups[seam]
                 store.write("INSERT OR REPLACE INTO seam_costs(run_id,ts,seam,calls,cost_eur,unit,units) "
@@ -426,8 +415,8 @@ def report(conn: sqlite3.Connection) -> dict[str, Any]:
     def read(table: str, sql: str) -> list[dict[str, Any]]:
         return [dict(row) for row in conn.execute(sql)] if table in held else []
 
-    runs = read("run_records", "SELECT COUNT(*) AS recorded, COALESCE(SUM(comparable), 0) AS comparable, "
-                               "COUNT(DISTINCT manifest) AS engine_versions FROM run_records")
+    runs = read("run_records", "SELECT COUNT(*) AS recorded, COUNT(DISTINCT manifest) AS engine_versions "
+                               "FROM run_records")
     seams = read("seam_costs", "SELECT seam, unit, COUNT(*) AS runs, SUM(calls) AS calls, ROUND(SUM(cost_eur), 4) AS "
                                "cost_eur, SUM(units) AS units FROM seam_costs GROUP BY seam, unit ORDER BY "
                                "SUM(cost_eur) DESC, seam")
@@ -438,7 +427,7 @@ def report(conn: sqlite3.Connection) -> dict[str, Any]:
                                 "yield_obs GROUP BY kind, key ORDER BY SUM(delivered) DESC, SUM(fit) DESC, kind, key")
     sites = read("resolved_sites", "SELECT COALESCE(SUM(website<>''), 0) AS confirmed, "
                                    "COALESCE(SUM(website=''), 0) AS not_found FROM resolved_sites")
-    return {"runs": runs[0] if runs else {"recorded": 0, "comparable": 0, "engine_versions": 0},
+    return {"runs": runs[0] if runs else {"recorded": 0, "engine_versions": 0},
             "seams": seams, "sources": sources,
             "websites": sites[0] if sites else {"confirmed": 0, "not_found": 0}}
 

@@ -1106,13 +1106,10 @@ class Engine:
             # before "done": whoever sees it can rely on the memory
             memory.remember_delivery(store, ctx.s, run_id, continuation.to_remember(store, leads))
             fit, missed = judged(leads, rejected)
-            # a continuation and a standing scout's run do a part of what their plan counted on: they price nothing
-            history.record_run(store, ctx.s, run_id, plan=plan, termination=termination, reviewed=options.review,
-                               countries=target_countries(goal.geographies), companies=handed, leads=leads, fit=fit,
-                               missed=missed, lines=ctx.llm.meter.lines, failed=handle.calls.failed,
-                               assessed=state.assessed, fits=state.fit_count, ledger=disc.ledger,
-                               erased_since=erasures, proven=disc.looked_at(past.list_pages),
-                               partial=resume is not None or bool(standing))
+            history.record_run(store, ctx.s, run_id, countries=target_countries(goal.geographies), companies=handed,
+                               leads=leads, fit=fit, missed=missed, lines=ctx.llm.meter.lines,
+                               failed=handle.calls.failed, assessed=state.assessed, fits=state.fit_count,
+                               ledger=disc.ledger, erased_since=erasures, proven=disc.looked_at(past.list_pages))
         except Exception as exc:        # noqa: BLE001 — by type: its message can quote a delivered row
             log.error("run %s: what it delivered was not remembered whole: %s", run_id, type(exc).__name__)
         try:

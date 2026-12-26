@@ -3,17 +3,13 @@ meant, and what history reads is what happened. Every company here is invented, 
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from phiuto import engine, history, marks, rules
-from phiuto.adaptive import Ledger
 from phiuto.discover import Discovery
-from phiuto.llm import CostLine
-from phiuto.models import BuyingRole, Company, GoalSpec, Person, Plan, PlanPreview, Rejected, RunOptions
+from phiuto.models import BuyingRole, Company, GoalSpec, Person, Rejected, RunOptions
 from tests.conftest import SITE
-from tests.test_history import _obs, _rows
+from tests.test_history import _obs
 from tests.test_rules import _activate_all, _lead, _marked, _proposals, _too_big
 
 SKIP_SWEDEN = "Skip a company based in Sweden."
@@ -167,19 +163,8 @@ def test_a_rule_turns_away_nobody_on_a_misread_fact():
 # ── a run that read nothing prices nothing ───────────────────────────────────
 
 
-@pytest.mark.parametrize("assessed, comparable", [(0, 0), (1, 1)])
-def test_only_a_run_that_assessed_a_company_prices_later_estimates(settings, store, assessed, comparable):
-    preview = PlanPreview()
-    preview._planned = {"seed_query": 4, "assess": 10}
-    history.record_run(store, settings, "r1", plan=Plan(preview=preview), termination="diminishing_returns",
-                       reviewed=False, countries=["SE"], companies=[], leads=[], fit=set(), missed=set(),
-                       lines={"seed.search": CostLine(seam="seed.search", model="m", calls=2, est_eur=0.02)},
-                       failed={}, assessed=assessed, fits=0, ledger=Ledger(), erased_since=history.erasure_mark(store))
-    assert [r["comparable"] for r in _rows(store, "run_records")] == [comparable]
-
-
 @pytest.mark.full_spine
-def test_a_run_whose_search_returned_no_company_is_not_comparable(run_engine, store, monkeypatch):
+def test_a_run_whose_search_returned_no_company_corrects_no_estimate(run_engine, store, monkeypatch):
     async def nothing(self, *args, **kwargs):
         return []
 
@@ -188,7 +173,7 @@ def test_a_run_whose_search_returned_no_company_is_not_comparable(run_engine, st
     _run, result = run_engine(n_leads=8)
 
     assert not result.leads and result.total_cost_eur > 0
-    assert [r["comparable"] for r in _rows(store, "run_records")] == [0]
+    assert store.estimate_calibration(minimum=1) == (1.0, 1.0)
 
 
 def test_a_run_that_judged_no_company_corrects_no_estimate(store):

@@ -401,13 +401,10 @@ def preview_from_probe(goal: GoalSpec, candidates: int, sampled: int, usable: in
         reach = f", for {money}" if money else ""
     narrative = (f"{universe_note}{first} Of the {sampled} I sampled, {found}{reach}. "
                  f"{note}The binding constraint is {constraint}.")
-    preview = PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
-                          est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
-                          est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
-                          narrative=narrative, cost_scale=cost_scale, time_scale=time_scale)
-    preview._planned = {"seed_query": seeds, "assess": universe, "people": est_fit if people else 0.0,
-                        "signals": fits, "approach": n, "study_themes": themes, "study_search": studies}
-    return preview
+    return PlanPreview(sampled=sampled, usable_site=usable, people_page=people_pages, est_universe=universe,
+                       est_qualifying=est_qual, est_company_only=est_co, est_cost_eur=round(cost, 2),
+                       est_minutes=round(raw_minutes * time_scale, 1), binding_constraint=constraint,
+                       narrative=narrative, cost_scale=cost_scale, time_scale=time_scale)
 
 
 def preview_of_remainder(goal: GoalSpec, *, carried: int, held: int, undrafted: int, candidate_multiplier: int,

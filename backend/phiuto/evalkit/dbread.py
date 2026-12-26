@@ -50,8 +50,9 @@ class ReadOnlyStore(Store):
                              "which upgrades it")
 
     def calibration_pairs(self, dial: str, limit: int = 100_000) -> list[tuple[float, bool]]:
-        """``Store.calibration_pairs`` with the labels every other reader of marks gives (``scorecard.lead_marks``): the
-        ``outcomes`` table it reads holds the newest mark only, and "contacted" after a meeting takes nothing back."""
+        """``(score, label)`` of every marked lead whose ``dial`` a mark tests, with the labels every other reader of
+        marks gives (``scorecard.lead_marks``). Not from ``outcomes``: it holds the newest mark only, and "contacted"
+        after a meeting takes nothing back. No name, no id leaves."""
         if dial not in ("company_fit", "person_identification"):
             raise ValueError(f"no score to calibrate for {dial!r}")
         said = scorecard.lead_marks(marks(self._db))

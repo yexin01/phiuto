@@ -218,11 +218,10 @@ FEATURE_TABLES: tuple[FeatureTable, ...] = (
             "units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (run_id, seam))"),
     FeatureTable(
         name="run_records", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,
-        holds="One finished run: the version of the engine that made it and what its approved plan had counted on.",
-        erase_note="a run id, hashes of the engine's version, flags and planned counts",
+        holds="One finished run and the version of the engine that made it.",
+        erase_note="a run id and hashes of the engine's version",
         ddl="CREATE TABLE IF NOT EXISTS run_records (run_id TEXT PRIMARY KEY, ts TEXT NOT NULL, "
-            "offline INTEGER NOT NULL DEFAULT 0, comparable INTEGER NOT NULL DEFAULT 0, "
-            "planned_json TEXT NOT NULL DEFAULT '{}', manifest TEXT NOT NULL DEFAULT '', "
+            "offline INTEGER NOT NULL DEFAULT 0, manifest TEXT NOT NULL DEFAULT '', "
             "manifest_json TEXT NOT NULL DEFAULT '{}')"),
     FeatureTable(
         name="yield_obs", owner="history", retention="days", keep_days=HISTORY_DAYS, exported=True,

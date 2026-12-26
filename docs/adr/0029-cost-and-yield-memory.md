@@ -6,7 +6,9 @@
 > **Update 2026-12-25:** decisions 2, 3 and 4 no longer apply: the estimate is not priced from unit costs, and the
 > preview says nothing about runs on record. There is one correction, the whole-run ratio of
 > `Store.estimate_calibration`. Pulled half way to the shipped constants, unit costs stayed further from what runs cost
-> than that ratio did for as many as twenty runs. `seam_costs` and `run_records` are still written, for the report.
+> than that ratio did for as many as twenty runs. `seam_costs` is still written, for the report, and `run_records`
+> for the version of the engine that made each run, which the evaluation kit reads. What a plan had counted on, and
+> which runs were comparable, are no longer kept.
 
 > **Update 2026-12-25:** decision 5 and "What a row can hold": an address that only its query names (a root, a
 > language or an `index`-like script with a query) is not stored at all, as without the query it is another page. A

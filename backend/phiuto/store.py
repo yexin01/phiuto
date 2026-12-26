@@ -997,11 +997,11 @@ class Store:
         times: a calibration corrects a constant, it does not replace the estimate.
 
         Only a run that ran its course says anything: one that stopped on its budget or its clock, or was cancelled, cost
-        what its ceiling said, and a continuation or a standing scout's run did a part of what was estimated; and a run that paused for the seller's review spent most of its minutes waiting for them,
-        so it says nothing about time. It says what it cost when the lead count was not changed at the plan pause
-        (``same_count_at_review``). A stored estimate that an earlier version priced from unit costs
-        (``history_runs``) is left out of the cost ratio: the ratio corrects the plan's own constants, which it did not
-        use.
+        what its ceiling said, and a continuation or a standing scout's run did a part of what was estimated. A run that
+        paused for the seller's review spent most of its minutes waiting for them, so it says nothing about time, and
+        what it cost only when the lead count was not changed at the plan pause (``same_count_at_review``). A stored
+        estimate that an earlier version priced from unit costs (``history_runs``) is left out of the cost ratio: the
+        ratio corrects the plan's own constants, which it did not use.
         The spend counted is the plan's own (the model call that read the seller's site and the playbook, made before
         the plan existed, are left out, and so is the thorough search, which no plan counts; its minutes are in the
         run's clock, so a thorough run says nothing about time). Read in SQL, so a result of any size is never parsed
@@ -1366,29 +1366,6 @@ class Store:
         ``calibration``. Marks only: no name, no score."""
         rows = self._all("SELECT run_id, lead_id, mark, ts FROM outcomes ORDER BY ts DESC LIMIT ?", (max(1, limit),))
         return [(r["run_id"], r["lead_id"], r["mark"], r["ts"]) for r in rows]
-
-    def calibration_pairs(self, dial: str, limit: int = 100_000) -> list[tuple[float, bool]]:
-        """``(score, label)`` of every marked lead whose ``dial`` the mark tests (``outcomes.label``), in ONE statement:
-        the marks joined to the run's stored leads. A run whose result is not a JSON object with a ``leads`` array costs
-        that run's marks only. No name, no id leaves."""
-        from .outcomes import label
-        if dial not in ("company_fit", "person_identification"):
-            raise ValueError(f"no score to calibrate for {dial!r}")
-        rows = self._all(
-            "SELECT o.mark AS mark, json_extract(l.value, ?) AS score FROM outcomes o "
-            "JOIN runs r ON r.id = o.run_id "
-            # CASE is the only guard SQLite promises to evaluate in order: a malformed result costs its own marks, not the query
-            "JOIN json_each(CASE WHEN json_valid(r.result_json) THEN CASE WHEN json_type(r.result_json, '$.leads') = 'array' "
-            "THEN r.result_json ELSE '{\"leads\":[]}' END ELSE '{\"leads\":[]}' END, '$.leads') l "
-            "ON l.type = 'object' AND json_extract(l.value, '$.id') = o.lead_id "
-            "ORDER BY o.ts DESC LIMIT ?", (f"$.confidence.{dial}", max(1, limit)))
-        out: list[tuple[float, bool]] = []
-        for row in rows:
-            verdict = label(dial, row["mark"])
-            score = row["score"]
-            if verdict is not None and isinstance(score, (int, float)) and not isinstance(score, bool):
-                out.append((float(score), verdict))
-        return out
 
     def get_outcomes(self, run_id: str) -> dict[str, str]:
         rows = self._all("SELECT lead_id,mark FROM outcomes WHERE run_id=?", (run_id,))

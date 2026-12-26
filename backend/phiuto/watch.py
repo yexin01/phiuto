@@ -616,7 +616,7 @@ def listing(store: Store, settings: Settings, now: datetime) -> dict[str, Any]:
     scouts = []
     with store.tx() as db:
         for row in db.execute("SELECT * FROM watches ORDER BY created_at, id").fetchall():
-            last = db.execute("SELECT outcome FROM watch_runs WHERE watch_id=? AND settled=1 "
+            last = db.execute("SELECT outcome, new_count FROM watch_runs WHERE watch_id=? AND settled=1 "
                               "ORDER BY scheduled_at DESC LIMIT 1", (row["id"],)).fetchone()
             # a company is delivered once, so the runs that found someone have to stay within reach of the scout
             found = db.execute("SELECT w.run_id, w.scheduled_at, w.new_count FROM watch_runs w JOIN runs r ON "
@@ -630,8 +630,10 @@ def listing(store: Store, settings: Settings, now: datetime) -> dict[str, Any]:
                 "max_minutes": row["max_minutes"], "month_cap_eur": row["month_cap_eur"],
                 "next_due_at": row["next_due_at"] if row["state"] == "active" else "",
                 "running_run_id": "" if running.startswith(_CLAIM) else running, "failures": row["failures"],
-                "last_run_id": row["last_run_id"], "last_new_count": row["last_new_count"],
-                "last_outcome": last["outcome"] if last else "", "found": [dict(run) for run in found],
+                # both are the last slot's: one a ceiling skipped found nobody, whatever the last run itself had found
+                "last_run_id": row["last_run_id"], "last_outcome": last["outcome"] if last else "",
+                "last_new_count": last["new_count"] if last else row["last_new_count"],
+                "found": [dict(run) for run in found],
                 "month_spent_eur": round(_spent(db, month, row["id"]), 2)})
         total = _spent(db, month)
     return {"watches": scouts, "month_spent_eur": round(total, 2), "month_ceiling_eur": settings.unattended_month_eur,

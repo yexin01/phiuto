@@ -288,6 +288,9 @@ def test_a_month_cap_skips_the_slot_and_the_next_month_starts_again(store, setti
     assert len(starter.calls) == 1 and row(store, watch_id)["running_run_id"] == ""
     skipped = slots(store)[-1]
     assert (skipped["outcome"], skipped["reserved_eur"], skipped["settled"]) == ("month_cap", 0.0, 1)
+    listed = watch.listing(store, settings, NOW + 2 * WEEK)["watches"][0]
+    assert (listed["last_outcome"], listed["last_new_count"]) == ("month_cap", None), "the slot skipped found nobody"
+    assert listed["last_run_id"] == "000000000001" and row(store, watch_id)["last_new_count"] is not None
     assert row(store, watch_id)["state"] == "active" and row(store, watch_id)["failures"] == 0
     assert tick(store, settings, starter, NOW + 4 * WEEK) == ["started"], "February has its own ceiling"
 

@@ -16,6 +16,7 @@ import json
 import re
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -369,6 +370,10 @@ def test_a_feed_caps_its_items():
 
 # ── classification ───────────────────────────────────────────────────────────
 
+def typed(title: str) -> str:
+    """A headline's kind in the newsroom of Acme Nordic AB: only Acme's own growth is news of growth."""
+    return classify(title, "Acme Nordic AB", "acme-nordic.example")
+
 
 @pytest.mark.parametrize("title, expected", [
     # English
@@ -432,7 +437,7 @@ def test_a_feed_caps_its_items():
     ("", "other"),
 ])
 def test_classify_in_seven_languages(title, expected):
-    assert classify(title) == expected
+    assert typed(title) == expected
 
 
 def test_event_types_map_onto_the_closed_signal_vocabulary():
@@ -469,7 +474,8 @@ _MONEY = re.compile(r"€|\bEUR\b|\beuros?\b|budget|ceiling|\bcost|\bprice|\bspe
 
 def test_signals_from_the_company_feed_are_dated_typed_scored_and_capped():
     items = parse_feed(fx("rss_company.xml"), FEED, company_domain=SITE)
-    sigs = newsroom_signals(items, True, ALLOW, KNOWN, now=NOW, newsroom_url=NEWS, fetched_at=_FETCHED_AT)
+    sigs = newsroom_signals(items, True, ALLOW, KNOWN, now=NOW, newsroom_url=NEWS, fetched_at=_FETCHED_AT,
+                            company_name="Acme Nordic AB")
     assert len(sigs) == MAX_SIGNALS
     assert [(s.type, s.date) for s in sigs] == [
         ("expansion", "2026-08-22"), ("funding", "2026-06-15"), ("news_mention", "2026-09-10"),
@@ -552,7 +558,7 @@ def test_unicode_headlines_survive_and_classify():
     items = [FeedItem("Acme Nordic åpner kontor i København", f"{NEWS}dk/", "2026-09-01"),
              FeedItem("Acme Nordic öppnar kontor i Malmö – 丹麦办公室", f"{NEWS}se/", "2026-09-02"),
              FeedItem("Acme Nordic 在东京开设办公室", f"{NEWS}jp/", "2026-09-03")]
-    sigs = newsroom_signals(items, True, ALLOW, KNOWN, now=NOW)
+    sigs = newsroom_signals(items, True, ALLOW, KNOWN, now=NOW, company_name="Acme Nordic AB")
     assert [(s.type, s.evidence[0].quote) for s in sigs] == [
         ("expansion", "Acme Nordic öppnar kontor i Malmö – 丹麦办公室"),
         ("expansion", "Acme Nordic åpner kontor i København"),
@@ -822,7 +828,7 @@ def test_r1_a_visitors_scout_drops_a_headline_about_a_person_whatever_its_type(h
 ])
 def test_r1_ordinary_company_news_still_reaches_a_visitor(headline, kind):
     sigs = newsroom_signals([FeedItem(headline, f"{NEWS}{_slug(headline)}/", "2026-09-10")], True, ALLOW, KNOWN,
-                            now=NOW, newsroom_url=NEWS)
+                            now=NOW, newsroom_url=NEWS, company_name="Acme Nordic AB")
     assert [s.type for s in sigs] == [kind]
 
 
@@ -1211,7 +1217,7 @@ def test_b3_importing_the_module_never_imports_signals():
     ("Acme expanderar produktutbudet", "expansion"), ("Acme laajentaa tuotevalikoimaansa", "expansion"),
 ])
 def test_b4_keyword_false_positives_are_gone(title, wrong):
-    assert classify(title) != wrong
+    assert typed(title) != wrong
 
 
 def test_b4_a_strong_claim_needs_the_company_named_in_the_headline():
@@ -1446,7 +1452,7 @@ _ADVERSE = [
 
 @pytest.mark.parametrize("headline", _ADVERSE)
 def test_r2_a_denial_or_a_failure_is_never_typed_as_the_event_it_denies(headline):
-    assert classify(headline) in ("other", "bad_news")
+    assert typed(headline) in ("other", "bad_news")
     (sig,) = newsroom_signals([FeedItem(headline, f"{NEWS}{_slug(headline)}/", "2026-09-10")], False, ALLOW, KNOWN,
                               now=NOW, newsroom_url=NEWS, company_name="Acme Nordic AB")
     assert sig.type == "news_mention" and sig.strength == 0
@@ -1461,7 +1467,7 @@ def test_r2_a_denial_or_a_failure_is_never_typed_as_the_event_it_denies(headline
     "Acme Nordic går i likvidasjon", "Acme Nordic streicht 200 Stellen", "Acme Nordic nedlægger produktionen i Odense",
 ])
 def test_bad_news_is_named_for_what_it_is(headline):
-    assert classify(headline) == "bad_news"
+    assert typed(headline) == "bad_news"
 
 
 @pytest.mark.parametrize("headline", [
@@ -1473,7 +1479,7 @@ def test_bad_news_is_named_for_what_it_is(headline):
     "Acme Nordic streicht die Stellen rot an",
 ])
 def test_what_only_sounds_like_bad_news_is_not_called_it(headline):
-    assert classify(headline) != "bad_news"
+    assert typed(headline) != "bad_news"
 
 
 def test_the_newest_bad_news_is_kept_beside_the_announcements_that_fill_the_list():
@@ -1502,7 +1508,7 @@ def test_the_companys_own_site_may_call_it_by_its_short_name():
     ("Acme Nordic CFO resigns", "leadership"),
 ])
 def test_r2_the_adverse_guard_does_not_swallow_ordinary_announcements(headline, kind):
-    assert classify(headline) == kind
+    assert typed(headline) == kind
 
 
 # news of no known kind is no reason to get in touch, so an ordinary piece of good news must have a kind
@@ -1531,7 +1537,7 @@ def test_r2_the_adverse_guard_does_not_swallow_ordinary_announcements(headline, 
     ("Acme pausar bygget av ny fabrik", "other"), ("Acme har vunnit pris", "other"),
 ])
 def test_ordinary_good_news_has_a_kind_and_its_lookalikes_have_none(title, want):
-    assert classify(title) == want
+    assert typed(title) == want
 
 
 # round 5: a strong reason to call was read out of filings, notices and word parts
@@ -1559,22 +1565,31 @@ def test_ordinary_good_news_has_a_kind_and_its_lookalikes_have_none(title, want)
     "Laajennettu takuu kaikille tuotteille", "New warehouse management system", "New office hours",
 ])
 def test_a_filing_a_notice_or_a_part_of_a_word_is_no_growth(title):
-    assert classify(title) == "other"
+    assert typed(title) == "other"
 
 
 @pytest.mark.parametrize("title", [
-    "Förvärv av samtliga aktier i Beta AB", "Acquisition of 100% of the shares in Beta Ltd", "Acme acquires shares in Beta Ltd",
-    "Acme erwirbt Anteile an der Beta GmbH", "Acme übernimmt die Beta AG", "Übernahme der Beta GmbH", "Acme acquiert Beta",
-    "Acquisition de la société Beta", "Acme köper verksamheten i Beta", "Acme kjøper konkurrent", "Acme køber virksomhed i Tyskland",
+    "Acme förvärvar samtliga aktier i Beta AB", "Acquisition of 100% of the shares in Beta Ltd by Acme", "Acme acquires shares in Beta Ltd",
+    "Acme erwirbt Anteile an der Beta GmbH", "Acme übernimmt die Beta AG", "Übernahme der Beta GmbH durch Acme", "Acme acquiert Beta",
+    "Acquisition de la société Beta par Acme", "Acme köper verksamheten i Beta", "Acme kjøper konkurrent", "Acme køber virksomhed i Tyskland",
     "Acme nyanställer 40 personer", "Acme planerar 40 nyanställningar i Malmö", "Acme etablerar sig i Norge",
-    "Etablering i Danmark", "Acme etablerer nyt kontor i Odense", "Acme etablerar ny fabrik i Polen", "Nytt kontor i Lund",
-    "Nya kontorslokaler i Lund", "Nyt kontor i Odense", "Uusi toimipiste Tampereella", "Acme laajentaa Ruotsiin",
-    "Neues Werk in Kiel", "Acme eröffnet zweites Werk in Kiel", "Acme investiert in neues Werk", "Neue Niederlassung in Kiel",
-    "Nouveau site de production à Lyon", "Implantation à Lyon", "Acme investit 3 M€ sur son site de Lyon",
-    "New office in Hamburg", "Acme invests in new plant", "Acme investerar i nya maskiner",
+    "Acme etablerer nyt kontor i Odense", "Acme etablerar ny fabrik i Polen", "Acme Nordic: Nytt kontor i Lund",
+    "Nya kontorslokaler i Lund för Acme", "Vores nyt kontor i Odense", "Acmen uusi toimipiste Tampereella", "Acme laajentaa Ruotsiin",
+    "Unser neues Werk in Kiel", "Acme eröffnet zweites Werk in Kiel", "Acme investiert in neues Werk", "Neue Niederlassung in Kiel für Acme",
+    "Nouveau site de production à Lyon pour Acme", "Acme s'implante à Lyon", "Acme investit 3 M€ sur son site de Lyon",
+    "New office in Hamburg for Acme", "Acme invests in new plant", "Acme investerar i nya maskiner",
 ])
 def test_growth_keeps_its_kind_beside_its_lookalikes(title):
-    assert classify(title) == "expansion"
+    assert typed(title) == "expansion"
+
+
+# a news page prints the industry's news too, and a wrong reason to call is worse than a missed one
+@pytest.mark.parametrize("title", [
+    "Nytt kontor i Lund", "New office in Hamburg", "Neues Werk in Kiel", "Nyt kontor i Odense", "Uusi toimipiste Tampereella",
+    "Implantation à Lyon", "Förvärv av samtliga aktier i Beta AB", "Übernahme der Beta GmbH", "Etablering i Danmark",
+])
+def test_growth_that_names_nobody_is_not_the_companys(title):
+    assert typed(title) == "other"
 
 
 @pytest.mark.parametrize("title, kind", [
@@ -1587,7 +1602,7 @@ def test_growth_keeps_its_kind_beside_its_lookalikes(title):
     ("Acme closes its doors after 40 years", "bad_news"),
 ])
 def test_a_door_shut_for_the_holidays_is_not_shut_for_good(title, kind):
-    assert classify(title) == kind
+    assert typed(title) == kind
 
 
 # an installer writes of the subsidy its customers can get: that is nobody's money at the company
@@ -1602,7 +1617,7 @@ def test_a_door_shut_for_the_holidays_is_not_shut_for_good(title, kind):
     ("Acme sai Business Finlandilta avustuksen", "funding"),
 ])
 def test_a_grant_for_the_customers_is_no_money_of_the_company(title, kind):
-    assert classify(title) == kind
+    assert typed(title) == kind
 
 
 # growth said in ordinary words: with its size, its kind, its number, where, and in the order of the language
@@ -1621,7 +1636,7 @@ def test_a_grant_for_the_customers_is_no_money_of_the_company(title, kind):
     "Nous déménageons dans des locaux plus grands à Lille", "Acme crée une filiale en Pologne", "Acme rachète son concurrent Fjordverk",
 ])
 def test_growth_is_found_in_ordinary_words(title):
-    assert classify(title) == "expansion"
+    assert typed(title) == "expansion"
 
 
 # and what only uses its words: a compound, somebody else's building, a thing made for such places, a portrait, a holiday
@@ -1639,7 +1654,7 @@ def test_growth_is_found_in_ordinary_words(title):
     "Acme construit des machines pour usines", "Nouveau marché de Noël à Lille",
 ])
 def test_the_words_of_growth_about_something_else_are_no_growth(title):
-    assert classify(title) != "expansion"
+    assert typed(title) != "expansion"
 
 
 @pytest.mark.parametrize("title, kind", [
@@ -1647,21 +1662,43 @@ def test_the_words_of_growth_about_something_else_are_no_growth(title):
     ("Acme inleder återköp av egna aktier", "other"), ("Acme starts share buy-back programme", "other"),
 ])
 def test_dealings_in_shares_are_told_from_what_a_company_sells(title, kind):
-    assert classify(title) == kind
+    assert typed(title) == kind
 
 
-def test_a_pattern_that_names_a_part_nobody_defined_is_a_broken_table(tmp_path):
+@pytest.mark.parametrize("path, value", [
+    (("rules", "expansion", "en"), ["{we} opens {sit}"]),                  # a part nobody defined
+    (("rules", "expansion", "en"), ["opens {new_thing}"]),                 # growth of nobody in particular
+    (("rules", "expansion", "en"), []), (("rules", "bad_news", "de"), []), (("growth_unless",), {}), (("shut_for_now",), {"en": []}),
+    (("rules", "expansion", "en"), ["{we}? ?(?:opens )?"]), (("rules", "bad_news", "en"), ["bankrupt", "job cuts|"]),    # an empty text
+    (("parts", "en", "site"), "{site}"),                                   # a part made of itself
+])
+def test_a_rule_that_cannot_mean_what_it_says_is_a_broken_table(tmp_path, path, value):
     table = json.loads(newsroom.RULES_PATH.read_text(encoding="utf-8"))
-    table["rules"]["expansion"]["en"].append("opens {sit}")
+    held = table
+    for key in path[:-1]:
+        held = held[key]
+    held[path[-1]] = value
     (tmp_path / "rules.json").write_text(json.dumps(table), encoding="utf-8")
-    with pytest.raises(KeyError):
+    with pytest.raises((KeyError, ValueError)):
         newsroom.load_rules(tmp_path / "rules.json")
+
+
+def test_the_table_is_compiled_once_however_many_companies_are_studied_at_once(monkeypatch):
+    calls, compile_ = [], newsroom._compile
+    monkeypatch.setattr(newsroom, "_compile", lambda patterns: calls.append(1) or compile_(patterns))
+    newsroom._read_rules.cache_clear()
+    with ThreadPoolExecutor(4) as pool:
+        first, *others = pool.map(lambda _: newsroom.load_rules(), range(4))
+    once = len(calls)
+    newsroom._read_rules.cache_clear()
+    newsroom.load_rules()
+    assert all(rules is first for rules in others) and len(calls) == 2 * once
 
 
 @pytest.mark.parametrize("title", ["Acme fryser alla nyanställningar", "Acme: stopp för nyanställningar",
                                    "Acme inför anställningsstopp", "Acme introduces a hiring freeze", "Einstellungsstopp bei Acme"])
 def test_a_hiring_freeze_is_bad_news_and_no_new_jobs(title):
-    assert classify(title) == "bad_news"
+    assert typed(title) == "bad_news"
 
 
 @pytest.mark.parametrize("title, reason", [
@@ -1708,6 +1745,121 @@ def test_growth_the_company_tells_of_as_we_is_its_own_and_other_growth_is_not(ti
     assert (sig.type == "expansion" and sig.strength > 0) is reason
 
 
+def reason(title: str, company: str = "Acme AB") -> str:
+    """What the headline on the company's own news page gives for a reason to get in touch: its kind, or "" for none."""
+    domain = f"{_slug(company.split()[0])}.example"
+    (sig,) = newsroom_signals([FeedItem(title, f"https://{domain}/nyheter/1/", "2026-09-10")], False, ALLOW, KNOWN, now=NOW,
+                              newsroom_url=f"https://{domain}/nyheter/", company_name=company, company_domain=domain)
+    return sig.type if sig.strength > 0 else ""
+
+
+# round 7: a holiday in the headline of a closure, and a company whose name is one of the words
+@pytest.mark.parametrize("title, company", [
+    ("Acme stänger fabriken i juli", "Acme AB"), ("Acme stänger butiken i Lund i juli – 12 jobb försvinner", "Acme AB"),
+    ("Acme stänger kontoret i Midsommarkransen", "Acme AB"), ("Acme stänger ner fabriken i Julita", "Acme AB"),
+    ("Acme stänger för sommaren – och går i konkurs", "Acme AB"), ("Acme stänger fabriken i sommar och varslar 40", "Acme AB"),
+    ("Acme closed for the holidays and will not reopen", "Acme Ltd"), ("Acme shuts Hull factory on Christmas Eve after 80 years", "Acme Ltd"),
+    ("Acme to close 3 stores over the summer, cutting 40 jobs", "Acme Ltd"), ("Shutting down over Christmas: Acme files for bankruptcy", "Acme Ltd"),
+    ("Acme lukker fabrikken i juli", "Acme A/S"), ("Acme stenger butikken i Sommerveien", "Acme AS"),
+    ("Acme sulkee tehtaan joulukuussa", "Acme Oy"), ("Acme schliesst Werk Ulm nach den Betriebsferien", "Acme GmbH"),
+    ("Fermeture de l'usine Acme : 40 salariés ont été licenciés", "Acme SARL"),
+    # it closes one and opens another: bad news first
+    ("Acme closes factory on Christmas Eve as it moves to new premises", "Acme Ltd"),
+    ("Acme stenger fabrikken i juli og åpner ny fabrikk i Polen", "Acme AS"),
+    ("Nu stänger Fabriken fabriken i Lund", "Fabriken AB"), ("Doors closes its doors after 40 years", "Doors Ltd"),
+    ("40 jobs at risk at Jobs", "Jobs Ltd"), ("Contract loses contract with the council", "Contract Ltd"),
+    ("Varsel lägger varsel på 20 personer", "Varsel AB"), ("Lay lays off 30", "Lay AB"),
+])
+def test_a_closure_for_good_is_bad_news_whatever_holiday_or_name_the_headline_holds(title, company):
+    assert classify(title, company, own_site=True) == "bad_news" and reason(title, company) == ""
+
+
+@pytest.mark.parametrize("title", [
+    "Acme closes its shop between Christmas and New Year", "Christmas closure: Acme office closed 24 December to 2 January",
+    "Acme factory closure for the annual summer break", "Acme to close stores on Boxing Day", "Summer closure of our factory: weeks 29 to 31",
+    "Acme stänger kontoret vecka 29–31", "Acme stänger butiken mellan jul och nyår", "Acme stenger kontoret i romjulen",
+    "Acme lukker kontoret i uge 30", "Acme schliesst die Filiale vom 24.12. bis 2.1.", "Acme: Werk wird im August zwei Wochen geschlossen",
+    "Acme ferme ses bureaux le 14 juillet", "Acme sulkee myymälän jouluksi",
+])
+def test_a_door_shut_over_a_holiday_is_no_news_at_all(title):
+    assert classify(title, "Acme AB", own_site=True) == "other"
+
+
+# growth is a reason to call THE COMPANY: not its customer, its supplier, its past, its app or its opening hours
+@pytest.mark.parametrize("title, company", [
+    ("We visit Fjordverk's new factory", "Acme Ltd"), ("Vi har målat Fjordverks nya lagerhall", "Acme AB"),
+    ("I vår öppnar Volvo ny fabrik i Göteborg", "Acme AB"), ("I vår åpner Rema ny butikk på Lade", "Acme AS"),
+    ("Our supplier Fjordverk opens new factory", "Acme Ltd"), ("Unser Lieferant Fjordverk eröffnet ein neues Werk", "Acme GmbH"),
+    ("Acme builds new warehouse for Fjordverk", "Acme Ltd"), ("Acme bygger ny fabrik för Volvo", "Acme AB"),
+    ("Acme construit un nouvel entrepôt pour Leclerc", "Acme SARL"), ("Acme rakentaa uuden tehtaan Fortumille", "Acme Oy"),
+    ("Acme completes roof on Fjordverk's new factory", "Acme Ltd"), ("Acme joins Fjordverk at grand opening of hotel", "Acme Ltd"),
+    ("Byggfabriken i Umeå målar Coops nya butik", "Byggfabriken i Umeå AB"), ("Nordic Office furnishes Volvo's new headquarters", "Nordic Office AB"),
+    ("Volvo öppnar nya butiker", "Nya AB"), ("Volvo now opens new factory", "Now Ltd"), ("Nu öppnar Volvo ny fabrik, det ser vi fram emot", "Vi AB"),
+    ("Acme celebrates 10 years since opening the Leeds office", "Acme Ltd"), ("25 år sedan Acme öppnade sin första butik", "Acme AB"),
+    ("Throwback: the day Acme opened its new factory", "Acme Ltd"), ("Open evening at our showroom", "Acme Ltd"),
+    ("Acme shop is now open on Saturdays", "Acme Ltd"), ("Acme: invitation to open day at our new premises", "Acme Ltd"),
+    ("Acme launches its new site in English", "Acme Ltd"), ("Acme adds 4 new roles and permissions to the app", "Acme Ltd"),
+    ("Acme app now in use at 50 sites", "Acme Ltd"), ("Acme opens a shop on Amazon", "Acme Ltd"), ("Acme öppnar butik på nätet", "Acme AB"),
+    ("Acme lanserar ny betalterminal", "Acme AB"), ("Neues Mähwerk von Acme", "Acme GmbH"), ("Acme: uusi varastohylly", "Acme Oy"),
+    ("Acme: new plants for spring", "Acme Ltd"), ("Acme seminar on expansion into Germany", "Acme Ltd"),
+    ("Acme at the expo: see our new warehouse robot", "Acme Ltd"), ("Acme enters its 10th year as market leader", "Acme Ltd"),
+    ("Til vår nye nabo: Rema åpner butikk", "Acme AS"), ("How we helped Fjordverk open a new factory", "Acme Ltd"),
+    # an at, an in or an on stands between: what is opened, started or added there is no shop
+    ("Acme launches Christmas menu at its Leeds restaurant", "Acme Ltd"), ("Acme startar julkampanj i alla butiker", "Acme AB"),
+    ("Acme erweitert das Sortiment in allen Filialen", "Acme GmbH"), ("Acme installe un distributeur de pain à son magasin", "Acme SARL"),
+    ("Acme stellt zum 31.12. den Betrieb ein", "Acme GmbH"), ("Acme stellt zwei Produktlinien ein", "Acme GmbH"),
+    ("Acme reprend ses activités après l'incendie", "Acme SARL"), ("Acme kauft 500 kg Äpfel aus der Region", "Acme GmbH"),
+])
+def test_growth_of_somebody_or_something_else_is_no_growth_of_the_company(title, company):
+    assert reason(title, company) in ("", "product_launch")
+
+
+@pytest.mark.parametrize("title, company", [
+    ("Solar installer Acme opens new warehouse in Hull", "Acme Ltd"), ("Customer demand sees Acme open second factory", "Acme Ltd"),
+    ("Acme invests in new design centre", "Acme Ltd"), ("Acme plans to double headcount", "Acme Ltd"),
+    ("Acme ska bygga ny fabrik i Lund", "Acme AB"), ("Acme will neues Werk in Kiel bauen", "Acme GmbH"),
+    ("Acme öppnar ny inredningsbutik i Lund", "Acme AB"), ("Acme ouvre une agence d'aide à domicile à Nantes", "Acme SARL"),
+    ("ACME PUMPAR ÖPPNAR NY FABRIK I LUND", "ACME PUMPAR AB"), ("Acmekoncernen bygger ut i Lund", "Acme AB"),
+    # the name is one of the words
+    ("Open opens new office in Oslo", "Open AS"), ("New opens new warehouse in Hull", "New Ltd"), ("La Boutique du Lac ouvre un second magasin à Annecy", "La Boutique du Lac SARL"),
+    ("Ny Butik öppnar ny butik i Lund", "Ny Butik AB"), ("Nu öppnar Fabriken ny fabrik i Lund", "Fabriken AB"),
+    ("Werkstatt Meier eröffnet zweite Werkstatt in Kiel", "Werkstatt Meier GmbH"), ("Lagerhuset öppnar nytt lager i Jönköping", "Lagerhuset AB"),
+    ("247 AS åpner nytt kontor i Bergen", "247 AS"), ("Ek & Co. öppnar ny butik i Lund", "Ek & Co. AB"),
+    ("Kivi avaa uuden toimiston Turkuun", "Oy Kivi Ab"), ("Vi öppnar nytt kontor i Malmö", "Vi AB"),
+])
+def test_growth_is_read_whatever_the_company_is_called_and_does(title, company):
+    assert reason(title, company) == "expansion"
+
+
+@pytest.mark.parametrize("title, company, want", [
+    ("Fjordverk förvärvar Acme genom dotterbolaget Betavik", "Acme AB", ""), ("Fjordverk köper Acme under våren", "Acme AB", ""),
+    ("Fjordverk förvärvar Acme Gruppen", "Acme AB", ""), ("Fjordverk kjøper Acme ved årsskiftet", "Acme AS", ""),
+    ("Fjordverk übernimmt Acme mehrheitlich", "Acme GmbH", ""), ("Fjordverk köper 70 % av Acme", "Acme AB", ""),
+    ("Acme bought by Fjordverk", "Acme Ltd", ""), ("Acme, acquired by Fjordverk, opens new office", "Acme Ltd", ""),
+    ("Acme: Fjordverk förvärvar bolaget", "Acme AB", ""), ("Fjordverk et Betavik rachètent Acme", "Acme SARL", ""),
+    ("Fjordverk ostaa Acmen", "Acme Oy", ""), ("Acmen osti Fjordverk", "Acme Oy", ""), ("Vi har förvärvats av Fjordverk", "Acme AB", ""),
+    ("Därför köper Fjordverk familjeföretaget Acme", "Acme AB", ""), ("Förvärvet av Bygg Andersson klart", "Bygg Andersson AB", ""),
+    ("Acme förvärvar Fjordverk och Betavik", "Acme AB", "expansion"), ("Acme förvärvar 100 % av Fjordverk", "Acme AB", "expansion"),
+    ("Acme AB (publ) förvärvar Fjordverk", "Acme AB", "expansion"), ("Acme completes acquisition of Fjordverk", "Acme Ltd", "expansion"),
+    ("Acme annonce le rachat de Fjordverk", "Acme SARL", "expansion"), ("Bygg Andersson köper konkurrenten Fjordverk", "Bygg Andersson AB", "expansion"),
+])
+def test_who_bought_whom_is_read_from_where_the_company_stands(title, company, want):
+    assert reason(title, company) == want
+
+
+# a grant, a loan or a sum raised is the company's only when the company gets it
+@pytest.mark.parametrize("title, company, want", [
+    ("Acme customers receive £7,500 grant for heat pumps", "Acme Ltd", ""), ("Acme offers £10k loan to homeowners", "Acme Ltd", ""),
+    ("Acme awarded £1,000 grant to local school", "Acme Ltd", ""), ("Acme wins farmers £2m grant funding", "Acme Ltd", ""),
+    ("Acme: kunder beviljas lån på 500 000 kronor", "Acme AB", ""), ("Acme: Kunde erhält Förderung für neue Anlage", "Acme GmbH", ""),
+    ("Acme : obtenir un prêt pour votre véranda", "Acme SARL", ""), ("Acme staff raise £3,000 for local hospice", "Acme Ltd", ""),
+    ("Acme obtient le label prêt-à-porter responsable", "Acme SARL", ""), ("Acme: så får du lån på 2 miljoner", "Acme AB", ""),
+    ("Acme raises £2m to open new factory", "Acme Ltd", "funding"), ("Acme secures £1m grant for new production line", "Acme Ltd", "funding"),
+])
+def test_other_peoples_money_is_no_funding_of_the_company(title, company, want):
+    assert reason(title, company) == want
+
+
 # NR2-1, NR2-2, NR2-3, NR2-12: unanchored rules
 _R2_FALSE_POSITIVES = [
     ("Acme raises awareness this autumn", "other"), ("Acme raises concerns about the system", "other"),
@@ -1738,7 +1890,7 @@ _R2_FALSE_POSITIVES = [
 
 @pytest.mark.parametrize("title, want", _R2_FALSE_POSITIVES)
 def test_r2_unanchored_keyword_rules_no_longer_mistype_ordinary_news(title, want):
-    assert classify(title) == want
+    assert typed(title) == want
 
 
 @pytest.mark.parametrize("title, want", [
@@ -1760,7 +1912,7 @@ def test_r2_unanchored_keyword_rules_no_longer_mistype_ordinary_news(title, want
     ("Acme Nordic har fått 12 MSEK i finansiering från Vinnova", "funding"),
 ])
 def test_r2_the_tightened_rules_still_find_the_announcements_they_were_written_for(title, want):
-    assert classify(title) == want
+    assert typed(title) == want
 
 
 # NR2-4: a press path made a headline about someone else the company's own launch

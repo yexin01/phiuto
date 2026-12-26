@@ -52,10 +52,10 @@ An appointment
 is a person: a visitor's scout drops it (progress Ruling 47) — and, because keyword typing misses phrasings, it
 also drops ANY headline that carries a person-role word or an appointment, welcome or departure verb, whatever
 type it got. The summary on a signal is Phiuto's own fixed sentence built from the event type and the date, never
-the headline (Ruling 45). A funding, expansion or contract claim needs the company named in the headline, and a
-partnership or launch needs that or a press-release address; anything else is plain news. Plain news and bad news
-(a bankruptcy, reconstruction, lay-off, closure or lost contract) carry no strength: they are shown, and are never a
-reason to get in touch.
+the headline (Ruling 45). A funding or contract claim needs the company named in the headline, and a partnership or
+launch needs that or the first person. Growth needs the company, or "we", as the one that grew: "Acme opens an office in
+Oslo", not "New office in Oslo" or "Fjordverk buys Acme". Anything else is plain news. Plain news and bad news (a bankruptcy, reconstruction, lay-off, hiring freeze, closure or lost contract) carry no
+strength: they are shown, and are never a reason to get in touch.
 
 The work is bounded per page (links, anchors, element visits, children per feed entry) and runs off the event loop
 (``asyncio.to_thread``), and each gateway fetch has its own deadline, so a hostile page can neither stall other
@@ -69,6 +69,7 @@ import html as html_entities
 import json
 import logging
 import re
+import threading
 import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -89,7 +90,7 @@ from . import namesafe
 from .extras_types import (SourceRow, contact_shaped as _screen_contact, name_shaped as _screen_name, screen_text,
                            slug_names_someone as _slug_reads_a_name)
 from .gateway import DENY_HOSTS, FetchResult
-from .htmltext import _GENERIC, _name_words, names_company, normalise
+from .htmltext import _AFTER_THE_BRAND, _DROPPED, _GENERIC, _name_words, names_company, normalise
 from .llm import BudgetExceeded
 from .models import Evidence, Signal, SignalType, now_iso, registrable_domain
 from .untrusted import instructs
@@ -143,12 +144,12 @@ _TO_SIGNAL: dict[str, SignalType] = {
     "funding": "funding", "expansion": "expansion", "product_launch": "product_launch",
     "partnership": "news_mention", "contract_win": "news_mention", "other": "news_mention",
     "leadership": "leadership_change", "bad_news": "news_mention"}
-# A claim about money, a market or a contract needs the company named in the headline; a partnership or a launch
-# needs that or the company speaking in the first person ("Vi lanserar …"), and so does growth when it says "we" or
-# "our": "Ny fabrik i Lund" may be anybody's. A press path no longer stands in for either: a site that republishes
-# industry news at /nyheter/ would be credited with everyone's launches (review round 2, NR2-4). Anything else is plain
-# news (review round 1, NR-2/NR-4 set B).
-_NEEDS_NAME = frozenset({"funding", "expansion", "contract_win"})
+# A claim about money or a contract needs the company named in the headline; a partnership or a launch needs that or the
+# company speaking in the first person ("Vi lanserar …"). Growth needs more, and ``classify`` sees to it: the company, or
+# "we", as the one that grew ("Ny fabrik i Lund" may be anybody's). A press path no longer stands in for any of them: a site
+# that republishes industry news at /nyheter/ would be credited with everyone's launches (review round 2, NR2-4). Anything
+# else is plain news (review round 1, NR-2/NR-4 set B).
+_NEEDS_NAME = frozenset({"funding", "contract_win"})
 _NEEDS_NAME_OR_FIRST_PERSON = frozenset({"partnership", "product_launch"})
 _SUBJECT_WORDS = 5               # the headline words the company's name must appear in to be its subject
 
@@ -160,12 +161,13 @@ _NO_REASON = frozenset({"bad_news", "other"})
 # Phiuto's own sentences (Ruling 45). Filled from the event type, the date and the kind of newsroom only.
 _SUMMARY: dict[str, str] = {
     "funding": "Funding announced by the company on {date} ({where}).",
-    "expansion": "Expansion (a new market or site, a company bought or new jobs) announced by the company on {date} ({where}).",
+    "expansion": "Expansion (a new market, new or larger premises, an investment, a company bought or new jobs) announced by the "
+                 "company on {date} ({where}).",
     "product_launch": "Product launch announced by the company on {date} ({where}).",
     "partnership": "Partnership announced by the company on {date} ({where}).",
     "contract_win": "Contract or customer win announced by the company on {date} ({where}).",
     "leadership": "Leadership change announced by the company on {date} ({where}).",
-    "bad_news": BAD_NEWS + " (a bankruptcy, reconstruction, lay-off, closure or lost contract) published by the company "
+    "bad_news": BAD_NEWS + " (a bankruptcy, reconstruction, lay-off, hiring freeze, closure or lost contract) published by the company "
                 "on {date} ({where}).",
     "other": "News published by the company on {date} ({where}).",
 }
@@ -903,7 +905,7 @@ def _discover(pages: list[FetchResult], company_domain: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Rules:
-    order: tuple[tuple[str, re.Pattern[str]], ...]     # (type, one compiled pattern), tried in order
+    order: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...]    # (type, its patterns: one, but for growth) as tried
     months: dict[str, int]                             # month word (normalised) → month number
     people: re.Pattern[str]                            # a person-role word or an appointment/welcome/departure verb
     person: frozenset[str]                             # URL path segments of a page about a person
@@ -912,37 +914,65 @@ class Rules:
     person_fillers: frozenset[str]                     # words that may stand beside them ("meet-the-team")
     places: frozenset[str]                             # countries and cities (normalised): never a name
     turned: re.Pattern[str]                            # what turns a bad-news headline around: averted, bought up
-    look_alikes: dict[str, re.Pattern[str]]            # type → phrases that use its words about something else
+    no_growth: re.Pattern[str]                         # what no headline about growth says: "again", "opening hours"
+    shut_for_now: re.Pattern[str]                      # a door shut over a holiday or for stock-taking
+    no_name: frozenset[str]                            # words written with a capital that are no place and no company
 
 
 def _compile(patterns: list[str]) -> re.Pattern[str]:
-    return re.compile(r"(?<![^\W\d_])(?:" + "|".join(f"(?:{p})" for p in patterns) + ")")
+    """The patterns as one, each from the start of a word. One that finds something in an empty text is a broken table."""
+    compiled = re.compile(r"(?<![^\W\d_])(?:" + "|".join(f"(?:{p})" for p in patterns) + ")")
+    if compiled.match(""):
+        raise ValueError(f"newsroom rules: a pattern matches an empty text, in {patterns[0][:60]!r} and those after it")
+    return compiled
+
+
+def _spelled_out(pattern: str, parts: dict[str, str]) -> str:
+    """``pattern`` with each ``{part}`` it names written out, and each part those name. A part nobody defined and a part
+    that names itself are a broken table."""
+    for _ in range(len(parts) + 1):
+        written = re.sub(r"\{([A-Za-z_]+)\}", lambda m: f"(?:{parts[m[1]]})", pattern)
+        if written == pattern:
+            return pattern
+        pattern = written
+    raise ValueError("newsroom rules: a part names itself")
+
+
+_READING = threading.Lock()
+
+
+def load_rules(path: Path = RULES_PATH) -> Rules:
+    """The compiled rules table. Several companies are studied at once: the first of them compiles it (0.4 s), and the
+    others wait for that instead of each doing it again."""
+    with _READING:
+        return _read_rules(path)
 
 
 @lru_cache(maxsize=4)
-def load_rules(path: Path = RULES_PATH) -> Rules:
-    """Compile the rules table; a type with no pattern or a type outside the vocabulary is a broken table."""
+def _read_rules(path: Path) -> Rules:
+    """Compile the rules table; a type with no pattern, a type outside the vocabulary or a growth pattern that does not say
+    WHO grew is a broken table."""
     data = json.loads(path.read_text(encoding="utf-8"))
     known = {*EVENT_TYPES, "report"}
     if set(data["order"]) != known - {"other"} or len(data["order"]) != len(set(data["order"])):
         raise ValueError("newsroom rules: 'order' must name every event type once (and 'report')")
-    parts = data["parts"]
-    common = {"countries": "|".join(re.escape(normalise(c)) for c in sorted(set(data["countries"]), key=len, reverse=True)),
-              **parts["all"]}
+    common = {"countries": "|".join(re.escape(normalise(c)) for c in sorted(set(data["countries"]), key=len, reverse=True))}
+    parts = {lang: common | {part: words if isinstance(words, str) else "|".join(words) for part, words in listed.items()}
+             for lang, listed in data["parts"].items()}
 
-    def spelled_out(patterns: dict[str, list[str]]) -> list[str]:
-        """Every language's patterns with each ``{part}`` they name written out; a part nobody defined is a KeyError."""
-        return [re.sub(r"\{([a-z_]+)\}", lambda m, own=common | parts.get(lang, {}): f"(?:{own[m[1]]})", p)
-                for lang, listed in patterns.items() for p in listed]
+    def spelled_out(key: str, patterns: dict[str, list[str]] | None) -> list[str]:
+        """The patterns under ``key``, each written out in every language it is listed for ("sv no da")."""
+        listed = [(lang, p) for langs, listed in (patterns or {}).items() for lang in langs.split() for p in listed]
+        if not listed or any(not listed for listed in (patterns or {}).values()):
+            raise ValueError(f"newsroom rules: {key!r} has a language with no pattern")
+        return [_spelled_out(p, parts.get(lang, common)) for lang, p in listed]
 
-    compiled: list[tuple[str, re.Pattern[str]]] = []
-    for kind in data["order"]:
-        if kind not in known or kind == "other":
-            raise ValueError(f"newsroom rule type {kind!r} is not in the vocabulary")
-        patterns = spelled_out(data["rules"].get(kind) or {})
-        if not patterns:
-            raise ValueError(f"newsroom rule type {kind!r} has no pattern")
-        compiled.append((kind, _compile(patterns)))
+    for langs, patterns in data["rules"]["expansion"].items():
+        if nobody := [p for p in patterns if not re.search(r"\{(?:we|us|our)\}|WE|OUR|US", p)]:
+            raise ValueError(f"newsroom rules: a growth pattern ({langs}) does not name the company: {nobody[0]!r}")
+    # the growth patterns one by one: a word that some of them catch, a place or a company, is looked at after the match
+    order = tuple((kind, tuple(_compile([p]) for p in listed) if kind == "expansion" else (_compile(listed),))
+                  for kind in data["order"] for listed in [spelled_out(kind, data["rules"].get(kind))])
     people = [p for lang in (data.get("people") or {}).values() for p in lang]
     person = frozenset(str(s).casefold() for s in data.get("person_segments") or ())
     adverse = [p for lang in (data.get("adverse") or {}).values() for p in lang]
@@ -954,39 +984,145 @@ def load_rules(path: Path = RULES_PATH) -> Rules:
                          "'person_words' must not be empty")
     months = {normalise(word): int(number) for number, words_ in data["months"].items() for word in words_}
     places = frozenset(normalise(c) for c in data["countries"])
-    look_alikes = {kind: _compile(spelled_out(langs)) for kind, langs in data["look_alikes"].items()}
-    return Rules(tuple(compiled), months, _compile(people), person, _compile(adverse), words, fillers, places,
-                 _compile(turned), look_alikes)
+    no_name = frozenset(normalise(w) for w in data["no_name"]) | months.keys()
+    return Rules(order, months, _compile(people), person, _compile(adverse), words, fillers, places,
+                 _compile(turned), _compile(spelled_out("growth_unless", data["growth_unless"])),
+                 _compile(spelled_out("shut_for_now", data["shut_for_now"])), no_name)
+
+
+# The company in a headline, written by where it stands: WE where it may be the one that acts, OUR for its genitive, US after
+# a preposition ("a new office for Acme"). Private-use characters until the text is normalised (``_clean_text`` lets none
+# through), capitals after that (a normalised text has none). A name that ends in "s" is its own genitive: WE or OUR.
+_WE, _OUR, _US, _WE_OR_OUR = "\ue000", "\ue001", "\ue002", "\ue003"
+_COMPANY = str.maketrans({_WE: "WE", _OUR: "OUR", _US: "US", _WE_OR_OUR: "WEOUR"})
+_NAME_WORD = re.compile(r"[^\W_]+")
+_NAME_JOINT = re.compile(r"[\s.,&+/'’(-]{1,3}")           # what stands between two words of one name: "Acme AB (publ)"
+_GENITIVE_MARK = re.compile(r"['’:](?:s|n)(?![^\W_])|['’](?![^\W_])")
+_GENITIVE_END = re.compile(r"(?:s|i?n|ll[aäe])$")        # "Acmes", and Finnish "Acmen", "Acmella on", "Acmelle"
+_GROUP_END = re.compile(r"(?:koncernen|gruppen|konsernet)$")             # "Acmekoncernen" is Acme
+_JOINING = frozenset("och og and und et ja the of för for & le la les".split())
+_BEYOND_THE_NAME = (_DROPPED | _AFTER_THE_BRAND | namesafe.LEGAL_FORMS | frozenset(
+    "uk usa deutschland france gruppe groupe konsern konsernet koncern co company".split())) - _JOINING
+_ARTICLES = frozenset("the la le les l die der das den dem".split())
+_PREPOSITIONS = frozenset(
+    "of by behind from with for to at in on near against via about over inside "
+    "av till til hos från fra med bakom bak bag för mot mod på åt i under över af ved vid "
+    "von vom bei beim mit für hinter zu zum zur an durch gegen neben de d du des chez avec pour par contre sur".split())
 
 
 @lru_cache(maxsize=256)
-def _written_name(name: str) -> re.Pattern[str] | None:
-    """A company's name as a normalised headline carries it, legal form left out."""
-    words = [re.escape(w) for w in re.findall(r"[^\W_]+", normalise(name)) if w not in namesafe.LEGAL_FORMS]
-    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(words) + r"(?=s?(?![^\W_]))") if words else None
+def _own_words(name: str, own_site: bool) -> tuple[tuple[frozenset[str], ...], frozenset[str]]:
+    """The words that together say which company ``name`` is (as :func:`names_company` reads it), and every word that may
+    stand among them. On the company's own site the first of those words says it too, where a headline has no more."""
+    written, telling = _NAME_WORD.findall(normalise(name)), [w for w in _name_words(name) if w not in _JOINING]
+    said = [w for w in telling if len(w) >= 3 and w not in _GENERIC and not w.isdigit()]
+    if len(telling) > 1 and (len(telling[0]) < 3 or not said):
+        said = telling
+    elif not said:                                   # "Bygg AB", "247 AS": only as it is registered
+        said = written[:-1] if len(written) > 2 and written[-1] in namesafe.LEGAL_FORMS else written
+        return (frozenset(said),) if said else (), frozenset(written) | _BEYOND_THE_NAME
+    needs = dict.fromkeys(frozenset(some) for some in (said if said is telling else said[:2], said[:1] if own_site else ()) if some)
+    return tuple(needs), frozenset(written) | _BEYOND_THE_NAME
 
 
-def classify(title: str, name: str = "") -> EventType:
+def _as_we(title: str, name: str, domain: str = "", own_site: bool = False) -> str:
+    """The headline normalised, with the company written WE, OUR or US. What a name is made of says nothing about the news
+    ("Nu bjuder Lunds Bageri in till bokcirkel"), and who did what is read from where the company stands."""
+    text = re.sub(rf"(?<![\w.-]){re.escape(domain)}(?![\w-])", _WE, title, flags=re.I) if domain else title
+    needs, own = _own_words(name, own_site)
+    marked = next((marked for need in needs if (marked := _marked(text, name, need, own)) != text), text)
+    return normalise(marked).translate(_COMPANY)
+
+
+def _marked(text: str, name: str, need: frozenset[str], own: frozenset[str]) -> str:
+    """``text`` with a sign for each run of ``own`` words that holds all of ``need``."""
+    # A name is written with a capital, or "Fabriken stänger fabriken" would close nothing. Not where the headline has none
+    # at all, nor a word that the company itself writes small ("fieldly")
+    shouted = not any(c.isupper() for c in text)
+    small = _BEYOND_THE_NAME | _JOINING | {normalise(w) for w in _NAME_WORD.findall(name) if w[0].islower()}
+    words = [(m, normalise(m[0])) for m in _NAME_WORD.finditer(text)]
+
+    def stem(at: int) -> str:
+        """The word of the name that the ``at``-th of the headline is, its genitive ending off; "" for one of something else."""
+        written, word = words[at][0][0], words[at][1]
+        if word not in own:
+            word = (_GROUP_END if _GROUP_END.search(word) else _GENITIVE_END).sub("", word)
+            if len(word) < 3 or word not in need:
+                return ""
+        return word if shouted or word in small or not written[0].islower() else ""
+
+    out, last, i = "", 0, 0
+    while i < len(words):
+        end = i
+        while end < len(words) and stem(end) and (
+                end == i or _NAME_JOINT.fullmatch(text, words[end - 1][0].end(), words[end][0].start())):
+            end += 1
+        first, stop, i = i, end, max(end, i + 1)
+        while first < stop and words[first][1] in _JOINING:
+            first += 1
+        while first < stop and words[stop - 1][1] in _JOINING:
+            stop -= 1
+        if first == stop or not need <= {stem(at) for at in range(first, stop)}:
+            continue
+        begins, (ends, tail) = words[first][0], words[stop - 1]
+        mark = _GENITIVE_MARK.match(text, ends.end())
+        before = [w for _, w in words[max(0, first - 2):first]]
+        while before and before[-1] in _ARTICLES:
+            before.pop()
+        token = (_OUR if mark or tail not in own and not _GROUP_END.search(tail) else _US if before and before[-1] in _PREPOSITIONS
+                 else _WE_OR_OUR if tail.endswith("s") and tail in need else _WE)
+        out += text[last:begins.start()] + token
+        last = mark.end() if mark else ends.end()
+        if "(" in text[begins.start():last] and text.startswith(")", last) or len(tail) <= 4 and text.startswith(". ", last):
+            last += 1                                # "Acme AB (publ)", "Ek & Co. öppnar"
+    return out + text[last:]
+
+
+_EDGES = " .,;:!?()[]\"'’”“-–"
+
+
+def _grew(text: str, title: str, patterns: tuple[re.Pattern[str], ...], rules: Rules) -> bool:
+    """Does the headline say that THE COMPANY grew: opened, built, moved to something larger, hired a number, bought another
+    company, went into a new market? ``text``: as :func:`_as_we` writes it. Each pattern names the company, "we" or "our" as
+    the one that did it or whose it is (the loader sees to that), so somebody else's growth on its news page is not its own.
+    A wrong reason to call is worse than a missed one: a place or a bought company that no list knows must be written with a
+    capital, and be no month, standard or trade fair (``no_name``)."""
+    if rules.no_growth.search(text):
+        return False
+    capitals = {normalise(w).strip(_EDGES) for w in re.split(r"[\s'’]+", title) if w.strip(_EDGES)[:1].isupper()}
+
+    def named(group: str, word: str) -> bool:
+        word = word.strip(_EDGES)
+        if group != "firm" and (word in rules.places or word.split(" ")[0] in rules.places):
+            return True
+        return group != "country" and word in capitals and word.split("-")[0] not in rules.no_name
+
+    return any(all(named(group, word) for group, word in m.groupdict().items() if word)
+               for pattern in patterns for m in pattern.finditer(text))
+
+
+def classify(title: str, name: str = "", domain: str = "", *, own_site: bool = False) -> EventType:
     """The event a headline announces, by Phiuto's keyword rules; ``"other"`` when none applies. Bad news is tried first
     (unless the headline averts it or only asks), then an appointment, so a headline that is about a person is typed
-    ``leadership`` whatever else it says. After it and the formal reports, a denial, a loss, a failure, a question ("How to …")
-    or a headline that ends in "?" is not an announcement of the event it names: it is ``other`` (review round 2, NR-P4).
-    ``name``: the company's, whose own words say nothing about the news ("Nu bjuder Lunds Bageri in till bokcirkel")."""
-    text = normalise(_clean_text(title))
+    ``leadership`` whatever else it says. After it and the formal reports, a denial, a loss, a failure, a question ("How to …"),
+    a headline that ends in "?" and a door shut for the holidays are no announcement of the event they name: ``other`` (review
+    round 2, NR-P4). ``name`` and ``domain``: the company's, for only its own growth is news of growth (:func:`_grew`);
+    ``own_site``: the headline stands on its website, where the first telling word of its name is enough."""
+    clean = _clean_text(title)
+    text = _as_we(clean, name, domain, own_site)
     if not text:
         return "other"
-    if own := _written_name(name):
-        text = own.sub("acme", text)
     rules = load_rules()
+    for_good = rules.shut_for_now.sub(" ", text)
     checked = False
-    for kind, pattern in rules.order:
+    for kind, patterns in rules.order:
         if not checked and kind not in ("bad_news", "leadership", "report"):
             checked = True
-            if rules.adverse.search(text) or text.endswith("?"):
+            if rules.adverse.search(text) or text.endswith("?") or for_good != text:
                 return "other"
-        said = rules.look_alikes[kind].sub(" ", text) if kind in rules.look_alikes else text
-        if pattern.search(said):
-            if kind == "bad_news" and (text.endswith("?") or rules.turned.search(text)):
+        if (_grew(text, clean, patterns, rules) if kind == "expansion"
+                else patterns[0].search(for_good if kind == "bad_news" else text)):
+            if kind == "bad_news" and (text.endswith("?") or rules.turned.search(patterns[0].sub(" ", text))):
                 continue
             return "other" if kind == "report" else kind  # type: ignore[return-value]
     return "other"
@@ -1841,8 +1977,8 @@ _PARTICLE_WORDS = frozenset(namesafe.fold(w) for w in (
     "von van der den de af av da di du la le zu ten ter del dos das vom zum zur y bin ibn al").split())
 _ONE_SPACE = re.compile(r"[ \t ]+")
 _WORD = re.compile(r"[^\W\d_]+(?:['’‐-][^\W\d_]+)*")
-_US = frozenset(namesafe.fold(w) for w in "we our vi vår vårt våra vores wir unser unsere nous notre nos me meidän".split())
-_LEAD_INS = _US | frozenset(namesafe.fold(w) for w in (
+_LEAD_INS = frozenset(namesafe.fold(w) for w in (
+    "we our vi vår vårt våra vores wir unser unsere nous notre nos me "
     "nu nå now today idag ny nya new introducing announcing här hier voici nyt uusi uusia").split())
 
 
@@ -1877,51 +2013,6 @@ def _name_shaped(text: str, vouched: frozenset[str]) -> bool:
     return False
 
 
-# Who buys whom. In Swedish, Norwegian, Danish and German (``turns``) the buyer may stand behind the verb: "Därför förvärvar
-# Acme konkurrenten Beta"
-_BUYS = re.compile(r"\b(?:(?P<turns>förvärva(?:r|t|de)|köp(?:er|t|te)|tar över|kjøp(?:er|t|te)|overta(?:r|ger)|(?:op)?køb(?:er|t|te)"
-                   r"|übern(?:immt|ahm)|erw(?:irbt|arb)|kaufte?)|acquired?s?|buys?|bought|t(?:akes|ook) over|osta(?:a|nut)|osti|hankkii?"
-                   r"|rach(?:ète|eté)|acqui(?:ert|s)|reprend)\b", re.I)
-_PURCHASE_OF = re.compile(r"\b(?:(?:acquisition|takeover|purchase) of|(?:upp)?köp(?:et)? av|förvärv(?:et)? av|(?:opp)?kjøp(?:et)? av"
-                          r"|(?:op)?køb(?:et)? af|übernahme (?:von|der|des)|(?:rachat|acquisition|reprise) (?:d['’]|d(?:e la|e|u)\b))\s*", re.I)
-# What follows a company that is bought, and never opens what a company buys
-_NO_OBJECT = frozenset(namesafe.fold(w) for w in (
-    "i på av och samt från för med till som efter helt nu idag og fra for til etter nå af fuldt und sowie von mit für in im an am "
-    "zum zur aus nach bis vollständig komplett ganz jetzt heute").split())
-
-
-def _after_its_name(text: str, names: Callable[[str], bool], own: frozenset[str]) -> str | None:
-    """What follows the company's name in a ``text`` that begins with it, nothing where that is a genitive ("Acmes fabrik");
-    None when the text does not begin with it. ``own``: the words of the name."""
-    words = list(islice(_WORD.finditer(text), 2 * _SUBJECT_WORDS))
-    last = next((i for i, word in enumerate(words) if names(text[:word.end()])), None)
-    if last is None or (last and names(text[words[1].start():words[last].end()])):
-        return None                                     # "majoriteten i Acme" begins with something else
-    if namesafe.fold(words[last][0]) not in own and namesafe.fold(words[last][0])[-1:] == "s":
-        return ""
-    for word in words[last + 1:]:
-        folded = namesafe.fold(word[0])
-        if folded in _NO_OBJECT or not (folded in own or folded in namesafe.LEGAL_FORMS or len(folded) == 1 or namesafe.is_place(folded)):
-            break
-        last += 1
-    return text[words[last].end():]
-
-
-def _bought_by_another(title: str, names: Callable[[str], bool], own: frozenset[str]) -> bool:
-    """Does the headline say that somebody else buys the company ("Fjordverk förvärvar Acme", "Förvärvet av Acme är klart")?
-    ``names``: whether a text names the company; ``own``: the words of its name."""
-    purchase, verb = _PURCHASE_OF.search(title), _BUYS.search(title)
-    if purchase and _after_its_name(title[purchase.end():], names, own) is not None:
-        return True
-    before = title[:verb.start()] if verb else ""
-    somebody = any(w[0].isupper() and namesafe.fold(w) not in _FUNCTION_WORDS | _LEAD_INS for w in _WORD.findall(before))
-    if verb is None or not somebody or names(before):
-        return False
-    rest = _after_its_name(title[verb.end():], names, own) if verb["turns"] else None
-    bought = re.match(r"\s+(\w+)", rest) if rest else None                # by the company, when it stands behind the verb
-    return bought is None or namesafe.fold(bought[1]) in _NO_OBJECT
-
-
 def _first_person(title: str, vouched: frozenset[str]) -> bool:
     """Does the headline speak as the company ("Vi lanserar …", "Nu lanserar vi …", "Ny app …") and name nobody else
     in its first words? Then a launch or a partnership it announces is the company's own."""
@@ -1929,12 +2020,6 @@ def _first_person(title: str, vouched: frozenset[str]) -> bool:
     if not words or namesafe.fold(words[0]) not in _LEAD_INS:
         return False
     return not any(_capitalised(w) and not _vouched_word(w, vouched) for w in words[1:])
-
-
-def _says_we(title: str) -> bool:
-    """Does the headline speak of "we" or "our" in its first words? Then the growth it tells of is the company's own ("Vi öppnar
-    kontor i Oslo"); what it does for a customer's ("Vi levererar dörrar till Volvos nya fabrik") the rules do not call growth."""
-    return any(namesafe.fold(w) in _US for w in _WORD.findall(title)[:_SUBJECT_WORDS])
 
 
 # What no headline may carry out of the module (hard rule 1): a contact e-mail (also written "name (at) host"), a
@@ -2045,7 +2130,6 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
     room = _safe_room(newsroom_url, known, allow)
     # on its own site "Acme raises 40 MSEK" is about Acme Pumpverk AB; elsewhere it takes the telling words of the name
     brand = next((w for w in _name_words(name) if len(w) >= 3 and w not in _GENERIC and not w.isdigit()), "")
-    own = frozenset(namesafe.fold(w) for w in _WORD.findall(name))
     typed: list[tuple[str, Signal]] = []
     plain: list[tuple[str, Signal]] = []
     bad: list[tuple[str, Signal]] = []
@@ -2063,22 +2147,17 @@ def _events(items: Iterable[FeedItem], visitor: bool, allow: frozenset[str], kno
         view = _clean_text(item.view or item.title, exotic=True)
         if not title or _GARBLED in title or not link or _off_limits(link):
             continue
-        event = classify(title, name)
+        own_site = bool(brand and domain) and _norm_domain(link) == domain
+        event = classify(title, name, domain, own_site=own_site)
         if visitor and (event == "leadership" or _about_a_person(title)):
             continue                            # a person, however the headline is phrased (Ruling 47)
         latest = max(latest, when.isoformat())
         if instructs(title) or instructs(item.title):
             event = "other"                     # a headline written to a model cannot type itself ("funding")
-        own_site = bool(brand and domain) and _norm_domain(link) == domain
-
-        def names(text: str, own_site: bool = own_site) -> bool:
-            return _names_the_company(text, name, domain) or own_site and _names_the_company(text, brand, domain)
-
-        if gate and event in _NEEDS_NAME and not names(title) and not (event == "expansion" and _says_we(title)):
+        named = _names_the_company(title, name, domain) or own_site and _names_the_company(title, brand, domain)
+        if gate and event in _NEEDS_NAME and not named:
             event = "other"
-        elif gate and event == "expansion" and _bought_by_another(title, names, own):
-            event = "other"
-        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (names(title) or _first_person(title, vouched)):
+        elif gate and event in _NEEDS_NAME_OR_FIRST_PERSON and not (named or _first_person(title, vouched)):
             event = "other"                     # someone else's launch on the company's news page is not the company's
         kind = signal_type(event, visitor=visitor)
         if kind is None:

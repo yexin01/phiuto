@@ -810,8 +810,8 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
                    untrusted=ctx.untrusted, may_quote=lambda ev: _may_quote(ctx, ev))
     # a gap carries a criterion's reason, which the model wrote: one line each too, or "\nF9. …" starts a fact (M-9);
     # and like a fact, one addressed to a model is left out (task U1)
-    gaps = "\n".join(f"- {gap}" for gap in (ctx.untrusted.value(_one_line(g), _FACT_MAX) for g in lead.why_not)
-                     if gap) or "- none recorded"
+    stated = [gap for gap in (ctx.untrusted.value(_one_line(g), _FACT_MAX) for g in lead.why_not) if gap]
+    gaps = "\n".join(f"- {gap}" for gap in stated) or "- none recorded"
     # a published route is a page's words too: one addressed to a model is no route (task U1)
     published = (lead.company_route if not people else lead.person.contact_route if lead.person else None)
     withheld = published is not None and not _may_quote(ctx, published.evidence)
@@ -866,11 +866,17 @@ async def _draft_approach(ctx: Ctx, lead: Lead, model: ProductModel, goal: GoalS
         if lead.person:                  # greeting the recipient by name and title is no claim
             allowed += [lead.person.name, lead.person.title]
         nouns = goal.language == "de"       # German capitalises every noun: only acronyms say "a name" there
-        # a success factor is read as a reason to believe: one stating a figure no fact has is left out
+        # each listed line is read as one by itself: one stating a figure nothing it may point to has is left out
         every = [text for _fid, text in facts] + [model.offer.value or ""]
-        approach.success_factors = [shown(x) for x in out.success_factors if shown(x) and all(
-            v.supported for v in check(_FACT_ID.sub("", _CITATION.sub("", x)), every, allowed, mode=mode,
-                                       acronyms_only=nouns))][:5]
+
+        def backed(items: list[str], said: list[str]) -> list[str]:
+            return [shown(x) for x in items if shown(x) and all(v.supported for v in check(
+                _FACT_ID.sub("", _CITATION.sub("", x)), said, allowed, mode=mode, acronyms_only=nouns))]
+
+        approach.success_factors = backed(out.success_factors, every)[:5]
+        # a risk, or a thing to avoid, may also speak of a stated gap
+        approach.avoid = backed(out.avoid, every + stated)[:4]
+        approach.risk_factors = backed(out.risk_factors, every + stated)[:5] or [_NO_RISK_GIVEN]
         angle, cut_angle = supported_text(approach.angle, vouching, allowed, mode=mode, acronyms_only=nouns)
         opener, cut_opener = supported_text(approach.opener, vouching, allowed, mode=mode, acronyms_only=nouns)
         if not angle.strip() or (approach.opener.strip() and not opener.strip()):

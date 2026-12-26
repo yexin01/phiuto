@@ -443,6 +443,30 @@ def test_a_success_factor_stating_a_figure_no_fact_has_is_left_out():
         "They are local", "As “Acme AB is based in Västerås, Sweden.” shows, they are near"]
 
 
+def test_a_risk_or_a_thing_to_avoid_stating_a_figure_nothing_has_is_left_out():
+    invented = "They lost 40 million SEK last year"
+    draft = _checked_draft(_answer(risk_factors=[invented, "Timing is unknown (F1)"], opener="Worth a call?",
+                                   avoid=["Do not mention their 3 lay-offs", "Do not open with price"]))
+    assert draft is not None and draft.risk_factors == ["Timing is unknown"] and draft.avoid == ["Do not open with price"]
+    only = _checked_draft(_answer(risk_factors=[invented], opener="Worth a call?"))
+    assert only.risk_factors == ["Timing and ownership are unconfirmed."]
+
+
+def test_a_risk_may_repeat_the_figure_of_a_stated_gap():
+    import asyncio
+    from types import SimpleNamespace
+
+    from phiuto.deliver import draft_approach
+    from phiuto.models import GoalSpec
+    lead = Lead(id="l", status="qualifying", company=CO.model_copy(update={"description": "builds pumps"}),
+                why_not=["Could not verify: Has roughly 10-49 employees."])
+    ctx = _Drafting(_answer(risk_factors=["They may be outside 10-49 employees"], opener="Worth a call?",
+                            success_factors=["They have 49 employees"]))
+    ctx.s = SimpleNamespace(draft_claim_check="numbers", use_jev=False)
+    draft = asyncio.run(draft_approach(ctx, lead, _model_with_claims(), GoalSpec(statement="x")))
+    assert draft.risk_factors == ["They may be outside 10-49 employees"] and draft.success_factors == []
+
+
 # ── the company dial's cap ──────────────────────────────────────────────────────────────────────────────────────────
 
 

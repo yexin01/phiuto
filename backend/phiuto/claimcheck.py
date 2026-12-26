@@ -26,6 +26,8 @@ from .htmltext import normalise
 _NUMBER = re.compile(r"(?<!\d)\d{1,3}(?: \d{3}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d{1,3})*")
 # the spaces Swedish and French typography group thousands with (no-break, thin, narrow no-break, figure, …)
 _SPACES = re.compile("[\u00a0\u2000-\u200a\u202f\u205f]")
+# "B2B", "D2C", "P2P": the 2 is a letter of the word, not a figure anybody states
+_TO = re.compile(r"(?<![^\W_])[^\W\d_]2[^\W\d_](?![^\W_])")
 # a written date is one figure: its month and day are no counts anybody may quote
 _DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.,  ]\d{3})+")
@@ -47,7 +49,7 @@ def number_key(raw: str) -> str:
 
 def numbers(text: str) -> list[str]:
     """Every figure in ``text``, as :func:`number_key` spells it; a date is one figure, spelled as written."""
-    plain = _SPACES.sub(" ", text or "")
+    plain = _TO.sub(" ", _SPACES.sub(" ", text or ""))
     return _DATE.findall(plain) + [number_key(m.group(0)) for m in _NUMBER.finditer(_DATE.sub(" | ", plain))]
 
 

@@ -151,6 +151,30 @@ def test_a_description_stating_a_figure_its_quote_lacks_is_replaced_by_the_quote
     assert _assess(settings, company.model_copy(), kept).company.description == "A pump maker in Köping."
 
 
+_MAKES = "Fiktivia Pumpar tillverkar pumpar i Köping"
+_STAFF = "Vi är 120 anställda och växer"
+_UNPRINTED = "Not settled by the pages read."
+
+
+@pytest.mark.parametrize(("verdict", "quote", "said", "shown"), [
+    # a verdict's reason is held to its own quote, which is what is said instead
+    ("pass", _MAKES, "They raised 40 million SEK and employ 480 people.", _MAKES),
+    ("fail", _MAKES, "Lost 3 of 4 customers last year.", _MAKES),
+    ("pass", _STAFF, "They have 120 employees.", "They have 120 employees."),
+    ("pass", _STAFF, "Some hundred and twenty staff.", "Some hundred and twenty staff."),
+    ("pass", _MAKES, "A B2B pump maker.", "A B2B pump maker."),
+    # an open question has no quote to fall back to: only a figure no page prints is left out
+    ("undecidable", "", "Probably 900 employees, judging by the photos.", _UNPRINTED),
+    ("undecidable", "", "120 employees, but not where.", "120 employees, but not where."),
+    ("pass", "We employ 480 people here", "They employ 480 people.", _UNPRINTED),
+])
+def test_a_verdicts_reason_states_no_figure_the_pages_do_not(settings, verdict, quote, said, shown):
+    out = _out(quote)
+    out.verdicts[0] = out.verdicts[0].model_copy(update={"verdict": verdict, "reason": said})
+    company = Company(id="c", name="Fiktivia Pumpar AB", domain="fiktivia.example", website="https://fiktivia.example/")
+    assert _assess(settings, company, out).criteria[0].reason == shown
+
+
 class _SignalLLM:
     """The two seams find_signals uses: the paid research (``research``) and the quote check (``check``)."""
 

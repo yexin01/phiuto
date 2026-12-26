@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import dom, namesafe
-from .claimcheck import as_checked
+from .claimcheck import as_checked, check, numbers
 from .context import _SKIP_EXT, Ctx, site_map
 from .discover import filing_verdicts, register_verdicts, size_class_verdicts
 from .filings_se import BULK_HOST as FILINGS_HOST
@@ -304,6 +304,10 @@ async def _ask_model(ctx: Ctx, criteria: list[Criterion], pages: list[FetchResul
     return out
 
 
+# What is said instead of a reason that has a figure no page prints, where there is no quote to say instead
+_UNPRINTED = "Not settled by the pages read."
+
+
 def _by_criterion(verdicts: list[CriterionVerdictOut]) -> dict[str, CriterionVerdictOut]:
     """One verdict per criterion. A criterion answered twice and differently has no answer: it is undecidable,
     whichever answer came last."""
@@ -339,6 +343,7 @@ async def _gate_verdicts(ctx: Ctx, criteria: list[Criterion], by_id: dict[str, A
         ev = _evidence_for(pages, v.quote, v.source_url)
         verdict = v.verdict
         why = v.reason.strip()
+        note, unquoted = "", False
         if verdict != "undecidable" and not ev:
             # only a "pass" can be recovered: Jev answers "does the text support this", which says nothing for a
             # model's "fail" — recovering one flipped a real hard failure into a fit
@@ -346,10 +351,18 @@ async def _gate_verdicts(ctx: Ctx, criteria: list[Criterion], by_id: dict[str, A
                 recovered_verdict, recovered_ev = await recover_criterion_evidence(ctx, crit.text, why, pages, verdict)
                 if recovered_ev:
                     verdict, ev = recovered_verdict, recovered_ev
-                    why = f"{why} [Grounded via Jev proposition verification]"
+                    note = " [Grounded via Jev proposition verification]"
             if not ev:
                 count_refusal(ctx.llm, "criteria.ungrounded_verdict")
-                verdict, why = "undecidable", f"{why} — but no verbatim quote on the site supports it, so it is not counted."
+                verdict, unquoted = "undecidable", True
+        # the reason is the model's words, held to what can vouch for them: a verdict's to its own quote, an open
+        # question's to the pages read, so a figure nobody published is never printed beside the company's name
+        if verdict != "undecidable":
+            why = as_checked(why, ev[0].quote) + note
+        elif numbers(why) and not all(s.supported for s in check(why, [f"{p.page.title} {p.page.text}" for p in pages])):
+            why = _UNPRINTED
+        elif unquoted:
+            why = f"{why} — but no verbatim quote on the site supports it, so it is not counted."
         results.append(CriterionResult(criterion_id=crit.id, text=crit.text, kind=crit.kind,
                                        verdict=verdict, reason=why, evidence=ev))
     return results

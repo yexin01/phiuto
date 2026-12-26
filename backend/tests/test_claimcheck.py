@@ -93,6 +93,11 @@ def test_the_month_and_day_of_a_date_vouch_no_count():
         assert supported_text(said, fact) == (said, 0)
 
 
+def test_the_two_of_b2b_is_no_figure():
+    assert numbers("A B2B and D2C seller with 2 plants and 24/7 support") == ["2", "24", "7"]
+    assert as_checked("A B2B supplier.", "We supply factories.") == "A B2B supplier."
+
+
 def test_a_reading_that_states_a_figure_its_quote_lacks_is_replaced_by_the_quote():
     quote = "Vi investerar 40 miljoner i en ny linje."
     assert as_checked("Investing 40 MSEK in a new line.", quote) == "Investing 40 MSEK in a new line."

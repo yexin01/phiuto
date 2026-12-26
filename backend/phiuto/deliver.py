@@ -232,7 +232,9 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
             why_not.append(f"Unverified signal — {timeline.unread_note(s) or 'the source page could not be fetched'}: "
                            f"{s.summary}")
     why_not += notes
-    if lead.company.employees == "":
+    # a register, an annual report or a quoted page can settle the size without the site stating a head-count
+    sized = any(c.criterion_id == "C-size" and c.verdict != "undecidable" for c in lead.criteria)
+    if lead.company.employees == "" and not sized:
         why_not.append("Headcount is not stated on their site, so company size is unconfirmed.")
     lead.why = why
     lead.why_not = list(dict.fromkeys(why_not)) or ["Nothing material is unverified — which is rare; spot-check one source before calling."]
@@ -406,7 +408,18 @@ def scrub_rejected(rejected: list[Rejected], model: ProductModel, goal: GoalSpec
 # ── route.recommend ──────────────────────────────────────────────────────────
 
 
+_OUTSIDE_SIZE_REASON = "A register puts it outside the company size you asked for: check that before any touch."
+
+
 def recommend_route(lead: Lead, s: Settings) -> Routing:
+    routing = _route_on_scores(lead, s)
+    # no fit and no signal makes up for a size the seller did not ask for: such a lead is held at most
+    if OUTSIDE_SIZE_BAND in lead.gaps and routing.route != "skip":
+        return Routing(route="hold_for_signal", automation_allowed=False, reason=_OUTSIDE_SIZE_REASON)
+    return routing
+
+
+def _route_on_scores(lead: Lead, s: Settings) -> Routing:
     c = lead.confidence
     automation_ok = c.headline >= s.automation_floor
     unchecked = TIMING_NOT_CHECKED in lead.gaps
@@ -425,9 +438,10 @@ def recommend_route(lead: Lead, s: Settings) -> Routing:
     if c.headline >= _PROVEN_HEADLINE and c.timing >= 0.3:
         return Routing(route="personal_standard", automation_allowed=automation_ok,
                        reason="Good fit and a reason to call; worth a personal note when there is room.")
-    if c.headline >= _PROVEN_HEADLINE and unchecked:
-        return Routing(route="personal_standard", automation_allowed=False,
-                       reason="Right company and person, timing not checked: find a reason to call before you write.")
+    if c.headline >= _PROVEN_HEADLINE and unchecked:       # no more urgent than no signal: the fault was ours
+        return Routing(route="hold_for_signal", automation_allowed=False,
+                       reason="Right company and person, timing not checked: run again, or look for recent news, "
+                              "before you write.")
     if c.headline >= _PROVEN_HEADLINE:
         return Routing(route="hold_for_signal" if c.timing < 0.2 else "sequence_candidate",
                        automation_allowed=automation_ok,
@@ -493,9 +507,9 @@ def _account_route(c: Confidence, unchecked: bool) -> Routing:
     if fit >= 0.6 and timing >= 0.3:
         return Routing(route="personal_standard",
                        reason="Good fit and a reason to get in touch: work this account when there is room.")
-    if fit >= 0.6 and unchecked:
-        return Routing(route="personal_standard",
-                       reason="Right kind of company. Timing was not checked: look for a reason to get in touch first.")
+    if fit >= 0.6 and unchecked:       # no more urgent than no signal: the fault was ours, not a reason to call
+        return Routing(route="hold_for_signal",
+                       reason="Right kind of company, timing not checked: run again, or look for recent news, first.")
     if fit >= 0.6:
         return Routing(route="hold_for_signal" if timing < 0.2 else "sequence_candidate",
                        reason="Right kind of company, but no live signal: watch it, or nurture rather than chase.")

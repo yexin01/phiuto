@@ -525,6 +525,34 @@ def test_a_company_outside_the_size_the_seller_chose_says_so_and_ranks_after_tho
     assert [l.id for l in rank([big, small])] == ["small", "big"]
 
 
+def test_a_news_search_that_failed_moves_no_company_above_a_stronger_one():
+    checked = _ranked("strong", "unreachable", 0.9, person=_person())
+    failed = _ranked("weak", "unreachable", 0.62, person=_person(), gaps=[TIMING_NOT_CHECKED])
+    assert (checked.routing.route, failed.routing.route) == ("hold_for_signal", "hold_for_signal")
+    assert [l.id for l in rank([failed, checked])] == ["strong", "weak"]
+
+
+@pytest.mark.parametrize("people", [True, False])
+def test_a_company_outside_the_size_asked_for_is_held_at_most_and_told_why(people):
+    lead = Lead(id="l", status="qualifying" if people else "company_only", company=CO, person=_person() if people else None,
+                confidence=Confidence(company_fit=0.9, person_identification=0.9, timing=0.9, headline=0.9),
+                gaps=[OUTSIDE_SIZE_BAND])
+    routing = recommend_route(lead, Settings(people=people))
+    assert routing.route == "hold_for_signal" and not routing.automation_allowed and "size" in routing.reason
+    lead.confidence = Confidence(company_fit=0.3, headline=0.3)
+    lead.status = "company_only"
+    assert recommend_route(lead, Settings(people=people)).route == "skip"       # what was skipped stays skipped
+
+
+@pytest.mark.parametrize(("verdict", "said"), [("pass", False), ("fail", False), ("undecidable", True)])
+def test_the_headcount_is_called_unconfirmed_only_while_no_size_criterion_is_decided(verdict, said):
+    size = CriterionResult(criterion_id="C-size", text="Has roughly 1-9 employees", kind="soft", verdict=verdict,
+                           reason="400 employees on average in its annual report")
+    lead = Lead(id="l", status="company_only", company=CO.model_copy(update={"employees": ""}), criteria=[size])
+    explain(lead, [])
+    assert any("size is unconfirmed" in line for line in lead.why_not) is said
+
+
 def test_nobody_is_said_to_be_unidentifiable_when_nobody_was_looked_for():
     lead = Lead(id="l", status="undecidable", company=CO, criteria=[_crit("undecidable")])
     lead.confidence = compute_confidence(lead, False, False)
@@ -545,5 +573,5 @@ def test_nothing_is_routed_or_said_on_the_absence_of_a_study_that_did_not_run():
     assert "Timing was not checked" in said and "No dated buying signal" not in said and "re-check" not in said
     for settings in (Settings(), Settings(people=False)):
         routing = recommend_route(lead, settings)
-        assert routing.route == "personal_standard" and not routing.automation_allowed
-        assert "no live signal" not in routing.reason
+        assert routing.route == "hold_for_signal" and not routing.automation_allowed
+        assert "not checked" in routing.reason and "no live signal" not in routing.reason

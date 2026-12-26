@@ -110,6 +110,7 @@ _PROFILE_MAX_BYTES = 150 * 1024 * 1024      # what a rendered page may leave on 
 _PROFILE_POLL_S = 2.0
 _RENDER_GRACE_S = 15.0                      # past render_timeout_s before a tab that will not finish is killed
 _CLOSE_TIMEOUT_S = 8.0                      # a browser that will not close is abandoned, not waited for
+_STOP_TRIES, _STOP_AGAIN_S = 4, 0.1         # a page that is changing documents cannot be stopped for a moment
 _DOM_NODES_MAX = 300_000                    # a 2.5 MB page is about 60,000 elements; the browser tier is not larger
 # What Scrapling reads is ``page.content()`` — the doctype and ``documentElement.outerHTML``, the MARKUP — so that is
 # what is measured, not the text: comments, attribute values, ``<template>`` contents and a doctype are in the markup and
@@ -864,15 +865,23 @@ async def _judge_document(response: Any, cap: int) -> tuple[str, str, dict[str, 
 async def _stop_loading(page: Any) -> None:
     """Cancel every navigation and fetch of ``page`` still under way, through the DevTools protocol (the page's own
     ``window.stop`` is whatever it made it): a navigation that left before the route guard was sealed could still answer,
-    and its answer, never judged, would be the one Scrapling reads."""
-    session = await page.context.new_cdp_session(page)
-    try:
-        await session.send("Page.stopLoading")
-    finally:
+    and its answer, never judged, would be the one Scrapling reads. A page caught between two documents answers "not
+    attached to an active page" (on a busy machine, one render in ten of a page that never stops navigating), so it is
+    asked again, on a new session: the sealed guard lets it begin no further navigation."""
+    for left in reversed(range(_STOP_TRIES)):
+        session = await page.context.new_cdp_session(page)
         try:
-            await asyncio.wait_for(session.detach(), 2.0)
-        except Exception:               # a session whose page already closed
-            log.debug("could not detach the stopping session", exc_info=True)
+            await session.send("Page.stopLoading")
+            return
+        except Exception:
+            if not left:
+                raise
+        finally:
+            try:
+                await asyncio.wait_for(session.detach(), 2.0)
+            except Exception:           # a session whose page already closed
+                log.debug("could not detach the stopping session", exc_info=True)
+        await asyncio.sleep(_STOP_AGAIN_S)
 
 
 async def _measure_dom(page: Any, function: str, *, empty: bool) -> tuple[int, int]:

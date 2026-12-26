@@ -372,6 +372,38 @@ def test_a_page_that_keeps_navigating_after_it_loads_is_read_and_does_not_hold_t
         origin.close()
 
 
+@pytest.mark.parametrize("refused", [0, 1, scraping._STOP_TRIES - 1, scraping._STOP_TRIES])
+def test_a_page_caught_between_two_documents_is_stopped_a_moment_later(refused, monkeypatch):
+    """Chromium answers "Not attached to an active page" while one document gives way to the next. The page was given up
+    there and then, and its render lost: now and then in the test above, whenever the machine was busy."""
+    monkeypatch.setattr(scraping, "_STOP_AGAIN_S", 0)
+    opened: list[Any] = []
+
+    class Session:
+        detached = False
+
+        async def send(self, method):
+            assert method == "Page.stopLoading"
+            if len(opened) <= refused:
+                raise RuntimeError("Protocol error (Page.stopLoading): Not attached to an active page")
+
+        async def detach(self):
+            self.detached = True
+
+    class Page:                                                  # and its own browser context
+        async def new_cdp_session(self, page):
+            opened.append(Session())
+            return opened[-1]
+        context = property(lambda self: self)
+
+    if refused < scraping._STOP_TRIES:
+        asyncio.run(scraping._stop_loading(Page()))
+    else:                                                        # never stopped, never judged: it is not read
+        with pytest.raises(RuntimeError, match="Not attached"):
+            asyncio.run(scraping._stop_loading(Page()))
+    assert len(opened) == min(refused + 1, scraping._STOP_TRIES) and all(session.detached for session in opened)
+
+
 # ── the guard ────────────────────────────────────────────────────────────────
 
 def test_a_tab_without_the_route_guard_is_not_used(tmp_path):

@@ -604,6 +604,14 @@ def _failure(exc: BaseException | None) -> str:
     return f"{type(exc).__name__} (HTTP {status})" if status else type(exc).__name__
 
 
+@dataclass
+class _Voice:
+    """Whose loop a tool loop is. What a model thought is handed back to it encrypted, round after round, and no other
+    model can read it: the loop stays with the model that ``wrote``, for as long as that one answers."""
+    wrote: str = ""
+    asked: str = ""         # the last one that was asked
+
+
 _RUNNING = frozenset({"queued", "in_progress"})       # a background response's states before its end
 # 400s about WHAT was sent rather than how: a page's text tripped the provider's filter, a replayed page is too long,
 # the prompt is too large. Final — nothing optional is dropped for them, no model is skipped, no two-step search is
@@ -993,10 +1001,11 @@ class OpenAILLM:
 
     async def _request(self, seam: str, tier: Tier, *, system: str, input: Any, schema: type[T] | None = None,
                        search: SearchOptions | None = None, functions: list[ToolSpec] | None = None,
-                       effort: Effort = "low", **extra: Any) -> Any:
+                       effort: Effort = "low", voice: _Voice | None = None, **extra: Any) -> Any:
         """The one call path: model fallback, and recovery from every rejection that is about an
         *optional* parameter rather than about the request itself. The budget, the clock and the
-        retries are per attempt, in :meth:`_send`; the answer comes back already metered."""
+        retries are per attempt, in :meth:`_send`; the answer comes back already metered. ``voice``: the
+        tool loop this is a round of."""
         from openai import APIConnectionError, APIStatusError, APITimeoutError, BadRequestError, NotFoundError
 
         # at once, not after waiting for a slot: what is BOOKED only — holds of calls in flight are _send's admission
@@ -1027,7 +1036,11 @@ class OpenAILLM:
             left = [name for name in self._models[tier] if name not in silent]
             if not left:
                 break
+            if voice is not None:
+                left.sort(key=lambda name: name != voice.wrote)         # the others keep their order
             model = next(iter(self._awake(left)), left[0])      # all of them resting: the provider is down, so as ever
+            if voice is not None:
+                voice.asked = model
             others = [name for name in left if name != model]   # what this call could turn to instead
             # whether a rested model is back is for one call to find out, with one request; the others go on without it
             trying = model in self._resting and model in self._awake(left)
@@ -1083,6 +1096,8 @@ class OpenAILLM:
                                         retries=0 if silent or trying and others else RETRIES, waited=waited_out,
                                         others=others, probe=trying)
                 self._resting.pop(model, None)
+                if voice is not None:
+                    voice.wrote = model
                 return resp
             except ValidationError as exc:
                 # The SDK parses the text into the schema *inside* the call, so an answer cut off at
@@ -1415,29 +1430,39 @@ class OpenAILLM:
         per round that found any; None changes nothing."""
         from openai import BadRequestError
 
-        try:
-            return await self._agent_loop(seam, system, user, schema, tools, options, max_rounds, tier, max_tool_calls,
-                                          on_hits)
-        except BadRequestError as exc:
-            # Only a refusal of the stateless replay ITSELF flips the run (L1 item 5, REVISION 3): a page that trips
-            # the provider's prompt filter (``invalid_prompt``) or any other 400 must not put the rest of the run's
-            # prompts — page text, prospects — into stored state in the key owner's project.
-            if self._store or not _replayed_state(exc):
-                raise
-            # The stateless replay was refused. Go back to stored conversation state for the rest
-            # of this run and start the loop again — the gateway's run cache makes the pages it
-            # already opened free the second time.
-            log.warning("stateless tool loop rejected for %s (%s); falling back to stored state",
-                        seam, type(exc).__name__)      # the type only: the message quotes the refused input
-            self._store = True
-            return await self._agent_loop(seam, system, user, schema, tools, options, max_rounds, tier, max_tool_calls,
-                                          on_hits)
+        voice, starts = _Voice(), 0
+        while True:
+            starts += 1
+            stored = self._store
+            try:
+                return await self._agent_loop(seam, system, user, schema, tools, options, max_rounds, tier, max_tool_calls,
+                                              on_hits, voice)
+            except BadRequestError as exc:
+                # Only a refusal of the stateless replay ITSELF flips the run (L1 item 5, REVISION 3): a page that trips
+                # the provider's prompt filter (``invalid_prompt``) or any other 400 must not put the rest of the run's
+                # prompts — page text, prospects — into stored state in the key owner's project.
+                if stored or not _replayed_state(exc):
+                    raise
+                # Either way the loop starts again: the gateway's run cache makes the pages it already opened free the
+                # second time. The type only in the log: the message quotes the refused input.
+                if _error_fields(exc)[0] in _STATE_CODES and voice.asked != voice.wrote:
+                    # the model that began the loop was busy or down, and its stand-in cannot read what it thought: no
+                    # refusal by the account, so nothing is stored for it. The stand-in has the loop from its start
+                    if starts >= len(self._models[tier]):
+                        raise
+                    log.warning("the model changed in the middle of %s; starting it again", seam)
+                    voice.wrote = voice.asked
+                    continue
+                # The stateless replay was refused. Go back to stored conversation state for the rest of this run.
+                log.warning("stateless tool loop rejected for %s (%s); falling back to stored state",
+                            seam, type(exc).__name__)
+                self._store = True
 
     async def _agent_loop(self, seam: str, system: str, user: str, schema: type[T], tools: list[ToolSpec],
-                          options: SearchOptions | None, max_rounds: int, tier: Tier = "strong",
-                          max_tool_calls: int | None = None,
-                          on_hits: HitsCallback | None = None) -> tuple[T, list[SearchHit]]:
+                          options: SearchOptions | None, max_rounds: int, tier: Tier, max_tool_calls: int | None,
+                          on_hits: HitsCallback | None, voice: _Voice) -> tuple[T, list[SearchHit]]:
         by_name = {t.name: t for t in tools}
+        stored = self._store        # to its end: a loop alongside may flip the run, and what this one began is not stored
         max_tool_calls = max_tool_calls or (options.max_tool_calls if options else None)
         hits: dict[str, SearchHit] = {}
         request_input: Any = user
@@ -1446,13 +1471,13 @@ class OpenAILLM:
         for round_no in range(max_rounds + 1):
             final = round_no == max_rounds
             extra: dict[str, Any] = {"tool_choice": "none"} if final else {}
-            if previous and self._store:
+            if previous:
                 extra["previous_response_id"] = previous
             if max_tool_calls and not final and options is not None:
                 extra["max_tool_calls"] = max_tool_calls      # dropped by _request if the API rejects it
             resp = await self._request(seam, tier, system=system, input=request_input, schema=schema,
                                        search=None if final else options, functions=tools,
-                                       effort=(options.effort if options else "low"), **extra)
+                                       effort=(options.effort if options else "low"), voice=voice, **extra)
             new = [hit for hit in self._hits(resp) if hit.url not in hits]
             for hit in new:
                 hits[hit.url] = hit
@@ -1476,7 +1501,7 @@ class OpenAILLM:
                 return {"type": "function_call_output", "call_id": call.call_id, "output": out}
 
             outputs = list(await asyncio.gather(*(run(c) for c in calls)))
-            if self._store:
+            if stored:
                 request_input, previous = outputs, resp.id
             else:
                 transcript += [_replayable(item) for item in resp.output or []] + outputs

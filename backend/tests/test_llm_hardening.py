@@ -776,6 +776,95 @@ def test_a_400_about_replayed_state_still_goes_back_to_stored_state(refusal: htt
     assert [b["store"] for b in sent] == [False, False, True, True] and llm._store is True    # noqa: SLF001
 
 
+def _reasoning_ladder(busy: Callable[[int], httpx.Response | None], *, rounds: int = 2) -> Callable[[httpx.Request], httpx.Response]:
+    """Models that think, and read only what they thought themselves. ``busy``: what the first one answers its nth
+    request with, when it does not answer it."""
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = _body(request)
+        model, replayed = body["model"], body["input"] if isinstance(body["input"], list) else []
+        asked.append(model)
+        if model == STRONG_MODELS[0] and (refusal := busy(asked.count(model))) is not None:
+            return refusal
+        if {item["encrypted_content"] for item in replayed if item.get("type") == "reasoning"} - {model}:
+            return _error(400, "The encrypted content could not be verified.", code="invalid_encrypted_content")
+        resp = _wire(model, json.dumps({"mentions": []}))
+        if (turn := sum(item.get("type") == "reasoning" for item in replayed)) < rounds:
+            resp["output"] = [{"type": "reasoning", "id": f"rs_{turn}", "summary": [], "encrypted_content": model},
+                              {"type": "function_call", "id": f"fc_{turn}", "call_id": f"c{turn}", "name": "fetch_page",
+                               "arguments": json.dumps({"url": "https://v.example/org"}), "status": "completed"}]
+        return httpx.Response(200, json=resp)
+    return handler
+
+
+_BUSY = _error(429, "Rate limit reached", code="rate_limit_exceeded")
+
+
+@pytest.mark.parametrize("busy", [
+    lambda nth: _BUSY if nth > 1 else None,                                     # from the second round on
+    lambda nth: _BUSY if 1 < nth <= 2 + RETRIES else None,                      # and back before the loop is over
+    lambda nth: _error(503, "The server is overloaded") if nth > 1 else None,
+], ids=["busy", "busy-for-a-moment", "down"])
+def test_a_model_that_is_busy_in_the_middle_of_a_loop_stores_nothing_at_the_provider(busy):
+    """Its stand-in cannot read what it thought. That is no refusal by the account: the loop is the stand-in's from its
+    start, and stays with it when the first one is back."""
+    llm, sent = _llm(_reasoning_ladder(busy), budget=50.0)
+    asyncio.run(llm.agent("strategy.market", "sys", "user", PersonMentionsOut, tools=[_fetch_spec()], max_rounds=4))
+    assert not any(b["store"] for b in sent) and llm._store is False            # noqa: SLF001
+    assert [b["model"] for b in sent[-3:]] == [STRONG_MODELS[1]] * 3
+
+
+def test_models_that_take_turns_at_being_busy_end_the_loop_and_store_nothing():
+    turns: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = _body(request)
+        if isinstance(body["input"], str):              # any model begins the loop, and is busy after that
+            turns.append(body["model"])
+            return _reasoning_ladder(lambda nth: None)(request)
+        return _BUSY if body["model"] == turns[-1] else _error(400, "Unreadable.", code="invalid_encrypted_content")
+    llm, sent = _llm(handler, budget=50.0)
+    with pytest.raises(openai.BadRequestError):
+        asyncio.run(llm.agent("strategy.market", "sys", "user", PersonMentionsOut, tools=[_fetch_spec()], max_rounds=4))
+    assert len(turns) == len(STRONG_MODELS) and not any(b["store"] for b in sent)
+
+
+def test_a_loop_begun_before_another_flipped_the_run_goes_on_with_what_it_holds():
+    """Its answers so far are stored nowhere, so it cannot name one of them as the response to go on from."""
+    async def scenario():
+        flipped = asyncio.Event()
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            body = _body(request)
+            if body.get("previous_response_id") == "resp_unstored":
+                return _error(400, "Previous response with id 'resp_unstored' not found.", param="previous_response_id")
+            if body["store"] is False and isinstance(body["input"], list):
+                return _error(400, "Item with id 'rs_1' not found. Items are not persisted when `store` is set to false.",
+                              param="input")
+            begins = isinstance(body["input"], str)
+            resp = _wire(body["model"], json.dumps({"mentions": []}), rid="resp_stored" if body["store"] else "resp_unstored")
+            if begins:
+                resp["output"] = [{"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "fetch_page",
+                                   "arguments": json.dumps({"url": "https://v.example/org"}), "status": "completed"}]
+            return httpx.Response(200, json=resp)
+        llm, sent = _llm(handler, budget=50.0)
+
+        async def wait_for_the_flip(args: dict) -> str:
+            await flipped.wait()
+            return "a page's text"
+        slow = _fetch_spec()
+        second = asyncio.create_task(llm.agent("strategy.rivals", "sys", "user", PersonMentionsOut, max_rounds=3, tools=[
+            ToolSpec(slow.name, slow.description, slow.parameters, wait_for_the_flip)]))
+        await asyncio.sleep(0.05)
+        await llm.agent("strategy.market", "sys", "user", PersonMentionsOut, tools=[_fetch_spec()], max_rounds=3)
+        assert llm._store is True               # noqa: SLF001
+        flipped.set()
+        await second                            # raised: "Previous response … not found"
+        assert "previous_response_id" not in sent[-1] and isinstance(sent[-1]["input"], list)
+    asyncio.run(scenario())
+
+
 # ── 6. stored responses are deleted; a lost background job still meters ──────────────────────────────────────────
 
 

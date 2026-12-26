@@ -246,7 +246,7 @@ assert(csvOutput.includes("\r\n"), "CSV output must use RFC 4180 CRLF line endin
 // Verify header count matches each row's field count
 const csvLines = csvOutput.split("\r\n");
 const headerCount = csvLines[0].split(",").length;
-assert.equal(headerCount, 17, "CSV must have exactly 17 schema columns");
+assert.equal(headerCount, 18, "CSV must have exactly 18 schema columns");
 
 for (let i = 1; i < csvLines.length; i++) {
   if (!csvLines[i].trim()) continue;

@@ -2,15 +2,16 @@ import { useId } from "react";
 
 import { Mark } from "@/components/Proof";
 
-import { LIST, ROUTE_LABEL, ROUTE_ORDER, fitWords, percent, proofAttr, reasonToCall, routeOf, signalLabel, signalWhen, statusOf, strongestSignal } from "./LeadDossier";
-import type { Lead, Route } from "./types";
+import { LIST, fitWords, percent, proofAttr, reasonToCall, signalLabel, signalWhen, statusOf, strongestSignal, timingUnknown, whatToDo } from "./LeadDossier";
+import type { Lead } from "./types";
 import { Micro, buttonClass, plural, toneColor } from "./ui";
 import { SourceCredit } from "./SourceCredit";
 import { DispositionTagger } from "./workflow/DispositionTagger";
 import type { LeadDisposition } from "./workflow/workflowTypes";
+import { TO_DO } from "./words.ts";
 
 /**
- * The companies by what to do with them: the layout board, one ruled column per route that has a
+ * The companies by what to do with them: the layout board, one ruled column per answer that has a
  * company in it, most urgent first, each column a sheet of paper on the board. A company is a ruled
  * line (its name opens the dossier) with its fit and the one reason to get in touch now under the
  * highlighter; a signal whose page could not be read is named plainly and said to be unconfirmed,
@@ -21,20 +22,13 @@ import type { LeadDisposition } from "./workflow/workflowTypes";
  * No "use client": the handler comes from `LeadViews`.
  */
 
-type Column = { key: Route | "none"; label: string; leads: Lead[] };
+type Column = { label: string; leads: Lead[] };
 
 function columnsOf(leads: Lead[]): Column[] {
-  const by = new Map<Route | "none", Lead[]>();
-  for (const lead of leads) {
-    const key = routeOf(lead) ?? "none";
-    by.set(key, [...(by.get(key) ?? []), lead]);
-  }
-  const columns: Column[] = ROUTE_ORDER.flatMap((route) => {
-    const inRoute = by.get(route);
-    return inRoute ? [{ key: route, label: ROUTE_LABEL[route], leads: inRoute }] : [];
+  return [...TO_DO, ""].flatMap((toDo) => {
+    const those = leads.filter((lead) => whatToDo(lead) === toDo);
+    return those.length ? [{ label: toDo || "Not routed yet", leads: those }] : [];
   });
-  const none = by.get("none");
-  return none ? [...columns, { key: "none", label: "Not routed yet", leads: none }] : columns;
 }
 
 const QUIET_NOTE = { fontFamily: "var(--font-sans)", fontSize: "var(--text-note)", color: "var(--color-graphite)" } as const;
@@ -68,9 +62,9 @@ export function LeadBoard({
       }}
     >
       {columns.map((column, c) => {
-        const headingId = `${base}-${column.key}`;
+        const headingId = `${base}-${c}`;
         return (
-          <section key={column.key} className="sheet" aria-labelledby={headingId} style={{ minWidth: 0, padding: "var(--space-4)" }}>
+          <section key={column.label} className="sheet" aria-labelledby={headingId} style={{ minWidth: 0, padding: "var(--space-4)" }}>
             <h3 id={headingId} style={{ margin: 0, fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", fontWeight: 650, lineHeight: 1.3 }}>
               {column.label}
             </h3>
@@ -129,7 +123,7 @@ export function LeadBoard({
                           <span style={{ display: "block", ...QUIET_NOTE }}>{signalWhen(unconfirmed)}, not confirmed</span>
                         </>
                       ) : (
-                        <span style={QUIET_NOTE}>No live signal yet</span>
+                        <span style={QUIET_NOTE}>{timingUnknown(lead) ? "Timing not checked" : "No live signal yet"}</span>
                       )}
                     </span>
                   </li>

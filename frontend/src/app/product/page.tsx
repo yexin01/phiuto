@@ -1092,7 +1092,7 @@ export default function ProductPage() {
         <SectionHead title="A scout that shows its work.">
           The scout turns a seller&#39;s brief into a checked shortlist: discovery, verification,
           the evidence behind each lead, and the reason to reach out. Below is the shape of one
-          result; the live scout produces it from your own website.
+          result. {SCOUT_OPEN ? "The live scout produces it" : "Once the scout opens, it produces this"} from your own website.
         </SectionHead>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "0 0 clamp(32px, 4vw, 52px)" }}>
           <Link href={routes.scout} className="btn btn-ink">

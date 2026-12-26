@@ -91,6 +91,8 @@ _NOT_LOOKED_WHY_NOT = "No person was looked for: the company's fit was not estab
 TIMING_NOT_CHECKED = "timing_not_checked"         # a lead's gap: the study of its news did not run, so no signal and
 #                                                   no absence of one is known
 _TIMING_NOT_CHECKED = "Timing was not checked: the search for recent news about them did not complete."
+# an untestable company's news is not looked for either: "none was found" would be a finding nobody made
+_NEWS_NOT_LOOKED_FOR = "No news about them was looked for: the company's fit was not established."
 _CHECK_TIMING_STEP = "Run again, or look for recent news yourself: timing was not checked."
 PEOPLE_SEARCH_FAILED = "people_search_failed"     # a lead's gap: the search for its person failed, so nothing is known
 _NO_ROUTE_WHY_NOT = "No work contact route is published for this person — reach them via the switchboard or a colleague."
@@ -176,7 +178,8 @@ def compute_confidence(lead: Lead, corroborated: bool, fallback_owner: bool, *, 
     if TIMING_NOT_CHECKED in lead.gaps:
         basis.append(_TIMING_NOT_CHECKED)
     elif not reasons:
-        basis.append("No dated buying signal found — timing is unknown, not bad.")
+        basis.append(_NEWS_NOT_LOOKED_FOR if lead.status == "undecidable" else
+                     "No dated buying signal found — timing is unknown, not bad.")
 
     if lead.person:
         headline = min(fit, person)
@@ -222,7 +225,8 @@ def explain(lead: Lead, notes: list[str], *, people: bool = True) -> None:
     if TIMING_NOT_CHECKED in lead.gaps:
         why_not.append(_TIMING_NOT_CHECKED)
     elif not _reasons(lead.signals):
-        why_not.append("No dated buying signal was found; there is no evidence that now is the moment.")
+        why_not.append(_NEWS_NOT_LOOKED_FOR if lead.status == "undecidable" else
+                       "No dated buying signal was found; there is no evidence that now is the moment.")
     if bad := next((s for s in lead.signals if s.summary.startswith(newsroom.BAD_NEWS)), None):
         why_not.append(f"{bad.summary} This is no reason to get in touch. Source: {bad.evidence[0].url}")
     for s in lead.signals:

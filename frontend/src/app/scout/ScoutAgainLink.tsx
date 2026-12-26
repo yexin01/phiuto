@@ -5,6 +5,9 @@ import Link from "next/link";
 import { prepareDraft } from "./briefMemory";
 import { SCOUT_PATH, type PublicRun } from "./types";
 
+/** The link's words after a scout that could not finish: it opens the form filled in, and starts nothing itself. */
+export const TRY_AGAIN = "Try again with this brief";
+
 /** Back to the entry page with this scout's brief filled in, to change and send again. */
 export function ScoutAgainLink({ run, className, label = "Change the brief and scout again" }: { run: PublicRun; className: string; label?: string | undefined }) {
   return (

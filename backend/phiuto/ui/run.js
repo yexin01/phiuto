@@ -574,8 +574,10 @@ function nobody(l) {
     : gaps.includes("people_search_failed") ? "the search for one failed" : "nobody publicly identifiable";
 }
 
-/* The study of a lead's news failed: nothing is known of its timing, not even that there is no signal. */
-const untimed = (l) => (l.gaps || []).includes("timing_not_checked");
+/* The study of a lead's news failed, or there was none for want of an established fit: nothing is known of its timing,
+ * not even that there is no signal. */
+const untimed = (l) => (l.gaps || []).includes("timing_not_checked") ? "Timing was not checked: the search for recent news about them did not complete."
+  : l.status === "undecidable" ? "No news about them was looked for: the company's fit was not established." : "";
 
 /* What the open registers counted, beside how many of the companies assessed fit (matrix.market_estimate). */
 function marketCard(m) {
@@ -968,8 +970,8 @@ function openDossier(l, opener) {
       h("h4", {}, "Facts worth raising"), labelledList(l.approach.facts_to_mention),
       l.approach.avoid.length ? [h("h4", {}, "Avoid"), list(l.approach.avoid)] : null) : null,
     sec("Timing", l.signals.length ? l.signals.map((s, i) => h("div", { class: "claim" }, chip(s.strength_label, s.strength_label === "strong" ? (i === 0 && s.verified ? "signal" : "ink") : ""), " ", s.verified ? "" : chip("unverified", "warn"), " ", s.summary,
-      h("span", { class: "src" }, s.date ? "  " + s.date + (s.age_days != null ? ` (${s.age_days} days ago)` : "") : "  undated"), evidence(s.evidence))) : h("p", {}, untimed(l) ? "Timing was not checked: the search for recent news about them did not complete." : "No dated buying signal was found. That is unknown timing, not bad timing.")),
-    sec("Competitive position", l.competitor_view.length ? l.competitor_view.map((v) => h("div", { class: "claim" }, h("b", {}, v.competitor), ": " + v.basis + " ", chip(v.confidence + " confidence"), v.angle ? h("p", {}, h("b", {}, "Your angle: "), v.angle) : null, evidence(v.evidence))) : h("p", {}, "None of your named competitors shows up in their public footprint.")),
+      h("span", { class: "src" }, s.date ? "  " + s.date + (s.age_days != null ? ` (${s.age_days} days ago)` : "") : "  undated"), evidence(s.evidence))) : h("p", {}, untimed(l) || "No dated buying signal was found. That is unknown timing, not bad timing.")),
+    sec("Competitive position", l.competitor_view.length ? l.competitor_view.map((v) => h("div", { class: "claim" }, h("b", {}, v.competitor), ": " + v.basis + " ", chip(v.confidence + " confidence"), v.angle ? h("p", {}, h("b", {}, "Your angle: "), v.angle) : null, evidence(v.evidence))) : h("p", {}, l.status === "undecidable" ? "Not looked for: the company's fit was not established." : "None of your named competitors shows up in their public footprint.")),
     l.buying_group.length ? sec("Buying group", l.buying_group.map((p) => {
       const ev = evidence(p.evidence);        // every Person is grounded: its source, shown as the person's own is
       return h("div", { class: "claim" }, h("b", {}, p.name), ", " + p.title + " ", chip(rel(p.relation)), profileLink(p), ev,

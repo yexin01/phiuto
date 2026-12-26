@@ -118,8 +118,8 @@ export function LeadFilterBar({
           const labels: Record<LeadDisposition, string> = {
             starred: "Starred",
             to_contact: "In queue",
-            contacted: "Contacted",
-            disqualified: "Disqualified",
+            contacted: "Done",
+            disqualified: "Dropped",
           };
           const isActive = criteria.disposition === d;
           return (

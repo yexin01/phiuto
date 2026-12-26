@@ -1,4 +1,4 @@
-import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, LeadStatus, PublicRun, Signal } from "./types";
+import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, LeadStatus, PublicRun, Route, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -68,17 +68,17 @@ export function anySource(evidence: unknown): Evidence | null {
   return items<Evidence>(evidence).find((e) => hostOf(e.url) !== "") ?? null;
 }
 
-/**
- * The one page a company rests on, for a line in a download: a page the scout read, else any page,
- * from the criteria it passed, its signals and its description in that order; else its own website.
- */
-export function leadSource(lead: Lead): string {
-  const evidence = [
+/** The address behind a claim, for a line in a download: a page the scout read, else any page, else "". */
+export function sourceUrl(evidence: unknown): string {
+  return safeHttpUrl((checkedSource(evidence) ?? anySource(evidence))?.url);
+}
+
+/** The one page that says most for a company: from the criteria it passed, then its description, or "". Never a signal's. */
+export function evidencePage(lead: Lead): string {
+  return sourceUrl([
     ...items<CriterionResult>(lead.criteria).filter((c) => c.verdict === "pass").flatMap((c) => items<Evidence>(c.evidence)),
-    ...items<Signal>(lead.signals).flatMap((s) => items<Evidence>(s.evidence)),
     ...items<Evidence>(lead.company.evidence),
-  ];
-  return safeHttpUrl((checkedSource(evidence) ?? anySource(evidence))?.url) || safeHttpUrl(lead.company.website);
+  ]);
 }
 
 /**
@@ -146,10 +146,14 @@ export function sizeUnconfirmed(lead: Lead): boolean {
 /** The headline confidence from which a company that fits is called a strong fit. */
 const STRONG_FIT = 0.7;
 
+/** The gap the engine gives a company a register puts outside the size asked for (deliver.OUTSIDE_SIZE_BAND). */
+const OUTSIDE_SIZE_BAND = "outside_size_band";
+
 /** What keeps a company that fits from being a strong fit whatever its number, as the words say it, or "". */
 function caveatOf(lead: Lead): string {
-  // the gap the engine gives a company a register puts outside the size asked for (deliver.OUTSIDE_SIZE_BAND)
-  if (lines(lead.gaps).includes("outside_size_band")) return "outside your size";
+  // a register's word, or the company's own: a failed size is a preference it does not meet, never a small one
+  const wrongSize = items<CriterionResult>(lead.criteria).some((c) => c.criterion_id === "C-size" && c.verdict === "fail");
+  if (wrongSize || lines(lead.gaps).includes(OUTSIDE_SIZE_BAND)) return "outside your size";
   return undecided(lead).some((c) => c.kind === "hard") ? "not proven" : "";
 }
 
@@ -203,6 +207,54 @@ function outranks(a: Signal, b: Signal): boolean {
   if (a.strength !== b.strength) return a.strength > b.strength;
   if (a.verified !== b.verified) return a.verified;
   return (a.age_days ?? Infinity) < (b.age_days ?? Infinity);
+}
+
+/**
+ * Why nothing is known of a company's timing, or "" when something is or was looked for. The engine's number
+ * is then its default, and "no signal" would be a finding nobody made: the search for its news did not complete
+ * (deliver.TIMING_NOT_CHECKED), or there was none, because the scout looks only once a company is settled as a fit.
+ */
+export function timingUnknown(lead: Lead): string {
+  if (strongestSignal(lead)) return "";
+  if (lines(lead.gaps).includes("timing_not_checked")) return "Timing was not checked: the search for recent news about them did not complete.";
+  return lead.status === "undecidable" ? "Timing was not checked: the scout looks for news only once a company is settled as a fit." : "";
+}
+
+// ── what to do ───────────────────────────────────────────────────────────────
+
+const CHECK_SIZE = "Check its size first";
+const CHECK_NEWS = "Check recent news first";
+
+/** The engine's routes in the seller's terms (frontend contract, "People-free results"). */
+const ROUTE_WORDS: Record<Route, string> = {
+  personal_priority: "Work it this week",
+  personal_standard: "Work it when there is room",
+  sequence_candidate: "Keep warm",
+  hold_for_signal: "Watch for a signal",
+  skip: "Skip for now",
+};
+
+/** Everything `whatToDo` can say, most urgent first: the order of the board's columns. */
+export const TO_DO: readonly string[] = [
+  ROUTE_WORDS.personal_priority,
+  ROUTE_WORDS.personal_standard,
+  ROUTE_WORDS.sequence_candidate,
+  CHECK_SIZE,
+  CHECK_NEWS,
+  ROUTE_WORDS.hold_for_signal,
+  ROUTE_WORDS.skip,
+];
+
+/**
+ * What to do with a company, or "" when the engine gave it no route. The engine holds a company for its size, for news
+ * that could not be looked for, or for want of a signal (deliver.recommend_route): only the last is one to wait for.
+ */
+export function whatToDo(lead: Lead): string {
+  const route = lead.routing?.route;
+  if (typeof route !== "string" || !Object.hasOwn(ROUTE_WORDS, route)) return "";
+  if (route === "hold_for_signal" && lines(lead.gaps).includes(OUTSIDE_SIZE_BAND)) return CHECK_SIZE;
+  if (route === "hold_for_signal" && timingUnknown(lead)) return CHECK_NEWS;
+  return ROUTE_WORDS[route];
 }
 
 /**

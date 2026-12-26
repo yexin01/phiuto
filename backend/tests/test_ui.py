@@ -240,6 +240,36 @@ def test_a_continuation_says_which_leads_are_from_the_earlier_run_and_what_they_
         browser.close()
 
 
+def test_a_dossier_calls_nothing_absent_that_nobody_looked_for(serve, store):
+    """The news and the competitors of a company are looked for once its fit is established. Of one whose fit is not, and
+    of one whose search failed, the dossier said "No dated buying signal was found"."""
+    finished_run(store, "d" * 12)
+    base = {"why": [], "why_not": [], "criteria": [], "signals": [], "competitor_view": [], "buying_group": [], "raise_confidence": [],
+            "confidence": {"company_fit": 0.6, "person_identification": 0, "timing": 0.1, "headline": 0.4, "limited_by": "", "basis": []}}
+    said = {"open": ("undecidable", [], "No news about them was looked for", "Not looked for: the company's fit was not established."),
+            "failed": ("company_only", ["timing_not_checked"], "Timing was not checked", "None of your named competitors"),
+            "quiet": ("company_only", [], "No dated buying signal was found", "None of your named competitors")}
+    store.update_run("d" * 12, result_json={"leads": [
+        {**base, "id": key, "status": status, "gaps": gaps, "company": {"domain": f"{key}.example", "name": key, "website": "", "employees": "",
+                                                                        "description": "", "evidence": []}}
+        for key, (status, gaps, _news, _rivals) in said.items()]})
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", through(Tenant(serve())))
+        page.goto(f"{BASE_URL}/#/run/" + "d" * 12)
+        for key, (_status, _gaps, news, rivals) in said.items():
+            page.locator(f"#lead-{key}").click()
+            sheet = page.locator(".sheet")
+            assert news in sheet.inner_text() and rivals in sheet.inner_text(), key
+            assert ("No dated buying signal" in sheet.inner_text()) is (key == "quiet"), key
+            page.get_by_role("button", name="Close").click()
+        assert errors == []
+        browser.close()
+
+
 def test_a_new_search_made_from_a_continuation_has_the_first_runs_ceilings(serve, store):
     """A continuation's ceilings are what the run before it had left, and both buttons took them for a search's own."""
     finished_run(store, "1" * 12, options=RunOptions(budget_eur=1.5, max_minutes=20))

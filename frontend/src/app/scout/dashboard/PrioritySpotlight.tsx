@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 
-import { FramedText, QuoteFrame, ReadFrom, anySource, checkedSource, fits, hostOf, reasonToCall, roleName, roleToReach, signalLabel, text } from "../LeadDossier";
+import { FramedText, QuoteFrame, ReadFrom, anySource, checkedSource, fits, hostOf, reasonToCall, roleName, roleToReach, signalLabel, text, timingUnknown } from "../LeadDossier";
 import type { GoalSpec, Lead } from "../types";
 import { buttonClass } from "../ui";
 
@@ -49,7 +49,7 @@ export function PrioritySpotlight({
         </div>
 
         <button type="button" className={buttonClass("ink")} onClick={() => onWorkLead(lead.id)}>
-          Work this lead
+          Open this company
         </button>
       </div>
 
@@ -67,7 +67,7 @@ export function PrioritySpotlight({
         </div>
       ) : (
         <div style={{ minWidth: 0 }}>
-          <p style={LINE}>No confirmed reason to call yet. Open the company for the evidence.</p>
+          <p style={LINE}>{timingUnknown(lead) || "No confirmed reason to call yet. Open the company for the evidence."}</p>
           {drafted ? (
             <QuoteFrame label="Angle drafted by the scout from what it read">
               <FramedText>{drafted}</FramedText>

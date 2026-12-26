@@ -6,6 +6,7 @@ import { LeadMark } from "../OwnerActions";
 import { SourceCredit } from "../SourceCredit";
 import type { GoalSpec, Lead } from "../types";
 import { DATA_FONT, buttonClass, safeHttpUrl, toneColor, type Tone } from "../ui";
+import { fitWords, timingUnknown, whatToDo } from "../words.ts";
 import { DispositionTagger } from "../workflow/DispositionTagger";
 import { DossierQueueNav } from "../workflow/DossierQueueNav";
 import { openerRoles, openingMessage } from "../workflow/personaOpeners";
@@ -30,7 +31,6 @@ export function DossierHeader({
   lead,
   goal,
   standing,
-  routeLabel,
   headingRef,
   queueProps,
   currentDisposition,
@@ -39,7 +39,6 @@ export function DossierHeader({
   lead: Lead;
   goal: GoalSpec | null;
   standing: { text: string; tone: Tone };
-  routeLabel: string | null;
   headingRef?: Ref<HTMLHeadingElement> | undefined;
   queueProps?: { currentIndex: number; totalCount: number; onNavigate: (idx: number) => void } | undefined;
   currentDisposition?: LeadDisposition | undefined;
@@ -67,6 +66,9 @@ export function DossierHeader({
 
   const fitPercent = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : null;
   const timingPercent = typeof lead.confidence?.timing === "number" ? Math.round(lead.confidence.timing * 100) : null;
+  // the word carries what the number cannot: a must-have nobody could test, a size outside the one asked for
+  const fitWord = fitWords(lead);
+  const toDo = whatToDo(lead);
 
   return (
     <header style={{ display: "grid", gap: "var(--space-2)", paddingBottom: "var(--space-4)" }}>
@@ -155,17 +157,17 @@ export function DossierHeader({
         </span>
         {fitPercent !== null ? (
           <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-ink-2)" }}>
-            Fit <strong data-num style={{ color: "var(--color-text)" }}>{fitPercent}%</strong>
+            {fitWord ? `${fitWord},` : "Fit"} <strong data-num style={{ color: "var(--color-text)" }}>{fitPercent}%</strong>
           </span>
         ) : null}
-        {timingPercent !== null ? (
+        {timingUnknown(lead) ? (
+          <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-ink-2)" }}>Timing not checked</span>
+        ) : timingPercent !== null ? (
           <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-ink-2)" }}>
             Timing <strong data-num style={{ color: "var(--color-text)" }}>{timingPercent}%</strong>
           </span>
         ) : null}
-        {routeLabel ? (
-          <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-text)" }}>{routeLabel}</span>
-        ) : null}
+        {toDo ? <span style={{ fontFamily: "var(--font-sans)", fontSize: "var(--text-ui)", color: "var(--color-text)" }}>{toDo}</span> : null}
       </div>
 
       <LeadMark lead={lead.id} company={company.name} note />

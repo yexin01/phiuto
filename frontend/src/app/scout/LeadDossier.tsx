@@ -15,7 +15,6 @@ import type {
   Evidence,
   GoalSpec,
   Lead,
-  Route,
   Signal,
   SignalType,
   SourceKind,
@@ -39,7 +38,9 @@ import {
   standingOf,
   strongestSignal,
   text,
+  timingUnknown,
   undecided,
+  whatToDo,
 } from "./words.ts";
 import { DATA_FONT, ExternalLink, MICRO, plural, type Tone } from "./ui";
 
@@ -71,30 +72,7 @@ import { DATA_FONT, ExternalLink, MICRO, plural, type Tone } from "./ui";
 // ── the shared words ─────────────────────────────────────────────────────────
 
 // The pure helpers live in words.ts (no React, so the export utilities and the node checks can load them).
-export { anySource, checkedSource, dateOf, fitWords, fits, hostOf, items, lines, reasonToCall, roleName, roleToReach, strongestSignal, text, undecided };
-
-/** Where a company stands, in the seller's terms (frontend contract, "People-free results"). */
-export const ROUTE_LABEL: Record<Route, string> = {
-  personal_priority: "Work this account this week",
-  personal_standard: "Work it when there is room",
-  sequence_candidate: "Keep warm",
-  hold_for_signal: "Watch for a signal",
-  skip: "Skip for now",
-};
-
-/** Most urgent first. */
-export const ROUTE_ORDER: readonly Route[] = [
-  "personal_priority",
-  "personal_standard",
-  "sequence_candidate",
-  "hold_for_signal",
-  "skip",
-];
-
-export function routeOf(lead: Lead): Route | null {
-  const route = lead.routing?.route;
-  return typeof route === "string" && Object.hasOwn(ROUTE_LABEL, route) ? route : null;
-}
+export { anySource, checkedSource, dateOf, fitWords, fits, hostOf, items, lines, reasonToCall, roleName, roleToReach, strongestSignal, text, timingUnknown, undecided, whatToDo };
 
 /** A company's standing, in ink where it counts as found. */
 export function statusOf(lead: Lead): { text: string; tone: Tone } {
@@ -437,6 +415,7 @@ function unverifiedOf(lead: Lead): Unverified[] {
   }
   for (const signal of items<Signal>(lead.signals)) if (!signal.verified) push(`${signalLabel(signal)}: its page could not be read.`);
   if (sizeUnconfirmed(lead)) push("Headcount is not stated on its site, so company size is unconfirmed.");
+  if (fits(lead) && timingUnknown(lead)) push(timingUnknown(lead));
   return out;
 }
 
@@ -495,7 +474,6 @@ export function LeadDossier({
   const facts = lines(approach?.facts_to_mention);
   const extras = leadExtras(lead);
   const site = hostOf(company.website);
-  const route = routeOf(lead);
   const tabBaseId = useId();
   const [activeTab, setActiveTab] = useState<DossierTabId>("action");
 
@@ -505,7 +483,6 @@ export function LeadDossier({
         lead={lead}
         goal={goal}
         standing={standing}
-        routeLabel={route ? ROUTE_LABEL[route] : null}
         headingRef={headingRef}
         queueProps={queueProps}
         currentDisposition={currentDisposition}
@@ -605,7 +582,7 @@ export function LeadDossier({
       >
         <Galley {...proofing(still)}>
           <section style={SECTION}>
-            <h4 style={LABEL}>Why this company fits</h4>
+            <h4 style={LABEL}>{fits(lead) ? "Why this company fits" : "What the scout could confirm"}</h4>
             {passed.length ? (
               <ul style={LIST}>
                 {passed.map((criterion, i) => (
@@ -651,11 +628,7 @@ export function LeadDossier({
                 ))}
               </ul>
             ) : (
-              <p style={SUPPORT}>
-                {lead.gaps.includes("timing_not_checked")
-                  ? "Timing was not checked: the search for recent news about them did not complete."
-                  : "No timing signal was found, so there is no sign yet that now is the moment."}
-              </p>
+              <p style={SUPPORT}>{timingUnknown(lead) || "No timing signal was found, so there is no sign yet that now is the moment."}</p>
             )}
           </section>
 
@@ -690,7 +663,7 @@ export function LeadDossier({
         <Galley {...proofing(still)}>
           {failed.length ? (
             <section style={SECTION}>
-              <h4 style={LABEL}>What it does not meet</h4>
+              <h4 style={LABEL}>{fits(lead) ? "Preferences it does not meet" : "What it does not meet"}</h4>
               <ul style={LIST}>
                 {failed.map((criterion, i) => (
                   <UnmetLine key={`${i}-${criterion.criterion_id}`} criterion={criterion} />
@@ -840,8 +813,8 @@ function CompetitorLine({ view }: { view: CompetitorView }) {
       <div style={{ minWidth: 0 }}>
         <span style={CLAIM_TEXT}>
           <span style={{ fontWeight: 600 }}>{text(view.competitor) || "A competitor"}</span>
-          {/* a low-confidence view is the name in their pages' words, which shows no use */}
-          {view.present ? (view.confidence === "low" ? ": named, use not shown" : ": in use here") : ": no sign of it"}
+          {/* only a high-confidence view shows use: their mail is handled by it, or their pages load it. The rest name it */}
+          {view.present ? (view.confidence === "high" ? ": in use here" : ": named, use not shown") : ": no sign of it"}
         </span>
         {confidence ? <span style={{ ...SUPPORT, display: "inline" }}>, {confidence}</span> : null}
         {reading.length ? (

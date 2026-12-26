@@ -3,7 +3,6 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 import { Mark } from "@/components/Proof";
 
 import {
-  ROUTE_LABEL,
   evidenceCounts,
   fitWords,
   hostOf,
@@ -12,12 +11,13 @@ import {
   reasonToCall,
   roleName,
   roleToReach,
-  routeOf,
   signalLabel,
   signalWhen,
   statusOf,
   strongestSignal,
   text,
+  timingUnknown,
+  whatToDo,
 } from "./LeadDossier";
 import { LeadMark } from "./OwnerActions";
 import { SourceCredit } from "./SourceCredit";
@@ -154,7 +154,7 @@ export function LeadTable({
           {leads.map((lead, i) => {
             const call = reasonToCall(lead);
             const unconfirmed = call ? null : strongestSignal(lead);
-            const route = routeOf(lead);
+            const toDo = whatToDo(lead);
             const standing = statusOf(lead);
             const fit = lead.confidence?.headline;
             const shown = typeof fit === "number" ? percent(fit) : "";
@@ -195,7 +195,7 @@ export function LeadTable({
                   <td style={CELL}>{text(lead.company.description) ? <span style={CLAMP}>{text(lead.company.description)}</span> : <span style={QUIET}>Not stated</span>}</td>
                 )}
                 <td style={CELL}>{role || <span style={QUIET}>Not settled</span>}</td>
-                <td style={CELL}>{route ? ROUTE_LABEL[route] : <span style={QUIET}>Not routed</span>}</td>
+                <td style={CELL}>{toDo || <span style={QUIET}>Not routed</span>}</td>
                 <td style={{ ...CELL, textAlign: "right", whiteSpace: "nowrap" }}>
                   {shown ? (
                     <>
@@ -222,7 +222,7 @@ export function LeadTable({
                       <span style={QUIET}>{signalWhen(unconfirmed)}, not confirmed</span>
                     </>
                   ) : (
-                    <span style={QUIET}>No live signal yet</span>
+                    <span style={QUIET}>{timingUnknown(lead) ? "Timing not checked" : "No live signal yet"}</span>
                   )}
                 </td>
                 <td style={CELL}>

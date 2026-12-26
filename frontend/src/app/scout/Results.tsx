@@ -13,7 +13,7 @@ import { OwnedScout, ScoutForNewCompanies } from "./OwnerActions";
 import { RejectedSet } from "./RejectedSet";
 import { assessedAny, couldNotFinish } from "./rejections/groups.ts";
 import { ResultSummary } from "./ResultSummary";
-import { ScoutAgainLink } from "./ScoutAgainLink";
+import { ScoutAgainLink, TRY_AGAIN } from "./ScoutAgainLink";
 import { StudiesPanel, hasStudies, studyShown } from "./StudiesPanel";
 import { TERMINAL_STATUSES, type Lead, type PublicRun, type Rejected } from "./types";
 import { buttonClass, plural } from "./ui";
@@ -181,7 +181,7 @@ export function Results({ run }: { run: PublicRun }) {
             </>
           ) : (
             <div>
-              <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? "Run it again" : undefined} />
+              <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? TRY_AGAIN : undefined} />
             </div>
           )}
         </Sheet>
@@ -244,7 +244,7 @@ export function Results({ run }: { run: PublicRun }) {
 
       {finished && result?.gap_report ? (
         <Sheet title="How the search went" disclose={first === "gap"}>
-          <GapReport report={result.gap_report} rejected={rejected} kept={leads.length} unlisted={unlisted} />
+          <GapReport report={result.gap_report} rejected={rejected} kept={leads.length} unlisted={unlisted} unfinished={unfinished} />
         </Sheet>
       ) : null}
     </div>

@@ -17,7 +17,7 @@ import { ExportPanel } from "./ExportPanel";
 import { Results } from "./Results";
 import { couldNotFinish } from "./rejections/groups.ts";
 import { RunStatusBanner, bannerReasonFor } from "./RunStatusBanner";
-import { ScoutAgainLink } from "./ScoutAgainLink";
+import { ScoutAgainLink, TRY_AGAIN } from "./ScoutAgainLink";
 import type { ScoutState, SourceRows } from "./scoutReducer";
 import { SourcesExplorer } from "./SourcesExplorer";
 import { SCOUT_PATH, isScoutId, type PublicRun, type ScoutId } from "./types";
@@ -375,14 +375,14 @@ function NextSteps({ run }: { run: PublicRun | null }) {
       </h2>
       <p style={{ ...UI_TEXT, maxWidth: "62ch", color: "var(--color-ink-2)" }}>
         {unfinished
-          ? "The scout could not finish, so this says nothing about your market. Run it again with the same brief, or keep the link above to come back to this."
+          ? "The scout could not finish, so this says nothing about your market. Open the brief again and send it, or keep the link above to come back to this."
           : "Keep the link above if you want to come back to this. Public scouts return companies and roles; a search built with the founder can go further."}
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
         <Link href={SCOUT_PATH} className={buttonClass("ink")}>
           Scout another site
         </Link>
-        {run ? <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? "Run it again" : undefined} /> : null}
+        {run ? <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? TRY_AGAIN : undefined} /> : null}
         <a href={LINKEDIN_URL} target="_blank" rel="noopener" className={buttonClass("outline")}>
           {CONTACT_LABEL}
           <span style={VISUALLY_HIDDEN}> (opens in a new tab)</span>

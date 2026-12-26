@@ -2,14 +2,14 @@
 
 import type { ReactNode } from "react";
 
-import { LIST, items, reasonToCall, undecided } from "./LeadDossier";
+import { LIST, items, reasonToCall, timingUnknown, undecided } from "./LeadDossier";
 import { mainRejection } from "./RejectedSet";
 import type { Lead, Rejected } from "./types";
 
 /**
  * What a finished scout learned about the search itself, as counts over its own closed codes: why
- * most companies were set aside, what public pages could not settle, and how many companies have no
- * confirmed reason to call. No model sentence and no criterion's text is repeated here.
+ * most companies were set aside, what public pages could not settle, how many companies have no
+ * confirmed reason to call, and for how many nobody could look for one. No model sentence and no criterion's text is repeated here.
  */
 export function learnedLines(leads: Lead[], rejected: Rejected[], unlisted: number): string[] {
   const out: string[] = [];
@@ -25,8 +25,10 @@ export function learnedLines(leads: Lead[], rejected: Rejected[], unlisted: numb
     const n = companies.filter((lead) => undecided(lead).some((c) => c.kind === kind)).length;
     if (n) out.push(`Public pages could not settle ${words} at ${of(n)}.`);
   }
-  const quiet = companies.filter((lead) => reasonToCall(lead) === null).length;
+  const unknown = companies.filter((lead) => timingUnknown(lead)).length;
+  const quiet = companies.filter((lead) => reasonToCall(lead) === null).length - unknown;
   if (quiet) out.push(`No confirmed reason to call was found at ${of(quiet)}.`);
+  if (unknown) out.push(`Timing was not checked at ${of(unknown)}.`);
   return out;
 }
 

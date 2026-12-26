@@ -560,6 +560,9 @@ def test_nobody_is_said_to_be_unidentifiable_when_nobody_was_looked_for():
     said = " ".join([lead.confidence.limited_by, *lead.why_not, *raise_confidence(lead)])
     assert "publicly identifiable" not in said and "switchboard" not in said and "not looked for" in said
     assert "No person was looked for: the company's fit was not established." in lead.why_not
+    # nor for its news: "none was found" would be a finding nobody made
+    news = "No news about them was looked for: the company's fit was not established."
+    assert news in lead.why_not and news in lead.confidence.basis and "dated buying signal" not in " ".join(lead.confidence.basis) + said
     page = to_html("https://seller.example", {}, {}, RunResult(leads=[lead]))
     assert "<em>not looked for</em>" in page and "publicly identifiable" not in page
 

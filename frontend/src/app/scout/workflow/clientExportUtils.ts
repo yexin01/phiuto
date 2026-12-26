@@ -1,5 +1,5 @@
 import type { GoalSpec, Lead, Signal } from "../types";
-import { fits, isStrongFit, leadSource, reasonToCall, roleName, roleToReach, safeHttpUrl, shownRoute, standingOf, strongestSignal, text } from "../words.ts";
+import { evidencePage, fitWords, fits, isStrongFit, reasonToCall, roleName, roleToReach, safeHttpUrl, shownRoute, sourceUrl, standingOf, strongestSignal, text, timingUnknown, whatToDo } from "../words.ts";
 import type { LeadDisposition } from "./workflowTypes";
 
 /** The seller's triage in the words the buttons use. */
@@ -10,10 +10,22 @@ const DISPOSITION_WORDS: Record<LeadDisposition, string> = {
   disqualified: "Dropped",
 };
 
-/** A signal as a cell or a line says it, marked by whether the scout could read the page it came from. */
-function signalWords(signal: Signal | null): string {
-  if (!signal) return "";
-  return `${signal.summary || signal.type || "Signal"} (${signal.verified ? "confirmed" : "not confirmed"})`;
+/** A signal as a cell or a line says it, with whether the scout could read the page it came from, and its date. */
+function signalWords(signal: Signal): string {
+  const known = [signal.verified ? "confirmed" : "not confirmed", text(signal.date)].filter(Boolean).join(", ");
+  return `${signal.summary || signal.type || "Signal"} (${known})`;
+}
+
+/** Where a company stands: how well it fits, with what keeps that from being sure, or why it does not count as a fit. */
+function standingWords(lead: Lead): string {
+  return fits(lead) ? fitWords(lead) : standingOf(lead);
+}
+
+/** "Strong fit, 85%"; for a company that is no fit the number alone, because its standing is a line of its own. */
+function fitLine(lead: Lead): string {
+  const fit = lead.confidence?.company_fit;
+  const words = fitWords(lead);
+  return typeof fit === "number" ? `${words ? `${words}, ` : "Fit: "}${Math.round(fit * 100)}%` : "Fit not scored";
 }
 
 /** The pitch the scout drafted: model-written, so every export names it as a draft, never as a reason. */
@@ -59,13 +71,14 @@ export function exportLeadsToCsv(
     "Standing",
     "Company Fit Score",
     "Timing Score",
-    "Target Buying Role",
+    "Role To Reach",
+    "What To Do",
     "Drafted Angle (model-written)",
     "Strongest Timing Signal",
     "Contact Route Kind",
     "Contact Route",
-    "Source Page",
-    "Workflow Disposition",
+    "Evidence Page",
+    "Your Note",
     "Exported At UTC",
   ];
   // a company from an open dataset keeps its source's name, link and licence wherever it goes; a list
@@ -78,9 +91,10 @@ export function exportLeadsToCsv(
   const rows = leads.map((lead) => {
     const comp = lead.company;
     const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : "";
-    const timing = typeof lead.confidence?.timing === "number" ? Math.round(lead.confidence.timing * 100) : "";
+    const timing = typeof lead.confidence?.timing === "number" ? `${Math.round(lead.confidence.timing * 100)}%` : "";
     const route = shownRoute(lead.company_route);
-    const disposition = dispositions?.[lead.id] ?? "unreviewed";
+    const note = dispositions?.[lead.id];
+    const signal = strongestSignal(lead);
 
     return [
       sanitizeCsvCell(comp.name),
@@ -89,16 +103,17 @@ export function exportLeadsToCsv(
       sanitizeCsvCell(comp.city ?? ""),
       sanitizeCsvCell(comp.sector ?? ""),
       sanitizeCsvCell(comp.employees ?? ""),
-      sanitizeCsvCell(standingOf(lead)),
+      sanitizeCsvCell(standingWords(lead)),
       sanitizeCsvCell(fit !== "" ? `${fit}%` : ""),
-      sanitizeCsvCell(timing !== "" ? `${timing}%` : ""),
+      sanitizeCsvCell(timingUnknown(lead) ? "Not checked" : timing),
       sanitizeCsvCell(role),
+      sanitizeCsvCell(whatToDo(lead)),
       sanitizeCsvCell(draftedAngle(lead)),
-      sanitizeCsvCell(signalWords(strongestSignal(lead))),
+      sanitizeCsvCell(signal ? `${signalWords(signal)} ${sourceUrl(signal.evidence)}`.trim() : ""),
       sanitizeCsvCell(route?.label ?? ""),
       sanitizeCsvCell(route?.value ?? ""),
-      sanitizeCsvCell(leadSource(lead)),
-      sanitizeCsvCell(disposition),
+      sanitizeCsvCell(evidencePage(lead)),
+      sanitizeCsvCell(note ? DISPOSITION_WORDS[note] : ""),
       sanitizeCsvCell(now),
       ...(credited
         ? [comp.licence ? comp.source_name : "", comp.licence ? comp.source_url : "", comp.licence].map((v) => sanitizeCsvCell(v ?? ""))
@@ -115,6 +130,11 @@ export function exportLeadsToCsv(
  */
 function plain(value: unknown): string {
   return text(value).replace(/\s+/g, " ").replace(/[[\]<>`]/g, "\\$&");
+}
+
+/** An address as Markdown leaves it: a bracket in a path cannot make a link of its own either. */
+function address(url: string): string {
+  return url.replace(/\[/g, "%5B").replace(/\]/g, "%5D");
 }
 
 /**
@@ -142,25 +162,28 @@ export function exportTerritoryMarkdownBrief(
   for (let i = 0; i < leads.length; i++) {
     const lead = leads[i];
     const comp = lead.company;
-    const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : null;
     const role = goal ? roleName(roleToReach(goal)) : "";
     const angle = draftedAngle(lead);
     const call = reasonToCall(lead);
-    const signal = strongestSignal(lead);
-    const status = dispositions?.[lead.id] ? `(${DISPOSITION_WORDS[dispositions[lead.id]]})` : "";
+    const signal = call ?? strongestSignal(lead);
+    const status = dispositions?.[lead.id] ? ` (${DISPOSITION_WORDS[dispositions[lead.id]]})` : "";
+    const toDo = whatToDo(lead);
 
-    md += `### ${i + 1}. ${plain(comp.name)} ${status} (Fit: ${fit !== null ? `${fit}%` : "unknown"})\n`;
+    md += `### ${i + 1}. ${plain(comp.name)}${status} (${fitLine(lead)})\n`;
     if (!fits(lead)) md += `- **Standing:** ${standingOf(lead)}\n`;
-    if (safeHttpUrl(comp.website)) md += `- **Domain:** ${safeHttpUrl(comp.website)}\n`;
+    if (toDo) md += `- **What to do:** ${toDo}\n`;
+    if (safeHttpUrl(comp.website)) md += `- **Domain:** ${address(safeHttpUrl(comp.website))}\n`;
     if (comp.country || comp.city) md += `- **Based in:** ${plain([comp.city, comp.country].filter(Boolean).join(", "))}\n`;
     if (role) md += `- **Role to reach:** ${plain(role)}\n`;
-    if (call) md += `- **Reason to call (confirmed):** ${plain(call.summary || call.type)}\n`;
-    else if (signal) md += `- **Signal:** ${plain(signalWords(signal))}\n`;
+    if (signal) {
+      const page = sourceUrl(signal.evidence);
+      md += `- **${call ? "Reason to call" : "Signal"}:** ${plain(signalWords(signal))}${page && `, ${address(page)}`}\n`;
+    } else if (timingUnknown(lead)) md += `- **Timing:** Not checked\n`;
     if (angle) md += `- **Drafted angle (model-written):** ${plain(angle)}\n`;
     const route = shownRoute(lead.company_route);
     if (route) md += `- **Contact route:** ${route.label}, ${plain(route.value)}\n`;
-    const source = leadSource(lead);
-    if (source) md += `- **Source:** ${source}\n`;
+    const source = evidencePage(lead);
+    if (source) md += `- **Evidence:** ${address(source)}\n`;
     if (comp.licence) md += `- **Found through:** ${[comp.source_name, comp.source_url].filter(Boolean).join(", ")}. Licence: ${comp.licence}\n`;
     md += `\n`;
   }

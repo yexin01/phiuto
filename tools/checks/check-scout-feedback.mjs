@@ -43,7 +43,7 @@ const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
 const { assessedAny, couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
-const { fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence } = await import(`${scout}/words.ts`);
+const { TO_DO, fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence, timingUnknown, whatToDo } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
 const filters = await import(`${scout}/workflow/leadFilters.ts`);
 const { REFUSAL_CODES } = await import(`${scout}/types.ts`);
@@ -274,10 +274,12 @@ const settled = scored("settled", "company_only");
 const passedOn = exports_.exportLeadsToCsv([...unsettled, settled]);
 assert.match(passedOn, /"unsettled",.*"Not settled: its public pages don't say enough"/);
 assert.match(passedOn, /"missed",.*"Doesn't fit"/);
-assert.match(passedOn, /"settled",.*"A company that fits"/);
+assert.match(passedOn, /"settled",.*"Strong fit"/);
 const brief = exports_.exportTerritoryMarkdownBrief([...unsettled, settled]);
 assert.match(brief, /\*\*Companies:\*\* 3 \(1 strong fit, 0 with a confirmed reason to call, 2 that did not settle or fit\)/);
 assert.equal(brief.match(/- \*\*Standing:\*\*/g).length, 2);
+assert.match(brief, /### 1\. unsettled \(Fit: 90%\)\n- \*\*Standing:\*\* Not settled/);
+assert.match(brief, /### 3\. settled \(Strong fit, 90%\)\n/);
 // a page's words stay words in the brief: no link, no heading of their own
 const named = { ...settled, company: { name: "Acme\n# Call [us](https://evil.example)", website: "https://acme.example", domain: "acme.example" } };
 const quoted = exports_.exportTerritoryMarkdownBrief([named]);
@@ -303,8 +305,15 @@ for (const [one, said] of [[outside, "Fits, outside your size"], [untested, "Fit
   assert.equal(fitWords({ ...one, confidence: { headline: 0.65 } }), said);
   assert.equal(fitWords({ ...one, confidence: { headline: 0.5 } }), "Weak fit");
   assert.deepEqual(filters.applyLeadFilters([one, settled], { ...filters.DEFAULT_FILTER_CRITERIA, strongFitOnly: true }).leads, [settled]);
-  assert.match(exports_.exportTerritoryMarkdownBrief([one]), /\(0 strong fit,/);
+  // the downloads carry the word too: the number alone reads as a strong fit
+  assert.match(exports_.exportTerritoryMarkdownBrief([one]), new RegExp(`\\(0 strong fit,[^]*### 1\\. ${one.id} \\(${said}, 90%\\)`));
+  assert.match(exports_.exportLeadsToCsv([one]), new RegExp(`"${said}","90%"`));
 }
+// a size the company states itself is as much outside as one a register states
+const ownSize = (verdict) => ({ ...settled, criteria: [{ criterion_id: "C-size", kind: "soft", verdict }] });
+assert.equal(fitWords(ownSize("fail")), "Fits, outside your size");
+assert.equal(isStrongFit(ownSize("fail")), false);
+for (const verdict of ["pass", "undecidable"]) assert.equal(fitWords(ownSize(verdict)), "Strong fit", verdict);
 // an untested preference, or a playbook segment's own test, takes nothing from a fit
 for (const criterion of [{ criterion_id: "C-x", kind: "soft", verdict: "undecidable" }, { criterion_id: "C-p1", kind: "hard", verdict: "undecidable" }])
   assert.equal(fitWords({ ...settled, criteria: [criterion] }), "Strong fit", criterion.criterion_id);
@@ -329,6 +338,47 @@ const unread = { ...bankrupt, signals: [{ type: "funding", summary: "Raised a ro
 assert.equal(timed(unread), 0);
 assert.match(exports_.exportLeadsToCsv([unread]), /"Raised a round \(not confirmed\)"/);
 assert.equal(timed({ ...unread, signals: [{ ...unread.signals[0], verified: true }] }), 1);
+
+// ── what to do, and what nobody looked for ──
+// a company the engine holds is held for its size, for news that could not be looked for, or for want of a signal: only
+// the last is one to wait for (deliver.recommend_route)
+const held = (gaps, more = {}) => scored("held", "company_only", { routing: { route: "hold_for_signal" }, gaps, ...more });
+for (const [gaps, said] of [
+  [[], "Watch for a signal"],
+  [["outside_size_band"], "Check its size first"],
+  [["timing_not_checked"], "Check recent news first"],
+  [["outside_size_band", "timing_not_checked"], "Check its size first"],
+]) {
+  assert.equal(whatToDo(held(gaps)), said, gaps.join());
+  assert.match(exports_.exportLeadsToCsv([held(gaps)]), new RegExp(`"${said}"`));
+  assert.match(exports_.exportTerritoryMarkdownBrief([held(gaps)]), new RegExp(`- \\*\\*What to do:\\*\\* ${said}\n`));
+  assert.equal(whatToDo(held(gaps, { routing: { route: "skip" } })), "Skip for now", "a gap makes nothing worth a touch");
+}
+for (const routing of [null, {}, { route: "constructor" }]) assert.equal(whatToDo(held([], { routing })), "");
+for (const route of ["personal_priority", "personal_standard", "sequence_candidate", "hold_for_signal", "skip"])
+  for (const gaps of [[], ["outside_size_band"], ["timing_not_checked"]])
+    assert.ok(TO_DO.includes(whatToDo(held(gaps, { routing: { route } }))), `the board has a column for ${route}`);
+// no signal is a finding only where one was looked for
+const untimed = held(["timing_not_checked"], { confidence: { headline: 0.9, company_fit: 0.9, timing: 0.1 } });
+const raised = { type: "funding", summary: "Raised a round", strength: 0.6, verified: true, date: "2026-12-01", evidence: [] };
+assert.equal(timingUnknown(held([])), "");
+assert.match(timingUnknown(untimed), /the search for recent news about them did not complete/);
+assert.match(timingUnknown(scored("open", "undecidable")), /only once a company is settled as a fit/);
+assert.equal(timingUnknown({ ...untimed, signals: [raised] }), "", "a signal the company's own pages gave is known all the same");
+assert.match(exports_.exportLeadsToCsv([untimed]), /"90%","Not checked"/);
+assert.match(exports_.exportLeadsToCsv([held([], { confidence: untimed.confidence })]), /"90%","10%"/);
+assert.match(exports_.exportTerritoryMarkdownBrief([untimed]), /- \*\*Timing:\*\* Not checked\n/);
+assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([held([])]), /Timing/);
+for (const view of ["LeadTable.tsx", "LeadBoard.tsx"]) assert.match(source(view), /timingUnknown\(lead\) \? "Timing not checked" : "No live signal yet"/, view);
+assert.match(source("dossier/DossierHeader.tsx"), /\{timingUnknown\(lead\) \? \(\s+<span [^>]*>Timing not checked<\/span>/);
+assert.match(source("Learned.tsx"), /reasonToCall\(lead\) === null\)\.length - unknown;/);
+// the seller's own triage, in the words of its buttons: "disqualified" beside "Strong fit" would read as the scout's word
+const noted = exports_.exportLeadsToCsv([settled, held([])], { settled: "disqualified" });
+assert.match(noted, /"settled",.*"Dropped"/);
+assert.doesNotMatch(noted, /disqualified|unreviewed/);
+
+// ── a name on a page is no use of the product: only their mail's host or a script their pages load is ──
+assert.match(source("LeadDossier.tsx"), /view\.confidence === "high" \? ": in use here" : ": named, use not shown"/);
 
 // a company that is not settled gets no "top company" card asking to be worked
 assert.match(source("dashboard/PrioritySpotlight.tsx"), /if \(!fits\(lead\)\) return null;/);
@@ -360,7 +410,15 @@ for (const [name, result] of Object.entries({
   "no result": null,
 })) assert.equal(couldNotFinish(result), false, name);
 
-// ── the downloads keep the contact route, whatever its kind, and the page the company rests on ──
+// and its report does not count a fit nobody could look for, nor does its link promise to start anything
+assert.match(source("Results.tsx"), /<GapReport [^>]*unfinished=\{unfinished\} \/>/);
+assert.match(source("GapReport.tsx"), /: unfinished \? `[^\n]*could not finish, so how many fit is not known\.`/);
+for (const view of ["Results.tsx", "ScoutRun.tsx"]) {
+  assert.match(source(view), /label=\{unfinished \? TRY_AGAIN : undefined\}/, view);
+  assert.doesNotMatch(source(view), /Run it again/, view);
+}
+
+// ── the downloads keep the contact route, whatever its kind, and the pages the fit and the signal were read on ──
 const page = (url, grounded) => ({ url, grounded, fetched_at: "2026-12-01T08:00:00Z", quote: "" });
 const reached = (route, more = {}) =>
   scored("beta", "company_only", {
@@ -372,7 +430,7 @@ const routeAndSource = (one) => {
   const [columns, cells] = exports_.exportLeadsToCsv([one]).split("\r\n");
   const names = columns.split(",");
   const values = cells.slice(1, -1).split('","');
-  return ["Contact Route Kind", "Contact Route", "Source Page"].map((name) => values[names.indexOf(`"${name}"`)]);
+  return ["Contact Route Kind", "Contact Route", "Evidence Page"].map((name) => values[names.indexOf(`"${name}"`)]);
 };
 const mail = reached(
   { kind: "email", value: "info@beta.example" },
@@ -381,19 +439,21 @@ const mail = reached(
 assert.deepEqual(routeAndSource(mail), ["General address", "info@beta.example", "https://beta.example/about"]);
 assert.match(
   exports_.exportTerritoryMarkdownBrief([mail]),
-  /- \*\*Contact route:\*\* General address, info@beta\.example\n- \*\*Source:\*\* https:\/\/beta\.example\/about\n/,
+  /- \*\*Contact route:\*\* General address, info@beta\.example\n- \*\*Evidence:\*\* https:\/\/beta\.example\/about\n/,
 );
 assert.deepEqual(routeAndSource(reached({ kind: "contact_page", value: "https://beta.example/contact" })), [
   "Contact page",
   "https://beta.example/contact",
-  "https://beta.example/",
+  "", // its own address is in its own column, and is no page anything was read on
 ]);
-const snippet = { signals: [{ type: "funding", evidence: [page("https://press.example/beta", false)] }] };
-assert.deepEqual(routeAndSource(reached({ kind: "phone", value: "08 123 45" }, snippet)), [
-  "Switchboard",
-  "08 123 45",
-  "https://press.example/beta",
-]);
+// a signal is no reason why a company fits, so its page and date stand beside it and nowhere else
+const news = reached({ kind: "phone", value: "08 123 45" }, { signals: [{ ...raised, evidence: [page("https://press.example/[beta]", true)] }] });
+assert.deepEqual(routeAndSource(news), ["Switchboard", "08 123 45", ""]);
+assert.match(exports_.exportLeadsToCsv([news]), /"Raised a round \(confirmed, 2026-12-01\) https:\/\/press\.example\/\[beta\]"/);
+assert.match(
+  exports_.exportTerritoryMarkdownBrief([news]),
+  /- \*\*Reason to call:\*\* Raised a round \(confirmed, 2026-12-01\), https:\/\/press\.example\/%5Bbeta%5D\n/,
+);
 // what the dossier does not show is not written either: no route, a person's own, or an address that is not http(s)
 for (const route of [null, { kind: "email", value: "  " }, { kind: "email", value: "a@beta.example", scope: "personal_work" }, { kind: "contact_page", value: "javascript:alert(1)" }]) {
   const bare = reached(route, {
@@ -401,7 +461,7 @@ for (const route of [null, { kind: "email", value: "  " }, { kind: "email", valu
     criteria: [{ verdict: "pass", evidence: [page("data:text/html,x", true)] }],
   });
   assert.deepEqual(routeAndSource(bare), ["", "", ""], JSON.stringify(route));
-  assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([bare]), /Contact route|Source:|data:/);
+  assert.doesNotMatch(exports_.exportTerritoryMarkdownBrief([bare]), /Contact route|Evidence:|data:/);
 }
 
 // ── the run page's own words ──

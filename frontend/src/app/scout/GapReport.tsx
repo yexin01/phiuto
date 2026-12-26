@@ -58,9 +58,12 @@ function whole(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-/** `rejected` and `kept`: the companies set aside, and how many are on the list; `unlisted`: set aside but not listed. */
-export function GapReport(props: { report: GapReportData; rejected: readonly Rejected[]; kept: number; unlisted: number }) {
-  const { report, rejected, kept, unlisted } = props;
+/**
+ * `rejected` and `kept`: the companies set aside, and how many are on the list; `unlisted`: set aside but not listed;
+ * `unfinished`: it kept none because it could not do the work (`couldNotFinish`), so "none fit" would be no finding.
+ */
+export function GapReport(props: { report: GapReportData; rejected: readonly Rejected[]; kept: number; unlisted: number; unfinished: boolean }) {
+  const { report, rejected, kept, unlisted, unfinished } = props;
   const requested = whole(report.requested);
   const fit = whole(report.qualifying) + whole(report.unreachable) + whole(report.company_only);
   const undecidable = whole(report.undecidable);
@@ -84,6 +87,7 @@ export function GapReport(props: { report: GapReportData; rejected: readonly Rej
         <p style={{ ...SUPPORT, fontSize: "var(--text-ui)", color: "var(--color-ink-2)" }}>
           {empty
             ? `${requested ? `It was asked for ${requested}. ` : ""}${empty.why}`
+            : unfinished ? `${requested ? `It was asked for ${requested} and` : "It"} could not finish, so how many fit is not known.`
             : requested ? `It was asked for ${requested}; ${fit === 0 ? "none" : fit} fit.` : `${plural(fit, "company", "companies")} fit.`}
           {disqualified ? ` ${plural(disqualified, "company", "companies")} checked and set aside for missing a must-have.` : ""}
         </p>

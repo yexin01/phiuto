@@ -73,6 +73,7 @@ THEIRS = {
         # a line's end: a list of a board, the cells of a table, a line that was only broken
         "Ny styrelse\n\nLindqvist, Karin ledamot", "Berg, Anna\nLindqvist, Karin\nEk, Bo", "Namn\nLindqvist\nKarin\nLedamot",
         "Kontakta Karin\nLindqvist i dag", "  Lindqvist\n  Karin", "Lindqvist \nKarin ",
+        "Namn\nLindqvist\nKarin, ledamot", "  Lindqvist\n  Karin (ordf)", "Lindqvist\nKarin* ledamot", "Lindqvist\nKarin 1", "Lindqvist\nKarin \u2013 ledamot",
         # an address written without "http", an account's name, and a script without case written on to it
         "linkedin.com/in/karinlindqvist", "Se www.firm.example/team/karinlindqvist.", "Följ @karinlindqvist",
         "担当者Karin Lindqvist氏", "マネージャーKarin Lindqvist", "Karin Lindqvistさんが就任"],
@@ -145,7 +146,8 @@ OTHERS = {
     "Li Na": ["Lina Berg, vd", "Nordli Navigation"],
     "Bo Lund": ["Bolund Industri", "Anders Bolund"],
     "Karin Lindqvist": ["Anna Lindqvist, Karin Berg", "Karin. Lindqvist Bygg", "k.lindqvist@firm.example",
-                        "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg", "och/eller 24/7 AC/DC"],
+                        "Anna Lindqvist\nKarin Berg", "Anna LindqvistKarin Berg", "och/eller 24/7 AC/DC",
+                        "Anna Lindqvist\nKarin, ledamot", "Lindqvist\nKarin Berg, ledamot", "Lindqvist\nKarin-Maja, ledamot"],
     # no case of a shorter name: two letters before an "n", a given name as it stands, "-sen" after a consonant
     "Wei Li": ["Wei Lin, VD"], "Yi Su": ["Yi Sun is our buyer"], "Anna Paul": ["Anna Paulina Holm"],
     "Maria Anton": ["Maria Antonia Berg"], "Anna Victor": ["Anna Victoria Berg"], "Anna Kari": ["Anna Karin Holm"],
@@ -336,7 +338,8 @@ def test_the_record_of_somebody_else_is_not_theirs(store, filed, recorded):
 @pytest.mark.parametrize("page", [
     "<tr>\n <td>Lindqvist</td>\n <td>Karin</td>\n</tr>", "<ul>\n\t<li>Lindqvist</li>\n\t<li>Karin</li>\n</ul>",
     "<p>Lindqvist<br>\nKarin</p>", "<tr><td>Lindqvist</td> <td>Karin</td></tr>", "<h1>Karin<br>Lindqvist</h1>",
-    "<tr><td>Karin</td><td>Lindqvist</td></tr>", "<b>Karin</b> <i>Lindqvist</i>", "<p>Ledning</p><p>Lindqvist, Karin vd</p>",
+    "<tr><td>Lindqvist</td><td>Karin (ordf)</td></tr>", "<tr><td>Lindqvist</td><td>Karin<sup>1</sup></td><td>Ledamot</td></tr>",
+    "<li>Lindqvist</li><li>Karin, ledamot</li>", "<tr><td>Karin</td><td>Lindqvist</td></tr>", "<b>Karin</b> <i>Lindqvist</i>", "<p>Ledning</p><p>Lindqvist, Karin vd</p>",
     "<p>Se linkedin.com/in/karinlindqvist</p>"])
 def test_a_page_keeps_a_name_together_over_the_end_of_a_block(page):
     assert named.may_print(page, named.bones(["karin lindqvist"])) and named.prints_name(page, ["karin lindqvist"])

@@ -563,6 +563,7 @@ _GOES_ON = re.compile(r"['.@_-]?[^\W_]")            # what makes one word a part
 _SPACED = str.maketrans("-\u2013._", "    ")
 _PAST_A_SEAM = re.compile(f"[{_SEAM}{_INNER}]+([^\\W\\d_]+)")          # the word that a seam parts from the one before it
 _AFTER_A_NAME = _TITLES | {"tel", "mob"}             # what runs on behind a name and is none of it
+_ENDS_A_NAME = frozenset(",;:()[]{}|/*\u2020\u2021\u00b7\u2022\u2013\u2014")          # "Karin, ledamot", "Karin (ordf)", "Karin*"
 _THEN_A_WORD = re.compile(rf"{_GENITIVE}[^\S{_BREAKS}{_INNER}]+[^\W\d_]")           # "KarinVD" is not followed by a word
 # What stands between two words of one name, in folded text: a space, a line's end, a hyphen, an apostrophe, one mark of an
 # account's name ("karin.lindqvist"); a full stop and a space only after one or two letters or a listed short form ("Jr. Berg",
@@ -625,14 +626,17 @@ def _closed_too(said: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys((said, said[:at] + said[after:], said.replace(_TWIN, "").replace(_INNER, ""))))
 
 
-def _own_lines(text: str, before: int, start: int, end: int, after: int) -> bool:
+def _own_lines(text: str, before: int, start: int, end: int, after: int, broken: bool) -> bool:
     """Whether only spaces and tabs stand beside ``text[start:end]`` on its lines, as beside an indented cell, or a title that
-    ran on behind it ("KarinVD"). ``before`` and ``after``: where the word before it ends and the next one begins."""
+    ran on behind it ("KarinVD"). ``before`` and ``after``: where the word before it ends and the next one begins. ``broken``
+    over a line's end, it may be followed by what is no word of a name: "Karin (ordf)" in the cell beside "Lindqvist"."""
     left = text[before:start].rstrip(" \t")
     if not (left[-1] in _BREAKS if left else before == 0):
         return False
     right = text[end:after].lstrip(" \t")
     if right[0] in _BREAKS if right else after == len(text):
+        return True
+    if broken and (right[0] in _ENDS_A_NAME or right.startswith("- ") if right else text[after].isdigit()):
         return True
     title = _PAST_A_SEAM.match(text, end)
     return title is not None and title[1] in _AFTER_A_NAME
@@ -674,7 +678,7 @@ def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iter
         if (broken or _INNER in said) and (
                 text[start - 1:start] in _BREAKS and text[end:end + 1] in _BREAKS        # mostly so, and quickly seen
                 or _own_lines(text, words[index - 1][1] if index else 0, start, end,
-                              words[i + 1][0] if i + 1 < len(words) else len(text))):
+                              words[i + 1][0] if i + 1 < len(words) else len(text), broken)):
             ways = [" ".join(said.split()) for said in ways]
         alone = last_word == start
         if alone and i > index and end - start > _LONG:            # "karin-lindqvist.jpg"

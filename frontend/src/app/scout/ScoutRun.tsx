@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 import { ModeStrip } from "@/components/ModeStrip";
 import { Tick } from "@/components/Proof";
@@ -280,11 +280,20 @@ function RunScreen({ id }: { id: ScoutId }) {
   const site = domainOf(state.run?.website ?? state.website);
 
   // Closing the tab is expected on a run with no fixed duration, so the tab says where it stands.
-  useEffect(() => {
+  // Next writes the page's own title once more when it hydrates the head, which can be after the run
+  // has loaded: so the title is watched. A layout effect, because its clean-up must run inside the
+  // commit that brings the next page's title, before the watcher could put this one back.
+  useLayoutEffect(() => {
     const before = document.title;
     const mine = `${status.done ? "Done" : status.label}${site ? `: ${site}` : ""} — Phiuto`;
-    document.title = mine;
+    const say = () => {
+      if (document.title !== mine) document.title = mine;
+    };
+    say();
+    const watcher = new MutationObserver(say);
+    watcher.observe(document.head, { childList: true, characterData: true, subtree: true });
     return () => {
+      watcher.disconnect();
       // after a client navigation the next page has already set its own title: leave that one alone
       if (document.title === mine) document.title = before;
     };

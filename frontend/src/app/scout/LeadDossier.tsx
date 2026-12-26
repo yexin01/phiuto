@@ -22,6 +22,7 @@ import type {
 import {
   anySource,
   checkedSource,
+  competitorUse,
   dateOf,
   fitWords,
   fits,
@@ -813,8 +814,7 @@ function CompetitorLine({ view }: { view: CompetitorView }) {
       <div style={{ minWidth: 0 }}>
         <span style={CLAIM_TEXT}>
           <span style={{ fontWeight: 600 }}>{text(view.competitor) || "A competitor"}</span>
-          {/* only a high-confidence view shows use: their mail is handled by it, or their pages load it. The rest name it */}
-          {view.present ? (view.confidence === "high" ? ": in use here" : ": named, use not shown") : ": no sign of it"}
+          {`: ${competitorUse(view)}`}
         </span>
         {confidence ? <span style={{ ...SUPPORT, display: "inline" }}>, {confidence}</span> : null}
         {reading.length ? (

@@ -1,4 +1,4 @@
-import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, LeadStatus, PublicRun, Route, Signal } from "./types";
+import type { BuyingRole, CompetitorView, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, LeadStatus, PublicRun, Route, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -71,6 +71,14 @@ export function anySource(evidence: unknown): Evidence | null {
 /** The address behind a claim, for a line in a download: a page the scout read, else any page, else "". */
 export function sourceUrl(evidence: unknown): string {
   return safeHttpUrl((checkedSource(evidence) ?? anySource(evidence))?.url);
+}
+
+/** What the scout saw of a competitor's product at a company: their mail or their pages run on it, their mail records let it
+ * send for them, or somebody only names it. */
+export function competitorUse(view: CompetitorView): string {
+  if (!view.present) return "no sign of it";
+  if (view.confidence === "low" || /^named\b/i.test(text(view.basis))) return "named, use not shown";
+  return view.confidence === "high" ? "in use here" : "set up here";
 }
 
 /** The one page that says most for a company: from the criteria it passed, then its description, or "". Never a signal's. */

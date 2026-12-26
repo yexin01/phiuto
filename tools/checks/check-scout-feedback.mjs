@@ -43,7 +43,7 @@ const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
 const { assessedAny, couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
-const { TO_DO, fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence, timingUnknown, whatToDo } = await import(`${scout}/words.ts`);
+const { TO_DO, competitorUse, fitWords, isStrongFit, sizeUnconfirmed, stoppedSentence, timingUnknown, whatToDo } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
 const filters = await import(`${scout}/workflow/leadFilters.ts`);
 const { REFUSAL_CODES } = await import(`${scout}/types.ts`);
@@ -377,8 +377,13 @@ const noted = exports_.exportLeadsToCsv([settled, held([])], { settled: "disqual
 assert.match(noted, /"settled",.*"Dropped"/);
 assert.doesNotMatch(noted, /disqualified|unreviewed/);
 
-// ── a name on a page is no use of the product: only their mail's host or a script their pages load is ──
-assert.match(source("LeadDossier.tsx"), /view\.confidence === "high" \? ": in use here" : ": named, use not shown"/);
+// ── a competitor's name on a page is no use of its product; a mail record that lets it send for them is more than a name ──
+for (const [confidence, basis, said] of [
+  ["high", "DNS record (MX)", "in use here"], ["high", "Their site loads a script from this vendor", "in use here"],
+  ["moderate", "DNS record (SPF include)", "set up here"], ["moderate", "Named alongside the company on a public page", "named, use not shown"],
+  ["low", "Named on their site", "named, use not shown"],
+]) assert.equal(competitorUse({ present: true, confidence, basis }), said, basis);
+assert.equal(competitorUse({ present: false, confidence: "high", basis: "" }), "no sign of it");
 
 // a company that is not settled gets no "top company" card asking to be worked
 assert.match(source("dashboard/PrioritySpotlight.tsx"), /if \(!fits\(lead\)\) return null;/);

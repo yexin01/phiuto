@@ -115,6 +115,36 @@ def test_drafting_that_runs_into_the_clock_delivers_what_arrived(settings, store
     assert any("Wall-clock ceiling reached while drafting" in message for message in warnings)
 
 
+@pytest.mark.parametrize("ending", ["a refused key", "a cancel"])
+def test_drafts_already_paid_for_are_kept_however_drafting_ends(settings, store, monkeypatch, ending):
+    real = engine_module.draft_approach
+    engine = Engine(settings, store)
+    asked, drafted = [], set()
+
+    async def draft(ctx: Any, lead: Any, model: Any, goal: Any, **kw: Any) -> Any:
+        asked.append(lead.company.domain)
+        if len(asked) == 3:
+            await asyncio.sleep(0.1)        # the others have answered
+            if ending == "a refused key":
+                raise LLMFatal("the key was refused")
+            engine.cancel(ctx.run_id)
+            await asyncio.sleep(5)
+        out = await real(ctx, lead, model, goal, **kw)
+        drafted.add(lead.company.domain)
+        return out
+    monkeypatch.setattr(engine_module, "draft_approach", draft)
+
+    async def go() -> dict:
+        run_id = engine.start("nordlys.example", RunOptions(n_leads=4))
+        await asyncio.wait({engine.handles[run_id].task})
+        return store.get_run(run_id)
+    row = asyncio.run(go())
+
+    assert row["status"] == ("failed" if ending == "a refused key" else "cancelled")
+    kept = {one["company"]["domain"] for one in row["result"]["leads"] if one["approach"]}
+    assert drafted and kept == drafted
+
+
 # ── one lead per corporate group, toward the goal as at delivery ─────────────
 
 
@@ -568,7 +598,7 @@ def test_live_writes_are_paced_and_the_end_is_always_written(settings, store, mo
 
     _row, result = _go(settings, store, n_leads=4)
     assert len(result.leads) >= 4
-    assert len(writes) <= 4                 # the first lead, what was held back, the wave's end, the final result
+    assert len(writes) <= 5        # the first lead, what was held back, the wave's end, the drafts, the final result
     assert writes[-1] == len(result.leads)
 
 

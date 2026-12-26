@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import functools
+import itertools
 import random
 import zlib
 import logging
@@ -26,7 +27,7 @@ import re
 import time
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -1196,16 +1197,21 @@ class Engine:
         waiting = {r.company_name for r in rejected if r.reason_code == "not_attempted" and not r.domain}
         plan.targets_left = [n for n in plan.targets_left if n not in names or n in waiting]
 
-    def _names_found(self, ctx: Ctx, state: "_FindState", queue: list[Company]) -> list[str]:
+    def _names_found(self, ctx: Ctx, state: "_FindState", queue: list[Company]) -> Iterator[str]:
         """The companies the run has, for a paid search not to return them again: the leads first, then what waits to
-        be read, then the latest turned away. A public scout names none it may not show."""
-        found = [(l.company.name, l.company.domain) for l in state.leads]
-        found += [(c.name, c.domain) for c in queue
-                  if not ctx.s.visitor or c.register_name or not namesafe.looks_personal(c.name, c.domain)]
-        found += [(r.company_name, r.domain) for r in reversed(state.rejected)
-                  if r.domain and (not ctx.s.visitor or self._listed(r, state))]
-        return list(dict.fromkeys(name for name, domain in found
-                                  if not memory.is_erased_find(self.store, name, domain)))
+        be read, then the latest turned away. A public scout names none it may not show. One at a time: a search is told
+        the first few only, so only those are asked of the erasure list, however long the run has grown."""
+        found = itertools.chain(
+            ((l.company.name, l.company.domain) for l in state.leads),
+            ((c.name, c.domain) for c in queue
+             if not ctx.s.visitor or c.register_name or not namesafe.looks_personal(c.name, c.domain)),
+            ((r.company_name, r.domain) for r in reversed(state.rejected)
+             if r.domain and (not ctx.s.visitor or self._listed(r, state))))
+        told: set[str] = set()
+        for name, domain in found:
+            if name not in told and not memory.is_erased_find(self.store, name, domain):
+                told.add(name)
+                yield name
 
     async def _discover(self, ctx: Ctx, wave: Awaitable[list[Company]], known: set[str],
                         rejected: list[Rejected]) -> tuple[list[Company], bool]:

@@ -34,7 +34,7 @@ import functools
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from itertools import zip_longest
@@ -496,7 +496,7 @@ class Discovery:
         self.angles_sent: list[str] = []                 # the paid search's angles that were really sent
         self.answered: list[str] = []                    # …and those a search answered
         self.keyed_before: set[str] = set()              # keyed queries a run this one continues had answered
-        self.found_names: list[str] = []                 # companies the run has, for a paid search not to return
+        self.found_names: Iterable[str] = ()             # companies the run has, for a paid search not to return
         self._triaged: dict[str, bool] = {}              # domain → Jev's triage kept it: asked once a run
         self.unread_told: set[str] = set()               # geographies the seller was told open nothing
         self._one_at_a_time: dict[str, asyncio.Lock] = {}          # per source, across the countries of a wave

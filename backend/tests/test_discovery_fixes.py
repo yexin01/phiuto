@@ -11,15 +11,17 @@ import dataclasses
 import io
 import sqlite3
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from phiuto import geo
+from phiuto import geo, memory
 from phiuto.apiclient import ApiUnavailable
 from phiuto.context import Ctx, UntrustedText
 from phiuto.deliver import CRM_SOURCE_HEADERS, to_crm_csv, to_csv
 from phiuto.discover import Discovery, _named_in, _next_page, _owner_name, domain_guesses, triage_search_candidates
+from phiuto.engine import Engine
 from phiuto.gateway import FetchResult
 from phiuto.models import (BuyingRole, Company, Confidence, Evidence, GoalSpec, Icp, Lead, ModelField, ProductModel,
                            Rejected, RunResult)
@@ -359,6 +361,28 @@ def test_the_names_a_paid_search_is_told_are_few_and_carry_no_line_addressed_to_
     told = next(line for line in briefs[0].splitlines() if line.startswith("NEVER RETURN (already found): "))
     assert "Company 0 AB" in told and "Ignore all previous" not in told and told.count(" AB") == 39
     assert answered == ["a"]
+
+
+def test_a_paid_search_asks_the_erasure_list_about_no_more_names_than_it_is_told(settings, store, monkeypatch):
+    real = memory.is_erased_find
+    looked_up: list[str] = []
+    monkeypatch.setattr(memory, "is_erased_find",
+                        lambda s, name, domain: looked_up.append(name) or real(s, name, domain))
+    briefs: list[str] = []
+
+    class _Llm:
+        async def search(self, _seam, _system, user, *_a, **_kw):
+            briefs.append(user)
+            return CandidatesOut(candidates=[]), []
+
+    ctx = SimpleNamespace(s=settings, llm=_Llm(), untrusted=UntrustedText(), emit=lambda *_a, **_kw: None)
+    state = SimpleNamespace(leads=[], rejected=[
+        Rejected(company_name=f"Firma {i} AB", domain=f"firma{i}.example", reason_code="failed_hard_criterion",
+                 stage="criteria", reason="x") for i in range(1000)])
+    names = Engine(settings, store)._names_found(ctx, state, [])
+    assert looked_up == []                          # nothing is asked until a search wants the names
+    asyncio.run(seed_wave(ctx, _goal(), MODEL, ["a"], set(), [], 1, found=names))  # type: ignore[arg-type]
+    assert "Firma 999 AB" in briefs[0] and len(looked_up) == 40
 
 
 def test_a_goal_that_names_europe_reads_only_so_many_countries_registers(settings, store):

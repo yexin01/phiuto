@@ -13,7 +13,8 @@ import asyncio
 import dataclasses
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from itertools import islice
 
 from .contact import PROFILE_HOSTS
 from .context import Ctx
@@ -128,10 +129,10 @@ def search_options(goal: GoalSpec, *, effort: str = "low", context: str = "low",
 async def seed_wave(ctx: Ctx, goal: GoalSpec, model: ProductModel, angles: list[str],
                     known_domains: set[str], rejected: list[Rejected], wave: int,
                     avoid: tuple[str, ...] | list[str] = (), answered: list[str] | None = None,
-                    found: Sequence[str] = ()) -> list[Company]:
+                    found: Iterable[str] = ()) -> list[Company]:
     """Run each angle as one grounded search; merge, dedupe and apply exclusions. ``answered`` is given the angles a
     search answered; ``found`` are names of companies the run already has, the ones that matter most first."""
-    shown = [name for name in (ctx.untrusted.value(n, _FOUND_CHARS) for n in found[:_FOUND_SHOWN]) if name]
+    shown = [name for name in (ctx.untrusted.value(n, _FOUND_CHARS) for n in islice(found, _FOUND_SHOWN)) if name]
     brief = _brief(goal, model, avoid, shown)
     # medium effort: the model searches agentically here — several queries, opening pages — and
     # universe recall is the one place that is worth paying for

@@ -124,7 +124,8 @@ class ScbRegister:
         try:
             with expected_shape("SCB business register"):
                 data = await self.api.get_json(f"{_ENTITY_URL}/16{digits}", headers=self._headers())
-                code = str(int(str(data["anstKl"]).strip()))
+                stated = "" if data["anstKl"] is None else str(data["anstKl"]).strip()
+                code = str(int(stated)) if stated else ""      # a record with no class is an answer, not a broken service
                 own = re.sub(r"\D", "", str(data.get("peOrgNr") or data.get("orgNr") or ""))
         except ApiUnavailable as exc:
             if exc.status == 404:                           # SCB does not know the number: an answer, not a failure

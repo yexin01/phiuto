@@ -186,9 +186,11 @@ def query_of(company: Mapping[str, Any]) -> dict[str, Any]:
 # ── the caps ─────────────────────────────────────────────────────────────────
 
 
-def reserve(store: Store, settings: Settings, run_id: str, mask: str) -> None:
+def reserve(store: Store, settings: Settings, run_id: str, mask: str, *, then: str = "") -> None:
     """Take one request's place under the run's cap and the month's, in one transaction and BEFORE it is sent: two
-    presses at once cannot both take the last one, and a request that then fails has still been counted."""
+    presses at once cannot both take the last one, and a request that then fails has still been counted. ``then``: the
+    request this one is made for (an ID is asked for to read the details): where the caps leave no room for that one,
+    this one is not made either."""
     sku = MASKS.get(mask)
     if sku is None:
         raise Refused(500, "maps_unknown_request", "That request is not one Phiuto makes of Google. Nothing was sent.")
@@ -197,15 +199,17 @@ def reserve(store: Store, settings: Settings, run_id: str, mask: str) -> None:
     with store.tx() as db:
         asked = db.execute("SELECT COALESCE(SUM(count),0) AS n FROM place_usage WHERE counter=?",
                            (run_counter,)).fetchone()["n"]
-        if asked >= settings.google_maps_per_run:
-            raise Refused(429, "maps_cap", f"This run has reached its cap of {settings.google_maps_per_run} requests to "
-                                           "Google Maps (PHIUTO_GOOGLE_MAPS_PER_RUN).")
-        cap_setting = MONTHLY_CAPS.get(sku.counter)
-        if cap_setting:
-            row = db.execute("SELECT count FROM place_usage WHERE month=? AND counter=?", (month, sku.counter)).fetchone()
+        needed = [sku, MASKS[then]] if then else [sku]
+        if asked + len(needed) > settings.google_maps_per_run:
+            raise Refused(429, "maps_cap", f"This run's cap of {settings.google_maps_per_run} requests to Google Maps "
+                                           "(PHIUTO_GOOGLE_MAPS_PER_RUN) allows no further check.")
+        for billed in needed:
+            if not (cap_setting := MONTHLY_CAPS.get(billed.counter)):
+                continue
+            row = db.execute("SELECT count FROM place_usage WHERE month=? AND counter=?", (month, billed.counter)).fetchone()
             cap = getattr(settings, cap_setting)
             if (row["count"] if row else 0) >= cap:
-                raise Refused(429, "maps_cap", f"This month's cap of {cap} {sku.name} requests is reached.")
+                raise Refused(429, "maps_cap", f"This month's cap of {cap} {billed.name} requests is reached.")
         for counter in (sku.counter, run_counter):
             db.execute("INSERT INTO place_usage(month,counter,count) VALUES(?,?,1) "
                        "ON CONFLICT(month,counter) DO UPDATE SET count=count+1", (month, counter))
@@ -228,11 +232,11 @@ class Places:
         await self.api.aclose()
 
     async def _ask(self, mask: str, *, body: dict[str, Any] | None = None, place_id: str = "",
-                   params: dict[str, str] | None = None) -> Any:
+                   params: dict[str, str] | None = None, then: str = "") -> Any:
         global _stopped
         if _stopped:
             raise Refused(503, "maps_stopped", _stopped)
-        reserve(self.store, self.settings, self.run_id, mask)
+        reserve(self.store, self.settings, self.run_id, mask, then=then)
         headers = {"X-Goog-Api-Key": self.settings.google_maps_api_key, "X-Goog-FieldMask": mask}
         try:
             with expected_shape(HOST):
@@ -254,14 +258,14 @@ class Places:
     async def link(self, company: Mapping[str, Any]) -> str:
         """The place ID Google's first hit for the company has, or "" for none. Only the ID is asked for, so the match
         is unverified: nothing comes back that would say whose place it is."""
-        answer = await self._ask(LINK_MASK, body=query_of(company))
+        answer = await self._ask(LINK_MASK, body=query_of(company), then=DETAILS_MASK)
         try:
             with expected_shape(HOST):
                 places = answer.get("places") or []
-                found = str(places[0]["id"]) if places else ""
+                found = places[0]["id"] if places else ""
         except ApiUnavailable:
             raise Refused(502, "maps_unavailable", "Google Maps answered in a shape Phiuto does not know.") from None
-        return found if _PLACE_ID.fullmatch(found) else ""
+        return found if isinstance(found, str) and _PLACE_ID.fullmatch(found) else ""      # a null is no ID, not "None"
 
     async def details(self, place_id: str, company: Mapping[str, Any]) -> Listing:
         """The live facts of one place, for the caller to show and forget."""

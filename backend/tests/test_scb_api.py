@@ -141,6 +141,15 @@ def test_a_number_scb_does_not_know_is_an_answer_not_a_failure():
     asyncio.run(reg.aclose())
 
 
+def test_a_record_without_a_class_is_an_answer_not_a_failure():
+    numbers = [ACME, "4020125789", "4020125771", "4020125763"]
+    scb = Scb({"16" + n: {**record("5", n), "anstKl": None if i < 2 else ""} for i, n in enumerate(numbers)})
+    reg = scb.register()
+    assert ask(reg, *numbers) == [None] * 4 and reg.available and len(scb.lookups()) == 4
+    assert ask(reg, ACME) == [None] and len(scb.lookups()) == 4          # remembered: not asked again
+    asyncio.run(reg.aclose())
+
+
 def test_a_refused_key_ends_the_lookups_after_the_first_refusal():
     scb = Scb({"16" + ACME: record()})
     reg = scb.register(key="the-wrong-key")

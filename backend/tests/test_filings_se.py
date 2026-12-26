@@ -13,7 +13,7 @@ import pytest
 
 from phiuto.apiclient import ApiClient, ApiUnavailable
 from phiuto.filings_se import (
-    BULK_HOST, FilingFormatError, MAX_ENTRY_BYTES, facts_from_ixbrl, index_part, part_url, read_entry,
+    BULK_HOST, FilingFormatError, FilingsIndex, MAX_ENTRY_BYTES, facts_from_ixbrl, index_part, part_url, read_entry,
 )
 
 SIGNATORIES = ("Sigrid Signatursson", "Revisor Granskningsson")      # invented; must never come out
@@ -197,6 +197,12 @@ def test_a_corrupt_stream_at_either_level_is_a_format_error():
 @pytest.mark.parametrize("text", ["nan", "inf", "-inf", "1e400", "Infinity"])
 def test_a_non_finite_figure_is_no_figure(text):
     assert facts_from_ixbrl(report(revenue=text)).revenue_sek is None
+
+
+def test_a_figure_a_wrong_scale_blows_up_is_no_figure_and_can_be_kept(tmp_path):
+    facts = facts_from_ixbrl(report(revenue="5").replace(b'scale="3"', b'scale="30"', 1))
+    assert facts.revenue_sek is None and facts.employees == 12
+    FilingsIndex(tmp_path).remember(facts)                # SQLite holds no integer that large: it raised here
 
 
 def test_the_number_formats_are_read_by_their_exact_names():

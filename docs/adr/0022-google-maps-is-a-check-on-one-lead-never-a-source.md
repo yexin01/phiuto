@@ -11,6 +11,9 @@ from Google about prospecting; any wish to show the check to a client or a visit
 > when the button is next pressed, on any lead; a running local server removes them once a day, and
 > `python -m phiuto admin sweep` when asked. An erasure also removes the links of the erased person's company domains.
 
+> **Update 2026-12-26:** the request for a place ID is sent only where the caps leave room for the details request it is
+> made for, so no name is sent for an ID that could not be used.
+
 ## Context
 
 A seller looking at a lead may want to know whether the business is still where and what its site says. Google Maps knows.

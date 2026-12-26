@@ -71,6 +71,7 @@ _XBRLI = "http://www.xbrl.org/2003/instance"
 _NUMERIC = {"Nettoomsattning": "revenue_sek", "MedelantaletAnstallda": "employees"}
 _TEXT = {"Organisationsnummer": "orgnr", "RakenskapsarForstaDag": "fiscal_year_start",
          "RakenskapsarSistaDag": "fiscal_year_end"}
+_MAX_FIGURE = 1e15       # no company states one this large: a wrong ``scale`` does, and SQLite cannot keep it
 
 
 class FilingFormatError(ApiUnavailable):
@@ -237,7 +238,7 @@ def _number(el: etree._Element) -> float | None:
     scale = el.get("scale") or "0"
     if re.fullmatch(r"-?\d{1,2}", scale):
         value *= 10 ** int(scale)
-    if not math.isfinite(value):     # a large figure times its scale can still overflow
+    if not math.isfinite(value) or abs(value) > _MAX_FIGURE:     # a figure times its scale can still be anything
         return None
     return -value if el.get("sign") == "-" else value
 

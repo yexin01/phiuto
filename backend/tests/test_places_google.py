@@ -229,6 +229,28 @@ def test_the_run_cap_holds_when_many_presses_arrive_at_once(db, on):
     assert check(db, on, Google(), run_id="ba9876543210", domain="another.example") is not None
 
 
+@pytest.mark.parametrize("setting, room", [("google_maps_per_run", 1), ("google_maps_monthly_pro", 0)])
+def test_no_name_is_sent_for_an_id_whose_details_could_not_follow(db, on, setting, room):
+    setattr(on, setting, room)
+    google = Google()
+    with pytest.raises(places_google.Refused) as refused:
+        check(db, on, google)
+    assert refused.value.code == "maps_cap" and google.requests == [] and counts(db) == {}
+
+
+def test_a_stored_id_needs_room_for_its_details_only(db, on):
+    check(db, on, Google())
+    on.google_maps_per_run = 3                              # two used: one is left
+    google = Google()
+    assert check(db, on, google) is not None and google.masks == [places_google.DETAILS_MASK]
+
+
+def test_a_null_id_is_no_id_and_nothing_is_stored(db, on):
+    google = Google(places=[{"id": None}])
+    assert check(db, on, google) is None
+    assert len(google.requests) == 1 and db.rows("SELECT * FROM place_links") == []
+
+
 def test_the_months_cap_holds_across_runs_and_across_connections(on):
     Store(on.db_path).close()
     on.google_maps_monthly_pro = 7

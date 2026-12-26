@@ -1,5 +1,20 @@
 # Scout review — 2026-12-25
 
+> **Update 2026-12-26:** everything below was reviewed again, and much of it corrected:
+> [`SCOUT-REVIEW-2026-12-26.md`](SCOUT-REVIEW-2026-12-26.md). Where the two disagree, the newer one holds. No longer true
+> below:
+>
+> - Section 1, step 4, and "Cost and yield memory" in section 4: an estimate is no longer priced from earlier runs' unit
+>   costs. After three finished runs it is corrected by what they cost in all.
+> - Section 2.1: two rows called open are right as they are. A 7-digit registration number does not confirm a website,
+>   because seven digits in a row also stand in telephone numbers. The search for a person comes before the last admission
+>   check, because whether somebody was found decides which company is admitted.
+> - Section 2.3: an erasure now finds the name without its accents and run together in an address, before and after it is
+>   made. After it, the first save of a large result is slow; later ones are not.
+> - Section 6: the quality ratchet lets a change through when it breaks one tested case and fixes another: it counts the
+>   net. Market studies are bought only for public scouts and take nothing from a search's budget anywhere else.
+> - Section 7: the fixes made after the second review have now been reviewed.
+
 The record of one round of work on the scout: how it runs now, what was found and what became of it, what was built,
 what was not built, and what only you can decide. The work is `8f41e6f..04d3324`, plus this record and, afterwards,
 the protected-file fixes in section 6. The old code was read first, then built on, then two adversarial reviews tried to

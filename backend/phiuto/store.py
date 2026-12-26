@@ -1443,8 +1443,11 @@ class Store:
         return [str(r["id"]) for r in rows]
 
     def mark_interrupted(self, run_id: str, *, error: str = INTERRUPTED_ERROR, message: str = INTERRUPTED_MESSAGE) -> bool:
-        """Close one run as ``interrupted``. A run that already reached ``done`` or ``failed`` keeps
+        """Close one run as ``interrupted`` — or as ``done``, when all that is missing is the write of its end
+        (:meth:`finish_delivered`). A run that already reached ``done`` or ``failed`` keeps
         its own ending; ``cancelled`` does not, because a shutdown cancels tasks to stop them."""
+        if self.finish_delivered(run_id):
+            return True
         with self._tx() as db:
             cur = db.execute(
                 "UPDATE runs SET status='interrupted', error=?, updated_at=? "
@@ -1453,6 +1456,18 @@ class Store:
             if cur.rowcount:
                 # kind "done" is what ends the event stream a browser may still be holding open
                 self.add_event(run_id, "done", message, {"status": "interrupted"})
+            return bool(cur.rowcount)
+
+    def finish_delivered(self, run_id: str) -> bool:
+        """Close as ``done`` a run that is still open though it delivered: only a run's last result carries a gap
+        report. False when the run is not such a one."""
+        with self._tx() as db:
+            cur = db.execute(
+                "UPDATE runs SET status='done', stage='done', updated_at=? WHERE id=? "
+                "AND status IN ('queued','running','awaiting_user') "
+                "AND json_extract(result_json,'$.gap_report') IS NOT NULL", (now_iso(), run_id))
+            if cur.rowcount:
+                self.add_event(run_id, "done", "Done.", {})
             return bool(cur.rowcount)
 
     def reconcile_interrupted(self, keep: Iterable[str] = ()) -> int:

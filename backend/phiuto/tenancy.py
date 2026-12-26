@@ -1708,11 +1708,12 @@ class Runs:
         self._close_row(live, failure)
 
     def _close_row(self, live: _LiveRun, failure: BaseException | None = None) -> None:
-        """The net under the engine's own closing of a run's row: still open, it becomes ``cancelled`` — or
-        ``failed``, by the failure's type — with a final event so its stream ends. Never raises."""
+        """The net under the engine's own closing of a run's row: still open, it becomes ``done`` when its final result
+        is in, else ``cancelled`` — or ``failed``, by the failure's type — with a final event so its stream ends.
+        Never raises."""
         try:
             run = live.store.get_run(live.run_id)
-            if not run or run["status"] in TERMINAL:
+            if not run or run["status"] in TERMINAL or live.store.finish_delivered(live.run_id):
                 return
             if failure is None:
                 live.store.update_run(live.run_id, status="cancelled")

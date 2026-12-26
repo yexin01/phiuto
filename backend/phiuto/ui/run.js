@@ -421,7 +421,7 @@ const PANELS = {
           h("td", {}, l.person ? [l.person.name, h("span", { class: "sub" }, l.person.title)] : h("span", { class: "sub" }, nobody(l))),
           h("td", {}, chip(sLabel, sKind)), h("td", {}, rLabel ? chip(rLabel, rKind) : ""),
           h("td", {}, h("b", {}, pct(l.confidence.headline)), h("span", { class: "sub" }, "limited by " + l.confidence.limited_by), h("div", { class: "bar" + (l.confidence.headline < 0.6 ? " low" : "") }, h("i", { style: { width: pct(l.confidence.headline) } }))),
-          h("td", {}, top ? [chip(top.strength_label, top.strength_label === "strong" ? (top.verified ? "signal" : "ink") : ""), h("span", { class: "sub" }, top.summary)] : h("span", { class: "sub" }, "no signal found")));
+          h("td", {}, top ? [chip(top.strength_label, top.strength_label === "strong" ? (top.verified ? "signal" : "ink") : ""), h("span", { class: "sub" }, top.summary)] : h("span", { class: "sub" }, untimed(l) ? "timing not checked" : "no signal found")));
       }))));
   },
 
@@ -566,6 +566,9 @@ function nobody(l) {
     : gaps.includes("names_not_collected") ? "names are not collected"
     : gaps.includes("people_search_failed") ? "the search for one failed" : "nobody publicly identifiable";
 }
+
+/* The study of a lead's news failed: nothing is known of its timing, not even that there is no signal. */
+const untimed = (l) => (l.gaps || []).includes("timing_not_checked");
 
 /* What the open registers counted, beside how many of the companies assessed fit (matrix.market_estimate). */
 function marketCard(m) {
@@ -948,7 +951,7 @@ function openDossier(l, opener) {
       h("h4", {}, "Facts worth raising"), labelledList(l.approach.facts_to_mention),
       l.approach.avoid.length ? [h("h4", {}, "Avoid"), list(l.approach.avoid)] : null) : null,
     sec("Timing", l.signals.length ? l.signals.map((s, i) => h("div", { class: "claim" }, chip(s.strength_label, s.strength_label === "strong" ? (i === 0 && s.verified ? "signal" : "ink") : ""), " ", s.verified ? "" : chip("unverified", "warn"), " ", s.summary,
-      h("span", { class: "src" }, s.date ? "  " + s.date + (s.age_days != null ? ` (${s.age_days} days ago)` : "") : "  undated"), evidence(s.evidence))) : h("p", {}, "No dated buying signal was found. That is unknown timing, not bad timing.")),
+      h("span", { class: "src" }, s.date ? "  " + s.date + (s.age_days != null ? ` (${s.age_days} days ago)` : "") : "  undated"), evidence(s.evidence))) : h("p", {}, untimed(l) ? "Timing was not checked: the search for recent news about them did not complete." : "No dated buying signal was found. That is unknown timing, not bad timing.")),
     sec("Competitive position", l.competitor_view.length ? l.competitor_view.map((v) => h("div", { class: "claim" }, h("b", {}, v.competitor), ": " + v.basis + " ", chip(v.confidence + " confidence"), v.angle ? h("p", {}, h("b", {}, "Your angle: "), v.angle) : null, evidence(v.evidence))) : h("p", {}, "None of your named competitors shows up in their public footprint.")),
     l.buying_group.length ? sec("Buying group", l.buying_group.map((p) => {
       const ev = evidence(p.evidence);        // every Person is grounded: its source, shown as the person's own is

@@ -484,6 +484,29 @@ def test_a_run_cancelled_before_its_first_step_still_ends_in_a_state_the_ui_can_
     asyncio.run(body())
 
 
+def test_a_run_that_delivered_is_done_though_the_engine_could_not_write_it(settings, monkeypatch):
+    """The disk was full when the engine wrote the run's last status, and has room again when the supervisor looks."""
+    update_run = Store.update_run
+
+    def full(self: Store, run_id: str, **fields: Any) -> None:
+        if fields.get("status") == "done":
+            raise sqlite3.OperationalError("database or disk is full")
+        update_run(self, run_id, **fields)
+
+    async def body() -> None:
+        ws = Workspaces(settings, hosted())
+        runs = Runs(ws, settings, hosted())
+        run_id = runs.start(WS_A, SITE, RunOptions(n_leads=1))
+        await runs.wait(run_id)
+        run = ws.store_for(WS_A).get_run(run_id)
+        assert run["status"] == "done" and run["result"]["leads"] and run["result"]["gap_report"]
+        await runs.shutdown()
+
+    monkeypatch.setattr(Store, "update_run", full)
+    monkeypatch.setattr("phiuto.engine._WRITE_WAITS_S", ())
+    asyncio.run(body())
+
+
 def test_approve_and_cancel_reach_only_a_live_run_of_that_workspace(settings):
     async def body() -> None:
         ws = Workspaces(settings, hosted())

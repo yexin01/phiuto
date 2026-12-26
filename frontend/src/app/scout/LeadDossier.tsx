@@ -663,7 +663,11 @@ export function LeadDossier({
                 ))}
               </ul>
             ) : (
-              <p style={SUPPORT}>No timing signal was found, so there is no sign yet that now is the moment.</p>
+              <p style={SUPPORT}>
+                {lead.gaps.includes("timing_not_checked")
+                  ? "Timing was not checked: the search for recent news about them did not complete."
+                  : "No timing signal was found, so there is no sign yet that now is the moment."}
+              </p>
             )}
           </section>
 

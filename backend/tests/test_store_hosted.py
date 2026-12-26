@@ -387,6 +387,21 @@ def test_a_row_left_running_by_a_dead_process_is_closed_as_interrupted(store):
     assert store.active_run_ids() == ["alive"] and store.reconcile_interrupted() == 1 and store.reconcile_interrupted() == 0
 
 
+@pytest.mark.parametrize("close", ["finish_delivered", "mark_interrupted"])
+def test_a_run_that_delivered_is_done_even_when_the_write_of_its_end_was_lost(store, close):
+    """Only a run's last result carries a gap report: with one in the row, all that is missing is its status."""
+    for run_id, status, report in (("live", "running", None), ("full", "running", {"requested": 3}),
+                                   ("stopped", "cancelled", {"requested": 3})):
+        store.create_run(run_id, "https://nordlys.example", {})
+        store.update_run(run_id, status=status, stage="deliver", result_json={"leads": [], "gap_report": report})
+    assert getattr(store, close)("full")
+    run = store.get_run("full")
+    assert (run["status"], run["stage"], run["error"]) == ("done", "done", None)
+    assert [e["kind"] for e in store.events_after("full", 0)] == ["done"]       # its stream ends
+    assert not store.finish_delivered("live") and not store.finish_delivered("stopped")
+    assert store.get_run("live")["status"] == "running" and store.get_run("stopped")["status"] == "cancelled"
+
+
 def test_runs_are_counted_since_a_moment(store):
     store.create_run("r1", "https://nordlys.example", {})
     hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
@@ -1253,7 +1268,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.booking_page("r1", "lead1", "f" * 64, opening=True)["status"] == "opened"
     assert store.report_booking("r1", "lead1", "f" * 64, "invitee")["report_count"] == 1
     assert store.booking_verdicts("r1", {"AbCdEfGh_-123456": True}) == 1 and store.revoke_booking("r1") == 1
-    assert store.mark_interrupted("r1") and store.reconcile_interrupted() == 0
+    assert not store.finish_delivered("r1") and store.mark_interrupted("r1") and store.reconcile_interrupted() == 0
     assert store.sweep(payload_days=0, result_days=0, now=datetime.now(timezone.utc) + timedelta(days=1))["runs"] == 1
     # the door a feature module's own table goes through (phiuto/tables.py)
     assert store.write("INSERT OR IGNORE INTO meta(key,value) VALUES('guard-probe','1')") == 1

@@ -553,7 +553,8 @@ export type Lead = {
   approach: Approach | null;
   /** ENGINE TEXT — one step prices itself ("one search, ~€0.05", deliver.py). */
   raise_confidence: string[];
-  /** May hold `names_not_collected`: not a gap in a public scout, so not shown as one. */
+  /** May hold `names_not_collected`: not a gap in a public scout, so not shown as one. With `timing_not_checked` no
+   *  signal is known, and no absence of one. */
   gaps: string[];
   rank: number;
 };

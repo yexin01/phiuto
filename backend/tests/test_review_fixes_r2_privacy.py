@@ -378,9 +378,9 @@ def test_a_runs_next_snapshot_asks_only_about_what_is_new(tmp_path):
 
     mine.update_run("r1", result_json=result)
 
-    # the person record is asked about every time (``is_erased``: one name, this pepper, with and without a mark, and as it
-    # was folded before, either word first), the words only once
-    assert len(asked) <= 4, len(asked)
+    # the person record is asked about every time (``is_erased``: one name, this pepper, either word first, each with and
+    # without a mark, and both as they were folded before), the words only once
+    assert len(asked) <= 6, len(asked)
 
     lead["why"] = [*lead["why"], "Firman drivs av Karin Lindqvist."]
     mine.update_run("r1", result_json=result)

@@ -234,7 +234,7 @@ def test_an_erasure_finds_the_name_in_every_table_and_reads_no_row_that_cannot_h
             for table in ("run_candidates", "mark_events", "company_memory")]
     said = named.fold(json.dumps(kept, ensure_ascii=False))
     assert named.fold(name) not in said and [len(rows) for rows in kept] == [33, 31, 31]
-    if store_module._needles(named.fold(name)):
+    if name not in ("Å Ö", "Åsa Öl"):       # no consonant, and an "s" before an "l", which every company's record has: all are read
         assert len(read_) == 5                              # the three companies, the mark and the remembered name
 
 

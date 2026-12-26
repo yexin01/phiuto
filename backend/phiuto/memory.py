@@ -161,10 +161,7 @@ def _spellings(key: str, name: str, people: Iterable[str]) -> Iterator[str]:
             for stretch in (text[word.start():end] for end in ends if end > word.start()):
                 if " " in stretch or named.is_their_company(text, stretch):
                     yield from named.turned(stretch)
-    label = "".join(parts)
-    yield named.IN_ADDRESS + label
-    for cut in range(1, len(label)):        # an erasure filed before a name was its letters holds the words apart
-        yield from named.turned(f"{label[:cut]} {label[cut:]}")
+    yield from named.label_names("".join(parts))
 
 
 def is_erased_company(store: Store, key: str, name: str, people: Iterable[str] = ()) -> bool:
@@ -404,8 +401,8 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     (their own domain, named after them: a sole trader) is forgotten whole, and its mark history loses the domain and
     the facts: there is no company left to remember once the person is out of it."""
     changed = 0
-    named, args = scrub.where("company_key", "name")
-    for row in db.execute(f"SELECT company_key, name FROM company_memory WHERE {named}", args).fetchall():
+    holds, args = scrub.where("company_key", "name")
+    for row in db.execute(f"SELECT company_key, name FROM company_memory WHERE {holds}", args).fetchall():
         key, name = row["company_key"], row["name"]
         cleaned = scrub(name)
         # ``domains`` are registrable domains (the store's reading); a platform's customer is under the platform's

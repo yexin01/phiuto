@@ -14,7 +14,7 @@ from .. import auth, keycheck, localprofile, tenancy
 from ..auth import Principal
 from ..control import ControlError
 from ..models import RunOptions
-from ..named import NAME_TOO_SHORT, can_erase
+from ..named import refusal
 from ..store import NOT_AN_ADDRESS, Store, is_company_address
 from ..tenancy import RunRefused
 from .accounts import check_password
@@ -170,8 +170,8 @@ async def erase(request: Request, body: EraseBody, principal: Principal = Depend
     name, domain = body.name.strip(), body.domain.strip()
     if not name or not domain:
         raise Problem(400, "The person's name and their company's domain are both required.", code="bad_erasure")
-    if not can_erase(name):
-        raise Problem(400, NAME_TOO_SHORT, code="bad_erasure")
+    if refused := refusal(name):
+        raise Problem(400, refused, code="bad_erasure")
     if not is_company_address(domain):
         raise Problem(400, NOT_AN_ADDRESS, code="bad_erasure")
     enforce(request, "erase.workspace", principal.workspace_id)

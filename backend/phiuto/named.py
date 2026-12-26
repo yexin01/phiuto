@@ -7,12 +7,14 @@ of a stored result comes back with the next one:
 * a text OFFERS every name it could spell (:func:`offered`), in its words and in the addresses it holds;
 * each offered name is read in the few ways an entry may have been made from it (:func:`forms`), and it is the erased
   person when one of them is what their entry IS made from (:func:`entry`);
-* who is found that way is cut out where they stand, spelled as they are there (:func:`without`).
+* who is found that way is cut out where they stand (:func:`without`).
 
-A person is their name's letters, whatever the marks on them, the hyphens between them and, in a longer name, which name
-comes first: "Åsa Öberg", "Asa Oberg", "Öberg, Åsa", "asa.oberg@" and "/in/aasa-oeberg-1a2b" are one. Not "Anna Berg", who
-is not Anna Åberg, and not a longer surname. A record of a person may give more names than they go by (:func:`recorded`); in
-a running text a middle name or an initial makes another name, and is filed as well.
+A person is their given names, run together, and their surname. The marks on the letters, what stands between the given
+names and, in a longer name, which comes first make no difference: "Åsa Öberg", "Asa Oberg", "Öberg, Åsa", "asa.oberg@" and
+"/in/aasa-oeberg-1a2b" are one, and "Anna-Karin Berg" is "Annakarin Berg". Not "Anna Berg", who is not Anna Åberg; not
+"Erika Berg", who has the letters of Erik Åberg; and not a longer surname. Only an address that runs a name together does not
+say where it is parted: "erikaberg@" may be either's, and counts for both. A record of a person may give more names than
+they go by (:func:`recorded`); in a running text a middle name or an initial makes another name, and is filed as well.
 
 Pure functions over strings: no store, no network, no model.
 """
@@ -21,21 +23,23 @@ from __future__ import annotations
 
 import functools
 import html
+import itertools
+import json
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from typing import Any, Iterable, Iterator, Sequence
-from urllib.parse import unquote_plus
+from typing import Any, Callable, Iterable, Iterator, Sequence
+from urllib.parse import unquote, unquote_plus
 
 from . import namesafe
 from .htmltext import _INVISIBLE
 
 ERASED_TEXT = "[erased on request]"
-# Before the letters an address runs together ("@karinlindqvist"), which are offered as a name; and, once such a name is
-# known, before what its entry is made from (:func:`known`). A short part of a web address, that can only be one name
-# ("/li"), has its own
-IN_ADDRESS, _IN_PART = "@", "/"
-_NAME_WORDS = 8             # the longest name looked for, in words ("Anna-Karin von Ek Öberg" is five)
+# Before a part of an address that is one name and nothing else ("li@"), when it is offered; and, once that name is known,
+# before what its entry is made from (:func:`known`): the address does not say whether "par" is Pär
+IN_ADDRESS = "@"
+_NAME_WORDS = 8             # the longest name there is, in words ("Anna-Karin von Ek Öberg" is five),
+_WORD_MAX = 40              # and in the letters of one of them
 
 # ── one reading of a text ────────────────────────────────────────────────────
 #
@@ -44,6 +48,7 @@ _NAME_WORDS = 8             # the longest name looked for, in words ("Anna-Karin
 _APOSTROPHES = re.compile("[\u2018\u2019\u201a\u201b\u2032\u02b9\u02bc\u00b4\uff07]")
 _DASHES = re.compile("[\u2010-\u2012\u2212\ufe63\uff0d]")
 _LONG_DASHES = re.compile("[\u2013-\u2015\ufe58]")
+_NOT_ONE_FORM = re.compile("|".join(one.pattern for one in (_APOSTROPHES, _DASHES, _INVISIBLE)))
 
 
 def _one_form(text: str, long_dash: str = "-") -> str:
@@ -69,26 +74,49 @@ def fold(text: str) -> str:
     return " ".join(_one_form(text).split())
 
 
-def folds(text: str) -> tuple[str, ...]:
-    """``fold`` of ``text``, and where it differs how a name was folded before apostrophes, dashes and unseen characters
-    were: an index entry made then still holds."""
-    older = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold())
-    return tuple(dict.fromkeys((fold(text), " ".join(older.split()))))
+def _folded_before(text: str) -> str:
+    """How a name was folded before apostrophes, dashes and unseen characters were: an index entry made then still holds."""
+    return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold()).split())
 
 
-def person_name(name: str) -> str:
-    """A person's name as it is compared: folded, and said the usual way round. A register or a contact list writes
-    "Lindqvist, Karin", and a title behind the name ("Karin Lindqvist, VD") is no part of it."""
-    folded = fold(name)
-    if "," not in folded or "@" in folded or "/" in folded:
-        return folded
+# Scripts that set no words apart, so that a name can begin and end inside what is written together: Thai, Lao, Burmese,
+# Khmer, Japanese and Chinese
+_NO_SPACES = "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3005-\u30ff\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+_RUN_ON = re.compile(f"[{_NO_SPACES}]")
+_RUN_ON_MAX = 6             # and the letters of a name in one of them
+# A form asks for one between the two names all the same, and so it is in Korean: "山田 太郎" is "山田太郎"
+_ASKED_FOR = re.compile(f"(?<=[{_NO_SPACES}\uac00-\ud7a3]) (?=[{_NO_SPACES}\uac00-\ud7a3])")
+
+
+# Titles that stand with a name and are nobody's own: before it, and the offices and degrees behind it as well
+_OFFICES = frozenset("vd vvd ceo cfo coo cto cmo cio cpo cso chro phd msc".split())       # not "MBA": some are called Mba
+_TITLES = _OFFICES | frozenset("dr prof professor docent doktor mr mrs ms herr frau fru".split())
+
+
+def _comma_parts(folded: str) -> list[str]:
+    """What the commas of a folded name set apart, less the titles at its end ("Karin Lindqvist, VD")."""
     parts = [part for part in map(str.strip, folded.split(",")) if part]
     while len(parts) > 1 and (len(parts) > 2 or " " in parts[0]) \
             and all(namesafe.fold(word) in namesafe.NO_NAME_ALONE for word in parts[-1].split()):
         parts.pop()
-    if len(parts) > 1:
-        parts[:2] = parts[1], parts[0]
-    return " ".join(parts)
+    return parts
+
+
+def person_name(name: str) -> str:
+    """A person's name as it is compared: folded, and said the usual way round. A register or a contact list writes
+    "Lindqvist, Karin"; a title before the name or behind it is no part of it ("Dr. Karin Lindqvist, VD")."""
+    folded = fold(name)
+    if "," in folded:
+        parts = _comma_parts(folded)
+        if len(parts) > 1:
+            parts[:2] = parts[1], parts[0]
+        folded = " ".join(parts)
+    words = folded.split(" ")
+    while len(words) > 2 and words[0].rstrip(".") in _TITLES:
+        del words[0]
+    while len(words) > 2 and words[-1].rstrip(".") in _OFFICES:
+        del words[-1]
+    return _ASKED_FOR.sub("", " ".join(words))
 
 
 _LETTERS_APART = re.compile(r"[^\W\d_][\W\d_]*[^\W\d_]")
@@ -104,6 +132,23 @@ def can_erase(name: str) -> bool:
 
 NAME_TOO_SHORT = ("Give the person's name as it is written, in full: at least two letters, and not only a company form "
                   "like \"AB\" or a title like \"VD\". Those are in almost every text, so they do not tell one person.")
+NAME_NOT_ALONE = ("Give the person's name alone, first name first, for example \"Karin Lindqvist\": without a title, a "
+                  "company, a telephone number or an address beside it. With them nothing stored would be found.")
+# On folded text: what is in no name, and a dash with spaces around it
+_BESIDE = re.compile("[()<>\\[\\]{}_/\\\\;:@|&+*=#\"\u201c-\u201f\u00ab\u00bb\\d]|\\s-\\s")
+
+
+def refusal(name: str) -> str:
+    """Why nobody can be erased by ``name``, as the person who asks is told; empty when they can. More than the name would
+    erase nobody and say so in zeros: "Karin Lindqvist, inköpschef" is on no page, and "Berg Lund, Anna" cannot be told
+    from it."""
+    if not can_erase(name):
+        return NAME_TOO_SHORT
+    folded = fold(name)
+    surname, *rest = _comma_parts(folded)
+    several = " " in surname and surname.split()[0] not in _PARTICLES
+    more = _BESIDE.search(folded) or len(rest) > 1 or (rest and several) or len(_name_words(folded)) > _NAME_WORDS
+    return NAME_NOT_ALONE if more else ""
 
 
 def was_erased_from(text: str) -> bool:
@@ -111,7 +156,7 @@ def was_erased_from(text: str) -> bool:
     return ERASED_TEXT in text
 
 
-# ── the letters of a name ────────────────────────────────────────────────────
+# ── the words of a name ──────────────────────────────────────────────────────
 
 # How a letter with a mark is written without it: left out ("Asa Oberg"), or as two letters ("Soeren Moeller"). These have no
 # decomposed form, or take two letters
@@ -122,80 +167,101 @@ _PAIR = re.compile("aa|ae|oe|ue")
 _PAIRS_MAX = 4                      # pairs read both ways in one name: sixteen readings
 _WORDS = re.compile("[^\\W_]+(?:[\u0300-\u036f]+[^\\W_]*)*")       # "İlker" folds to an "i" with a loose dot over it
 _ALNUM = re.compile(r"[^\W_]+")
-_TURNS, _LONGEST = 8, 120           # letters a name must have for its order not to count: "do an" is not An Do; and may have
+# Letters that make a name long enough to be known however it stands: its order does not count then ("do an" is not An Do),
+# and it is found inside a longer address
+_LONG = 8
+_TURNED_WORDS = 4           # the most words a name may have to be read from each of them on
+# What a surname may begin with, written apart from the rest or not: "von Ek", "McDonald", "Al-Hassan"
+_PARTICLES = frozenset("abd abu af al av ben bin da dal de del della den der des di dos du el ibn la le mac mc te ten ter "
+                       "van vom von zu zum zur".split())
 
 
 def _plain(folded: str) -> str:
     """``folded`` without the marks on its letters: "åsa öberg" is "asa oberg"."""
     if folded.isascii():
         return folded
-    return "".join(c for c in unicodedata.normalize("NFKD", folded.translate(_NO_MARK)) if not unicodedata.combining(c))
+    apart = unicodedata.normalize("NFKD", folded.translate(_NO_MARK))
+    return "".join(itertools.filterfalse(unicodedata.combining, apart))
+
+
+_INSIDE = "'\u00b7"         # between two letters of one word: "O'Brien", and the Catalan "Gal·la"
+_NOT_INSIDE = str.maketrans("", "", _INSIDE)
+
+
+@functools.lru_cache(maxsize=16_384)
+def _parts(word: str, in_two: bool) -> tuple[str, ...]:
+    """``_name_words`` of one word."""
+    return tuple(_ALNUM.findall(_plain(word.translate(_TWO_LETTERS) if in_two else word).translate(_NOT_INSIDE)))
+
+
+def _name_words(folded: str, in_two: bool = False) -> list[str]:
+    """The words of a folded name, without their marks (``in_two``: a marked letter as two). A hyphen and a full stop part
+    them too ("J.R."). Word by word: what a text offers is the same words again and again."""
+    return [part for word in folded.split(" ") for part in _parts(word, in_two)] or [""]
 
 
 def _letters(folded: str) -> str:
-    """The letters and digits of ``folded`` run together, without their marks: as an address writes a name."""
-    if not folded.isascii():        # a mark that is taken off its letter is no letter itself
-        folded = unicodedata.normalize("NFKD", folded.translate(_NO_MARK))
-    return "".join(_ALNUM.findall(folded))
+    """The letters and digits of ``folded`` run together, without their marks."""
+    return "".join(_name_words(folded))
 
 
-def _any_order(letters: str) -> str:
-    """The same for every order of a name's words that keeps them beside each other: of all the places its ``letters`` could
-    begin, the first in the alphabet. A short name keeps its order, or ordinary words would be somebody."""
-    if not _TURNS <= len(letters) <= _LONGEST:
-        return letters
-    first = min(letters)
-    return min(letters[i:] + letters[:i] for i, c in enumerate(letters) if c == first)
+def _orders(words: list[str]) -> Iterator[str]:
+    """A name as its entry holds it, the given names run together and the surname apart. First as its ``words`` stand; then,
+    as a register may write a longer name, from each of the others on. A short name keeps its order, or ordinary words would
+    be somebody."""
+    turns = len(words) if len(words) <= _TURNED_WORDS and sum(map(len, words)) >= _LONG else 1
+    for i in range(turns):
+        *given, surname = words[i:] + words[:i]
+        while len(given) > 1 and given[-1] in _PARTICLES:
+            surname = given.pop() + surname
+        yield f"{''.join(given)}|{surname}"
 
 
-def _paired(letters: str) -> Iterator[str]:
-    """``letters`` with one or more of its "aa", "ae", "oe" and "ue" read as the one letter with a mark they can stand for."""
-    at = [pair.start() + 1 for pair in _PAIR.finditer(letters)][:_PAIRS_MAX]
+def _paired(plain: str) -> Iterator[str]:
+    """``plain`` with one or more of its "aa", "ae", "oe" and "ue" read as the one letter with a mark they can stand for."""
+    at = [pair.start() + 1 for pair in _PAIR.finditer(plain)][:_PAIRS_MAX]
     for chosen in range(1, 1 << len(at)):
         left_out = {place for bit, place in enumerate(at) if chosen >> bit & 1}
-        yield "".join(c for i, c in enumerate(letters) if i not in left_out)
+        yield "".join(c for i, c in enumerate(plain) if i not in left_out)
 
 
+@functools.lru_cache(maxsize=4096)
 def entry(name: str) -> str:
     """What the index entry about a person is made from, one a person; ``name`` is as ``person_name`` reads it. For a name of
-    several words its letters, and whether å, ä, ö, ø, æ or ü is among them: only such a person is also looked for as two
-    letters, or Rafael would be the erased Rafał. One word counts as written, as in a stored text: the entry says whether it
-    has a mark or a hyphen at all, or every "par" would be the erased Pär."""
-    letters, marked = _letters(name), "~" if _MARKED.search(name) else ""
+    several words that is ``_orders``' first, and whether å, ä, ö, ø, æ or ü is in it: only such a person is looked for as two
+    letters too, or Rafael would be the erased Rafał. One word counts as written, as in a stored text: the entry says whether
+    it has a mark or a hyphen at all, or every "par" would be the erased Pär."""
+    if name.startswith(IN_ADDRESS):
+        return name[1:]                 # from an address, which could not say the name itself (:func:`known`)
+    marked = "~" if _MARKED.search(name) else ""
     if " " in name:
-        return f"2{marked}:{_any_order(letters)}"
-    return f"1{marked or ('' if name.isascii() and name.isalnum() else '+')}:{letters}"
-
-
-def _several(letters: str, two_letters: bool) -> Iterator[str]:
-    """What the entry about a name of several words that runs together as ``letters`` may have been made from;
-    ``two_letters``: a pair of vowels in it can be one letter with a mark."""
-    said = _any_order(letters)
-    yield f"2:{said}"
-    yield f"2~:{said}"
-    if two_letters:
-        yield from (f"2~:{_any_order(one)}" for one in _paired(letters))
+        return f"2{marked}:{next(_orders(_name_words(name)))}"
+    return f"1{marked or ('' if name.isascii() and name.isalnum() else '+')}:{_letters(name)}"
 
 
 def forms(name: str) -> tuple[str, ...]:
     """What an entry (:func:`entry`) about somebody a text writes as ``name`` may have been made from, and then how earlier
     versions folded a name, whose entries still hold. Most of what is offered was cut from folded text, which is seen
     without folding it again."""
-    if name.startswith((IN_ADDRESS, _IN_PART)):
+    if name.startswith(IN_ADDRESS):
         letters = _letters(fold(name[1:]))
         alone = [f"1{marks}:{letters}" for marks in ("", "+", "~")] + [f"1~:{one}" for one in _paired(letters)]
-        return tuple(dict.fromkeys((*alone, *(_several(letters, True) if name[0] == IN_ADDRESS else ()), letters)))
+        return tuple(dict.fromkeys((*alone, letters)))
     if name.casefold() == name and unicodedata.is_normalized("NFKC", name) \
-            and (name.isascii() or not (_APOSTROPHES.search(name) or _DASHES.search(name) or _INVISIBLE.search(name))):
+            and (name.isascii() or not _NOT_ONE_FORM.search(name)):
         folded, older = " ".join(name.split()), []
     else:
-        folded, *older = folds(name)
-        older.append(" ".join(name.casefold().split()))
-    if " " not in folded:
-        return tuple(dict.fromkeys((entry(folded), folded, *older)))
-    read = list(_several(_letters(folded), not _MARKED.search(folded)))
-    if _MARKED.search(folded):          # the entry may have been made from the two-letter way of writing it
-        read.append(f"2:{_any_order(_letters(folded.translate(_TWO_LETTERS)))}")
+        folded, older = fold(name), [_folded_before(name), " ".join(name.casefold().split())]
+    whole = folded if folded.isascii() else _ASKED_FOR.sub("", folded)
+    if " " not in whole:
+        return tuple(dict.fromkeys((entry(whole), folded, *older)))
+    words = _name_words(whole)
+    said = list(_orders(words))
+    read = [f"2{marked}:{one}" for marked in ("", "~") for one in said]
+    if _MARKED.search(whole):           # the entry may have been made from the two-letter way of writing it
+        read += [f"2:{one}" for one in _orders(_name_words(whole, in_two=True))]
+    else:
+        read += [f"2~:{one}" for other in _paired(" ".join(words)) for one in _orders(other.split(" "))]
     return tuple(dict.fromkeys((*read, folded, *older)))
 
 
@@ -230,17 +296,132 @@ def same_person(written: str, name: str) -> bool:
 
 
 def known(name: str, held: Iterable[str]) -> list[str]:
-    """What to look for once the index holds ``held``, some of the ``forms`` of an offered ``name``: the name. Letters
-    from an address could be several names, so of those it is the ones that are held."""
-    if name.startswith((IN_ADDRESS, _IN_PART)):
-        return [IN_ADDRESS + form for form in held]
-    return [person_name(name)]
+    """What to look for once the index holds ``held``, some of the ``forms`` of an offered ``name``: the name. One word of an
+    address could be several, so of those it is the ones that are held."""
+    return [IN_ADDRESS + form for form in held] if name.startswith(IN_ADDRESS) else [person_name(name)]
+
+
+def _spells(offered_names: Iterable[str], names: Iterable[str]) -> bool:
+    """Whether one of ``offered_names`` is one of ``names``."""
+    made = {entry(name) for name in names}
+    return bool(made) and any(not made.isdisjoint(forms(one)) for one in offered_names)
+
+
+# ── what every way of writing a name keeps ───────────────────────────────────
+#
+# Its bones: the consonants, "i", "y" and the digits, in their order. A mark on a letter, a second letter for it, a space, a
+# hyphen or a tag between two of them only ever change what is left out. Whatever lacks them does not name the person and is
+# passed over unread, by SQLite (``store._may_name_sql``) and here: this is the one test made before the rule, and it lets
+# through all that the rule could find.
+
+_NO_BONE = "aeou"
+
+
+def _latin_table() -> tuple[bytes, bytes]:
+    """For ``bytes.translate``, on Latin-1: what each character becomes, and those that go."""
+    table, gone = bytearray(256), bytearray()
+    for code in range(256):
+        bone = [c for c in _letters(unicodedata.normalize("NFKC", chr(code)).casefold()) if c not in _NO_BONE]
+        if len(set(bone)) == 1 and bone[0].isascii():
+            table[code] = ord(bone[0])
+        else:
+            gone.append(code)
+    return bytes(table), bytes(gone)
+
+
+_LATIN, _GONE = _latin_table()
+# What Latin-1 cannot stand for: other letters, and the thorn, which is two. Not the dashes, quotes, bullets, arrows and small
+# pictures that most pages have, which are no letters at all
+_BEYOND_LATIN = re.compile("[^\x00-\xdd\xdf-\xfd\xff\u2000-\u206f\u20a0-\u20bf\u2122\u2190-\u245f\u2500-\u2bff\ufe0f\ufeff"
+                           "\U0001f000-\U0001ffff]")
+_BONES = re.compile(f"[^\\W_{_NO_BONE}]+")
+
+
+def _bones(text: str) -> bytes:
+    """The bones of ``text``. Every "s" beside another is one with it: "ß" is two of them."""
+    if text.isascii() or _BEYOND_LATIN.search(text) is None:
+        kept = text.encode("latin-1", "ignore").translate(_LATIN, _GONE)
+    else:
+        read = unicodedata.normalize("NFKC", text).casefold().translate(_NO_MARK)
+        kept = "".join(_BONES.findall(unicodedata.normalize("NFKD", read))).encode("utf-8", "surrogatepass")
+    while b"ss" in kept:
+        kept = kept.replace(b"ss", b"s")
+    return kept
+
+
+_word_bones = functools.lru_cache(maxsize=16_384)(_bones)
+
+
+@functools.lru_cache(maxsize=1024)
+def _bones_of(name: str) -> tuple[bytes, ...]:
+    """The bones of a name from each of its words on, whatever its last word ends in (``_endings``)."""
+    words = [name.split(":")[-1]] if name.startswith(IN_ADDRESS) else _name_words(name)
+    turns = [words[i:] + words[:i] for i in range(len(words))]
+    return tuple(dict.fromkeys(_bones("".join([*turn[:-1], _NEN.sub("", turn[-1])])) for turn in turns))
+
+
+def bones(names: Iterable[str]) -> list[bytes]:
+    """What a text must hold one of to name one of ``names``. An empty one is in every text: such a name is looked for in
+    all of them."""
+    return list(dict.fromkeys(one for name in names for one in _bones_of(name)))
+
+
+# What JSON writes for a character: most are letters without a bone, or none ("\u00f6", "\n")
+_ESCAPED_NO_BONE = re.compile(r"\\(?:u(?:00(?:[ce][0-689ab]|[df][2-689abc]|a0|ad)|20[0-9a-f]{2})|[^u])")
+_ESCAPED = re.compile(r"(?:\\u[0-9a-fA-F]{4})+")
+
+
+def _unescaped(text: str) -> str:
+    return _ESCAPED.sub(lambda match: json.loads(f'"{match[0]}"'), text) if "\\u" in text else text
+
+
+# and what a web address does ("%C3%A5sa"). Not every percent sign: in "20 %Dan Ek" the letters after it are only letters
+_PERCENTS = re.compile("%[0-9a-fA-F]{2}(?:%[0-9a-fA-F]{2})*")
+
+
+def _said_in_percents(match: re.Match[str]) -> str:
+    try:
+        return unquote(match[0], errors="strict")
+    except UnicodeDecodeError:
+        return match[0]
+
+
+def _has_one(text: str, wanted: Sequence[bytes]) -> bool:
+    read = _bones(_PERCENTS.sub(_said_in_percents, text) if "%" in text else text)
+    return any(one in read for one in wanted)
+
+
+def may_hold(text: str, wanted: Sequence[bytes]) -> bool:
+    """Whether ``text``, a value or its JSON, can name somebody with one of these ``bones``."""
+    return _has_one(text, wanted) or ("\\" in text and _has_one(_unescaped(_ESCAPED_NO_BONE.sub("", text)), wanted))
+
+
+# a page's tags, attribute names and style sheets are not words of it: "<li>" does not print anybody called Li
+_TAG = re.compile(r"<[^<>]*>")
+_MARKUP = re.compile(r"</?[A-Za-z][\w:-]*|\s[\w:-]+=")
+_OWN_LINK = re.compile(r"(?<![\w/:.])/(?=\w)")       # where a page's link to its own site begins ("/team/karin-lindqvist-1a2b")
+_STYLE = re.compile(r"<style\b.*?</style>", re.IGNORECASE | re.DOTALL)
+_STYLE_END = re.compile("</style>", re.IGNORECASE)
+
+
+def _printed(body: str) -> Iterator[str]:
+    """The words of a page: those a reader sees, which it may write with entities and tags between them ("P&aring;hittsson",
+    "<strong>Gunnar</strong> Påhittsson"), and those inside its tags: an image's description, a link, a meta tag."""
+    body = _unescaped(body)                 # an answer in JSON, and the data a page carries in a script
+    yield html.unescape(_TAG.sub(" ", body))
+    yield html.unescape(_OWN_LINK.sub(" https://own/", _MARKUP.sub(" ", " ".join(_TAG.findall(body)))))
+
+
+def may_print(body: str, wanted: Sequence[bytes]) -> bool:
+    """``may_hold`` for a cached page."""
+    return any(_has_one(words, wanted) for words in _printed(body))
 
 
 # ── a name in the words of a text ────────────────────────────────────────────
 
-_GENITIVE = r"(?:[':]?[sn])?"       # on folded text: "s", ":s", "'s", and the Finnish "n"
-_GENITIVE_ALONE = r"(?:[':]?s|[':]n)?"      # after one name alone: "Karin" is not the genitive of Kari
+_KOREAN = "은|는|이|가|을|를|의|과|와|도|에게|께서|씨|님"         # what Korean writes on to a name: "김민수는"
+_GENITIVE = rf"(?:[':]?[sn]|{_KOREAN})?"            # on folded text: "s", ":s", "'s", and the Finnish "n"
+_GENITIVE_ALONE = rf"(?:[':]?s|[':]n|{_KOREAN})?"   # after one name alone: "Karin" is not the genitive of Kari
 # The Finnish case endings, with the "i" a name that ends in a consonant takes ("Lindqvistille", "Salolla"). A list and not
 # "a few letters": those made "Anna Lindberg" an inflected "Anna Lind"
 _CASE = r"[':]?(?:i?(?:ll[eaä]|lt[aä]|ss[aä]|st[aä]|n[aä]|ksi)|t[aä]|i[aä]|iin)"
@@ -250,20 +431,9 @@ _NEN = re.compile(r"(?<=\w\w)nen$")
 _NEN_CASE = r"s(?:en|een|e(?:ll[eaä]|lt[aä]|ss[aä]|st[aä]|n[aä]|ksi)|t[aä])"
 _VOWELS = "aeiouyåäö"
 _ENDING_MAX = 5             # letters of the longest ending taken off a name ("Virtaselle")
-_UNSPACED_MAX = 5           # and of a name in a script that sets no words apart
-_NOWHERE = re.compile(r"(?!)")
-_RUN_MIN, _RUNS_MAX = 2, 4
-
-
-def _sets_words_apart(char: str) -> bool:
-    """Whether the script of ``char`` separates words, so that a name can be asked to start and end at a word's edge
-    (Chinese and Japanese run a name into what follows it)."""
-    return ord(char) < 0x530 or unicodedata.name(char, "").startswith(("LATIN", "GREEK", "CYRILLIC"))
-
-
-def _starts(word: str) -> str:
-    # not inside a word, nor after the hyphen or apostrophe that joins one: "Li" is not in "Marie-Li" or "O'Li"
-    return r"(?<![^\W_])(?<![^\W_]['-])" if _sets_words_apart(word[0]) else ""
+_GOES_ON = re.compile(r"['.@_-]?[^\W_]")            # what makes one word a part of another: "Li-ion", "li@firm.example"
+_HYPHENS_OUT = str.maketrans("-\u2013", "  ")
+_THEN_A_WORD = re.compile(rf"{_GENITIVE}\s+[^\W\d_]")
 
 
 def _endings(word: str) -> str:
@@ -274,123 +444,125 @@ def _endings(word: str) -> str:
     return f"(?:{_GENITIVE}{more}{'|in' if letters >= _IN_AFTER else ''})"
 
 
-@functools.lru_cache(maxsize=1024)
-def stretches(folded_name: str) -> tuple[str, ...]:
-    """The runs of ASCII letters and digits in a folded name, longest first: a text that lacks one does not hold the name as
-    it is written. No run spans an "ss", which is what "ß" casefolds to, and what an inflected "Virtanen" does not keep
-    ("Virtasen") is not in one. Empty when the name has no run of two characters."""
-    if folded_name.startswith(IN_ADDRESS):          # not a name as anybody writes it
-        return ()
-    plain = _NEN.sub("", folded_name) if " " in folded_name else folded_name
-    runs = {run for run in re.findall(r"[a-z0-9]+", plain.replace("ss", " ")) if len(run) >= _RUN_MIN}
-    return tuple(sorted(runs, key=lambda run: (-len(run), run))[:_RUNS_MAX])
-
-
-@functools.lru_cache(maxsize=1024)
-def _name_pattern(folded_name: str) -> re.Pattern[str]:
-    """Where folded text names ``folded_name``. It starts at a word's beginning. After its last word comes a genitive or,
-    in a name of two words or more, a Finnish case (``_endings``). Such a name is also read without the marks on its
-    letters ("Asa Oberg"), with its hyphen left out and with its full stop missing. A one-word name has to be the whole
-    word as written, a hyphenated compound counting as one, and so is not in "lighting", "Li-ion" or "li@firm.example".
-    "Last, First" names the person as well."""
-    if folded_name.startswith(IN_ADDRESS):
-        return _NOWHERE
-    words = folded_name.split()
-    single = len(words) == 1
-
-    def letter(char: str) -> str:
-        if char == "-":
-            return "[-\u2013]" if single else r"(?:[-\u2013]|\s+)?"
-        if single or (char.isascii() and char not in "'."):
-            return re.escape(char)
-        ways = dict.fromkeys((char, _plain(char), char.translate(_TWO_LETTERS)))
-        return f"(?:{'|'.join(map(re.escape, ways))})" + ("?" if char in "'." else "")
-
-    def spelled(parts: list[str]) -> str:
-        # between two given names a hyphen may stand; never before the surname, where a domain has one ("asa-oberg.se")
-        written = ["".join(map(letter, part)) for part in parts]
-        return r"(?:\s+|[-\u2013])".join(written[:-1]) + (r"\s+" if written[1:] else "") + written[-1]
-
-    def ends(word: str) -> str:
-        if not _sets_words_apart(word[-1]):
-            return ""
-        return r"(?!['.@_-]?[^\W_])" if single else r"(?![^\W_])"
-
-    last = ends(words[-1])
-    # what follows the name is looked at and not matched: a cut takes the name and leaves "Karins" its "s"
-    ways = [_starts(words[0]) + spelled(words) + f"(?={_GENITIVE_ALONE if single else _endings(words[-1])}{last})"]
-    if not single and _NEN.search(words[-1]):       # its stem changes, so the whole word goes
-        ways.append(_starts(words[0]) + spelled([*words[:-1], _NEN.sub("", words[-1])]) + _NEN_CASE + last)
-    for i in range(1, len(words)):
-        last_first = _starts(words[i]) + spelled(words[i:]) + r"\s*,\s*" + spelled(words[:i])
-        last_first += f"(?={_GENITIVE}{ends(words[i - 1])})"
-        # not where words stand on both sides: in "Anna Lindqvist, Karin Berg" that is two other people
-        ways += [r"(?<![^\W_] )" + last_first, last_first + rf"(?!{_GENITIVE}\s+[^\W\d_])"]
-    return re.compile("|".join(ways))
-
-
-def _in_words(read: str, name: str) -> bool:
-    """Whether the words of ``read`` name ``name`` as it is written: by far the most texts lack one of its stretches, and
-    are not asked for the pattern."""
-    return bool(name) and all(run in read for run in stretches(name)) and _name_pattern(name).search(read) is not None
-
-
 @functools.lru_cache(maxsize=4096)
 def _uninflected(word: str, alone: bool) -> tuple[str, ...]:
-    """What the last word of a name may be without its ending: ``_endings``, read the other way round. ``alone``: it is the
-    whole name."""
+    """What the last word of a name may be without its ending. ``alone``: it is the whole name."""
     found = [stem for stem in (word[:cut] for cut in range(len(word) - 1, max(0, len(word) - 1 - _ENDING_MAX), -1))
              if re.fullmatch(_GENITIVE_ALONE if alone else _endings(stem), word[len(stem):])]
     changed = None if alone else re.fullmatch(rf"(\w\w+?){_NEN_CASE}", word)
     return (*found, f"{changed[1]}nen") if changed else tuple(found)
 
 
-def _one_name(gap: str, before: str) -> bool:
-    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before``: a space, a
-    hyphen, an apostrophe; a full stop only after an initial or a short form ("Jr. Berg"), not where a sentence ends."""
-    gap = _DASHES.sub("-", _APOSTROPHES.sub("'", gap))         # a text folded as earlier versions did keeps its own
-    return gap in (" ", "-", "'") or (gap in (".", ". ") and len(before) <= 3)
+def _one_name(gap: str, before: int) -> bool:
+    """Whether ``gap``, in folded text, can stand between two words of one name, the first of them ``before`` letters long:
+    a space, a hyphen, an apostrophe; a full stop only after an initial or a short form ("Jr. Berg", "J.-P."), not where a
+    sentence ends."""
+    if gap[:1] == "." and before <= 3:
+        gap = gap[1:]
+    # a text folded as earlier versions did keeps its own apostrophes and dashes
+    return not gap.strip() or (len(gap) == 1 and _DASHES.sub("-", _APOSTROPHES.sub("'", gap)) in f"-\u2013{_INSIDE}")
 
 
-def _from_words(text: str) -> Iterator[str]:
-    """Every name the words of folded ``text`` could be: each run of them that one name can hold, as written and without an
-    ending, and "Last, First" read the other way round. Where nothing sets words apart, every few letters."""
-    words = [match.span() for match in _WORDS.finditer(text)]
-    for start, end in words if not text.isascii() else ():
-        if not _sets_words_apart(text[start]):
-            yield from (text[i:j] for i in range(start, end) for j in range(i + 2, min(i + _UNSPACED_MAX, end) + 1))
-    for index in range(len(words) - 1):
-        if text[words[index][1]:words[index + 1][0]].strip().lstrip(".") != ",":         # "Berg Jr., Erik"
-            continue
-        for before in range(max(0, index - 2), index + 1):
-            for _, end in words[index + 1:index + 4]:
-                yield f"{text[words[index + 1][0]:end]} {text[words[before][0]:words[index][1]]}"
-    for index, (start, _) in enumerate(words):
-        previous = words[index]
-        for last, end in words[index:index + _NAME_WORDS]:
-            if last > previous[1] and not _one_name(text[previous[1]:last], text[previous[0]:previous[1]]):
+def _names_from(text: str, words: Sequence[tuple[int, int]], index: int) -> Iterator[tuple[int, int, str]]:
+    """Every name that folded ``text`` could say from its word at ``index`` on, and where: each run of ``words`` that one
+    name can hold, as written and without an ending, and "Last, First" read the other way round. Where nothing sets
+    words apart, every few letters."""
+    start, stop = words[index]
+    for i in (letter.start() for letter in _RUN_ON.finditer(text, start, stop)):
+        yield from ((i, j, text[i:j]) for j in range(i + 2, min(i + _RUN_ON_MAX, stop) + 1))
+    if start > 1 and text[start - 1] in f"-{_INSIDE}" and text[start - 2].isalnum():
+        return                          # the rest of a word: "Li" is not in "Marie-Li" or "O'Li"
+    last_word, end = start, start       # where the last word begins, a hyphen in it or not
+    for i, (begins, ends) in enumerate(words[index:index + _NAME_WORDS], index):
+        if ends - begins > _WORD_MAX:
+            break
+        if i > index:
+            gap = text[end:begins]
+            if not _one_name(gap, end - words[i - 1][0]):
                 break
-            previous = (last, end)
-            yield text[start:end]
-            edge = text.rfind(" ", start, end) + 1 or start         # where its last word begins
-            yield from (text[start:edge] + stem for stem in _uninflected(text[edge:end], edge == start))
-            if end - last <= 3 and text.startswith(".", end):       # "Jr." ends in its full stop
-                yield text[start:end + 1]
+            if gap[-1:].isspace():
+                last_word = begins
+        end = ends
+        alone = last_word == start
+        if alone and i > index and end - start > _LONG:            # "karin-lindqvist.jpg"
+            yield start, end, text[start:end].translate(_HYPHENS_OUT)
+        if alone and _GOES_ON.match(text, end):
+            continue
+        yield start, end, text[start:end]
+        if end - begins <= 3 and text.startswith(".", end):         # an earlier version filed "Jr." with its full stop
+            yield start, end, text[start:end + 1]
+        for stem in _uninflected(text[last_word:end], alone):
+            cut = last_word + len(stem) if text.startswith(stem, last_word) else end        # what follows a name stays
+            yield start, cut, text[start:last_word] + stem
+    # Not where words stand on both sides: in "Anna Lindqvist, Karin Berg" that is two other people
+    led_up_to = start > 1 and text[start - 1].isspace() and text[start - 2].isalnum()
+    for i in range(index, min(index + 3, len(words) - 1)):
+        if i > index and not _one_name(text[words[i - 1][1]:words[i][0]], words[i - 1][1] - words[i - 1][0]):
+            break
+        if text[words[i][1]:words[i + 1][0]].strip().lstrip(".") != ",":            # "Berg Jr., Erik"
+            continue
+        for j in range(i + 1, min(i + 4, len(words))):
+            if j > i + 1 and not _one_name(text[words[j - 1][1]:words[j][0]], words[j - 1][1] - words[j - 1][0]):
+                break
+            if not (led_up_to and _THEN_A_WORD.match(text, words[j][1])):
+                yield start, words[j][1], f"{text[words[i + 1][0]:words[j][1]]} {text[start:words[i][1]]}"
+
+
+def _begins(read: str, words: Sequence[tuple[int, int]], wanted: Iterable[bytes]) -> set[int]:
+    """The words of folded text, by their place, on or in which one of these ``bones`` begins."""
+    joined, starts = bytearray(), []
+    for start, end in words:
+        word = read[start:end]
+        bone = _word_bones(word) if end - start <= _WORD_MAX else _bones(word)
+        meets = bone[:1] == b"s" == joined[-1:]             # two of them are one (``_bones``)
+        starts.append(len(joined) - meets)
+        joined += bone[meets:]
+    found: set[int] = set()
+    for one in wanted:
+        at = joined.find(one)
+        while at >= 0:
+            after = bisect_right(starts, at)
+            found.update(range(max(0, min(bisect_left(starts, at), after - 1)), after))
+            at = joined.find(one, at + 1)
+    return found
+
+
+def _in_words(read: str, names: Sequence[str]) -> Iterator[tuple[int, int]]:
+    """Where folded text says one of ``names``. Read only from where such a name's bones begin: a page takes much longer to
+    offer all that it could spell."""
+    made = {entry(name) for name in names}
+    words = [word.span() for word in _WORDS.finditer(read)]
+    known_as: dict[str, bool] = {}
+    for index in sorted(_begins(read, words, bones(names))):
+        for start, end, said in _names_from(read, words, index):
+            if said not in known_as:
+                known_as[said] = not made.isdisjoint(forms(said))
+            if known_as[said]:
+                yield start, end
 
 
 # ── a name in an address ─────────────────────────────────────────────────────
 #
 # An address has no marks, no case and no fixed way to set words apart: "asa.oberg@", "karinlindqvist@", "/in/lindqvist-
-# karin-1a2b". So what it could spell is offered as letters run together.
+# karin-1a2b". Where it sets them apart they are read as words are; where it does not, a name can end at each letter.
 
-_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")     # from a run's start: else a long run is quadratic
-_URL = re.compile(r"""https?://[^\s<>"'\[\]]*[^\s<>"'\[\].,;:!?)]""", re.IGNORECASE)
+# from a run's start, else a long run is quadratic; an apostrophe only between letters ("sean.o'brien@")
+_EMAIL = re.compile(r"(?<![\w.+-])(?<![\w.+-]['\u2019])[\w.+-]+(?:['\u2019][\w.+-]+)*@[\w-]+(?:\.[\w-]+)+")
+_URL = re.compile(r"""https?://(?:[^\s<>"'\[\]]|'(?=\w))*[^\s<>"'\[\].,;:!?)]""", re.IGNORECASE)
 _HOST = re.compile(r"^[a-z]+://[^/?#]*")
 _PATH_PARTS = re.compile(r"[/?&=#]+")
 _FILE_ENDING = re.compile(r"\.[a-z]{2,5}$")
 _NUMBER = re.compile(r"\d.*")          # what a word of an address has from its first digit on ("karinlindqvist2")
-# letters a part of a web address must have to be a name run together, "/bo" or "/ek" names nobody; and may have
-_SLUG_MIN, _SLUG_MAX = 6, 40
+_ELISION = re.compile("^(?:[cdjlmnst]|qu)'")           # a word of the sentence that ran into the address: "d'anna.berg@"
+_LETTER_APART = re.compile(r"\b([od]) (?=\w)")          # "/sean-o-brien", which no text would write
+_SLUG_MIN = 6               # letters a part of a web address must have to be a name run together: "/bo" or "/ek" is nobody
+_DOUBLE = 3                 # and the shorter half of a double surname run together: "erik.aberg@" is no Erika Berg
+
+
+def run_together(letters: str) -> Iterator[str]:
+    """What letters with nothing between them could spell: one name, and two that part after any of them."""
+    yield IN_ADDRESS + letters
+    yield from (f"{letters[:i]} {letters[i:]}" for i in range(1, len(letters)))
 
 
 def _among(words: list[str]) -> Iterator[str]:
@@ -398,109 +570,83 @@ def _among(words: list[str]) -> Iterator[str]:
     that is long enough to be a name run together ("cv-karinlindqvist.pdf")."""
     for start in range(len(words) - 1):
         for end in range(start + 2, min(start + _NAME_WORDS, len(words)) + 1):
-            yield " ".join(words[start:end])
-    yield from (IN_ADDRESS + word for word in (_NUMBER.sub("", word) for word in words) if _TURNS <= len(word) <= _SLUG_MAX)
+            said = " ".join(words[start:end])
+            yield from dict.fromkeys((said, _LETTER_APART.sub(r"\1", said)))
+    for word in (_NUMBER.sub("", word) for word in words):
+        if _LONG <= len(word) <= _WORD_MAX:
+            yield from run_together(word)
 
 
-def _run_together(words: list[str], shortest: int = 0) -> Iterator[str]:
+def _whole(words: list[str], shortest: int = 0) -> Iterator[str]:
     """What ``words`` spell when they are a name and nothing else: a mailbox, a part of a path. One word shorter than
     ``shortest`` can only be one name."""
-    letters = "".join(words)
-    if not 0 < len(letters) <= _SLUG_MAX:
-        return
-    if len(words) == 1 and len(letters) < shortest:
-        yield _IN_PART + letters
-    elif len(letters) < _TURNS:             # a short name's order counts (``_any_order``): each is offered
-        yield from (IN_ADDRESS + "".join(words[i:] + words[:i]) for i in range(len(words)))
-    else:
-        yield IN_ADDRESS + letters
+    if len(words) == 1 and len(words[0]) <= _WORD_MAX:
+        yield from run_together(words[0]) if len(words[0]) >= shortest else (IN_ADDRESS + words[0],)
+    elif 1 < len(words) <= _NAME_WORDS:
+        said = " ".join(words)                  # the order of a short name counts in a text, and not here
+        yield from turned(said) if sum(map(len, words)) < _LONG else (said,)
 
 
 def _from_email(address: str) -> Iterator[str]:
     """The names an e-mail address could spell: before the "@", less a "+tag" and digits."""
-    words = re.findall(r"[^\W\d_]+", fold(address.split("@")[0]).split("+")[0])
-    yield from _run_together(words)
-    yield from _among(words)
+    box = fold(address.split("@")[0]).split("+")[0]
+    for said in dict.fromkeys((box, _ELISION.sub("", box))):
+        words = re.findall(r"[^\W\d_]+", said.translate(_NOT_INSIDE))
+        yield from _whole(words)
+        yield from _among(words)
+        if 1 < len(words) <= _NAME_WORDS and len(words[-1]) <= _WORD_MAX:
+            *given, last = words        # a double surname is often one word here: "anna.berglind@", but not "erik.aberg@"
+            yield from (" ".join((*given, last[:i], last[i:])) for i in range(_DOUBLE, len(last) - _DOUBLE + 1))
 
 
 def _from_url(url: str) -> Iterator[str]:
     """The names a web address could spell: words of it (a press article, ``/ny-vd-karin-lindqvist``), and each part of its
     path or query whole, less an ending (".html") and the number a profile's address ends in ("karin-lindqvist-1a2b",
     "karin-lindqvist2"). One short word only as such a part, or "/li-ion-batteries" would name everybody called Li."""
-    folded = fold(unquote_plus(url))
+    folded = fold(unquote_plus(url)).translate(_NOT_INSIDE)
     yield from _among(_WORDS.findall(folded))
     for part in _PATH_PARTS.split(_HOST.sub("", folded)):
         words = _WORDS.findall(_FILE_ENDING.sub("", part))
         ids = next((i for i, word in enumerate(words) if any(c.isdigit() for c in word)), len(words))
-        yield from _run_together(words[:ids], _SLUG_MIN)
+        yield from _whole(words[:ids], _SLUG_MIN)
         begun = _NUMBER.sub("", "".join(words[ids:ids + 1]))
         if begun:
-            yield from _run_together([*words[:ids], begun], _SLUG_MIN)
+            yield from _whole([*words[:ids], begun], _SLUG_MIN)
 
 
-@functools.lru_cache(maxsize=1024)
-def _kept(name: str) -> tuple[str, ...]:
-    """The runs of letters every way of writing ``name`` keeps, as ``_letters`` reads a text: one that lacks any of them does
-    not name the person, and is not taken apart into names."""
-    if name.startswith(IN_ADDRESS):
-        return ()
-    whole = _NEN.sub("", name) if " " in name else name
-    letters = [_PAIR.sub(" ", _plain(_MARKED.sub(" ", word))) for word in _WORDS.findall(whole)]
-    return tuple(run for run in " ".join(letters).split() if len(run) >= _RUN_MIN)
-
-
-def _near(folded: str, names: Iterable[str]) -> list[str]:
-    """Those of ``names`` that ``folded`` can hold in some spelling (``_kept``)."""
-    letters = _letters(folded)
-    return [name for name in names if name and all(run in letters for run in _kept(name))]
-
-
-def _made_from(names: Iterable[str]) -> set[str]:
-    """What the entries of ``names`` are made from: one that was found in an address says so itself (:func:`known`)."""
-    return {name[1:] if name.startswith(IN_ADDRESS) else entry(name) for name in names}
-
-
-def _spells(offered_names: Iterable[str], names: Iterable[str]) -> bool:
-    made = _made_from(names)
-    return bool(made) and any(not made.isdisjoint(forms(one)) for one in offered_names)
-
-
-def url_names(url: str, names: Iterable[str]) -> bool:
+def url_names(url: str, names: Sequence[str]) -> bool:
     """Whether a web address spells one of the folded ``names`` out."""
-    near = _near(fold(unquote_plus(url)), names) if url else []
-    return bool(near) and _spells(_from_url(url), near)
+    return bool(url) and may_hold(url, bones(names)) and _spells(_from_url(url), names)
+
+
+def _email_names(address: str, names: Sequence[str]) -> bool:
+    """Whether an e-mail address spells one of the folded ``names``."""
+    return may_hold(address, bones(names)) and _spells(_from_email(address), names)
 
 
 @functools.lru_cache(maxsize=1024)
 def _short_forms(name: str) -> frozenset[str]:
     """An initial and the surname, either name alone, or a longer name's first and last: the same person only where a
     sentence has just named them."""
-    words = [_letters(word) for word in _WORDS.findall(name)]
+    words = _name_words(name)
     if len(words) < 2:
         return frozenset()
     first, last = words[0], words[-1]
     return frozenset((first, last, first[0] + last, last + first[0], first + last[0], first + last, last + first))
 
 
-def _email_names(address: str, names: Iterable[str], abbreviated: bool = False) -> bool:
-    """Whether an e-mail address spells one of the folded ``names``. In a sentence that lost the name (``abbreviated``) an
-    initial and the surname, or either name alone, is the same person."""
-    names = list(names)
-    if abbreviated:
-        letters = _letters("".join(c for c in fold(address.split("@")[0]).split("+")[0] if c.isalpha()))
-        if any(not _short_forms(name).isdisjoint((letters, *_paired(letters))) for name in names):
-            return True
-    near = _near(fold(address), names)
-    return bool(near) and _spells(_from_email(address), near)
+def _email_shortens(address: str, names: Iterable[str]) -> bool:
+    """Whether an e-mail address is a short form of one of ``names``."""
+    letters = _letters("".join(c for c in fold(address.split("@")[0]).split("+")[0] if c.isalpha()))
+    return any(not _short_forms(name).isdisjoint((letters, *_paired(letters))) for name in names)
 
 
-def _addressed(folded: str, names: Iterable[str]) -> bool:
-    """Whether an e-mail address or a web address in ``folded`` spells one of ``names``."""
-    if "@" not in folded and "://" not in folded:
-        return False
-    near = _near(fold(unquote_plus(folded)) if "%" in folded else folded, names)
-    return bool(near) and (any(_email_names(found, near) for found in _EMAIL.findall(folded))
-                           or any(url_names(found, near) for found in _URL.findall(folded)))
+def _in_addresses(text: str, names: Sequence[str]) -> Iterator[tuple[int, int]]:
+    """Where an e-mail address or a web address in ``text`` spells one of ``names``."""
+    if "://" in text:
+        yield from (found.span() for found in _URL.finditer(text) if url_names(found.group(), names))
+    if "@" in text:
+        yield from (found.span() for found in _EMAIL.finditer(text) if _email_names(found.group(), names))
 
 
 # ── the rule ─────────────────────────────────────────────────────────────────
@@ -523,58 +669,38 @@ def offered(value: Any) -> set[str]:
     names: set[str] = set()
     for text in strings(value):
         if "://" in text:
-            for url in _URL.findall(text):
-                names.add(fold(url))                # somebody may have filed the address itself
-                names.update(_from_url(url))
+            names.update(name for url in _URL.findall(text) for name in _from_url(url))
         if "@" in text:
-            for address in _EMAIL.findall(text):
-                names.add(fold(address))
-                names.update(_from_email(address))
-        for read in folds(text):
-            names.update(_from_words(read))
+            names.update(name for address in _EMAIL.findall(text) for name in _from_email(address))
+        for read in dict.fromkeys((" ".join(_read(text).split()), _folded_before(text))):
+            words = [word.span() for word in _WORDS.finditer(read)]
+            names.update(name for index in range(len(words)) for _start, _end, name in _names_from(read, words, index))
     return names
 
 
-def otherwise(text: str, names: Sequence[str]) -> list[str]:
-    """The other ways ``text`` writes one of ``names`` in its words: those the index would find by their entries. One name
-    alone has no other way: it counts as written."""
-    near = _near(_one_form(text), [name for name in names if " " in name])
-    if not near:
-        return []
-    made = _made_from(near)
-    return [one for one in offered(text) if " " in one and one not in names and not made.isdisjoint(forms(one))]
+def _says(text: str, names: Sequence[str]) -> bool:
+    """Whether ``text`` names one of ``names``, in words or in an address."""
+    return any(True for _ in _in_words(_read(text), names)) or any(True for _ in _in_addresses(text, names))
 
 
 def mentions(line: Any, names: Sequence[str]) -> bool:
-    """Whether ``line`` names one of the folded ``names``: in words or in an address."""
+    """Whether ``line`` names one of the folded ``names``."""
     text = str(line)
-    read = _read(text)              # spaces stay as they are: the pattern takes any run of them
-    return any(_in_words(read, name) for name in names) or _addressed(read, names) \
-        or any(_in_words(read, other) for other in otherwise(text, names))
+    return may_hold(text, bones(names)) and _says(text, names)
 
 
-# a page's tags, attribute names and style sheets are not words of it: "<li>" does not print anybody called Li
-_TAG = re.compile(r"<[^<>]*>")
-_STYLE = re.compile(r"<style\b.*?</style>", re.IGNORECASE | re.DOTALL)
-_STYLE_END = re.compile("</style>", re.IGNORECASE)
-_MARKUP = re.compile(r"</?[A-Za-z][\w:-]*|\s[\w:-]+=")
+def is_name(text: str, names: Sequence[str]) -> bool:
+    """Whether ``text`` is one of the folded ``names`` and nothing else, however it writes it."""
+    return _spells([person_name(text)], names)
 
 
 def prints_name(body: str, names: Sequence[str]) -> bool:
-    """Whether a cached page prints one of ``names`` — in its HTML as stored, or as a reader sees it: a page writes
-    "P&aring;hittsson", "P&#229;hittsson", "Gunnar&nbsp;Påhittsson" or "<strong>Gunnar</strong> Påhittsson", and every one
-    of them is the name on the screen. A page is long and only a copy, so it is not asked for ``otherwise``."""
-    def printed(text: str) -> bool:
-        read = _read(text)
-        return any(_in_words(read, name) for name in names) or _addressed(read, names)
-
+    """Whether a cached page prints one of ``names`` (``_printed``)."""
+    if not may_print(body, bones(names)):
+        return False
     # up to the last sheet that ends: from every one that does not, a search to the page's end would take minutes
     closed = max((end.end() for end in _STYLE_END.finditer(body)), default=0)
-    body = _STYLE.sub(" ", body[:closed]) + body[closed:]
-    if printed(html.unescape(_TAG.sub(" ", body))):
-        return True
-    # inside a tag: an image's description, a meta tag, a structured-data block
-    return printed(body) and printed(_MARKUP.sub(" ", body))
+    return any(_says(words, names) for words in _printed(_STYLE.sub(" ", body[:closed]) + body[closed:]))
 
 
 # ── the text without them ────────────────────────────────────────────────────
@@ -586,11 +712,11 @@ _PHONE = re.compile(r"(?<![\w+/=.:])(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))(?!
 _SENTENCE_END = re.compile(r"[\n\r]+|(?<=[.!?])\s+(?=[A-ZÅÄÖÆØÜÉ])")
 
 
-def spans(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
-    """Where ``pattern``, written for folded text, matches ``text`` as written: each character of the folded reading is
-    traced back to the one it came from, so that a name is cut out and nothing else changes."""
+def _traced(text: str) -> tuple[str, list[tuple[int, int]] | None]:
+    """``text`` folded, and where each character of that came from: a name is cut out of the text as it is written. None:
+    from the same place."""
     if text.isascii():
-        return [match.span() for match in pattern.finditer(text.casefold())]
+        return text.casefold(), None
     folded: list[str] = []
     origin: list[tuple[int, int]] = []
     start = 0
@@ -602,7 +728,14 @@ def spans(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
         folded.append(piece)
         origin += [(start, end)] * len(piece)
         start = end
-    return [(origin[m.start()][0], origin[m.end() - 1][1]) for m in pattern.finditer("".join(folded)) if m.group()]
+    return "".join(folded), origin
+
+
+def spans(text: str, find: Callable[[str], Iterable[tuple[int, int]]]) -> list[tuple[int, int]]:
+    """Where in ``text`` as written stands what ``find`` finds in it folded."""
+    folded, origin = _traced(text)
+    found = [span for span in find(folded) if span[1] > span[0]]
+    return found if origin is None else [(origin[start][0], origin[end - 1][1]) for start, end in found]
 
 
 def replaced(text: str, found: list[tuple[int, int]], with_text: str) -> str:
@@ -618,17 +751,13 @@ def replaced(text: str, found: list[tuple[int, int]], with_text: str) -> str:
 def _cut(text: str, names: Sequence[str]) -> str:
     """``text`` without what spells one of ``names``, and without the telephone numbers and shortened addresses of the
     sentences that did."""
-    names = [*names, *otherwise(text, names)]
-    found = [span for name in names for span in spans(text, _name_pattern(name))]
-    found += [m.span() for m in _URL.finditer(text) if url_names(m.group(), names)]
-    found += [m.span() for m in _EMAIL.finditer(text) if _email_names(m.group(), names)]
+    found = [*spans(text, lambda read: _in_words(read, names)), *_in_addresses(text, names)]
     edges = [0, *(m.end() for m in _SENTENCE_END.finditer(text)), len(text)]
     named = {i for first, last in found for i in range(bisect_right(edges, first) - 1, bisect_left(edges, last))}
     for i in sorted(named):
         start, sentence = edges[i], text[edges[i]:edges[i + 1]]
         found += [(start + m.start(), start + m.end()) for m in _PHONE.finditer(sentence)]
-        found += [(start + m.start(), start + m.end()) for m in _EMAIL.finditer(sentence)
-                  if _email_names(m.group(), names, abbreviated=True)]
+        found += [(start + m.start(), start + m.end()) for m in _EMAIL.finditer(sentence) if _email_shortens(m.group(), names)]
     return replaced(text, found, ERASED_TEXT)
 
 
@@ -672,12 +801,16 @@ def is_their_company(company: str, name: str) -> bool:
     return bool(word) and re.fullmatch(re.escape(word) + "(?: ?s)?", _bare(company)) is not None
 
 
-def domain_names(label: str, names: Iterable[str]) -> bool:
+def domain_names(label: str, names: Sequence[str]) -> bool:
     """Whether a domain's ``label`` ("karin-lindqvist-bygg", "ylvaqvarnstrom") is one of ``names``, the way ``is_their_company``
     reads a company's name, or is their letters run together in any order. The whole of it only: the name inside a longer
     word ("boekonomi" for a Bo Ek) is other words that share its letters."""
     words = [word for word in re.split(r"[-_]+", fold(label)) if word]
-    letters, names = "".join(words), list(names)
-    orders = [letters[i:] + letters[:i] for i in range(len(letters))] if len(letters) < _TURNS else [letters]
     return any(is_their_company(" ".join(words), name) for name in names if not name.startswith(IN_ADDRESS)) \
-        or _spells([IN_ADDRESS + one for one in orders if one], names)
+        or _spells(label_names("".join(words)), names)
+
+
+def label_names(letters: str) -> Iterator[str]:
+    """``run_together`` for a company's domain, which names a short name in either order."""
+    for one in run_together(letters):
+        yield from (one,) if one.startswith(IN_ADDRESS) else turned(one)

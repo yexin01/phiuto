@@ -383,8 +383,8 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str]) -> int:
     """``mark_events``'s erasure hook (``tables``): the name goes from the stored facts, and a company whose domain spells
     it loses the domain and the facts. (A sole trader named only in the company's name is ``memory.erase``'s.)"""
     changed = 0
-    named, args = scrub.where("company_key", "facts_json")
-    for row in db.execute(f"SELECT id, company_key, facts_json FROM mark_events WHERE {named}", args).fetchall():
+    holds, args = scrub.where("company_key", "facts_json")
+    for row in db.execute(f"SELECT id, company_key, facts_json FROM mark_events WHERE {holds}", args).fetchall():
         key = row["company_key"]
         try:
             facts = json.loads(row["facts_json"])

@@ -856,11 +856,10 @@ def test_the_same_name_in_another_unicode_form_is_the_same_person(store):
     assert store.is_erased(filed, HALLSTA)
 
 
-def test_a_name_sqlite_cannot_search_for_is_still_found(store):
-    """No ASCII stretch to pre-filter on: every row is read instead — slower, never less thorough."""
-    name = "李 伟"
-    assert store_module._needles(named.fold(name)) == []
-    assert store_module._needles("karin strauss-öberg") == ["karin", "strau", "berg"]     # never across an "ss" or an "ö"
+@pytest.mark.parametrize("name", ["李 伟", "Åo Eå"])
+def test_a_name_without_a_latin_letter_or_a_consonant_is_still_found(store, name):
+    """A row is passed over unread when it lacks the consonants of the name; one with none is looked for in every row."""
+    assert named.bones(["åo eå"]) == [b""] and all(named.bones(["李 伟"]))
     store.create_run("r1", "https://nordlys.example", {})
     store.update_run("r1", result_json={"leads": [{"company": {"domain": HALLSTA}, "person": {"name": name}}]})
     store.put_payload("https://branschnytt.example/a", "https://branschnytt.example/a", 200, "text/html", f"<p>{name}</p>")

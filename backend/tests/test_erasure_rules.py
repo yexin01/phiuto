@@ -7,6 +7,7 @@ every company here is invented."""
 
 from __future__ import annotations
 
+import html
 import json
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ import pytest
 from phiuto import continuation, memory, named
 from phiuto import store as store_module
 from phiuto.models import Company, Evidence
-from phiuto.named import NAME_TOO_SHORT
+from phiuto.named import NAME_NOT_ALONE, NAME_TOO_SHORT
 from phiuto.store import NOT_AN_ADDRESS, Store
 
 FIRM = "firm.example"
@@ -30,9 +31,20 @@ THEIRS = {
         "https://linkedin.example/in/asa-oberg-1a2b", "https://linkedin.example/in/%C3%A5sa-%C3%B6berg"],
     # filed without the marks, or with the letters an address has for them
     "Asa Oberg": ["Åsa Öberg, vd", "Öberg, Åsa", "Asa Oberg", "asa.oberg@firm.example", "https://linkedin.example/in/%C3%A5sa-%C3%B6berg"],
+    "Annakarin Berg": ["Anna-Karin Berg", "Anna Karin Berg", "anna-karin.berg@firm.example"],
     "Hans Mueller": ["Hans Müller", "Hans Mueller", "hans.mueller@firm.example"],
     "Goran Persson": ["Göran Persson svarar", "Kontakta Göran Persson, tel. 070-123 45 67"],
+    "Sean O'Brien": ["Sean O’Brien, CEO", "Sean OBrien", "sean.o'brien@firm.example", "sean.o’brien@firm.example", "sean.obrien@firm.example",
+                     f"{SITE}/team/sean-o'brien", f"{SITE}/team/sean-o%27brien", f"{SITE}/team/sean-o-brien", "O'Brien, Sean"],
+    "Gal·la Puig": ["Gal·la Puig, directora", "Galla Puig", "galla.puig@firm.example"],
+    # what a surname begins with may stand apart or not, and a double one is often one word in an address
+    "Maria von Ek": ["Maria von Ek", "Ek, Maria von", "maria.vonek@firm.example", "maria.von.ek@firm.example", f"{SITE}/maria-von-ek"],
+    "Jan van den Berg": ["Berg, Jan van den", "jan.vandenberg@firm.example", "van den Berg, Jan"],
+    "Erik McDonald": ["Erik Mc Donald", "erik.mcdonald@firm.example"],
+    "Anna Berg-Lind": ["Anna Berg Lind", "anna.berg-lind@firm.example", "anna.berglind@firm.example"],
+    "María García López": ["Maria Garcia Lopez", "maria.garcialopez@firm.example"],
     "Karin Lindqvist": [
+        "karin-lindqvist.jpg", "det Karin Lindqvist-ledda bolaget", "Ring d'karin.lindqvist@firm.example",
         "Lindqvist Karin, styrelseledamot", "karin.lindqvist@firm.example", "karinlindqvist@firm.example", "lindqvist.karin@firm.example",
         "karin.lindqvist2+jobb@firm.example", f"{SITE}/team/lindqvist-karin", f"{SITE}/karinlindqvist.html",
         f"{SITE}/in/karinlindqvist2", f"{SITE}/in/karin-lindqvist2", f"{SITE}/files/karinlindqvist2024.pdf",
@@ -54,7 +66,10 @@ THEIRS = {
     "Bo Ek": ["Bo Eks val", "bo.ek@firm.example", f"{SITE}/team/bo-ek"],
     "Anna Ek": [f"{SITE}/in/annaek1", f"{SITE}/in/anna-ek1"],
     "Kajsa Provsson": [f"{SITE}/files/cv-KajsaProvsson.pdf", f"{SITE}/img/2024_kajsaprovsson.jpg"],
-    "李娜": ["首席执行官李娜表示"],
+    "李娜": ["首席执行官李娜表示", "李 娜"],
+    "山田 太郎": ["代表取締役山田太郎", "山田 太郎"],
+    "김민수": ["김민수는 대표", "김 민수"],
+    "Анна Берг": ["Анна Берг, директор", "АННА БЕРГ"],
     # one name alone counts as written: with its mark in a text, without it in an address
     "Pär": ["Pär svarar", "par@firm.example"],
     "Li": ["Ask Li today", "li@firm.example", f"{SITE}/team/li"],
@@ -63,6 +78,14 @@ OTHERS = {
     "Anna Lind": ["Anna Lindberg, vd, 070-123 45 67", "Anna Lindgren", "Anna Lindell", "Anna Lindström", "Anna Linde",
                   "anna.lindberg@firm.example", f"{SITE}/team/anna-lindberg", "Joanna Lind"],
     "Anna Berg": ["Anna Berglund", "Anna Bergman", "Anna Bergh", "annabergman@firm.example", "Anna Åberg", "Anna Maria Berg"],
+    # the same letters, parted elsewhere: somebody else, who once lost their record, their address and their work
+    "Erik Åberg": ["Erika Berg, 070-111 22 33", "erika.berg@firm.example", "https://linkedin.example/in/erika-berg"],
+    "Erika Berg": ["Erik Åberg", "erik.aberg@firm.example"],
+    "Martin Åberg": ["Martina Berg", "martina.berg@firm.example"],
+    "Ann Åberg": ["Anna Berg", "anna.berg@firm.example"],
+    "Maria Lund": ["Mari Ålund", "mari.alund@firm.example"],
+    "Ann Alin": ["Anna Lin", "anna.lin@firm.example"],
+    "Anna Berglind": ["Anna Berg-Lind"],
     # who runs together almost the same is somebody else
     "Anna Åberg": ["Anna Berg, 070-111 22 33", "anna.berg@firm.example"],
     "Anna Åström": ["Anna Ström", "anna.strom@firm.example"],
@@ -85,7 +108,9 @@ OTHERS = {
     "Matti Virta": ["Matti Virtanen"],
     "Pär": ["ett par skor"],
     "Due": ["vad vill du", "du@firm.example"],
-    "Li": ["Li-ion batteries", "lighting", "Marie-Li", f"{SITE}/li-ion-batteries"],
+    "Li": ["Li-ion batteries", "lighting", "Marie-Li", "O'Li", f"{SITE}/li-ion-batteries"],
+    # one name in a script that has no capitals, inside a longer word
+    "علي": ["وعليهم أن يقرروا"], "דן": ["ירדן היא מדינה"], "김민": ["김민수 대표"], "Տեր": ["Տերյան փողոց"],
 }
 
 
@@ -125,6 +150,68 @@ def test_what_is_written_after_an_erasure_is_treated_as_what_was_stored_before_i
             goes = line in THEIRS.get(name, [])
             wrong += [(run_id, line, now) for now in held if (now != line) != goes]
     assert not wrong
+
+
+def test_an_address_that_does_not_say_where_a_name_is_parted_counts_for_both(store):
+    _write(store, "r", ["erikaberg@firm.example"])
+    for name in ("Erik Åberg", "Erika Berg"):
+        assert named.without("erikaberg@firm.example", [named.person_name(name)]) == named.ERASED_TEXT, name
+
+
+@pytest.mark.parametrize(("filed", "written"), [
+    ("Asa Oberg", "Åsa Öberg"), ("Åsa Öberg", "Asa Oberg"), ("Hans Mueller", "Hans Müller"), ("Annakarin Berg", "Anna-Karin Berg"),
+    ("Karin Lindqvist", "Lindqvist Karin"), ("Sean O'Brien", "Sean O’Brien")])
+def test_no_spelling_stays_in_what_is_not_about_the_company(store, filed, written):
+    """A playbook, a press page and an event that names no company once kept every spelling but the one that was filed."""
+    press, quote = "https://press.example/a", f"{written}, hållbarhetschef, sade det"
+    entities = "".join(f"&#{ord(c)};" if not c.isascii() else c for c in quote)
+    playbook = {"targeting": [{"text": "Säljer till hållbarhetschefer", "status": "stated", "evidence": [{"url": press, "quote": quote}]}]}
+    store.create_run("r", "https://seller.example", {})
+    store.update_run("r", strategy_json=playbook)
+    store.save_strategy("k", playbook)
+    store.add_source("r", "hit", lane="web_search", title=quote, url=press)
+    store.add_event("r", "info", quote, {"said": quote})
+    store.put_payload(press, press, 200, "text/html", f"<p>{entities}</p>")
+    store.put_payload(f"{press}.json", f"{press}.json", 200, "application/json", json.dumps({"labels": [quote]}))
+
+    report = store.erase_person_report(filed, FIRM)
+
+    assert report["payloads_purged"] == 2 and report["versions_rewritten"] == report["sources_blanked"] == 1
+    left = [store.get_run("r"), store.latest_strategy("k"), store.sources_after("r", 0), store.events_after("r", 0)]
+    assert not named.mentions(named.fold(json.dumps(left, ensure_ascii=False)), [named.person_name(filed)])
+    assert store.get_payload(press) is None and store.get_payload(f"{press}.json") is None
+
+
+def _anyhow(line: str) -> list[tuple[str, bool]]:
+    """``line`` as the tables hold it: a value, its JSON and a page. With whether that is a page."""
+    entities = "".join(f"&#{ord(c)};" if not c.isascii() else html.escape(c) for c in line)
+    return [(line, False), (json.dumps({"said": line}), False), (json.dumps({"said": line}, ensure_ascii=False), False),
+            (f"<p>{html.escape(line)}</p>", True), (f"<p>{entities}</p>", True)]
+
+
+def test_what_is_passed_over_unread_never_held_the_name():
+    """Rows are read only where the consonants of the name stand in their order (``named.bones``): a filter on every table,
+    so what it misses is erased nowhere."""
+    lines = [line for table in (THEIRS, OTHERS) for some in table.values() for line in some]
+    found = 0
+    for name in {*THEIRS, *OTHERS}:
+        folded = named.person_name(name)
+        wanted = named.bones([folded])
+        for line in lines:
+            if named._says(line, [folded]):
+                found += 1
+                for held, page in _anyhow(line):
+                    assert named.may_print(held, wanted) if page else named.may_hold(held, wanted), (name, held)
+                    assert named.prints_name(held, [folded]) or not page, (name, held)
+    assert found > 150
+
+
+def test_a_page_that_names_somebody_only_in_its_own_links_is_not_kept():
+    for page in ('<a href="/team/karin-lindqvist-1a2b">Vår vd</a>', "<img src=/img/2024_karinlindqvist.jpg>",
+                 '<a href="/nyheter/ny-vd-karin-lindqvist">Ny vd</a>', '<meta name="author" content="Lindqvist, Karin">'):
+        assert named.prints_name(page, ["karin lindqvist"]), page
+    for page in ('<li class="karin">lindqvist</li>', '<a href="/team/karin-lindqvistson">Anna</a>'):
+        assert not named.prints_name(page, ["karin lindqvist"]), page
 
 
 @pytest.mark.parametrize(("filed", "recorded"), [
@@ -250,6 +337,37 @@ def test_a_page_full_of_unclosed_tags_is_read_in_a_moment():
     started = time.perf_counter()
     assert not named.prints_name(page, ["anna berg"]) and named.prints_name(page, ["karin lindqvist"])
     assert time.perf_counter() - started < 5
+
+
+def test_a_name_without_a_consonant_is_looked_for_in_every_text_even_one_without_a_word():
+    for text in ("", " ", "—", "&amp;", "%C3%A5", "Åo", "å eå"):
+        assert named.without(text, ["åo eå"]) == text and not named.prints_name(text, ["åo eå"]), text
+    assert named.without("Fråga Åo Eå om pris", ["åo eå"]) == f"Fråga {named.ERASED_TEXT} om pris"
+
+
+def test_a_long_text_of_near_misses_is_read_in_a_moment():
+    started = time.perf_counter()
+    assert named.mentions("karin " * 150_000 + "lindqvist", ["karin lindqvist"])
+    assert named.without("Åsa Öberg och " * 5_000, ["åsa öberg"]).count(named.ERASED_TEXT) == 5_000
+    assert not named.mentions("karin. " * 100_000, ["karin lindqvist", "åsa öberg"])
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("filed", ["Dr. Karin Lindqvist", "VD Karin Lindqvist", "Karin Lindqvist, VD", "Lindqvist, Karin, VD",
+                                   "karin  LINDQVIST", "Karin\u00a0Lindqvist"])
+def test_a_title_beside_the_name_is_no_part_of_it(store, filed):
+    store.erase_person_report(filed, FIRM)
+    assert store.is_erased("Karin Lindqvist", FIRM)
+
+
+@pytest.mark.parametrize("name", [
+    "Karin Lindqvist (VD)", "Karin Lindqvist - VD", "Karin Lindqvist, inköpschef", "Karin Lindqvist <karin.lindqvist@firm.example>",
+    "karin.lindqvist@firm.example", "Karin Lindqvist 070-111 22 33", "Karin Lindqvist & Anna Berg", "Karin Lindqvist, Anna Berg",
+    "Berg Lund, Anna", "karin_lindqvist", "Karin Lindqvist som leder inköpen på Hallsta Verkstad i Stockholm"])
+def test_more_than_a_name_is_refused_and_not_reported_as_an_erasure_of_nobody(store, name):
+    with pytest.raises(ValueError) as refused:
+        store.erase_person_report(name, FIRM)
+    assert str(refused.value) == NAME_NOT_ALONE and not store._index()
 
 
 @pytest.mark.parametrize(("name", "domain", "why"), [

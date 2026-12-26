@@ -678,18 +678,22 @@ guess. Neither the column nor these three routes is compatible with "no tenant a
    on leads and rejected entries of the erased person's employer's domain. A signal or quote on a
    different company's lead that names the person — an article about their former employer, a
    customer's press release — keeps the name until the result expires. So do the result's gap
-   report, the run's options (brief, target list, exclusions), goal, plan and extras, and its event
-   messages (none of which is meant to hold a person).
+   report and the run's extras (neither of which is meant to hold a person). **Corrected 2026-12-26:** the run's
+   options (brief, target list, exclusions), goal, plan, event messages and record of sources are searched and lose
+   the name since 2026-12-25.
 9. **Name matching is by form, not by person.** A name is compared after case, runs of whitespace,
    Unicode form, apostrophes, dashes and invisible characters are normalised; a Swedish genitive ("Karins"), a Finnish
-   case ending, either name first, the name with or without its accents (whichever way it was filed), and an e-mail or
-   web address that spells it are caught, in what is stored and in what is written later (since 2026-12-26, by one
-   rule, `named.py`). A person record that gives more names than were filed ("Eva Karin Maria Lindqvist" for Karin
+   case ending, either name first (of a name of eight letters or more), the name with or without its accents (whichever
+   way it was filed), and an e-mail or web address that spells it are caught, in what is stored and in what is written
+   later (since 2026-12-26, by one rule, `named.py`). An address that runs a name together ("erikaberg@") does not say
+   whether it is Erik Åberg's or Erika Berg's: it goes for both. A request with more than the name in it (a title, a
+   company, an address) is refused, because it would erase nobody. A person record that gives more names than were filed ("Eva Karin Maria Lindqvist" for Karin
    Lindqvist) is taken for the same person at that company, which can remove a namesake there too. **Corrected
    2026-09-22:** a cached page is now matched twice — on its stored HTML, and on the text a reader
    sees, with tags removed and HTML entities resolved — so `<strong>Gunnar</strong> Påhittsson` and
    `P&aring;hittsson` are caught. What is still missed is a page that prints the person
-   *differently*: initials, a middle name, a transliteration nothing stored about the company uses. Such a page is not purged
+   *differently*: initials, a middle name, another transliteration, or the name written together with a word beside it
+   (as Arabic and Hebrew write "and"). Such a page is not purged
    unless it is on the employer's domain, and it expires at 2 days.
 10. **Not reached at all:** the container logs (§9), the `error` event of a run that failed (§3.1 row 22 — which
     since 2026-09-22 holds the exception's type and nothing it quoted),

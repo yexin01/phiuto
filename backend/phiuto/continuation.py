@@ -600,9 +600,9 @@ def erase(db: sqlite3.Connection, scrub: Scrub, domains: frozenset[str], run_id:
     """``run_candidates``' erasure hook (``tables``), for every run or for ``run_id`` alone. A record loses the erased
     person's name; a company that IS that person (it is named after them, or its domain is) is dropped whole."""
     changed = 0
-    named, args = scrub.where("domain", "company_json")
+    holds, args = scrub.where("domain", "company_json")
     of_run, args = (" AND run_id=?", (*args, run_id)) if run_id else ("", args)
-    for row in db.execute(f"SELECT run_id,domain,company_json FROM run_candidates WHERE {named}{of_run}", args).fetchall():
+    for row in db.execute(f"SELECT run_id,domain,company_json FROM run_candidates WHERE {holds}{of_run}", args).fetchall():
         held = json.loads(row["company_json"])
         cleaned = scrub(held)
         key = (row["run_id"], row["domain"])

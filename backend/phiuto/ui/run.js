@@ -814,7 +814,7 @@ function outcomeControls(run, l) {
  * on its events) must not empty what the seller is typing. */
 function eraseCard() {
   if (state.erase && state.erase.runId === state.runId) return state.erase.el;
-  const name = h("input", { type: "text", id: "erase-name", autocomplete: "off", maxlength: 200 });
+  const name = h("input", { type: "text", id: "erase-name", placeholder: "First name Last name", autocomplete: "off", maxlength: 200 });
   const dom = h("input", { type: "text", id: "erase-domain", placeholder: "company-domain.se", autocomplete: "off", maxlength: 300 });
   const out = h("p", { class: "src", role: "status" });
   const btn = h("button", { class: "btn ghost small", type: "button" }, "Erase");

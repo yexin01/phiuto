@@ -349,55 +349,29 @@ def _page_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return {**dict(row), "invitees": _invitees(row["invitees"])}
 
 
-def _needles(folded_name: str) -> list[str]:
-    """The stretches of a name that SQLite can look for by itself, longest first, so rows that
-    cannot hold the person are never read into Python. SQL's ``lower()`` folds ASCII only, and a
-    stored result escapes everything that is not ASCII — so a stretch is ASCII letters and digits,
-    and it never spans an "ss", which is what "ß" casefolds to. A row must hold ALL of them: one
-    word alone is weak ("nobody" is in every result), and even two of two letters together leave few
-    rows ("Bo Ek"). Empty when the name has no stretch of two characters: every row is then read. A name
-    can be written another way than it was filed; how it is, ``_ways_written`` has found. (A
-    page that spells a name with compatibility letters — a ligature, full-width forms — is outside
-    what this pre-filter sees; the Python check that follows it is form-insensitive.)"""
-    return list(named.stretches(folded_name))
-
-
-# A name may be written with a character nobody sees inside it, which parts the stretches SQLite looks for: a column
-# that holds one is read all the same — as written, as a stored result escapes it, and as a page writes it.
-_UNSEEN = "\u00ad\u200b\u200c\u200d\u2060\ufeff"
-_UNSEEN_WRITTEN = (*(f"\\u{ord(c):04x}" for c in _UNSEEN), "&shy;")
-
-
-def _hides(*texts: Any) -> bool:
-    """SQL's ``hides(column, …)``. In Python because SQLite's own search is many times slower over a long column."""
+def _may_hold(wanted: bytes, *texts: Any) -> bool:
+    """SQL's ``may_hold(?, column, …)``: whether one of the columns can hold what ``_may_name_sql`` looks for, so that a row
+    that cannot is never read into Python. Short columns are looked at together: a call costs more than a line of text."""
+    bones, words = wanted.split(b"\0"), []
     for text in texts:
-        if not isinstance(text, str):
+        if not isinstance(text, str) or not text:
             continue
-        if not text.isascii() and any(c in text for c in _UNSEEN):
+        if text[0] not in "{[":
+            words.append(text)
+        elif named.may_hold(text, bones):
             return True
-        if ("\\u" in text or "&" in text) and any(written in text for written in _UNSEEN_WRITTEN):
-            return True
-    return False
+    return bool(words) and named.may_hold("\n".join(words), bones)
 
 
-def _holds(needles: list[str], *columns: str) -> str:
-    """SQL for "one of ``columns`` holds every needle"; AND stops at the first that is missing. Its parameters are the
-    needles, once a column."""
-    return " OR ".join("(" + " AND ".join(f"instr(lower({column}), ?)>0" for _ in needles) + ")" for column in columns)
+def _may_print(wanted: bytes, body: Any) -> bool:
+    """SQL's ``may_print(?, body)``: the same for a cached page (``named.may_print``)."""
+    return isinstance(body, str) and named.may_print(body, wanted.split(b"\0"))
 
 
-def _may_name_sql(names: list[str], *columns: str) -> tuple[str, tuple[str, ...]]:
-    """SQL, with its parameters, for "one of ``names`` can be in one of ``columns``": every row where a name has no stretch
-    SQLite could look for (``_needles``), and each that holds a character which could hide one."""
-    asked, args = _about_sql(names, *columns)
-    return (f"({asked} OR hides({', '.join(columns)}))", args) if all(map(_needles, names)) else ("1", ())
-
-
-def _about_sql(domains: Iterable[str], *columns: str) -> tuple[str, tuple[str, ...]]:
-    """The same for the domains of a company, which nobody writes with a character that hides."""
-    needles = [_needles(domain) for domain in domains]
-    return (f"({' OR '.join(_holds(one, *columns) for one in needles)})",
-            tuple(needle for one in needles for needle in one * len(columns)))
+def _may_name_sql(names: Iterable[str], *columns: str) -> tuple[str, tuple[bytes, ...]]:
+    """SQL, with its parameters, for "one of ``names`` can be in one of ``columns``", however it is written there. The names
+    are people's or, for the rows about a company, its domains."""
+    return f"may_hold(?, {', '.join(columns)})", (b"\0".join(named.bones(names)),)
 
 
 def _studies_without(studies: dict[str, Any], names: list[str]) -> dict[str, Any]:
@@ -594,7 +568,7 @@ def _erasing(names: list[str]) -> dict[str, Callable[..., Any]]:
         return any(named.mentions(value, names) for value in _own_words(item))
 
     return {"evidence_gone": mentions, "item_gone": mentions,
-            "string_gone": lambda value: named.fold(value) in names, "text": lambda value: named.without(value, names),
+            "string_gone": lambda value: named.is_name(value, names), "text": lambda value: named.without(value, names),
             "entry_named": lambda value: any(named.is_their_company(value, name) for name in names)}
 
 
@@ -641,12 +615,10 @@ def _forgetting(doc_id: str, entries: list[str], *, inside_text: bool = True) ->
         hits = [entry for entry in folded if entry in low] if inside_text else []
         if not hits:
             return value
-        spans = []
-        for entry in hits:
-            pattern = patterns.setdefault(entry, re.compile(
-                r"(?<!\w)" + r"\s+".join(re.escape(part) for part in entry.split()) + r"(?!\w)"))
-            spans += named.spans(value, pattern)
-        return named.replaced(value, spans, _REMOVED_TEXT)
+        asked = [patterns.setdefault(entry, re.compile(
+            r"(?<!\w)" + r"\s+".join(re.escape(part) for part in entry.split()) + r"(?!\w)")) for entry in hits]
+        found = named.spans(value, lambda read: (match.span() for pattern in asked for match in pattern.finditer(read)))
+        return named.replaced(value, found, _REMOVED_TEXT)
 
     return {"evidence_gone": lambda e: str(e.get("url", "")).startswith(prefix), "item_gone": lambda _item: False,
             "string_gone": lambda value: value.startswith(prefix) or named.fold(value) in folded, "text": rewrite}
@@ -659,7 +631,7 @@ class _Since:
     In memory only, and forgotten with the last of those runs."""
 
     waiting: set[str]                           # the runs that were going then and still are
-    names: list[str] = field(default_factory=list)      # an erasure: the folded name, then its other spellings
+    names: list[str] = field(default_factory=list)      # an erasure: the folded name, then those on record for them
     domains: frozenset[str] = frozenset()       # and the company's registrable domains
     doc_id: str = ""                            # a deleted document: its id
     entries: tuple[str, ...] = ()               # and, of a list, its lines
@@ -703,7 +675,8 @@ class Store:
             with suppress(OSError):
                 left.unlink()
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
-        self._db.create_function("hides", -1, _hides, deterministic=True)
+        self._db.create_function("may_hold", -1, _may_hold, deterministic=True)
+        self._db.create_function("may_print", 2, _may_print, deterministic=True)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self._closed = False
@@ -1095,10 +1068,8 @@ class Store:
         # an older row may be filed under the domain as it read before the public-suffix table (``_legacy_domain``)
         gone = self._run("DELETE FROM assessments WHERE domain IN (?,?)",
                          (domain, _legacy_domain(company_domain))) if domain else 0
-        # read as the payload cache is: the name as a reader sees it, folded the way the pages' are — SQLite's own
-        # lower() folds ASCII only, and a proposal is stored with its accents as written
-        may_name, args = _may_name_sql(names, "json")
-        rows = self._all(f"SELECT key, json FROM assessments WHERE {may_name}", args)
+        # read as the payload cache is: a proposal is stored with its accents as written
+        rows = self._all("SELECT key, json FROM assessments WHERE may_print(?, json)", (b"\0".join(named.bones(names)),))
         doomed = [row["key"] for row in rows if named.prints_name(row["json"], names)]
         for start in range(0, len(doomed), 200):
             chunk = doomed[start:start + 200]
@@ -1720,41 +1691,27 @@ class Store:
         names = self._erased_written(index, run_id, _sites(version), [version])
         return _rewrite(version, **_erasing(names))[0] if names else version
 
-    def _ways_written(self, target: str, domains: frozenset[str]) -> list[str]:
-        """``target``, and every other way its name is written in what is stored about the company. Filed as "Goran", it is
-        "Göran" in the rows, and SQLite, looking for the letters it was given (``_needles``), would pass over them. Read
-        from the results' entries about the company, and from the ledger and the search record where they name it."""
-        ways = dict.fromkeys([target])
-
-        def read(values: Any) -> None:
-            for text in named.strings(values):
-                ways.update(dict.fromkeys(named.otherwise(text, [target])))
-
-        holds, args = _about_sql(domains, "result_json")
+    def _recorded_as(self, target: str, domains: frozenset[str]) -> list[str]:
+        """``target``, and each fuller name a stored result has for them at this company (``named.same_person``): who is on
+        file as Karin Lindqvist and on record as "Eva Karin Maria Lindqvist" is looked for by both."""
+        found = dict.fromkeys([target])
+        holds, args = _may_name_sql(domains, "result_json")
         for index, run in enumerate(self._all("SELECT id FROM runs WHERE result_json IS NOT NULL ORDER BY rowid")):
             if index % _SCAN_CHUNK == _SCAN_CHUNK - 1:
                 time.sleep(_HANDOVER_S)
             row = self._one(f"SELECT result_json FROM runs WHERE id=? AND {holds}", (run["id"], *args))
-            result = _loads(row["result_json"] or "{}") if row else {}
-            for entry in (*(result.get("leads") or []), *(result.get("rejected") or [])):
-                if _norm_domain(str((entry.get("company") or entry).get("domain", ""))) in domains:
-                    recorded = [str(p.get("name", "")) for p in (entry.get("person"), *(entry.get("buying_group") or [])) if p]
-                    ways.update(dict.fromkeys(named.person_name(n) for n in recorded if named.same_person(n, target)))
-                    read(entry)
-        for rows in self._where("events", ("message", "data_json"), _about_sql, domains):
-            read([value for row in rows for value in (row["message"], _loads(row["data_json"] or "{}"))])
-        for rows in self._where("sources", ("title", "snippet", "query", "url"), _about_sql, domains):
-            read([row[column] for row in rows for column in ("title", "snippet", "query", "url")])
-        return list(ways)
+            for lead in (_loads(row["result_json"]).get("leads") or []) if row else ():
+                if _norm_domain(str((lead.get("company") or {}).get("domain", ""))) in domains:
+                    people = [str(p.get("name", "")) for p in (lead.get("person"), *(lead.get("buying_group") or [])) if p]
+                    found.update(dict.fromkeys(named.person_name(n) for n in people if named.same_person(n, target)))
+        return list(found)
 
-    def _where(self, table: str, columns: tuple[str, ...], hold: Callable[..., tuple[str, tuple[str, ...]]],
-               texts: Iterable[str]) -> Iterator[list[sqlite3.Row]]:
-        """The rows of ``table`` whose ``columns`` can hold one of ``texts``, as ``hold`` (``_may_name_sql``,
-        ``_about_sql``) says it in SQL, so that SQLite passes over the others; a chunk of the table per lock hold."""
+    def _naming(self, table: str, columns: tuple[str, ...], names: list[str]) -> Iterator[list[sqlite3.Row]]:
+        """The rows of ``table`` whose ``columns`` can hold one of ``names``; a chunk of the table per lock hold."""
         bounds = self._one(f"SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM {table}")
         if bounds is None or bounds["lo"] is None:
             return
-        holds, args = hold(texts, *columns)
+        holds, args = _may_name_sql(names, *columns)
         sql = f"SELECT rowid AS id, {', '.join(columns)} FROM {table} WHERE rowid BETWEEN ? AND ? AND {holds}"
         for start in range(int(bounds["lo"]), int(bounds["hi"]) + 1, _SOURCES_CHUNK):
             yield self._all(sql, (start, start + _SOURCES_CHUNK - 1, *args))
@@ -1774,11 +1731,11 @@ class Store:
                   if domain and domain in {_norm_domain(p["url"]), _norm_domain(p["final_url"])}]
         gone = set(doomed)
         rest = [p["id"] for p in pages if p["id"] not in gone]
-        holds, args = _may_name_sql(names, "body")
-        sql = f"SELECT rowid AS id, body FROM payloads WHERE rowid BETWEEN ? AND ? AND {holds}"
+        wanted = b"\0".join(named.bones(names))
+        sql = "SELECT rowid AS id, body FROM payloads WHERE rowid BETWEEN ? AND ? AND may_print(?, body)"
         for start in range(0, len(rest), _SCAN_CHUNK):
             chunk = rest[start:start + _SCAN_CHUNK]
-            rows = self._all(sql, (chunk[0], chunk[-1], *args))
+            rows = self._all(sql, (chunk[0], chunk[-1], wanted))
             doomed += [row["id"] for row in rows if row["id"] not in gone and named.prints_name(row["body"], names)]
             time.sleep(_HANDOVER_S)
         with self._tx() as db:
@@ -1787,7 +1744,7 @@ class Store:
 
     def _may_name(self, run_id: str, names: list[str]) -> bool:
         """A plain read: a run that cannot hold the name is never parsed, and never takes the write lock."""
-        holds, args = _may_name_sql(names, *(f"COALESCE({column},'')" for column in _ERASABLE))
+        holds, args = _may_name_sql(names, *_ERASABLE)
         return self._one(f"SELECT 1 FROM runs WHERE id=? AND {holds}", (run_id, *args)) is not None
 
     def _erase_from_run(self, run_id: str, names: list[str], domains: frozenset[str]) -> tuple[int, bool]:
@@ -1857,10 +1814,10 @@ class Store:
         ``www.`` spelling of the slug or ``/team/42`` → ``/team/karin-lindqvist`` survives). A row that goes loses
         that end whatever it spells: the row is being blanked anyway. The lane, the outcome and the row itself stay —
         that a page was read is not about anyone. (``meta_json`` escapes all that is not ASCII, as a stored result does,
-        so the needles find it there too.)"""
+        and is looked at as it reads.)"""
         blanked = 0
         columns = ("title", "snippet", "query", "url", "meta_json")
-        for rows in self._where("sources", columns, _may_name_sql, names):
+        for rows in self._naming("sources", columns, names):
             doomed: list[tuple[int, bool, dict[str, Any]]] = []
             for row in rows:
                 meta = _loads(row["meta_json"] or "{}")
@@ -1881,7 +1838,7 @@ class Store:
         """Every ledger entry that spells the name out — a stage line about a sole trader carries their name — loses it,
         in its message and its data; the entry stays. Returns how many entries changed."""
         rewritten = 0
-        for rows in self._where("events", ("message", "data_json"), _may_name_sql, names):
+        for rows in self._naming("events", ("message", "data_json"), names):
             doomed: list[tuple[str, str, int]] = []
             for row in rows:
                 data = _loads(row["data_json"] or "{}")
@@ -1910,10 +1867,10 @@ class Store:
     def erase_person_report(self, name: str, company_domain: str,
                             erase_profile: Callable[[], int] | None = None) -> dict[str, int]:
         """``_erase_report``, with every run that starts before it has returned handed the name too (``_open``).
-        ``ValueError`` on a name that cannot be told from the text around it (``named.NAME_TOO_SHORT``) and on a company's name
-        in place of its address (``NOT_AN_ADDRESS``)."""
-        if not named.can_erase(name):
-            raise ValueError(named.NAME_TOO_SHORT)
+        ``ValueError`` on a name nobody can be erased by (``named.refusal``) and on a company's name in place of its address
+        (``NOT_AN_ADDRESS``)."""
+        if refused := named.refusal(name):
+            raise ValueError(refused)
         if not is_company_address(company_domain):
             raise ValueError(NOT_AN_ADDRESS)
         opened: list[_Since] = []
@@ -1971,8 +1928,8 @@ class Store:
                         self._on_erase(entry)
         except Exception as exc:  # noqa: BLE001 — the local erasure still happens; the caller then hears of this
             unshared = exc
-        names = opened[-1].names            # those the runs that are going are handed, so they learn every spelling too
-        names[:] = self._ways_written(target, domains)
+        names = opened[-1].names            # those the runs that are going are handed, so they learn a fuller name too
+        names[:] = self._recorded_as(target, domains)
         purged = self._purge_payloads(names, company_domain)
         assessed = self._purge_assessments(names, company_domain)
         versions = self._erase_from_versions(names)

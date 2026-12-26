@@ -299,9 +299,9 @@ client's workspace:
 4. remove every quote and statement that spells your name from our clients' saved descriptions of
    what they sell and from their playbooks, wherever the quote was read;
 5. delete the cached pages of your employer's site, and any other cached page that prints your
-   full name as the page's code spells it. A page that splits your name with formatting, writes it
-   with character codes, or prints it in another form (initials, a middle name) is not found unless
-   it is on your employer's site; it is deleted at 2 days anyway (B.5).
+   full name, also where the page splits it with formatting or writes it with character codes
+   (corrected 2026-12-26). A page that prints it in another form (initials, a middle name) is not
+   found unless it is on your employer's site; it is deleted at 2 days anyway (B.5).
 
 What we cannot do, and say so now rather than later:
 

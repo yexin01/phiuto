@@ -270,8 +270,8 @@ RATE_LIMITS: dict[str, tuple[int, float]] = {
 #                        from everyone's results until someone notices. So the cap stays. Six a minute
 #                        is 8 640 a day with which one workspace could keep removing a competitor-client's
 #                        buyers from everyone's results; a seller answering real requests files a few.
-#   export.workspace   — the workspace export renders everything the workspace holds into one body
-#                        (seconds of CPU, several copies of it in memory); nobody downloads it twice a minute.
+#   export.workspace   — the workspace export reads and renders everything the workspace holds (seconds of
+#                        CPU); nobody downloads it twice a minute.
 AMENDED_RATE_LIMITS: dict[str, tuple[int, float]] = {
     "login_any_ip.email": (100, 3600.0), "reset.ip": (5, 3600.0), "erase.workspace": (6, 60.0),
     "erase_daily.workspace": (50, 86_400.0), "export.workspace": (2, 60.0),

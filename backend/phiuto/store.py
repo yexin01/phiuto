@@ -2648,26 +2648,39 @@ class Store:
             time.sleep(_PAUSE_S)
 
     # -- what the workspace owner may download (docs/adr/0011): everything that is theirs
-    def export_all(self) -> dict[str, Any]:
-        """No payload cache (other people's pages, re-fetchable), no provenance record (the same words:
-        search results' titles and snippets), no erasure hashes, no pepper."""
-        run_ids = [r["id"] for r in self._all("SELECT id FROM runs ORDER BY created_at, rowid")]
-        runs = []
-        for run_id in run_ids:
-            run = self.get_run(run_id)
-            if run:
-                runs.append({**run, "events": self.events_after(run_id, 0)})
-        documents = [self.get_document(d["id"], with_text=True) for d in self.list_documents()]
-        versions: dict[str, list[dict[str, Any]]] = {}
+    def export_counts(self) -> dict[str, int]:
+        return {table: self._one(f"SELECT COUNT(*) AS n FROM {table}")["n"] for table in ("runs", "documents")}
+
+    def export_parts(self) -> Iterator[tuple[str, Any]]:
+        """The owner's download, a name and its value at a time; a list is an iterator that reads its rows as they are
+        asked for, because the whole of a large workspace is more than a server has memory for. No payload cache (other
+        people's pages, re-fetchable), no provenance record (the same words: search results' titles and snippets), no
+        erasure hashes, no pepper."""
+        yield "exported_at", now_iso()
+        yield "runs", ({**run, "events": self.events_after(run["id"], 0)}
+                       for r in self._all("SELECT id FROM runs ORDER BY created_at, rowid") if (run := self.get_run(r["id"])))
+        yield "documents", (doc for d in self.list_documents() if (doc := self.get_document(d["id"], with_text=True)))
         for table, order in (("seller_models", "created_at, rowid"), ("strategies", "version")):
-            rows = self._all(f"SELECT * FROM {table} ORDER BY {order}")
-            versions[table] = [{**{k: row[k] for k in row.keys() if k not in ("json", "document_ids")},
-                                "document_ids": _loads(row["document_ids"] or "[]"), "json": _loads(row["json"])}
-                               for row in rows]
-        outcomes = [dict(r) for r in self._all("SELECT run_id,lead_id,mark,ts FROM outcomes ORDER BY ts")]
+            yield table, self._export_versions(table, order)
+        yield "outcomes", (dict(r) for r in self._all("SELECT run_id,lead_id,mark,ts FROM outcomes ORDER BY ts"))
         # the registered feature tables whose entry says the owner's download carries them (``tables.py``)
-        featured = {table.name: [dict(r) for r in self._all(f"SELECT * FROM {table.name}")]
-                    for table in tables.registered() if table.exported}
-        return {"exported_at": now_iso(), "runs": runs, "documents": [d for d in documents if d],
-                "seller_models": versions["seller_models"], "strategies": versions["strategies"],
-                "outcomes": outcomes, **featured}
+        for table in tables.registered():
+            if table.exported:
+                yield table.name, self._export_rows(table.name)
+
+    def _export_versions(self, table: str, order: str) -> Iterator[dict[str, Any]]:
+        for found in self._all(f"SELECT id FROM {table} ORDER BY {order}"):
+            if row := self._one(f"SELECT * FROM {table} WHERE id=?", (found["id"],)):
+                yield {**{k: row[k] for k in row.keys() if k not in ("json", "document_ids")},
+                       "document_ids": _loads(row["document_ids"] or "[]"), "json": _loads(row["json"])}
+
+    def _export_rows(self, table: str, page: int = 500) -> Iterator[dict[str, Any]]:
+        last = -1
+        while rows := self._all(f"SELECT rowid AS _at, * FROM {table} WHERE rowid>? ORDER BY rowid LIMIT ?", (last, page)):
+            for row in rows:
+                yield {k: row[k] for k in row.keys() if k != "_at"}
+            last = rows[-1]["_at"]
+
+    def export_all(self) -> dict[str, Any]:
+        """:meth:`export_parts` as one value, for a workspace that is known to fit in memory."""
+        return {name: list(value) if isinstance(value, Iterator) else value for name, value in self.export_parts()}

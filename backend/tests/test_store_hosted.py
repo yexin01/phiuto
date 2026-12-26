@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 import phiuto.store as store_module
+from phiuto.api.responses import json_pieces
 from phiuto.config import Settings
 from phiuto.engine import Engine
 from phiuto.models import RunOptions
@@ -529,6 +530,25 @@ def test_the_export_is_everything_that_is_the_workspaces_and_nothing_that_is_not
     assert out["outcomes"] == [{"run_id": "r1", "lead_id": "lead1", "mark": "meeting", "ts": out["outcomes"][0]["ts"]}]
     blob = json.dumps(out)
     assert "THEIR PAGE" not in blob and store.person_hash(KARIN, HALLSTA) not in blob and store._pepper not in blob
+
+
+def test_the_download_is_written_a_run_at_a_time_and_reads_back_as_the_whole(store, monkeypatch):
+    """Read and rendered as one value, a workspace of a thousand runs took several times its size in memory."""
+    for i in range(5):
+        store.create_run(f"r{i}", "https://nordlys.example", {"brief": "x" * 80_000})
+        store.add_event(f"r{i}", "info", "one event")
+    store.write("UPDATE events SET data_json=? WHERE run_id='r1'", ('{"said": "half a pair \\ud83d"}',))    # no encoder writes it
+    store.save_strategy("key-a", {"summary": "one play"}, status="approved")
+    whole = store.export_all()
+    read: list[str] = []
+    real = Store.get_run
+    monkeypatch.setattr(Store, "get_run", lambda self, run_id: read.append(run_id) or real(self, run_id))
+
+    pieces = json_pieces(store.export_parts())
+    first = next(pieces)
+    assert read == ["r0"], "the rest of the workspace waits until this piece is out"
+    out = json.loads(first + b"".join(pieces))
+    assert {**out, "exported_at": ""} == {**whole, "exported_at": ""} and list(out) == list(whole)
 
 
 def test_a_backup_is_a_whole_database_even_while_the_original_is_in_wal_mode(store, tmp_path):
@@ -1226,6 +1246,7 @@ def test_no_statement_and_no_fetch_ever_happens_outside_the_lock(settings, tmp_p
     assert store.seller_model(saved) == {"seller_name": "Nordlys"}
     assert store.latest_seller_model(content_key="key-a") and store.save_strategy("key-a", {"summary": "s"}) == 1
     assert store.latest_strategy(content_key="key-a", status="draft") and store.export_all()["runs"]
+    assert store.export_counts() == {"runs": 1, "documents": 0}
     # a finished run's booking link and pages (K1)
     assert store.set_booking("r1", "calendly", "https://calendly.com/anna/30min", [("lead1", "AbCdEfGh_-123456", "f" * 64)])
     assert store.booking_link("r1") and store.booking_pages("r1")

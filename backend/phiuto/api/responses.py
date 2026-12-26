@@ -3,10 +3,15 @@ moved from ``server.py``, which re-imports each under its old name)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
-from typing import Any
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Iterator, Mapping
 
 from fastapi.responses import JSONResponse as _StarletteJSONResponse
+from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
+
+_PIECE_CHARS = 64 * 1024        # small enough to hold, large enough that a thread is not started for every row
 
 
 def json_text(value: Any, *, compact: bool = True) -> str:
@@ -22,6 +27,63 @@ def json_text(value: Any, *, compact: bool = True) -> str:
     except UnicodeEncodeError:
         return json.dumps(value, ensure_ascii=True, **shape)
     return text
+
+
+def json_pieces(parts: Iterable[tuple[str, Any]]) -> Iterator[bytes]:
+    """One JSON object as it is written, for an answer too large to hold: a value that is an iterator becomes a list
+    whose items are read and rendered (:func:`json_text`) one after the other."""
+    held: list[str] = []
+    size = 0
+    for text in _json_texts(parts):
+        held.append(text)
+        size += len(text)
+        if size >= _PIECE_CHARS:
+            yield "".join(held).encode("utf-8")
+            held, size = [], 0
+    yield "".join(held).encode("utf-8")
+
+
+def _json_texts(parts: Iterable[tuple[str, Any]]) -> Iterator[str]:
+    yield "{"
+    for n, (name, value) in enumerate(parts):
+        yield ("," if n else "") + json_text(name) + ":"
+        if not isinstance(value, Iterator):
+            yield json_text(value)
+            continue
+        yield "["
+        for i, item in enumerate(value):
+            yield ("," if i else "") + json_text(item)
+        yield "]"
+    yield "}"
+
+
+class HeldStream(StreamingResponse):
+    """A stream that gives back what it holds when the RESPONSE ends — ``on_close`` runs in a ``finally`` around the
+    whole ``__call__``, not in the generator's own ``finally``: Starlette cancels the body when the client goes away,
+    and can do so before the generator's first step, in which case the generator's ``finally`` never runs.
+
+    With a ``deadline_s``, the response is also ended from outside once that long has passed (B2 review streams-03):
+    a generator reads its own clock only between writes, and a write to a client that does not read can wait for
+    good. The connection is then dropped — the server closes it, as it does for any response left unfinished — so a
+    browser reconnects to an event stream as after any other end, and reports a download as failed."""
+
+    def __init__(self, content: AsyncIterator[str] | Iterator[bytes], *,
+                 on_close: Callable[[], Awaitable[None]] | None, deadline_s: float | None, media_type: str,
+                 headers: Mapping[str, str]) -> None:
+        super().__init__(content, media_type=media_type, headers=headers)
+        self._on_close, self._deadline_s = on_close, deadline_s
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        deadline = asyncio.timeout(self._deadline_s)
+        try:
+            async with deadline:
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+        finally:
+            if self._on_close is not None:
+                await self._on_close()
 
 
 class JSONResponse(_StarletteJSONResponse):

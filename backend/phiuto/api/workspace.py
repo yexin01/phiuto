@@ -5,23 +5,23 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from typing import Any
+from typing import Any, Iterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import ValidationError
 
-from .. import auth, localprofile, tenancy
+from .. import auth, keycheck, localprofile, tenancy
 from ..auth import Principal
 from ..control import ControlError
 from ..models import RunOptions
-from ..store import NAME_TOO_SHORT, can_erase
+from ..store import NAME_TOO_SHORT, Store, can_erase
 from ..tenancy import RunRefused
 from .accounts import check_password
 from .bodies import DeleteWorkspaceBody, EraseBody, WorkspacePatch, invalid, refuse_unstorable, website_or_400
 from .deps import audit, enforce, give_back, hosted_only, require_principal, store_of
 from .errors import Problem, from_refusal
 from .registry import Routes
-from .responses import JSONResponse, json_text
+from .responses import HeldStream, JSONResponse, attachment, json_pieces
 from .session import workspace_view
 
 routes = Routes()         # registered directly on every app built (api/registry.py)
@@ -31,10 +31,12 @@ def install(app: FastAPI) -> None:
     routes.install(app)
 
 
-# The workspace export renders every run, ledger and document of a workspace into one body: seconds of
-# CPU and a few copies of it in memory. One export per workspace at a time, EXPORTS_AT_ONCE in the
-# whole process, off the event loop — and a rate scope of its own (auth.AMENDED_RATE_LIMITS).
-EXPORTS_AT_ONCE = 2
+# The workspace export reads and renders every run, ledger and document of a workspace: seconds of CPU, a run or a
+# document in memory at a time. One export per workspace at a time, EXPORTS_AT_ONCE in the whole process, off the event
+# loop — and a rate scope of its own (auth.AMENDED_RATE_LIMITS). A client that stops reading keeps its place no longer
+# than EXPORT_MAX_S; at 1 Mbit/s that is 200 MB.
+EXPORTS_AT_ONCE = 8
+EXPORT_MAX_S = 1_800.0
 _EXPORT_BUSY = "An export of this workspace is already being prepared. Wait for it to finish, then try again."
 _EXPORTS_BUSY = "Phiuto is preparing other exports at the moment. Try again in a minute."
 _ERASURE_UNFINISHED = ("The erasure did not finish: something could not be written. What it had removed stays removed. "
@@ -84,16 +86,31 @@ def patch_workspace(request: Request, body: WorkspacePatch,
     return JSONResponse(workspace_view(request, principal))
 
 
+def _export(store: Store, view: dict[str, Any], email: str, *, internet_facing: bool) -> Iterator[tuple[str, Any]]:
+    yield "workspace", view
+    yield "user", {"email": email}
+    for name, value in store.export_parts():
+        yield name, map(_in_our_words, value) if name == "runs" and internet_facing else value
+
+
+def _in_our_words(run: dict[str, Any]) -> dict[str, Any]:
+    """A run as its page and its stream show it on a server on the operator's key: without what the provider said of it."""
+    failures = [(run, "error"), *((event, "message") for event in run["events"] if event["kind"] == "error")]
+    for holder, key in failures:
+        if ours := keycheck.operators_fault(holder[key]):
+            holder[key] = ours[1]
+    return run
+
+
 @routes.get("/api/workspace/export")
 async def export_workspace(request: Request, principal: Principal = Depends(require_principal)) -> Response:
-    """Everything that is the workspace owner's, as one JSON file (``Store.export_all``): runs with
+    """Everything that is the workspace owner's, as one JSON file (``Store.export_parts``): runs with
     their ledgers, documents as stored, seller models, playbooks, outcomes. No cached pages of other
     people's sites, no erasure hashes, no key — there is none to export.
 
-    The heaviest answer the service gives — read AND rendered off the event loop (rendering a large
-    workspace took the loop for most of a second, for every tenant), one per workspace at a time,
-    ``EXPORTS_AT_ONCE`` in the process (each holds the rows, the text and the bytes), and a rate
-    scope of its own. A refusal for being busy hands its token back."""
+    The heaviest answer the service gives, so it is written as it is read, off the event loop: one per workspace at
+    a time, ``EXPORTS_AT_ONCE`` in the process, and a rate scope of its own. A refusal for being busy hands its token
+    back. A failure half-way ends the connection, so the browser reports a failed download, never a complete file."""
     state = request.app.state
     ws_id = principal.workspace_id
     enforce(request, "export.workspace", ws_id)
@@ -103,22 +120,22 @@ async def export_workspace(request: Request, principal: Principal = Depends(requ
         own = ws_id in exporting
         raise Problem(429, _EXPORT_BUSY if own else _EXPORTS_BUSY, code="export_busy" if own else "exports_busy",
                       headers={"Retry-After": "10" if own else "30"})
+
+    async def closed() -> None:
+        exporting.discard(ws_id)
+
     exporting.add(ws_id)        # no await between the check and this line: the loop cannot let a twin in
     try:
         store = store_of(request, principal)
-        view = workspace_view(request, principal)
-        exported = await asyncio.to_thread(store.export_all)
-        counts = {"runs": len(exported.get("runs", [])), "documents": len(exported.get("documents", []))}
-        payload = {"workspace": view, "user": {"email": principal.email}, **exported}
-        del exported
-        body = await asyncio.to_thread(lambda: json_text(payload).encode("utf-8"))
-        del payload
-    finally:
-        exporting.discard(ws_id)
-    audit(request, ws_id, principal.user_id, "workspace.exported", counts)
-    name = f"phiuto-workspace-{ws_id}.json"
-    return Response(body, media_type="application/json",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        parts = _export(store, workspace_view(request, principal), principal.email,
+                        internet_facing=state.hosting.internet_facing)
+        counts = await asyncio.to_thread(store.export_counts)
+        audit(request, ws_id, principal.user_id, "workspace.exported", counts)      # before the first byte has left
+    except BaseException:
+        await closed()
+        raise
+    return HeldStream(json_pieces(parts), on_close=closed, deadline_s=EXPORT_MAX_S, media_type="application/json",
+                      headers=attachment(f"phiuto-workspace-{ws_id}.json"))
 
 
 @routes.delete("/api/workspace")

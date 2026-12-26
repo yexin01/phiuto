@@ -7,9 +7,11 @@ Isolation between tenants is ``test_isolation.py``; restarts and caps are ``test
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
+import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
 
@@ -17,6 +19,7 @@ import pytest
 
 from phiuto import auth
 from phiuto.api import documents as api_documents
+from phiuto.api import responses as api_responses
 from phiuto.api import runs as api_runs
 from phiuto.api import workspace as api_workspace
 from phiuto.auth import RateLimiter
@@ -466,6 +469,8 @@ def test_a_hosted_client_is_never_told_to_fix_the_operators_provider_account(ser
     feed = karin.get(f"/api/runs/{run_id}/events").text
     assert OPERATORS_FAULT in feed and stored not in feed and "OpenAI" not in feed
     assert f"model-service fault: {theirs}" in caplog.text, "the operator still reads which fault it is"
+    download = karin.get("/api/workspace/export")
+    assert download.json()["runs"][0]["error"] == OPERATORS_FAULT and stored not in download.text
 
 
 def test_a_hosted_client_reading_a_pdf_is_not_told_the_operators_key_is_at_fault(serve, caplog):
@@ -1116,13 +1121,16 @@ async def drive(app, scope: dict, receive) -> tuple[int, dict]:
     return sent[0]["status"], json.loads(body) if body else {}
 
 
-def body_once(data: bytes, gate: asyncio.Event | None = None):
-    """A receive() that hands over ``data`` as the whole body — after ``gate``, when there is one."""
+def body_once(data: bytes, gate: asyncio.Event | None = None, *, gone: asyncio.Event | None = None):
+    """A receive() that hands over ``data`` as the whole body — after ``gate``, when there is one. The client is then
+    gone, or stays until ``gone`` is set."""
     given = False
 
     async def receive() -> dict:
         nonlocal given
         if given:
+            if gone is not None:
+                await gone.wait()
             return {"type": "http.disconnect"}
         if gate is not None:
             await gate.wait()
@@ -1319,8 +1327,7 @@ def test_one_workspace_holds_only_its_share_of_the_upload_buffer_and_a_crawling_
 
 def test_the_workspace_export_is_rendered_off_the_loop_one_at_a_time_and_rate_limited(serve, monkeypatch):
     """Found by review: the export rendered the whole workspace on the shared event loop (most of a second
-    for a large one, every tenant stalled meanwhile) with no scope and no cap on how many ran at once —
-    each one holding the rows, the text and the bytes."""
+    for a large one, every tenant stalled meanwhile) with no scope and no cap on how many ran at once."""
     import threading
 
     import phiuto.server as server
@@ -1331,23 +1338,24 @@ def test_the_workspace_export_is_rendered_off_the_loop_one_at_a_time_and_rate_li
     tenants = [join(client, f"export{i}@nordlys.example", f"Workspace {i}") for i in range(3)]
     state = client.app.state
 
-    rendered: list[str] = []
-    real_render = api_workspace.json_text
+    rendered: set[str] = set()
+    real_render = api_responses.json_text
 
     def spy(value, **kwargs):
-        if isinstance(value, dict) and {"workspace", "runs", "strategies"} <= set(value):
+        if value == {"email": tenants[0].email}:
             try:
                 asyncio.get_running_loop()
-                rendered.append("event loop")
+                rendered.add("event loop")
             except RuntimeError:
-                rendered.append("thread")
+                rendered.add("thread")
         return real_render(value, **kwargs)
-    monkeypatch.setattr(api_workspace, "json_text", spy)
+    monkeypatch.setattr(api_responses, "json_text", spy)
+    monkeypatch.setattr(api_workspace, "EXPORTS_AT_ONCE", 2)
     first = tenants[0].get("/api/workspace/export")
     assert first.status_code == 200 and first.json()["workspace"]["id"] == tenants[0].workspace_id
     assert first.headers["content-type"] == "application/json"
     assert first.headers["content-disposition"] == f'attachment; filename="phiuto-workspace-{tenants[0].workspace_id}.json"'
-    assert rendered == ["thread"]
+    assert rendered == {"thread"}
     assert "workspace.exported" in [row["action"] for row in state.control.recent_audit(tenants[0].workspace_id)]
 
     assert tenants[0].get("/api/workspace/export").status_code == 200
@@ -1357,15 +1365,15 @@ def test_the_workspace_export_is_rendered_off_the_loop_one_at_a_time_and_rate_li
     clock.advance(120)
 
     gate = threading.Event()
-    real_export = Store.export_all
+    real_export = Store.export_parts
 
     def slow(self):
         gate.wait(10)
-        return real_export(self)
-    monkeypatch.setattr(Store, "export_all", slow)
+        yield from real_export(self)
+    monkeypatch.setattr(Store, "export_parts", slow)
 
     def export(tenant: Tenant):
-        return drive(client.app, asgi_scope(tenant, "GET", "/api/workspace/export"), body_once(b""))
+        return drive(client.app, asgi_scope(tenant, "GET", "/api/workspace/export"), body_once(b"", gone=asyncio.Event()))
 
     async def together():
         held = [asyncio.create_task(export(tenant)) for tenant in tenants[:2]]
@@ -1379,6 +1387,44 @@ def test_the_workspace_export_is_rendered_off_the_loop_one_at_a_time_and_rate_li
     assert [status for status, _ in held] == [200, 200] and state.exporting == set()
     # a busy refusal handed its token back: the twin's owner still has one left this minute
     assert tenants[0].get("/api/workspace/export").status_code == 200
+
+
+@pytest.mark.parametrize("ending", ["the client goes away", "the client stops reading", "the workspace cannot be read"])
+def test_a_download_that_does_not_finish_gives_its_place_back_and_never_looks_whole(client, monkeypatch, ending: str):
+    from phiuto.store import Store
+
+    karin = join(client, KARIN)
+    ws_id, exporting = karin.workspace_id, client.app.state.exporting
+    store = client.app.state.workspaces.store_for(ws_id)
+    for i in range(3):
+        store.create_run(f"r{i}", "https://nordlys.example", {"brief": "x" * 100_000})
+    monkeypatch.setattr(api_workspace, "EXPORT_MAX_S", 0.3)
+    if ending == "the workspace cannot be read":
+        def broken(self, run_id):
+            raise sqlite3.OperationalError("disk I/O error")
+        monkeypatch.setattr(Store, "get_run", broken)
+    sent: list[dict] = []
+
+    async def go() -> None:
+        gone = asyncio.Event()
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+            if message.get("body"):
+                assert exporting == {ws_id}, "the place is held while it is written"
+                if ending == "the client goes away":
+                    gone.set()
+                if ending != "the workspace cannot be read":
+                    await asyncio.Event().wait()
+
+        with contextlib.suppress(sqlite3.OperationalError):     # the server drops the connection, whatever ended it
+            await client.app(asgi_scope(karin, "GET", "/api/workspace/export"), body_once(b"", gone=gone), send)
+
+    client.portal.call(go)
+    assert exporting == set() and sent[0]["status"] == 200
+    assert not any(m["type"] == "http.response.body" and not m.get("more_body") for m in sent), "no last piece was sent"
+    with pytest.raises(ValueError):
+        json.loads(b"".join(m.get("body", b"") for m in sent))
 
 
 def test_a_lost_deals_list_that_is_not_a_table_is_refused_because_its_people_cannot_be_removed(client):

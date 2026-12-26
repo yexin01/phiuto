@@ -114,6 +114,15 @@ def test_the_owners_download_carries_exactly_the_tables_that_say_so(settings, re
     json.dumps(exported)        # the download is one JSON file
 
 
+def test_a_long_table_is_downloaded_whole_and_a_page_at_a_time(settings, registry):
+    registry(_table("shown", "standing"))
+    store = Store(settings.db_path)
+    for i in range(7):
+        store.write("INSERT INTO shown(company,ts) VALUES(?,?)", (f"c{i}.example", _stamp(1)))
+    store.write("DELETE FROM shown WHERE company IN ('c2.example','c3.example','c4.example')")      # a gap of a whole page
+    assert [row["company"] for row in store._export_rows("shown", page=2)] == [f"c{i}.example" for i in (0, 1, 5, 6)]
+
+
 def test_an_erasure_reaches_a_table_that_can_carry_somebodys_words_and_only_through_its_hook(settings, registry):
     def erase(db, scrub, domains):
         changed = 0

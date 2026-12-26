@@ -422,7 +422,7 @@ client.*
 | 4 | What text is persisted per kind | `documents.storable_text` |
 | 5 | PDF transcription: inline file data, `store=False`, cached by hash | `documents.transcribe_pdf`, `backend/phiuto/llm.py` |
 | 6 | Document evidence cannot corroborate a person | `documents.source_kind_for`; `independence_group="seller"` wherever document evidence is built — ✓ `understand.py` and `strategy.py` on 2026-09-22 |
-| 7 | Export contents | `Store.export_all` in `backend/phiuto/store.py`; `export_workspace`, `_workspace_view` in `backend/phiuto/server.py` |
+| 7 | Export contents | `Store.export_parts` in `backend/phiuto/store.py`; `export_workspace`, `_workspace_view` in `backend/phiuto/server.py` |
 | 7a | The combined list of up to 40 names in every seed-search prompt (§4.6, §5.4) | `compile_goal` in `backend/phiuto/understand.py` (`exclusions`); `_brief`, `seed_wave`, `deep_seed` in `backend/phiuto/seed.py`; `prepare`, `_mine_list_page` in `backend/phiuto/discover.py` |
 | 7b | Document file names in prompts (§4.6) | `document_page`, `transcribe_pdf` in `backend/phiuto/documents.py` |
 | 8 | Workspace deletion removes the directory and the account rows; audit rows stay | `Workspaces.delete` in `tenancy.py`; `ControlPlane.delete_workspace` in `control.py` |

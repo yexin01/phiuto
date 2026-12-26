@@ -943,7 +943,7 @@ a fault to investigate unless a client sees one repeatedly with nothing else run
 | What the client sees | Code | Why the server said it |
 |---|---|---|
 | "An export of this workspace is already being prepared." | 429 `export_busy` | The workspace already has an export running. The export also has its own rate scope of **2 a minute** per workspace; a third in that minute is the ordinary rate refusal. |
-| "Phiuto is preparing other exports at the moment." | 429 `exports_busy` | Two exports (`EXPORTS_AT_ONCE`) are being rendered for other workspaces. An export reads the whole workspace and renders it off the event loop; more at once is what makes the service slow for everyone. |
+| "Phiuto is preparing other exports at the moment." | 429 `exports_busy` | Eight exports (`EXPORTS_AT_ONCE`) are going for other workspaces. An export reads the whole workspace and is written as it is read, off the event loop; more at once is what makes the service slow for everyone. A download that is not finished after 30 minutes (`EXPORT_MAX_S`) is ended. |
 | "Another upload to this workspace is still arriving." | 429 `upload_busy` | The workspace already has two uploads in flight (`UPLOADS_PER_WORKSPACE`), or its two uploads together hold its share of the receive buffer. |
 | "Phiuto is receiving a lot of uploads at the moment." | 429 `uploads_busy` | The whole receive buffer is full. This one is about the box, not the client. |
 | "The file stopped arriving before it was complete." | 408 `upload_too_slow` | Nothing arrived for 30 s, or the body averaged under 32 KiB/s over a 30 s window, or it passed the 5-minute deadline. Nothing was kept. A client on a bad connection sees this; it is also what stops a slow-drip body from holding buffer space for the deadline. |

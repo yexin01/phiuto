@@ -5,7 +5,7 @@ retention sweep, in the owner's export and in the erasure. Nothing made a NEW ta
 export and in no sweep, and no test noticed. A table added from here on is declared in this registry — what a row
 holds, how long it is kept, whether the owner's download carries it, and what an erasure does to it — and ``Store``
 reads the registry: it creates the table when a workspace opens, takes its rows in the retention sweep by the rule
-declared here, puts them in ``export_all`` and calls its erasure hook. ``tests/test_feature_tables.py`` refuses an
+declared here, puts them in ``export_parts`` and calls its erasure hook. ``tests/test_feature_tables.py`` refuses an
 entry that leaves any of the four undecided (docs/adr/0030).
 
 Two rules hold for every entry:
@@ -56,7 +56,7 @@ class FeatureTable:
     owner: str                  # the module that reads and writes it, e.g. "memory"
     holds: str                  # one sentence: what a row is
     retention: str              # one of RETENTIONS
-    exported: bool              # whether the workspace owner's download carries the rows (``Store.export_all``)
+    exported: bool              # whether the workspace owner's download carries the rows (``Store.export_parts``)
     ts_column: str = "ts"       # the ISO timestamp the ``result`` / ``payload`` / ``days`` rules compare
     run_column: str = "run_id"  # the run a ``run`` row belongs to
     keep_days: int = 0          # ``days`` only

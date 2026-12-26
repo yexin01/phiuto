@@ -420,7 +420,7 @@ To answer a scout we read public company pages. If your name is on one of them (
 | Nothing is written to browser storage; what an earlier build stored is removed | `backend/phiuto/ui/app.js`; `backend/tests/test_ui.py` |
 | Rate-limiter clean-up every 1,000 checks or when a table is full | `RateLimiter.allow`, `_sweep` (`sweep_every=1_000`) in `backend/phiuto/auth.py` |
 | Backups copy the control database with the account rows | `_admin_backup` in `backend/phiuto/__main__.py`; `ControlPlane.backup` |
-| Export and delete workspace; what the export leaves out (audit rows, account times, sessions, other members) | `export_workspace`, `_workspace_view`, `delete_workspace` in `backend/phiuto/server.py`; `Store.export_all`; `Workspaces.delete`, `Runs.delete_workspace` in `backend/phiuto/tenancy.py`; `ControlPlane.delete_workspace`; `backend/tests/test_store_hosted.py`, `test_api_hosted.py` |
+| Export and delete workspace; what the export leaves out (audit rows, account times, sessions, other members) | `export_workspace`, `_workspace_view`, `delete_workspace` in `backend/phiuto/server.py`; `Store.export_parts`; `Workspaces.delete`, `Runs.delete_workspace` in `backend/phiuto/tenancy.py`; `ControlPlane.delete_workspace`; `backend/tests/test_store_hosted.py`, `test_api_hosted.py` |
 | Part B collection rules | E6 draft §3 and §17 |
 | Blocked hosts — nine, and no others | `DENY_HOSTS` in `backend/phiuto/gateway.py` |
 | Profile link from a search result (B.1) | `profile_from_hits` in `backend/phiuto/research.py`; `linkedin_lookup` in `backend/phiuto/config.py` (`PHIUTO_LINKEDIN_LOOKUP`); the export columns in `backend/phiuto/deliver.py`; `docs/adr/0012` decision 6; E6 §3 row 16 |

@@ -24,10 +24,9 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
-from starlette.types import Receive, Scope, Send
 
 from ..store import TERMINAL
-from .responses import json_text
+from .responses import HeldStream, json_text
 
 # The public stream's clock. The signed-in route keeps its own (api/runs.py's STREAM_MAX_S, _STREAM_TICK_S and
 # _SESSION_RECHECK_TICKS, which tests set) and builds its StreamTiming from them at call time, as the public route
@@ -139,35 +138,7 @@ async def event_stream(*, start: int, tick: Callable[[int], Awaitable[tuple[bool
         await asyncio.sleep(timing.tick_s)
 
 
-class _EventStreamResponse(StreamingResponse):
-    """A stream that gives back what it holds when the RESPONSE ends — ``on_close`` runs in a ``finally`` around the
-    whole ``__call__``, not in the generator's own ``finally``: Starlette cancels the body when the client goes away,
-    and can do so before the generator's first step, in which case the generator's ``finally`` never runs.
-
-    With a ``deadline_s``, the response is also ended from outside once that long has passed (B2 review streams-03):
-    the generator reads its own clock only between writes, and a write to a client that does not read can wait for
-    good. The connection is then dropped — the server closes it, as it does for any response left unfinished — and
-    the browser reconnects as after any other end without an end frame."""
-
-    def __init__(self, content: AsyncIterator[str], *, on_close: Callable[[], Awaitable[None]] | None,
-                 deadline_s: float | None) -> None:
-        super().__init__(content, media_type="text/event-stream",
-                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
-        self._on_close, self._deadline_s = on_close, deadline_s
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        deadline = asyncio.timeout(self._deadline_s)
-        try:
-            async with deadline:
-                await super().__call__(scope, receive, send)
-        except TimeoutError:
-            if not deadline.expired():
-                raise
-        finally:
-            if self._on_close is not None:
-                await self._on_close()
-
-
 def sse_response(frames: AsyncIterator[str], *, on_close: Callable[[], Awaitable[None]] | None = None,
                  deadline_s: float | None = None) -> StreamingResponse:
-    return _EventStreamResponse(frames, on_close=on_close, deadline_s=deadline_s)
+    return HeldStream(frames, on_close=on_close, deadline_s=deadline_s, media_type="text/event-stream",
+                      headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

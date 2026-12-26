@@ -128,7 +128,7 @@ def test_a_job_title_rule_switched_on_since_holds_for_a_carried_contact(one_at_a
         assert swapped.approach is not None and swapped.approach != before[HALLSTA].approach, "written again"
         kept = after[alone.company.domain]
         assert kept.person.name == alone.person.name
-        assert [note for note in kept.why_not if "Your rule says not to approach" in note] != []
+        assert [note for note in kept.why_not if "Your rule puts a colleague before" in note] != []
 
     asyncio.run(body())
 

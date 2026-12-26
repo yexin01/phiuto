@@ -309,7 +309,7 @@ class HostMemory:
             age = datetime.now(timezone.utc) - datetime.fromisoformat(row["ts"])
         except (TypeError, ValueError):
             return None
-        return str(row["body"]) if age < ttl else None
+        return str(row["body"]) if abs(age) < ttl else None        # abs: written while the clock ran ahead
 
     def _write(self, key: str, kind: str, host: str, body: str) -> None:
         try:

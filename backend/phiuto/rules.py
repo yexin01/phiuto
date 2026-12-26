@@ -115,7 +115,7 @@ class Rule:
         if self.kind == "disqualifier":
             return f"Skip {self.phrase}."
         if self.kind == "persona_title":
-            return f"Do not approach people titled “{self.value['title']}”."
+            return f"Approach a colleague before people titled “{self.value['title']}”."
         if self.kind == "competitor":
             return f"Count {self.value['name']} as a competitor."
         size = f", {self.value['size_band']} employees" if self.value.get("size_band") else ""
@@ -731,8 +731,8 @@ class Applied:
         others = sorted((p for p in group if p.relation in _STAND_IN and not ruled(p)),
                         key=lambda p: (p.contact_route is None, _STAND_IN[p.relation]))
         if not others:
-            return owner, group, (f"Your rule says not to approach a {owner.title}; the pages name nobody else suited, "
-                                  "so this contact is listed.")
+            return owner, group, (f"Your rule puts a colleague before a {owner.title}; the pages name nobody else "
+                                  "suited, so this contact is listed.")
         chosen = others[0]
         return (chosen, [owner, *(p for p in group if p.id != chosen.id)],
                 f"Your rule puts the {chosen.title} first instead of the {owner.title}.")

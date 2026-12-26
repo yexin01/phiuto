@@ -598,6 +598,14 @@ def test_memory_switched_off_or_a_recruiting_profile_pauses_it(store, settings):
     assert row(store, watch_id)["reason"] == "acceptable_use"
 
 
+def test_a_scout_that_asks_for_people_to_hire_by_job_title_is_paused(store, settings):
+    """The brief was checked before each search, the job titles saved with the scout were not."""
+    watch_id = scout(store, settings, options=RunOptions(persona_titles=["Procurement Manager", "Job seekers"]))
+    starter = Starter(store)
+    assert tick(store, settings, starter, NOW + WEEK) == ["paused"] and starter.calls == []
+    assert row(store, watch_id)["reason"] == "acceptable_use"
+
+
 # ── what a run is given ──────────────────────────────────────────────────────
 
 

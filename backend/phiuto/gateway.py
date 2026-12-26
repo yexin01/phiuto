@@ -62,7 +62,9 @@ from .store import Store
 
 # ``normalise_url`` and ``registrable_domain`` moved to phiuto.urls (2026-09-29); ``gateway.normalise_url`` stays importable
 # until 2026-10-13, for code another session is still editing
-from .urls import ascii_host, isolated_site, normalise_url, registrable_domain  # noqa: F401
+from .urls import (  # noqa: F401
+    ascii_host, isolated_site, normalise_url, on_company_site, page_key, registrable_domain,
+)
 
 log = logging.getLogger("phiuto.gateway")
 
@@ -87,6 +89,7 @@ _LEAVES_HTTPS = "it redirects to an address without https"
 _NOT_REACHED = frozenset({_NO_CONNECTION, _LEAVES_HTTPS})
 # What the gateway reads as a page. RSS and Atom are XML a reader may parse (the newsroom study reads a company's feed); they were
 # refused as ``not_html`` until 2026-09-30, which is why the newsroom fell back to the linked press page.
+_WAYS_IN = 2                   # pages read behind a front page that says nothing
 _HTML_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "application/xml", "text/xml", "application/rss+xml",
                "application/atom+xml")
 # The provenance record's fetch outcomes are the ones the live view and the explorer name (frontend FetchOutcome):
@@ -219,7 +222,28 @@ def _no_such_name(host: str) -> str:
 
 
 async def front_page(gw: Any, url: str) -> FetchResult:
-    """A company's front page: at ``url``, or, when no server answers there, at the site's other address. A register, a map
+    """A company's front page: what answers for ``url`` (:func:`_answering`), or, when that is a splash, a choice of
+    language or a page that only sends its reader on, the first page behind it that says something."""
+    page = await _answering(gw, url)
+    for door in _ways_in(page):
+        behind = await gw.fetch(door)
+        if behind.ok and len(behind.page.text) >= MIN_READABLE_CHARS:
+            return behind
+    return page
+
+
+def _ways_in(page: FetchResult) -> list[str]:
+    """The first pages of its own that a page with nothing to read links to."""
+    if not page.ok or len(page.page.text) >= MIN_READABLE_CHARS:
+        return []
+    site = isolated_site(page.final_url)
+    seen = {page_key(page.final_url)}
+    return [link.url for link in page.page.links if on_company_site(link.url, site)
+            and not (page_key(link.url) in seen or seen.add(page_key(link.url)))][:_WAYS_IN]
+
+
+async def _answering(gw: Any, url: str) -> FetchResult:
+    """The page at ``url``, or, when no server answers there, at the site's other address. A register, a map
     or a person writes "acme.se" for a site that is only at "www.acme.se", or that has no https; both are common among
     small firms and neither is "no website". The first server that answers settles it, whatever it says: a refusal at
     one address is never gone around at another. When none answers, the result is the one for ``url``."""
@@ -731,7 +755,8 @@ class Gateway:
             ts = datetime.fromisoformat(fetched_at)
         except ValueError:
             return False
-        return datetime.now(timezone.utc) - ts < timedelta(hours=self.s.cache_ttl_hours)
+        # abs: a page stored while the clock ran ahead would be fresh until that day came
+        return abs(datetime.now(timezone.utc) - ts) < timedelta(hours=self.s.cache_ttl_hours)
 
     def held(self, url: str) -> FetchResult | None:
         """This run's answer for ``url`` (the address asked for, or the one that answered), or None. Nothing is

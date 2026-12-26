@@ -154,6 +154,7 @@ _LOGO_ATTR_MAX = _MAX_LOGO + len("logotype för ") + len(" – logotype")      #
 _NOT_A_NAME = re.compile(r"://|@|[:;!?]|\.\s|\.$")
 _GENERIC_ALT = {"logo", "image", "photo", "icon", "picture", "bild", "banner", "avatar", "close", "menu", "search",
                 "arrow", "hero", "placeholder"}
+_FORWARDS_TO = re.compile(r"url\s*=\s*['\"]?([^'\"\s]+)", re.I)       # <meta http-equiv="refresh" content="0; url=/sv/">
 _VOID = {"br", "hr", "img", "input", "meta", "link", "source", "area", "base", "col", "wbr"}
 
 
@@ -296,6 +297,8 @@ class _Extractor(HTMLParser):
                 self.page.generator = a.get("content", "").strip()
             if name in _DATE_META or a.get("itemprop", "").lower() == "datepublished":
                 self._date(a.get("content", ""), published=True)
+            if a.get("http-equiv", "").lower() == "refresh" and (ahead := _FORWARDS_TO.search(a.get("content", ""))):
+                self._add_link(ahead.group(1), "")
             return
         if (tag == "script" and not self._skip and self._ld_blocks < _LD_MAX_BLOCKS
                 and a.get("type", "").split(";")[0].strip().lower() == _LD_TYPE):
@@ -376,11 +379,13 @@ class _Extractor(HTMLParser):
         if tag == "a" and self._a_href is not None:
             href = self._a_href
             if href and not href.lower().startswith(("mailto:", "tel:", "javascript:", "#")):
-                absolute = _joined(self.base, href)
-                if absolute and _scheme(absolute) in {"http", "https"}:
-                    text = _squash(" ".join(self._a_text))
-                    self.page.links.append(Link(url=absolute, text=text))
+                self._add_link(href, _squash(" ".join(self._a_text)))
             self._a_href = None
+
+    def _add_link(self, href: str, text: str) -> None:
+        absolute = _joined(self.base, href)
+        if absolute and _scheme(absolute) in {"http", "https"}:
+            self.page.links.append(Link(url=absolute, text=text))
 
     def handle_data(self, data: str) -> None:
         if self._ld is not None:

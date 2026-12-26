@@ -333,7 +333,7 @@ def test_a_title_rule_puts_a_colleague_first_and_hides_nobody(run_engine, store,
     assert "Hållbarhetschef" not in run["goal"]["persona"][0]["titles"]
     alone = _owner(result, "varmland-stal.example")                 # nobody else there: kept, and said
     assert alone.person.title == "Hållbarhetschef"
-    assert any(note.startswith("Your rule says not to approach a Hållbarhetschef") for note in alone.why_not)
+    assert any(note.startswith("Your rule puts a colleague before a Hållbarhetschef") for note in alone.why_not)
 
 
 def test_a_one_word_title_must_be_the_whole_title():
@@ -628,7 +628,7 @@ def test_a_title_said_to_be_wrong_stays_so_after_contacted(store, settings):
     leads = [_lead(n, title="Controller") for n in (1, 2, 3)]
     _marked(store, settings, "r1", leads, "wrong_person")
     _mark(store, settings, "r1", leads, "contact")
-    assert list(_proposals(store)) == ["Do not approach people titled “Controller”."]
+    assert list(_proposals(store)) == ["Approach a colleague before people titled “Controller”."]
 
 
 def test_the_preview_still_counts_a_good_company_after_it_was_contacted(store, settings):
@@ -668,7 +668,7 @@ def test_a_title_most_meetings_were_with_is_not_proposed_for_passing_over(store,
     _marked(store, settings, "r2", wrong, "wrong_person")
     assert _proposals(store) == {} or all(rule.kind != "persona_title" for rule in _proposals(store).values())
     _marked(store, settings, "r3", [_lead(4, title="CEO")], "wrong_person")
-    assert "Do not approach people titled “CEO”." in _proposals(store)
+    assert "Approach a colleague before people titled “CEO”." in _proposals(store)
 
 
 def test_no_second_size_rule_is_offered_once_it_would_leave_no_size_at_all(store, settings):

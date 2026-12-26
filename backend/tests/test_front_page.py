@@ -140,3 +140,32 @@ def test_our_own_proxy_being_busy_says_nothing_about_the_site(tmp_path, monkeypa
     told: list[dict[str, Any]] = []
     page = asyncio.run(Net({"acme.test:80": PAGE}, "www.acme.test").front_page(tmp_path, monkeypatch, url, told, busy=True))
     assert not page.ok and page.transient and not page.unreached and len(told) == 1
+
+
+WORDS = "".join(f"<p>We build docks and piers for marina number {n}.</p>" for n in range(10))
+
+
+@pytest.mark.parametrize("splash", [
+    '<a href="/sv/">Svenska</a> <a href="/en/">English</a>',
+    '<a href="/">Acme</a> <a href="https://partner.test/">Partner</a> <a href="/empty">x</a> <a href="/sv/">Enter</a>',
+    '<head><meta http-equiv="Refresh" content="0; URL=\'/sv/\'"></head>',
+], ids=["a choice of language", "a splash", "sent on by the page"])
+def test_a_front_page_that_says_nothing_is_read_one_page_further(splash):
+    """These companies were turned away as "Website fetched but unreadable"."""
+    pages = {"https://acme.test/": splash, "https://acme.test/sv/": WORDS, "https://acme.test/en/": WORDS}
+    asked: list[str] = []
+
+    class Site:
+        async def fetch(self, url: str, *, again: bool = False) -> FetchResult:
+            asked.append(url)
+            return FetchResult(url=url, final_url=url, status=200, html=f"<html><body>{pages.get(url, '')}</body></html>")
+
+    page = asyncio.run(front_page(Site(), "https://acme.test/"))
+    assert page.final_url == "https://acme.test/sv/" and not [url for url in asked if "partner" in url]
+    pages.update({"https://acme.test/": "".join(f'<a href="/{n}">{n}</a>' for n in range(9))})
+    asked.clear()
+    page = asyncio.run(front_page(Site(), "https://acme.test/"))
+    assert page.final_url == "https://acme.test/" and len(asked) == 3, "two pages further, then it is what it is"
+    asked.clear()
+    pages["https://acme.test/"] = splash + WORDS
+    assert asyncio.run(front_page(Site(), "https://acme.test/")).final_url == "https://acme.test/" and len(asked) == 1

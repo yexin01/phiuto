@@ -77,7 +77,7 @@ REASONS = {
                      "one run's budget. It runs once there is room.",
     "memory_off": "Paused: company memory is switched off (PHIUTO_MEMORY), so a run could not leave out what you "
                   "already have.",
-    "acceptable_use": "Paused: the saved brief asks for people to hire, which Phiuto does not do.",
+    "acceptable_use": "Paused: the brief or the job titles ask for people to hire, which Phiuto does not do.",
     "ceiling_raised": "A ceiling was raised: approve the new terms to go on.",
     "versions_changed": "The approved Product Model or playbook for this site changed or is gone: approve again to go on.",
     "unreadable": "Stopped: its saved options can no longer be read. Delete it and keep a new run scouting.",
@@ -700,7 +700,7 @@ def _tick(store: Store, settings: Settings, watch_id: str, start: Start, now: da
     except (ValueError, ValidationError):
         return _set_state(store, watch_id, "stopped", "unreadable")
     # the saved brief too where the scout has none: a workspace that has turned to hiring is not searched for unattended
-    if recruiting_refusal(options.brief or _saved(settings).brief):
+    if recruiting_refusal(options.brief or _saved(settings).brief, *options.persona_titles):
         return _set_state(store, watch_id, "paused", "acceptable_use")
     if _busy(store):
         return Tick(watch_id, "busy")

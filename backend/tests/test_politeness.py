@@ -500,6 +500,16 @@ def test_robots_answers_are_remembered_across_runs_for_a_day(settings, store, cl
     assert asked.count("/robots.txt") == 2
 
 
+def test_what_was_stored_while_the_clock_ran_a_year_ahead_is_not_fresh_for_a_year(settings, store, clock):
+    transport, asked = _web({"/a": _page()}, robots=RULES)
+    _fetch(_live(settings, store, transport), "https://acme.example/a")
+    ahead = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat(timespec="seconds")
+    store.write("UPDATE host_memory SET ts=?", (ahead,))
+    store.write("UPDATE payloads SET fetched_at=?", (ahead,))
+    _fetch(_live(settings, store, transport), "https://acme.example/a")
+    assert asked == ["/robots.txt", "/a"] * 2
+
+
 def test_no_rules_is_remembered_but_a_failure_to_read_them_is_not(settings, store, clock):
     for robots, reads in (((lambda _r: httpx.Response(404)), 1), ((lambda _r: httpx.Response(503)), 2)):
         store.write("DELETE FROM host_memory")

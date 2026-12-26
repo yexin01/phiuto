@@ -1119,8 +1119,10 @@ class Engine:
             _write_again(run_id, lambda: store.update_run(run_id, status="done", stage="done"))
         except Exception as exc:        # noqa: BLE001
             log.error("run %s: it delivered, and that could not be written: %s", run_id, type(exc).__name__)
-        # the proposals' previews count this run's result too. In a thread: it parses the results of many runs
-        await asyncio.to_thread(rules.propose_quietly, store, ctx.s, website)
+        # the proposals' previews count this run's result too. In a thread: it parses the results of many runs. The run
+        # is delivered, so a cancel that comes now ends the wait and not the run
+        with suppress(asyncio.CancelledError):
+            await asyncio.to_thread(rules.propose_quietly, store, ctx.s, website)
         result = state.result
         ctx.flush_sources()             # the fetch totals, exact, before the event that ends the stream
         ctx.emit("done", result.gap_report.narrative if result and result.gap_report else "Done.",

@@ -20,7 +20,8 @@ from phiuto.models import Criterion, Evidence, GoalSpec, Lead, RunOptions, now_i
 from phiuto.research import CompanyPage
 from tests.conftest import SITE, hosted_config, join
 from tests.test_api_hosted import KARIN, PDF, upload
-from tests.test_continuation import LOCAL, Session, _domains, _reading, one_at_a_time  # noqa: F401 — a fixture
+from tests.test_continuation import (FLAKY, LOCAL, Session, _domains, _failing, _reading,  # noqa: F401 — a fixture
+                                     one_at_a_time)
 from tests.test_criteria_matrix import lead, turned_away
 from tests.test_gleif import PARENT, SISTER_A, SISTER_B
 from tests.test_rules import _activate_all, _too_big
@@ -296,6 +297,68 @@ def test_the_carried_leads_are_among_the_candidates_of_their_source(one_at_a_tim
         rows = new.gap_report.source_yield
         candidates = sourceyield.candidates_in(rows)
         assert rows and all(candidates[row.label] >= row.count for row in rows), [(r.label, r.note) for r in rows]
+
+    asyncio.run(body())
+
+
+def test_a_company_read_a_second_time_is_one_candidate_of_its_source(run_engine, one_at_a_time, monkeypatch):
+    _from_a_register(monkeypatch)
+    _run, clean = run_engine(n_leads=10)
+    read = _failing(monkeypatch, FLAKY, TimeoutError)
+    _run, retried = run_engine(n_leads=10, include_seen=True)
+
+    assert read.count(FLAKY) == 2
+    assert sourceyield.candidates_in(retried.gap_report.source_yield) == sourceyield.candidates_in(
+        clean.gap_report.source_yield)
+
+
+def _cancelling(monkeypatch, session: Session, run: dict, after: int) -> list[str]:
+    """The seller presses Cancel on ``run["id"]`` when ``after`` companies have been read."""
+    read: list[str] = []
+    real = engine_module.assess_company
+
+    async def assess(ctx, goal, model, company, excl):
+        if len(read) >= after and ctx.run_id == run["id"]:
+            session.runs._live[run["id"]].engine.cancel(run["id"])
+            await asyncio.sleep(1)
+        read.append(company.domain)
+        return await real(ctx, goal, model, company, excl)
+
+    monkeypatch.setattr(engine_module, "assess_company", assess)
+    return read
+
+
+def test_the_continuation_of_a_cancelled_run_still_counts_every_site_that_was_read(one_at_a_time, monkeypatch):
+    """A cancelled run writes no funnel, so what its sites count rested on was only in memory."""
+    def sites(result) -> int:
+        return next(step.count for step in result.gap_report.funnel if step.label == "Usable website")
+
+    async def body():
+        s = Session(one_at_a_time)
+        _r, whole = await s.finish(s.runs.start(LOCAL, SITE, RunOptions(n_leads=12)))
+        run: dict = {}
+        _cancelling(monkeypatch, s, run, after=7)
+        run["id"] = s.runs.start(LOCAL, SITE, RunOptions(n_leads=12, include_seen=True))
+        await s.runs.wait(run["id"])
+        assert s.store.get_run(run["id"])["status"] == "cancelled"
+        _r, new = await s.finish(s.runs.continue_run(LOCAL, run["id"]))
+        await s.runs.shutdown()
+        assert sites(new) == sites(whole) > len(new.leads)
+
+    asyncio.run(body())
+
+
+def test_what_is_left_of_a_run_is_counted_from_the_ceilings_it_was_given(one_at_a_time, monkeypatch):
+    async def body():
+        one_at_a_time.budget_eur, one_at_a_time.max_minutes = 2.0, 10.0
+        s = Session(one_at_a_time)
+        _reading(monkeypatch, stop_after=4)
+        run, _old = await s.finish(s.runs.start(LOCAL, SITE, RunOptions(n_leads=8)))      # no ceiling stated
+        one_at_a_time.budget_eur, one_at_a_time.max_minutes = 20.0, 60.0                   # the operator edits .env
+        offer = s.runs.continuation_offer(LOCAL, run)
+        await s.runs.shutdown()
+        assert (run["options"]["budget_eur"], run["options"]["max_minutes"]) == (2.0, 10.0)
+        assert offer["budget_eur"] <= 2.0 and offer["max_minutes"] <= 10.0
 
     asyncio.run(body())
 

@@ -381,7 +381,7 @@ def test_a_number_that_is_not_a_number_cannot_switch_the_ceilings_off(settings):
         store = runs.workspaces.store_for(WS_A)
         await parked(store, run_id)
         run = store.get_run(run_id)
-        assert (run["options"]["budget_eur"], run["options"]["max_minutes"]) == (None, None)
+        assert (run["options"]["budget_eur"], run["options"]["max_minutes"]) == (settings.budget_eur, settings.max_minutes)
         json.dumps([run, store.export_all()], allow_nan=False)
         await runs.shutdown()
 

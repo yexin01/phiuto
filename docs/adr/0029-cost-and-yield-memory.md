@@ -3,6 +3,11 @@
 **Status:** Accepted (2026-12-25) — built and tested offline. Never run against a live model, search engine or register: every constant below is a choice, not a measurement.
 **Decided:** 2026-12-25
 
+> **Update 2026-12-25:** decisions 2, 3 and 4 no longer apply: the estimate is not priced from unit costs, and the
+> preview says nothing about runs on record. There is one correction, the whole-run ratio of
+> `Store.estimate_calibration`. Pulled half way to the shipped constants, unit costs stayed further from what runs cost
+> than that ratio did for as many as twenty runs. `seam_costs` and `run_records` are still written, for the report.
+
 > **Update 2026-12-25:** item 7: a failed lookup is also not recorded when a page that could have told could not be read
 > just then (a timeout, a dropped connection, a server error, a request to wait). That says nothing about the company,
 > and the next run looks again.

@@ -222,7 +222,6 @@ class _Probe:
     sampled: int
     usable: list[FetchResult]
     scales: tuple[float, float]     # what earlier runs showed the cost and time estimates to be off by
-    costs: history.UnitCosts        # what earlier runs spent per planned unit (docs/adr/0029)
 
 
 @dataclass
@@ -728,25 +727,31 @@ class Engine:
         # preparing the free sources costs a model call: a continuing run makes it only if it has to search again
         clock_hit = False if resume else (await _in_time(ctx, disc.prepare(), None))[1]
         erasures = history.erasure_mark(store)      # what was read before an erasure is not remembered after it
-        costs = history.unit_costs(store, ctx.s)    # what earlier runs spent per planned unit (docs/adr/0029)
         plan = resume.plan if resume else build_plan(
             goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
             free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup, people=s.people, visitor=s.visitor,
-            people_broker=_broker_name(ctx), jev=ctx.jev is not None, unit_costs=costs.units)
+            people_broker=_broker_name(ctx), jev=ctx.jev is not None)
         await self._store_shown(ctx, plan_json=plan)
         for note in goal.assumptions:
             ctx.emit("info", f"Assumption: {note}")
 
-        listed, names = ([], []) if resume else companies_from_target_list(goal, known)
+        # a continuing run holds the targets given by address already, and looks up only the names not looked up yet
+        listed, names = companies_from_target_list(goal, set() if resume else known)
+        listed = [] if resume else listed
+        plan.targets_left = [n for n in names if not resume or n in plan.targets_left]
+        done = [n for n in names if n not in plan.targets_left]
         angles = _first_angles(ctx, goal, plan, ruled.angles(goal))
         # the targets the seller wrote by name are looked up one by one: the probe takes the first few, the search the rest
-        looked_up = names[:_PROBE_SAMPLE]
-        named, cut = (await self._discover(ctx, disc.resolve_named(looked_up), known, rejected)
-                      if looked_up else ([], False))
+        first = plan.targets_left[:_PROBE_SAMPLE]
+        looked_up = done + first
+        named, cut = (await self._discover(ctx, disc.resolve_named(first), known, rejected)
+                      if first else ([], False))
+        self._looked_up(plan, first, rejected)
         clock_hit |= cut
         probe, cut = (held_over, False) if resume else await self._discover(
             ctx, disc.wave(0, angles[:1], need=_PROBE_SAMPLE), known, rejected)
         clock_hit |= cut
+        await self._note_asked(ctx, plan, disc)
         pool = self._not_erased(listed + named + probe)
         continuation.found(store, ctx.s, run_id, listed)      # what a search returned is already noted (_discover)
         sample = pool[:_PROBE_SAMPLE]
@@ -754,7 +759,7 @@ class Engine:
                                                    for c in sample)), [])
         clock_hit |= cut
         scales = (await asyncio.to_thread(ctx.store.estimate_calibration) if ctx.store is not None else (1.0, 1.0))
-        probed = _Probe(sampled=len(homes), scales=scales, costs=costs,      # none sampled where the clock cut the probe
+        probed = _Probe(sampled=len(homes), scales=scales,                   # none sampled where the clock cut the probe
                         usable=[h for h in homes if h.ok and len(h.page.text) >= MIN_READABLE_CHARS])
         paid_ok = ctx.sources.paid_allowed if ctx.sources is not None else True
         plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
@@ -789,10 +794,13 @@ class Engine:
                 pool, names, cut = await self._repool(ctx, disc, before, goal, pool, looked_up, known, rejected)
                 clock_hit |= cut
                 continuation.dropped(store, run_id, held_before - {c.domain for c in pool})
-                plan = build_plan(goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
-                                  free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup,
-                                  people=s.people, visitor=s.visitor,
-                                  people_broker=_broker_name(ctx), jev=ctx.jev is not None, unit_costs=costs.units)
+                before_plan, plan = plan, build_plan(
+                    goal, model, s.candidate_multiplier, universe_sources=disc.describe_sources(),
+                    free_first=disc.has_free_tiers, profile_lookup=s.linkedin_lookup, people=s.people, visitor=s.visitor,
+                    people_broker=_broker_name(ctx), jev=ctx.jev is not None)
+                plan.asked = before_plan.asked
+                plan.targets_left = list(names)
+                self._looked_up(plan, looked_up, rejected)
                 angles = _first_angles(ctx, goal, plan, ruled.angles(goal))
                 # the estimate the seller's edit implies, from what the probe already learned
                 plan.preview = self._preview(ctx, goal, model, disc, probed, candidates=len(pool),
@@ -843,6 +851,8 @@ class Engine:
             named, cut = await self._discover(ctx, disc.resolve_named(rest), known, rejected)
             clock_hit |= cut
             pool = pool + named
+            self._looked_up(plan, rest, rejected)
+            await self._store_shown(ctx, plan_json=plan)
         if resume:      # the plan pause and the probe were waits: an erasure made meanwhile must hold
             pool = resume.reread(store, run_id, pool, ctx.s, options, goal, ruled, rejected)
             studies = dict(resume.studies)
@@ -869,7 +879,7 @@ class Engine:
         termination = "goal_satisfied"
         # R3: every question this run has put to the search, so none is put twice; what was offered and not sent waits.
         # A continued run's probe was the stopped run's
-        asked_angles: list[str] = angles[:1] if resume else list(disc.angles_sent)
+        asked_angles: list[str] = list(plan.asked) if resume else list(disc.angles_sent)
         wave, queue, pending_angles = 1, pool, [a for a in angles if a not in asked_angles]
         goal_carried = resume is not None and state.counted >= goal.n_leads     # nothing left to read or look for
         if goal_carried:
@@ -915,24 +925,25 @@ class Engine:
                 bandit = SourceBandit(random.Random(zlib.crc32(f"{run_id}:{wave}".encode())))
                 pending_angles = bandit.rank(pending_angles, angle_origin, read_by_origin,
                                              _plus(past.counted, state.origin_counted))
+            if resume:      # what the stopped run never came to ask goes before anything newer
+                pending_angles = sorted(pending_angles, key=lambda a: a not in angles)
             if not reading_held and (pending_angles or disc.has_free_tiers):
                 multiplier = (state.supply.multiplier(s.candidate_multiplier) if s.adaptive_supply
                               else s.candidate_multiplier)
                 need = max(0, (goal.n_leads - state.counted) * multiplier - len(queue))
+                disc.found_names = self._names_found(ctx, state, queue)
                 searched, cut = await self._discover(ctx, disc.wave(wave, pending_angles, need, avoid=avoid),
                                                      known, rejected)
                 state.time_hit |= cut
                 queue = queue + searched
                 asked_angles += [a for a in disc.angles_sent if a not in asked_angles]
+                await self._note_asked(ctx, plan, disc)
             blind = self._all_failed(ctx, state, searches_before)     # its own searches, before any company is read
             state.candidates = len(known) - 1
             queue = self._not_erased(queue)
             handed += queue
             fit_before = state.fit_count
-            try:
-                await self._process_wave(ctx, state, excl, queue)
-            finally:        # also on a cancel or a failure: what was judged by then is not read again by a continuation
-                continuation.settled(store, ctx.s, run_id, queue, state.leads, state.rejected)
+            await self._process_wave(ctx, state, excl, queue)
             # docs/adr/0019: what fit shapes the next wave — but a wave that ends the run has no next one to shape
             ending = (state.counted >= goal.n_leads or state.time_hit or ctx.out_of_time or state.budget_hit
                       or ctx.llm.meter.exhausted or state.fatal is not None)
@@ -983,6 +994,8 @@ class Engine:
             found = [l.company.name for l in state.leads
                      if l.person or (not s.people and l.status == "company_only")][:6]
             templated = seed_angles(goal, model, wave=wave, found=found, kinds=nxt.kinds)
+            if resume and not dedupe_angles(templated, asked_angles):   # the stopped run asked these: the next families
+                templated = seed_angles(goal, model, wave=wave + 1, found=found)
             if s.llm_angles and templated:
                 # R2: a fast-model proposal replaces the templates when it has valid, new angles; never more of them
                 proposed, _cut = await _in_time(
@@ -1110,13 +1123,10 @@ class Engine:
         free_web, paid_ok = ((ctx.sources.free_search is not None, ctx.sources.paid_allowed) if ctx.sources is not None
                              else (False, True))
         cost_scale, time_scale = probed.scales
-        costs = probed.costs
         keyed = ctx.sources.keyed if ctx.sources is not None and paid_ok and not s.visitor else None
         note = unpriced_search(keyed.names if keyed else [],
                                min(keyed.most_eur, ctx.llm.meter.budget_eur) if keyed else 0.0, thorough and paid_ok,
                                people_data=_broker_name(ctx))
-        if costs.units is not None:     # priced from the history: the whole-run correction of the constants is not for it
-            cost_scale = 1.0
         money = ctx.llm.meter.budget_eur - ctx.llm.meter.total_eur      # what the ceiling leaves for all of this
         if resume:      # ``candidates``: what the stopped run found and never read
             return preview_of_remainder(
@@ -1124,8 +1134,7 @@ class Engine:
                 undrafted=sum(lead.approach is None and (lead.person is not None if s.people
                                                          else lead.status != "undecidable") for lead in resume.leads),
                 candidate_multiplier=s.candidate_multiplier, free_seed=disc.has_free_tiers, people=s.people,
-                cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units, history_runs=costs.priced_runs,
-                basis=costs.basis, note=note, budget_eur=money)
+                cost_scale=cost_scale, time_scale=time_scale, note=note, budget_eur=money)
         return preview_from_probe(goal, candidates, probed.sampled, len(usable), with_people,
                                   s.candidate_multiplier, queries,
                                   universe_note=disc.universe_note(), free_seed=disc.has_free_tiers,
@@ -1135,9 +1144,32 @@ class Engine:
                                   # the operator's Reddit app answers the study with no search bought
                                   reddit_api=RedditConfig.from_settings(s) is not None and not s.offline,
                                   fit_hits=fit_hits, fit_screened=len(usable),
-                                  cost_scale=cost_scale, time_scale=time_scale, unit_costs=costs.units,
-                                  history_runs=costs.priced_runs, basis=costs.basis, note=note,
+                                  cost_scale=cost_scale, time_scale=time_scale, note=note,
                                   max_waves=s.max_waves, budget_eur=money)
+
+    async def _note_asked(self, ctx: Ctx, plan: Plan, disc: Discovery) -> None:
+        """The questions a paid search has answered, kept with the plan once what they found is kept too."""
+        new = [a for a in disc.answered if a not in plan.asked]
+        if new and not ctx.s.visitor:       # a public scout is never continued
+            plan.asked = [*plan.asked, *new]
+            await self._store_shown(ctx, plan_json=plan)
+
+    @staticmethod
+    def _looked_up(plan: Plan, names: list[str], rejected: list[Rejected]) -> None:
+        """``names`` are done with, but for those there was no time or money to look up: they stay to be looked up."""
+        waiting = {r.company_name for r in rejected if r.reason_code == "not_attempted" and not r.domain}
+        plan.targets_left = [n for n in plan.targets_left if n not in names or n in waiting]
+
+    def _names_found(self, ctx: Ctx, state: "_FindState", queue: list[Company]) -> list[str]:
+        """The companies the run has, for a paid search not to return them again: the leads first, then what waits to
+        be read, then the latest turned away. A public scout names none it may not show."""
+        found = [(l.company.name, l.company.domain) for l in state.leads]
+        found += [(c.name, c.domain) for c in queue
+                  if not ctx.s.visitor or c.register_name or not namesafe.looks_personal(c.name, c.domain)]
+        found += [(r.company_name, r.domain) for r in reversed(state.rejected)
+                  if r.domain and (not ctx.s.visitor or self._listed(r, state))]
+        return list(dict.fromkeys(name for name, domain in found
+                                  if not memory.is_erased_find(self.store, name, domain)))
 
     async def _discover(self, ctx: Ctx, wave: Awaitable[list[Company]], known: set[str],
                         rejected: list[Rejected]) -> tuple[list[Company], bool]:
@@ -1405,6 +1437,7 @@ class Engine:
                     state.rejected.append(outcome)
                     ctx.emit("rejected", f"{outcome.company_name}: {outcome.reason_code.replace('_', ' ')}",
                              domain=outcome.domain, reason=outcome.reason_code)
+                    self._snapshot_soon(ctx, state)     # judged and paid for: a stop now must not have it read again
                 else:
                     if ctx.moderation is not None:      # moderation §4 B: the lead's own lines, before it is shown
                         try:
@@ -1443,6 +1476,8 @@ class Engine:
                         sem.release()
                     _CURRENT_HELD.reset(token)
 
+        if state.rejected:      # what the search itself turned away: a question once answered is not asked again
+            self._snapshot_soon(ctx, state)
         try:
             await together(*(one(order, c) for order, c in enumerate(queue)))
         finally:
@@ -1726,8 +1761,8 @@ class Engine:
         return lead
 
     def _snapshot_soon(self, ctx: Ctx, state: "_FindState") -> None:
-        """The live result after a lead: paced by :data:`_SNAPSHOT_EVERY_S`, and one held back is written when its time
-        is up. A wave's end and the run's end always write."""
+        """The live result after a company is judged: paced by :data:`_SNAPSHOT_EVERY_S`, and one held back is written
+        when its time is up. A wave's end and the run's end always write."""
         wait = state.snapshot_at + _SNAPSHOT_EVERY_S * max(1.0, len(state.leads) / 10) - time.monotonic()
         if wait <= 0:
             self._snapshot(ctx, state, termination="", final=False)
@@ -1796,6 +1831,8 @@ class Engine:
         # the quote path (Q1 item 17): a sole trader's page prints its owner's personnummer as the business's number,
         # and a search can bring one into any run — so no personal identity number is stored with the result
         dumped = without_personnummer(result.model_dump())
+        if not final:       # a run stopped from here on has no funnel to say it, and a continuation counts on from this
+            dumped["sites_read"] = state.fetched_ok
         if getattr(ctx, "moderation", None) is not None:       # a snapshot of a stand-in context has no check
             # moderation §4 D: what the run's checks flagged so far is withheld (""), with no request. Applied AFTER
             # the name nets above, so it can only blank more, never bring back a line they took out

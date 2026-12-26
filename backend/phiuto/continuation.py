@@ -202,13 +202,12 @@ def _counted(result: dict[str, Any]) -> int:
 
 
 def _sites_read(result: dict[str, Any]) -> int:
-    """How many companies' own sites a stored result had read: what its funnel counted, less those the continuing run
-    will read, and count, again. One that stopped before it wrote a funnel still holds what it was carried."""
-    for step in (result.get("gap_report") or {}).get("funnel") or []:
-        if step.get("label") == "Usable website":
-            again = sum(1 for r in result.get("rejected") or [] if _unread(r) and r.get("criteria"))
-            return max(0, int(_number(step.get("count"), 0.0)) - again)
-    return int(_number(result.get("sites_read"), 0.0))
+    """How many companies' own sites a stored result had read, less those the continuing run will read, and count,
+    again: what its funnel counted or, for one that stopped before it wrote a funnel, what its last live result did."""
+    funnel = (result.get("gap_report") or {}).get("funnel") or []
+    count = next((step.get("count") for step in funnel if step.get("label") == "Usable website"), result.get("sites_read"))
+    again = sum(1 for r in result.get("rejected") or [] if _unread(r) and r.get("criteria"))
+    return max(0, int(_number(count, 0.0)) - again)
 
 
 def _first_started(run: dict[str, Any]) -> str:

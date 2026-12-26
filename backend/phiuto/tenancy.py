@@ -1011,9 +1011,14 @@ class Runs:
         start a run. ``then`` runs once the run is in the books, as the extras are written; either may
         fail, and the run is then cancelled before its first step and the error raised. ``visitor`` is a
         public scout's tag (:meth:`_visitor_tag`), on its books entry from the start for the visitor's caps."""
-        engine = self._engine_factory(run_settings(self.base, self.hosting, ws_dir, safety_id=safety_id),
-                                      store)
-        run_id = engine.start(website, clamp_options(options, self.hosting, self.base))
+        settings = run_settings(self.base, self.hosting, ws_dir, safety_id=safety_id)
+        engine = self._engine_factory(settings, store)
+        options = clamp_options(options, self.hosting, self.base)
+        if not settings.visitor:    # the row says what the run was given: what is left of it is counted from that, not
+            options = options.model_copy(update={       # from the default of the day somebody asks
+                "budget_eur": settings.budget_eur if options.budget_eur is None else options.budget_eur,
+                "max_minutes": settings.max_minutes if options.max_minutes is None else options.max_minutes})
+        run_id = engine.start(website, options)
         # From here a task exists. It goes into the books BEFORE anything that can fail, so whatever
         # happens next it is counted against the caps, can be cancelled, and is stopped at shutdown.
         task = engine.handles[run_id].task

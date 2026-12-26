@@ -1326,8 +1326,9 @@ class Store:
         Only a run that ran its course says anything: one that stopped on its budget or its clock, or was cancelled, cost
         what its ceiling said, and a continuation or a standing scout's run did a part of what was estimated; and a run that paused for the seller's review spent most of its minutes waiting for them,
         so it says nothing about time. It says what it cost when the lead count was not changed at the plan pause
-        (``same_count_at_review``). An estimate priced from the run history (``history.py``, ``history_runs``) is left
-        out of the cost ratio: the ratio corrects the plan's own constants, which that estimate did not use.
+        (``same_count_at_review``). A stored estimate that an earlier version priced from unit costs
+        (``history_runs``) is left out of the cost ratio: the ratio corrects the plan's own constants, which it did not
+        use.
         The spend counted is the plan's own (the model call that read the seller's site and the playbook, made before
         the plan existed, are left out, and so is the thorough search, which no plan counts; its minutes are in the
         run's clock, so a thorough run says nothing about time). Read in SQL, so a result of any size is never parsed

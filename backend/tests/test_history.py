@@ -20,10 +20,9 @@ from phiuto.discover import Discovery
 from phiuto.engine import Engine
 from phiuto.evalkit.__main__ import main as evalkit_main
 from phiuto.llm import CostLine, LLMUnavailable
-from phiuto.models import (BuyingRole, Company, GoalSpec, ModelField, Plan, PlanPreview, ProductModel, RunOptions,
-                           now_iso)
+from phiuto.models import Company, GoalSpec, Plan, PlanPreview, RunOptions, now_iso
 from phiuto.offline import OfflineLLM
-from phiuto.plan import _EST, build_plan, preview_from_probe
+from phiuto.plan import preview_from_probe
 from phiuto.seed import angle_origin
 from phiuto.store import Store
 from phiuto.websearch import WebResult
@@ -68,77 +67,10 @@ def _everything(store: Store) -> str:
     return json.dumps([_rows(store, t) for t in ("seam_costs", "run_records", "yield_obs", "resolved_sites")])
 
 
-# ── the arithmetic of a unit cost ────────────────────────────────────────────
+# ── the correction of the constants ──────────────────────────────────────────
 
 
-def test_a_unit_cost_is_the_median_shrunk_toward_the_shipped_one_and_bounded():
-    assert history.shrunk([], 0.006) == 0.006
-    # median 0.03 of three runs, the shipped 0.006 worth three more: (3·0.03 + 3·0.006) / 6
-    assert history.shrunk([0.02, 0.03, 0.10], 0.006) == pytest.approx(0.018)
-    assert history.shrunk([0.01], 0.006) == pytest.approx((0.01 + 3 * 0.006) / 4)
-    assert history.shrunk([1.0] * 3, 0.006) == pytest.approx(4 * 0.006)          # never above four times
-    assert history.shrunk([0.0] * 20, 0.006) == pytest.approx(0.25 * 0.006)      # never below a quarter
-
-
-def test_units_are_priced_from_comparable_runs_of_the_same_mode_over_the_planned_counts(settings, store):
-    planned = {"seed_query": 4, "assess": 10, "people": 5.0, "signals": 5.0, "approach": 5, "study_themes": 1,
-               "study_search": 0}
-    seams = {"seed.search": 0.40, "replan.angles": 0.08, "company.assess": 0.10, "qualify.composite_pass": 0.02,
-             "jev.evaluate": 0.03, "page.find_people": 0.04, "approach.draft": 0.20, "product.model": 9.0,
-             "strategy.market": 9.0}
-    for i in range(2):
-        _record(store, f"r{i}", planned=planned, seams=seams)
-    assert history.unit_costs(store, settings) == history.UnitCosts(runs=2)       # two runs say nothing yet
-    _record(store, "r2", planned=planned, seams=seams)
-    _record(store, "cut", planned=planned, seams={"company.assess": 50.0}, comparable=0)
-    _record(store, "live", planned=planned, seams={"company.assess": 50.0}, offline=0)
-
-    costs = history.unit_costs(store, settings)
-
-    assert costs.runs == 3 and costs.priced_runs == 3
-    # seeds: (0.40 + 0.08) / 4 planned = 0.12, shrunk with 0.06; assess takes the unnamed seam: (0.10+0.02+0.03)/10
-    assert costs.units["seed_query"] == pytest.approx((3 * 0.12 + 3 * _EST["seed_query"]) / 6)
-    assert costs.units["assess"] == pytest.approx((3 * 0.015 + 3 * _EST["assess"]) / 6)
-    assert costs.units["approach"] == pytest.approx((3 * 0.04 + 3 * _EST["approach"]) / 6)
-    assert costs.units["study_search"] == _EST["study_search"]      # nothing planned: the shipped one stands
-    assert costs.units["signals"] == pytest.approx(0.5 * _EST["signals"])    # planned and never spent: halfway to none
-    assert history.unit_costs(store, _visitor(settings)) == history.UnitCosts()
-
-
-def test_only_the_newest_twenty_comparable_runs_are_read(settings, store):
-    for i in range(50):
-        _record(store, f"r{i}", planned={"assess": 10}, seams={"company.assess": 0.05 if i < 30 else 0.02},
-                ts=_stamp(100 - i))
-    costs = history.unit_costs(store, settings)
-    assert costs.runs == 20
-    assert costs.units["assess"] == pytest.approx((20 * 0.002 + 3 * _EST["assess"]) / 23)
-
-
-def test_a_priced_preview_and_plan_use_the_learned_units_and_say_so():
-    goal = GoalSpec(statement="x", n_leads=4, geographies=["Sweden"])
-    plain = preview_from_probe(goal, 8, 6, 6, 5, 4, 1)
-    assert "from your last" not in plain.narrative and "default estimate" not in plain.narrative
-    assert set(plain.model_dump()) >= {"cost_scale", "time_scale"}
-    assert not {"history_runs", "same_count_at_review"} & set(plain.model_dump())     # stored as it always was
-
-    doubled = {key: value * 2 for key, value in _EST.items()}
-    priced = preview_from_probe(goal, 8, 6, 6, 5, 4, 1, unit_costs=doubled, history_runs=5,
-                                basis=history.UnitCosts(runs=5, units=doubled).basis)
-    assert priced.est_cost_eur == pytest.approx(2 * plain.est_cost_eur, abs=0.02)
-    assert "(from your last 5 runs)" in priced.narrative and priced.model_dump()["history_runs"] == 5
-    assert history.UnitCosts(runs=2).basis == " (default estimate)" and history.UnitCosts().basis == ""
-    assert "from your last" not in preview_from_probe(goal, 8, 6, 6, 5, 4, 1, visitor=True,
-                                                      basis=" (from your last 5 runs)").narrative
-
-    field = ModelField(value="x", status="stated")
-    model = ProductModel(seller_name="S", seller_domain="nordlys.example", offer=field, category=field)
-    goal.persona = [BuyingRole(function="operations", titles=["Head of operations"])]
-    rungs = build_plan(goal, model, 4).rungs
-    dearer = build_plan(goal, model, 4, unit_costs=doubled).rungs
-    assert [r.est_cost_eur for r in dearer] == pytest.approx([2 * r.est_cost_eur for r in rungs], abs=0.02)
-
-
-def test_an_estimate_priced_from_history_does_not_feed_the_correction_of_the_constants(store):
+def test_an_estimate_an_earlier_version_priced_from_unit_costs_does_not_feed_the_correction(store):
     def finished(run_id: str, **preview: Any) -> None:
         store.create_run(run_id, "https://nordlys.example", {})
         store.update_run(run_id, status="done",
@@ -185,14 +117,13 @@ async def _finish(settings: Settings, store: Store, **options: Any) -> dict[str,
 
 
 @pytest.mark.full_spine
-def test_the_fourth_run_is_priced_from_the_first_three_and_every_run_records_what_made_it(settings, store):
+def test_after_three_runs_the_estimate_is_what_runs_cost_and_every_run_records_what_made_it(settings, store):
     runs = [asyncio.run(_finish(settings, store)) for _ in range(4)]
     previews = [run["plan"]["preview"] for run in runs]
-    assert "history_runs" not in previews[0] and "default estimate" not in previews[0]["narrative"]
-    assert "(default estimate)" in previews[1]["narrative"] and "(default estimate)" in previews[2]["narrative"]
-    assert "(from your last 3 runs)" in previews[3]["narrative"] and previews[3]["history_runs"] == 3
-    assert previews[3]["cost_scale"] == 1.0
-    assert previews[3]["est_cost_eur"] != previews[0]["est_cost_eur"]
+    spent = sum(line["est_eur"] for line in runs[2]["result"]["costs"] if history.group_of(line["seam"]))
+    assert previews[0]["est_cost_eur"] > 2 * spent                              # the constants are far off here
+    assert previews[3]["est_cost_eur"] == pytest.approx(spent, rel=0.2)         # one correction, and it lands
+    assert previews[3]["cost_scale"] < 1
 
     records = _rows(store, "run_records")
     stamp, manifest = marks.version_stamp(settings)
@@ -235,7 +166,6 @@ def test_a_public_scout_reads_and_writes_nothing(settings, store):
     _obs(store, "r0", "list_host", "forbundet.example", fit=2, delivered=2, page="https://forbundet.example/medlemmar")
     before = _everything(store)
 
-    assert history.unit_costs(store, visitor) == history.UnitCosts()
     assert history.source_history(store, visitor, ["SE"], multiplier=4) == history.SourceHistory()
     history.remember_site(store, visitor, _hit("Berg Metall AB", "", orgnr="556123-4567"), "v", "https://x.example/",
                           "number", erased_since=history.erasure_mark(store))
@@ -578,7 +508,6 @@ def test_history_is_kept_400_days_exported_erased_and_one_workspaces_own(setting
 
     other = Store(tmp_path / "other" / "phiuto.sqlite3")
     assert history.source_history(other, settings, ["SE"], multiplier=4) == history.SourceHistory()
-    assert history.unit_costs(other, settings) == history.UnitCosts()
 
     store.erase_person("Karin Testperson", "karin-testperson.example")
 

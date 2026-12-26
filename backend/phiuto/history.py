@@ -1,8 +1,8 @@
 """What earlier runs of this workspace cost and yielded, remembered as counts (docs/adr/0029).
 
-Two loops that need no model: the estimate a seller approves is priced from what this workspace's own runs spent, and
-discovery starts with the sources that paid before. Everything is a count, shrunk toward the shipped constant and
-bounded, so a workspace with no history behaves as if this module were not there. Nothing here is a score or filters a
+One loop that needs no model: discovery starts with the sources that paid before; and what each run cost by seam is
+noted for the report (``python -m phiuto history``). Everything is a count, weighed against a fixed prior and bounded,
+so a workspace with no history behaves as if this module were not there. Nothing here is a score or filters a
 company — history changes order and estimates — and nothing leaves the workspace's own file. A public scout neither
 reads nor writes it, and fixture runs and live runs are never mixed.
 
@@ -18,7 +18,6 @@ import json
 import logging
 import re
 import sqlite3
-import statistics
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -31,7 +30,6 @@ from .config import Settings
 from .htmltext import fold_letters, valid_orgnr
 from .models import Company, Lead, Plan, now_iso, short_id
 from .namesafe import LEGAL_FORMS, safe_url
-from .plan import _EST
 from .redact import without_personnummer
 from .registers import RegisterHit
 from .store import Store
@@ -41,14 +39,9 @@ from .urls import isolated_site, registrable_domain
 log = logging.getLogger("phiuto.history")
 
 # -- what a unit of work costs --------------------------------------------------------------------
-PRIOR_RUNS = 3              # the shipped constant is worth this many runs beside the measured median
-MIN_RUNS = 3                # comparable runs before the estimate is priced from history at all
-WINDOW = 20                 # the newest comparable runs a median is taken over
-BOUNDS = (0.25, 4.0)        # a learned unit cost stays within these multiples of the shipped one
 # spent before the plan the seller is shown, so never part of its estimate (as in ``Store.estimate_calibration``)
 _PRE_PLAN = ("product.model", "doc.transcribe", "strategy.")
-# nor is the thorough search, which a seller ticks for one run and no plan counts: priced into the search's unit it
-# would make every later ordinary estimate several times too high
+# nor is the thorough search, which a seller ticks for one run and no plan counts: it belongs to no unit of work
 _UNPLANNED = ("seed.deep",)
 # which of the plan's constants (``plan._EST``) a seam's spend belongs to, by the start of its name. A seam named by
 # none of them is work done per company read, so it is priced with the assessment.
@@ -109,62 +102,6 @@ def group_of(seam: str) -> str:
     if seam.startswith(_PRE_PLAN + _UNPLANNED):
         return ""
     return next((group for group, starts in _GROUPS if seam.startswith(starts)), _OTHER_GROUP)
-
-
-def shrunk(values: Sequence[float], default: float) -> float:
-    """``(n·median + k·default) / (n + k)``, held within :data:`BOUNDS` of the default; the default for no values."""
-    n = len(values)
-    if not n:
-        return default
-    unit = (n * statistics.median(values) + PRIOR_RUNS * default) / (n + PRIOR_RUNS)
-    return min(BOUNDS[1] * default, max(BOUNDS[0] * default, unit))
-
-
-@dataclass(frozen=True)
-class UnitCosts:
-    """What the plan's estimate is priced with. ``units`` is None until :data:`MIN_RUNS` runs are on record: the plan
-    then uses its own constants and the whole-run correction it always had."""
-
-    runs: int = 0                                  # comparable runs on record, at most WINDOW
-    units: Mapping[str, float] | None = None       # EUR per planned unit, by the keys of ``plan._EST``
-
-    @property
-    def priced_runs(self) -> int:
-        return self.runs if self.units is not None else 0
-
-    @property
-    def basis(self) -> str:
-        """What the estimate rests on, for the preview's sentence; "" for a workspace with no run on record."""
-        if self.units is not None:
-            return f" (from your last {self.runs} runs)"
-        return " (default estimate)" if self.runs else ""
-
-
-def unit_costs(store: Store | None, settings: Settings) -> UnitCosts:
-    """EUR per planned unit from the newest comparable runs: per group, the median over runs of what the group's seams
-    cost divided by what that run's plan had counted on, shrunk toward the shipped constant. Dividing by the PLANNED
-    count is deliberate: the preview is as often wrong about how many there will be as about what one costs."""
-    if store is None or not remembers(settings):
-        return UnitCosts()
-    try:
-        runs = store.rows("SELECT run_id, planned_json FROM run_records WHERE comparable=1 AND offline=? "
-                          "ORDER BY ts DESC, rowid DESC LIMIT ?", (int(settings.offline), WINDOW))
-        if len(runs) < MIN_RUNS:
-            return UnitCosts(runs=len(runs))
-        ids = [row["run_id"] for row in runs]
-        spent: dict[tuple[str, str], float] = {}
-        for row in store.rows(f"SELECT run_id, seam, cost_eur FROM seam_costs WHERE run_id IN "
-                              f"({','.join('?' * len(ids))})", tuple(ids)):
-            key = (row["run_id"], group_of(row["seam"]))
-            spent[key] = spent.get(key, 0.0) + float(row["cost_eur"])
-        planned = {row["run_id"]: json.loads(row["planned_json"]) for row in runs}
-        units = {group: shrunk([spent.get((run_id, group), 0.0) / planned[run_id][group]
-                                for run_id in ids if planned[run_id].get(group, 0) > 0], default)
-                 for group, default in _EST.items()}
-    except (sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
-        log.error("what earlier runs cost could not be read: %s", type(exc).__name__)
-        return UnitCosts()
-    return UnitCosts(runs=len(ids), units=units)
 
 
 # ── what the sources yielded ─────────────────────────────────────────────────────────────────────
@@ -340,10 +277,10 @@ def record_run(store: Store | None, settings: Settings, run_id: str, *, plan: Pl
     """What a finished run cost by seam and yielded by source, written once.
 
     ``lines`` is the meter's cost lines and ``failed`` the calls that failed, which are not units of work. ``fit`` and
-    ``missed`` are the domains the run judged (``discover.judged``). A run prices later estimates only if it ran its
-    course: one that assessed no company shows nothing of what one costs, one a ceiling cut short never spent what its
-    plan counted on, one that did a part of it only (``partial``: a continuation, a standing scout's run) neither, and
-    one whose lead count was changed at the plan pause is left out as ``Store.estimate_calibration`` leaves it out.
+    ``missed`` are the domains the run judged (``discover.judged``). The report counts a run as comparable only if it ran
+    its course: one that assessed no company shows nothing of what one costs, one a ceiling cut short never spent what
+    its plan counted on, one that did a part of it only (``partial``: a continuation, a standing scout's run) neither,
+    and one whose lead count was changed at the plan pause is left out as ``Store.estimate_calibration`` leaves it out.
     ``erased_since``: the run's :func:`erasure_mark`; after an erasure no list host or page address is written."""
     if store is None or not remembers(settings):
         return

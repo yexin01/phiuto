@@ -135,29 +135,7 @@ def test_a_terminal_run_cancelled_before_any_result_is_not_offered_its_whole_bud
     assert 0 < offer["budget_eur"] < 4.0 and 9.0 < offer["max_minutes"] <= 10.0
 
 
-# ── the thorough search prices no later run ──────────────────────────────────
-
-
-def _records(store: Store, deep_eur: float) -> None:
-    store.write("DELETE FROM run_records")
-    store.write("DELETE FROM seam_costs")
-    planned = {"seed_query": 4, "assess": 40, "people": 20, "signals": 15, "approach": 10, "study_themes": 1,
-               "study_search": 0}
-    for i in range(6):
-        run_id = f"{i:012x}"
-        store.write("INSERT INTO run_records(run_id,ts,offline,comparable,planned_json,manifest,manifest_json) "
-                    "VALUES(?,?,0,1,?,'','{}')", (run_id, now_iso(), json.dumps(planned)))
-        for seam, eur in (("seed.search", 0.24), *((("seed.deep", deep_eur),) if deep_eur else ())):
-            store.write("INSERT INTO seam_costs(run_id,ts,seam,calls,cost_eur,unit,units) VALUES(?,?,?,?,?,?,?)",
-                        (run_id, now_iso(), seam, 4, eur, "searches asked", 4))
-
-
-def test_the_thorough_search_of_earlier_runs_prices_no_ordinary_search(settings, store):
-    settings = replace(settings, offline=False)
-    _records(store, 0.0)
-    ordinary = history.unit_costs(store, settings).units
-    _records(store, 1.5)                    # the same runs with the thorough-search box ticked
-    assert history.unit_costs(store, settings).units == ordinary
+# ── the thorough search corrects no later estimate ───────────────────────────
 
 
 def test_a_thorough_run_corrects_no_whole_run_estimate(store):

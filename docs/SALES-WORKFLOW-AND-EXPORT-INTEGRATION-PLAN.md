@@ -9,6 +9,10 @@
 - **Privacy Policy (Ruling 15):** Public views strictly render target companies and buying **ROLES** (e.g. `VP Sales`, `Head of CS`). No personal names, personal emails, or private phone numbers.
 - **Git Safety Rule:** Under no circumstances run `git commit`, `git add`, `git rm`, `git push`, or `git stash` without explicit user instruction.
 
+> **Update 2026-12-26:** the plan as it was written; the code is the reference. Among other things, the fit filter is
+> `strongFitOnly` (only companies that fit), the opening message is `openingMessage` in `personaOpeners.ts`, and the
+> downloads state each company's standing, contact route and source page.
+
 ---
 
 ## 1. System Architecture & Component Hierarchy

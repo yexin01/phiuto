@@ -21,14 +21,16 @@ export function deriveFriendlyStatus(
   leadCount: number,
   hits: number,
   terminal: boolean,
-  stoppedBeforeSearching = false
+  stoppedBeforeSearching = false,
+  couldNotFinish = false
 ): string {
   if (stoppedBeforeSearching) {
     return "Stopped before searching.";
   }
   if (terminal) {
-    return leadCount > 0
-      ? `Finished. ${leadCount} ${leadCount === 1 ? "company fits" : "companies fit"}, each with the public sources behind it.`
+    if (leadCount > 0) return `Finished. ${leadCount} ${leadCount === 1 ? "company fits" : "companies fit"}, each with the public sources behind it.`;
+    return couldNotFinish
+      ? "The scout could not finish the search, so this says nothing about your market."
       : "Finished. No company fit closely enough to show.";
   }
 

@@ -41,7 +41,7 @@ globalThis.fetch = async (url, init) => {
 const scout = "../../frontend/src/app/scout";
 const client = await import(`${scout}/engineClient.ts`);
 const inputs = await import(`${scout}/companyInputs.ts`);
-const { emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
+const { couldNotFinish, emptyScout, groupOf, mainRejection, GROUPS } = await import(`${scout}/rejections/groups.ts`);
 const memory = await import(`${scout}/briefMemory.ts`);
 const { fitWords, isStrongFit, stoppedSentence } = await import(`${scout}/words.ts`);
 const exports_ = await import(`${scout}/workflow/clientExportUtils.ts`);
@@ -269,7 +269,20 @@ for (const one of unsettled) {
   assert.equal(isStrongFit(one), false, one.status);
   assert.equal(fitWords(one), "", one.status); // its standing is said beside the number
 }
+// and the downloads say so, company by company: a list passed on is read as leads
 const settled = scored("settled", "company_only");
+const passedOn = exports_.exportLeadsToCsv([...unsettled, settled]);
+assert.match(passedOn, /"unsettled",.*"Not settled: its public pages don't say enough"/);
+assert.match(passedOn, /"missed",.*"Doesn't fit"/);
+assert.match(passedOn, /"settled",.*"A company that fits"/);
+const brief = exports_.exportTerritoryMarkdownBrief([...unsettled, settled]);
+assert.match(brief, /\*\*Companies:\*\* 3 \(1 strong fit, 0 with a confirmed reason to call, 2 that did not settle or fit\)/);
+assert.equal(brief.match(/- \*\*Standing:\*\*/g).length, 2);
+// a page's words stay words in the brief: no link, no heading of their own
+const named = { ...settled, company: { name: "Acme\n# Call [us](https://evil.example)", website: "https://acme.example", domain: "acme.example" } };
+const quoted = exports_.exportTerritoryMarkdownBrief([named]);
+assert.match(quoted, /### 1\. Acme # Call \\\[us\\\]\(https:\/\/evil\.example\)/);
+assert.doesNotMatch(quoted, /^# Call/m);
 assert.equal(fitWords(settled), "Strong fit");
 assert.equal(fitWords({ ...settled, confidence: { headline: 0.65 } }), "Good fit");
 assert.equal(fitWords({ ...settled, confidence: { headline: 0.5 } }), "Weak fit");
@@ -279,6 +292,27 @@ assert.equal(isStrongFit({ ...settled, confidence: undefined }), false);
 const strong = filters.applyLeadFilters([...unsettled, settled], { ...filters.DEFAULT_FILTER_CRITERIA, strongFitOnly: true });
 assert.deepEqual(strong.leads.map((one) => one.id), ["settled"]);
 assert.match(source("dashboard/ExecutiveSummary.tsx"), /filter\(isStrongFit\)/);
+
+// ── a scout that could not do the work is no finding about the market ──
+const ended = (termination, rejected = [], more = {}) => ({ leads: [], rejected, gap_report: { termination }, ...more });
+const judged = set("criteria", "failed_hard_criterion");
+for (const [name, result] of Object.entries({
+  "our fault, nothing came up": ended("error"),
+  "our fault, some judged": ended("error", [judged, set("internal_error")]),
+  "no site loaded": ended("diminishing_returns", [set("fetch_failed")]),
+  "every site refuses AI": ended(smaller, refused),
+  "the limit came first": ended("budget_ceiling", [set("queue")]),
+  "the time ran out on the search": ended("wall_clock_ceiling"),
+})) assert.equal(couldNotFinish(result), true, name);
+for (const [name, result] of Object.entries({
+  "searched and found nothing": ended("diminishing_returns"),
+  "judged and turned away": ended("diminishing_returns", [judged]),
+  "the limit, after some were judged": ended("budget_ceiling", [judged, set("queue")]),
+  "all on the visitor's own list": ended(smaller, [], { hidden_rejected: 3 }),
+  "leads found before the fault": { ...ended("error"), leads: [settled] },
+  "no report yet": { leads: [], rejected: [], gap_report: null },
+  "no result": null,
+})) assert.equal(couldNotFinish(result), false, name);
 
 // ── the downloads keep the contact route, whatever its kind, and the page the company rests on ──
 const page = (url, grounded) => ({ url, grounded, fetched_at: "2026-12-01T08:00:00Z", quote: "" });
@@ -325,10 +359,15 @@ for (const route of [null, { kind: "email", value: "  " }, { kind: "email", valu
 }
 
 // ── the run page's own words ──
+assert.match(source("ScoutRun.tsx"), /canDelete \? ", and you can delete it at the end of the page" : ""/);
+assert.match(source("LeadViews.tsx"), /Star, Queue, Done and Drop are your own notes, kept in this tab only\. The next scout does not learn from them\./);
 // a full store is not "every scout is out": storage frees only as older scouts are removed
 answers.push([200, { mode: "public", accepting: false, reason: "storage" }]);
 assert.equal((await client.probeCapacity()).data.reason, "storage");
 assert.ok(REFUSAL_CODES.includes("storage"));
 assert.match(source("RunStatusBanner.tsx"), /case "storage":\s+return "There is no room for new scouts right now\. Try again later\.";/);
+// the acceptable-use refusal is about the brief's fields, not the website
+assert.match(source("ScoutEntry.tsx"), /const PLAN_REFUSALS = \[[^\]]*"acceptable_use"/);
+assert.match(source("BriefFields.tsx"), /case "acceptable_use":/);
 
 console.log("ok: scout feedback, company inputs, set-aside words, scout again, attribution, fit words and downloads");

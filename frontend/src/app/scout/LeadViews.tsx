@@ -267,6 +267,9 @@ export function LeadViews({ leads, goal, live, ref }: { leads: Lead[]; goal: Goa
         {said}
       </p>
 
+      {/* they sit beside "Good fit" and "Not a fit", which the next scout does read */}
+      <p className="hint">Star, Queue, Done and Drop are your own notes, kept in this tab only. The next scout does not learn from them.</p>
+
       <div ref={split} className="op-split" data-wide={wide ? "" : undefined} data-open={wide && sheetShown ? "" : undefined} onKeyDown={onSplitKey}>
         <div className="op-split-list">
           <div role="tablist" aria-label="How to see the companies" className="tabs" style={{ marginBottom: "var(--space-4)" }}>

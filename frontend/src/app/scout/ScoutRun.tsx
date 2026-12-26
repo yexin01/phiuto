@@ -10,11 +10,12 @@ import { Section } from "@/components/Section";
 import { StageRail } from "@/components/StageRail";
 import { CONTACT_LABEL, LINKEDIN_URL } from "@/lib/site";
 
-import { startedInThisTab } from "./engineClient";
+import { hasDeleteToken, startedInThisTab, subscribeToTokens } from "./engineClient";
 import { RETENTION_DAYS } from "./live";
 import { CalmProgressBar } from "./run/CalmProgressBar";
 import { ExportPanel } from "./ExportPanel";
 import { Results } from "./Results";
+import { couldNotFinish } from "./rejections/groups.ts";
 import { RunStatusBanner, bannerReasonFor } from "./RunStatusBanner";
 import { ScoutAgainLink } from "./ScoutAgainLink";
 import type { ScoutState, SourceRows } from "./scoutReducer";
@@ -196,7 +197,8 @@ function Stopped({ run }: { run: PublicRun | null }) {
 function statusOf(state: ScoutState, deletedHere: boolean): { label: string; tone: Tone; done: boolean } {
   switch (state.phase) {
     case "done":
-      return state.gate ? { label: "Stopped before searching", tone: "graphite", done: false } : { label: "Done", tone: "ink", done: true };
+      if (state.gate) return { label: "Stopped before searching", tone: "graphite", done: false };
+      return couldNotFinish(state.run?.result) ? { label: "Stopped", tone: "graphite", done: false } : { label: "Done", tone: "ink", done: true };
     case "failed":
       return { label: "Stopped", tone: state.run?.status === "failed" ? "cut" : "graphite", done: false };
     case "gone":
@@ -249,6 +251,8 @@ function RunScreen({ id }: { id: ScoutId }) {
   }, [id]);
   // the visitor who just started this scout gets its link once, in full: it is the only way back
   const fresh = startedInThisTab(id);
+  // only the browser that kept the delete token can delete: a link's recipient, or one that stores nothing, cannot
+  const canDelete = useSyncExternalStore(subscribeToTokens, () => hasDeleteToken(id), () => false);
 
   const live = state.phase === "live";
   const settled = state.phase === "done" || state.phase === "failed";
@@ -314,7 +318,8 @@ function RunScreen({ id }: { id: ScoutId }) {
                 {fresh
                   ? "Keep this link: there is no account, so it is the only way back to your scout. Anyone you send it to can open it."
                   : "Anyone with this link can open this scout."}{" "}
-                It is kept for {plural(RETENTION_DAYS, "day")}, and you can delete it at the end of the page.
+                It is kept for {plural(RETENTION_DAYS, "day")}
+                {canDelete ? ", and you can delete it at the end of the page" : ""}.
               </p>
               <button type="button" className={buttonClass("quiet")} onClick={copyLink}>
                 Copy link
@@ -362,20 +367,22 @@ function RunScreen({ id }: { id: ScoutId }) {
 
 /** What to do with a finished scout: change this brief, another site, or a person to talk to. Never a dead end. */
 function NextSteps({ run }: { run: PublicRun | null }) {
+  const unfinished = run?.status === "done" && couldNotFinish(run.result);
   return (
     <section aria-labelledby="next-steps" style={{ display: "grid", gap: "var(--space-3)", paddingTop: "var(--space-4)", borderTop: "1px solid var(--color-hairline)" }}>
       <h2 id="next-steps" style={{ margin: 0, fontSize: "var(--text-h3)", fontWeight: 540 }}>
         What next?
       </h2>
       <p style={{ ...UI_TEXT, maxWidth: "62ch", color: "var(--color-ink-2)" }}>
-        Keep the link above if you want to come back to this. Public scouts return companies and roles; a search built with the
-        founder can go further.
+        {unfinished
+          ? "The scout could not finish, so this says nothing about your market. Run it again with the same brief, or keep the link above to come back to this."
+          : "Keep the link above if you want to come back to this. Public scouts return companies and roles; a search built with the founder can go further."}
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-3)" }}>
         <Link href={SCOUT_PATH} className={buttonClass("ink")}>
           Scout another site
         </Link>
-        {run ? <ScoutAgainLink run={run} className={buttonClass("outline")} /> : null}
+        {run ? <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? "Run it again" : undefined} /> : null}
         <a href={LINKEDIN_URL} target="_blank" rel="noopener" className={buttonClass("outline")}>
           {CONTACT_LABEL}
           <span style={VISUALLY_HIDDEN}> (opens in a new tab)</span>

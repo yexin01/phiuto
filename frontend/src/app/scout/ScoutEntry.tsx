@@ -41,7 +41,7 @@ const NOT_FILLED_IN = {
 };
 
 /** The engine's refusals that are about the plan's own fields, not the website. */
-const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "market_too_many", "market_unknown", "exclude_too_many", "exclude_invalid"];
+const PLAN_REFUSALS = ["brief_too_long", "brief_too_many", "brief_not_roles", "acceptable_use", "market_too_many", "market_unknown", "exclude_too_many", "exclude_invalid"];
 
 /** What the engine calls a field it was not given, in the words of the plan's labels. */
 const UNKNOWN_LABEL: Record<string, string> = { offer: "what you sell", market: "region", personas: "roles", signals: "signals" };

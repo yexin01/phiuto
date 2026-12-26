@@ -1,6 +1,7 @@
 "use client";
 
 import { Tick } from "@/components/Proof";
+import { couldNotFinish } from "../rejections/groups.ts";
 import { countersOf, type ScoutState } from "../scoutReducer";
 import { buttonClass } from "../ui";
 import { MILESTONES, deriveFriendlyStatus, stageIndex } from "./statusDerivation";
@@ -29,7 +30,8 @@ export function CalmProgressBar({
   const leadCount = counts.leads;
   const rejectedCount = counts.rejected;
   const failed = state.phase === "failed";
-  const statusMsg = deriveFriendlyStatus(state.stage, leadCount, counts.hits, done, gated);
+  const unfinished = done && couldNotFinish(state.run?.result);
+  const statusMsg = deriveFriendlyStatus(state.stage, leadCount, counts.hits, done, gated, unfinished);
 
   return (
     <section className="op-run" aria-label="Scout progress summary">
@@ -38,7 +40,7 @@ export function CalmProgressBar({
           {/* a stopped run says why once, in the status block above; this line carries the stage and the counts only */}
           {failed ? null : <h2 className="op-run-title">{statusMsg}</h2>}
           <span style={{ display: "block", marginTop: failed ? 0 : 4, fontFamily: "var(--font-sans)", fontSize: "var(--text-micro)", fontWeight: 650, color: "var(--color-graphite)" }}>
-            {gated ? "No search was run" : done ? "Finished" : failed ? "Stopped" : "The scout is running"}
+            {gated ? "No search was run" : failed || unfinished ? "Stopped" : done ? "Finished" : "The scout is running"}
           </span>
         </div>
 

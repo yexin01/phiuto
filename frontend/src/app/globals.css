@@ -1985,6 +1985,11 @@ button.btn-quiet:not(.btn) {
   gap: 0;
   min-width: 0;
 }
+/* One long unbroken word from a web page wraps instead of pushing the whole page sideways. */
+.op-board,
+.op-head {
+  overflow-wrap: anywhere;
+}
 .op-sheet {
   min-width: 0;
   padding: clamp(20px, 2.6vw, 32px) 0;
@@ -2110,9 +2115,11 @@ button.btn-quiet:not(.btn) {
   margin-block: calc(-1 * var(--space-1));
 }
 
-/* The leads table, dense. */
+/* The leads table, dense. It scrolls in its own box, so its columns are sized by whole words: the run page's
+   "anywhere" would cut a role in two to make a column narrower. */
 .op .proof-table {
   font-size: 14px;
+  overflow-wrap: break-word;
 }
 .op .proof-table th {
   padding: 8px 12px;

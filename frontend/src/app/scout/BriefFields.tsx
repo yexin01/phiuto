@@ -41,7 +41,9 @@ export function refusedFields(code: string, brief: { offer?: string; personas: r
       return brief.personas.length > MAX_ROLES ? ["personas"] : ["signals"];
     case "brief_too_long":
       return (brief.offer?.length ?? 0) > MAX_OFFER_CHARS ? ["offer"] : ["personas"];
-    case "brief_not_roles": {
+    case "brief_not_roles":
+    // read from the offer and the roles too, never from the website
+    case "acceptable_use": {
       // a role too long is the roles'; otherwise it is one of the two free-text fields the visitor filled
       if (brief.personas.some((role) => role.length > MAX_ROLE_CHARS) || !brief.offer) return ["personas"];
       return brief.personas.length ? ["offer", "personas"] : ["offer"];

@@ -117,6 +117,9 @@ const ONE_CAUSE: Readonly<Partial<Record<GroupKey, (other: string) => string>>> 
     `Every ${other}company it came to has a website that asks not to be read by AI systems, so none was checked. ${NO_FINDING}`,
 };
 
+/** A company the scout came as far as assessing. */
+const judged = (rejected: Rejected) => rejected.stage === "website" || rejected.stage === "criteria";
+
 /**
  * Why a scout that kept no company kept none, where the ending's own words would not say it: one cause
  * for every company set aside, or sites that ask not to be read by AI among companies none of which was
@@ -132,14 +135,32 @@ export function emptyScout(
   const [first, ...rest] = rejected.map(groupOf);
   if (kept) return null;
   if (first === undefined) return unlisted ? { why: ALL_LEFT_OUT, unassessed: MARKET_ENDINGS.has(termination) } : null;
-  const judged = rejected.some((r) => r.stage === "website" || r.stage === "criteria");
+  const anyJudged = rejected.some(judged);
   const refused = rejected.filter((r) => groupOf(r) === "site_refuses_ai").length;
   let why = rest.every((key) => key === first) ? ONE_CAUSE[first]?.(unlisted ? "other " : "") : undefined;
   if (why && unlisted && first !== "excluded_by_seller") {
     why = `${unlisted} ${unlisted === 1 ? "company it came to was" : "companies it came to were"} on the list of companies to leave out. ${why}`;
   }
-  if (!why && refused && !judged) {
+  if (!why && refused && !anyJudged) {
     why = `${refused} ${refused === 1 ? "site asks" : "sites ask"} not to be read by AI systems. ${NO_FINDING}`;
   }
-  return why ? { why, unassessed: !judged && MARKET_ENDINGS.has(termination) } : null;
+  return why ? { why, unassessed: !anyJudged && MARKET_ENDINGS.has(termination) } : null;
+}
+
+/**
+ * A scout that kept no company because it could not do the work: it stopped on a problem on our side,
+ * ran into its limit before judging any company, or could assess none. Its ending is no finding about
+ * the market, and running it again is the next step.
+ */
+export function couldNotFinish(
+  result: { leads: readonly unknown[]; rejected: readonly Rejected[]; hidden_rejected?: number; gap_report: { termination: string } | null } | null | undefined,
+): boolean {
+  const termination = result?.gap_report?.termination;
+  if (!result || !termination || result.leads.length) return false;
+  if (termination === "error") return true;
+  if (result.rejected.some(judged)) return false;
+  if (termination === "budget_ceiling" || termination === "wall_clock_ceiling") return true;
+  const empty = emptyScout(termination, result.rejected, 0, result.hidden_rejected ?? 0);
+  // every company on the visitor's own list to leave out: nothing went wrong, and a second run would end the same
+  return Boolean(empty?.unassessed) && empty?.why !== ALL_LEFT_OUT;
 }

@@ -15,6 +15,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 // Import Calm status generator
@@ -61,6 +62,16 @@ for (const phase of phases) {
 // Edge case: dynamic numbers included in terminal state
 const testStatus = deriveFriendlyStatus("deliver", 7, 24, true);
 assert.ok(testStatus.includes("7"), `Expected verified count 7 in status: "${testStatus}"`);
+
+// a run that could not do the work ends without a finding about the market
+const stuck = deriveFriendlyStatus("deliver", 0, 24, true, false, true);
+assert.match(stuck, /could not finish.*says nothing about your market/);
+assert.doesNotMatch(stuck, /fit closely enough/);
+// companies found before such a stop are counted as ever
+assert.equal(deriveFriendlyStatus("deliver", 2, 24, true, false, true), deriveFriendlyStatus("deliver", 2, 24, true));
+// one long unbroken word from a web page must not push the whole page sideways
+const css = readFileSync(new URL("../../frontend/src/app/globals.css", import.meta.url), "utf8");
+assert.match(css, /\.op-board,\s*\.op-head\s*\{[^}]*overflow-wrap:\s*anywhere/);
 
 // Edge case: large hit numbers formatted cleanly
 const millionHitStatus = deriveFriendlyStatus("find", 0, 1000000, false);

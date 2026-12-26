@@ -1,4 +1,4 @@
-import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, PublicRun, Signal } from "./types";
+import type { BuyingRole, ContactRoute, CriterionResult, Evidence, GoalSpec, Lead, LeadStatus, PublicRun, Signal } from "./types";
 
 /**
  * The pure helpers the result views and the export utilities share. No React, no DOM: the node checks
@@ -100,6 +100,23 @@ export function shownRoute(route: ContactRoute | null): { kind: ContactRoute["ki
 /** The companies that count as found: the rest were checked and did not settle, or did not fit. */
 export function fits(lead: Lead): boolean {
   return lead.status === "qualifying" || lead.status === "unreachable" || lead.status === "company_only";
+}
+
+/**
+ * Where a company stands, in the seller's terms. Every fitting company in a public scout is
+ * `company_only` because no name was looked for: that is "a company that fits", never a failure
+ * (Ruling 15).
+ */
+const STANDING: Record<LeadStatus, string> = {
+  qualifying: "A company that fits",
+  unreachable: "A company that fits",
+  company_only: "A company that fits",
+  undecidable: "Not settled: its public pages don't say enough",
+  disqualified: "Doesn't fit",
+};
+
+export function standingOf(lead: Lead): string {
+  return Object.hasOwn(STANDING, lead.status) ? STANDING[lead.status] : "A company the scout checked";
 }
 
 /** The headline confidence from which a company that fits is called a strong fit. */

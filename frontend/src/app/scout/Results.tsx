@@ -11,6 +11,7 @@ import { StillProof, fits, items } from "./LeadDossier";
 import { LeadViews, type LeadViewsHandle } from "./LeadViews";
 import { OwnedScout, ScoutForNewCompanies } from "./OwnerActions";
 import { RejectedSet } from "./RejectedSet";
+import { couldNotFinish } from "./rejections/groups.ts";
 import { ResultSummary } from "./ResultSummary";
 import { ScoutAgainLink } from "./ScoutAgainLink";
 import { StudiesPanel, hasStudies, studyShown } from "./StudiesPanel";
@@ -104,6 +105,8 @@ export function Results({ run }: { run: PublicRun }) {
   // the gate stopped the scout before any search: there is no list, and "nothing fit" would be false
   const gate = gateStopOf(result);
   const listed = !gate && (leads.length > 0 || (finished && Boolean(result)));
+  // nothing was kept because the scout could not do the work: no finding about the market, and worth running again
+  const unfinished = run.status === "done" && couldNotFinish(result);
   const learned = finished && !gate ? learnedLines(leads, rejected, unlisted) : [];
   // the cards above the list open the dossier inside it
   const views = useRef<LeadViewsHandle>(null);
@@ -158,9 +161,11 @@ export function Results({ run }: { run: PublicRun }) {
           lede={
             leads.length
               ? `${leadsLede(leads)} Public scouts show companies and the role to reach, never names.`
-              : run.status === "done"
-                ? `The scout found no company that fits closely enough to show.${result?.gap_report ? " How the search went, below, says why." : ""}`
-                : "The scout stopped before it had a company to show."
+              : unfinished
+                ? "The scout could not finish the search, so it has no company to show. That says nothing about your market. How the search went, below, says what happened."
+                : run.status === "done"
+                  ? `The scout found no company that fits closely enough to show.${result?.gap_report ? " How the search went, below, says why." : ""}`
+                  : "The scout stopped before it had a company to show."
           }
         >
           {heldBack}
@@ -175,7 +180,7 @@ export function Results({ run }: { run: PublicRun }) {
             </>
           ) : (
             <div>
-              <ScoutAgainLink run={run} className={buttonClass("outline")} />
+              <ScoutAgainLink run={run} className={buttonClass("outline")} label={unfinished ? "Run it again" : undefined} />
             </div>
           )}
         </Sheet>

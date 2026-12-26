@@ -1,5 +1,5 @@
 import type { GoalSpec, Lead, Signal } from "../types";
-import { isStrongFit, items, leadSource, reasonToCall, roleName, roleToReach, shownRoute, strongestSignal } from "../words.ts";
+import { fits, isStrongFit, items, leadSource, reasonToCall, roleName, roleToReach, safeHttpUrl, shownRoute, standingOf, strongestSignal, text } from "../words.ts";
 import type { LeadDisposition } from "./workflowTypes";
 
 /** The seller's triage in the words the buttons use. */
@@ -58,6 +58,7 @@ export function exportLeadsToCsv(
     "City",
     "Sector",
     "Headcount",
+    "Standing",
     "Company Fit Score",
     "Timing Score",
     "Target Buying Role",
@@ -85,11 +86,12 @@ export function exportLeadsToCsv(
 
     return [
       sanitizeCsvCell(comp.name),
-      sanitizeCsvCell(comp.website ?? ""),
+      sanitizeCsvCell(safeHttpUrl(comp.website)),
       sanitizeCsvCell(comp.country ?? ""),
       sanitizeCsvCell(comp.city ?? ""),
       sanitizeCsvCell(comp.sector ?? ""),
       sanitizeCsvCell(comp.employees ?? ""),
+      sanitizeCsvCell(standingOf(lead)),
       sanitizeCsvCell(fit !== "" ? `${fit}%` : ""),
       sanitizeCsvCell(timing !== "" ? `${timing}%` : ""),
       sanitizeCsvCell(role),
@@ -110,6 +112,14 @@ export function exportLeadsToCsv(
 }
 
 /**
+ * Words from a web page or a model as one line of Markdown: a line break cannot start a heading of its
+ * own, and a bracket cannot make a link.
+ */
+function plain(value: unknown): string {
+  return text(value).replace(/\s+/g, " ").replace(/[[\]<>`]/g, "\\$&");
+}
+
+/**
  * Generates an executive Markdown briefing formatted for Slack or CRM notes.
  */
 export function exportTerritoryMarkdownBrief(
@@ -119,36 +129,38 @@ export function exportTerritoryMarkdownBrief(
 ): string {
   const highFitCount = leads.filter(isStrongFit).length;
   const callCount = leads.filter((l) => reasonToCall(l) !== null).length;
-  const territoryTitle = typeof goalOrTerritory === "string" ? goalOrTerritory : (goalOrTerritory?.statement ?? "Companies that fit");
+  const unsettled = leads.filter((l) => !fits(l)).length;
+  const goal = typeof goalOrTerritory === "object" ? goalOrTerritory : null;
+  const territoryTitle = plain(typeof goalOrTerritory === "string" ? goalOrTerritory : (goal?.statement ?? "Companies that fit"));
 
   let md = `# Lead brief: ${territoryTitle}\n\n`;
   md += `**Generated:** ${new Date().toLocaleDateString("en-US", { dateStyle: "medium" })}  \n`;
   md += `**Scope:** Companies and the role to reach, from public sources. No named people.  \n`;
-  if (typeof goalOrTerritory === "object" && goalOrTerritory?.statement) {
-    md += `**Goal:** ${goalOrTerritory.statement}  \n`;
-  }
-  md += `**Companies:** ${leads.length} (${highFitCount} strong fit, ${callCount} with a confirmed reason to call)\n\n`;
+  if (goal?.statement) md += `**Goal:** ${plain(goal.statement)}  \n`;
+  md += `**Companies:** ${leads.length} (${highFitCount} strong fit, ${callCount} with a confirmed reason to call`;
+  md += `${unsettled ? `, ${unsettled} that did not settle or fit` : ""})\n\n`;
   md += `## Companies\n\n`;
 
   for (let i = 0; i < leads.length; i++) {
     const lead = leads[i];
     const comp = lead.company;
     const fit = typeof lead.confidence?.company_fit === "number" ? Math.round(lead.confidence.company_fit * 100) : null;
-    const role = typeof goalOrTerritory === "object" && goalOrTerritory ? roleName(roleToReach(goalOrTerritory)) : "";
+    const role = goal ? roleName(roleToReach(goal)) : "";
     const angle = draftedAngle(lead);
     const call = reasonToCall(lead);
     const signal = leadingSignal(lead);
     const status = dispositions?.[lead.id] ? `(${DISPOSITION_WORDS[dispositions[lead.id]]})` : "";
 
-    md += `### ${i + 1}. ${comp.name} ${status} (Fit: ${fit !== null ? `${fit}%` : "unknown"})\n`;
-    if (comp.website) md += `- **Domain:** ${comp.website}\n`;
-    if (comp.country || comp.city) md += `- **Based in:** ${[comp.city, comp.country].filter(Boolean).join(", ")}\n`;
-    if (role) md += `- **Role to reach:** ${role}\n`;
-    if (call) md += `- **Reason to call (confirmed):** ${call.summary || call.type}\n`;
-    else if (signal) md += `- **Signal:** ${signalWords(signal)}\n`;
-    if (angle) md += `- **Drafted angle (model-written):** ${angle}\n`;
+    md += `### ${i + 1}. ${plain(comp.name)} ${status} (Fit: ${fit !== null ? `${fit}%` : "unknown"})\n`;
+    if (!fits(lead)) md += `- **Standing:** ${standingOf(lead)}\n`;
+    if (safeHttpUrl(comp.website)) md += `- **Domain:** ${safeHttpUrl(comp.website)}\n`;
+    if (comp.country || comp.city) md += `- **Based in:** ${plain([comp.city, comp.country].filter(Boolean).join(", "))}\n`;
+    if (role) md += `- **Role to reach:** ${plain(role)}\n`;
+    if (call) md += `- **Reason to call (confirmed):** ${plain(call.summary || call.type)}\n`;
+    else if (signal) md += `- **Signal:** ${plain(signalWords(signal))}\n`;
+    if (angle) md += `- **Drafted angle (model-written):** ${plain(angle)}\n`;
     const route = shownRoute(lead.company_route);
-    if (route) md += `- **Contact route:** ${route.label}, ${route.value}\n`;
+    if (route) md += `- **Contact route:** ${route.label}, ${plain(route.value)}\n`;
     const source = leadSource(lead);
     if (source) md += `- **Source:** ${source}\n`;
     if (comp.licence) md += `- **Found through:** ${[comp.source_name, comp.source_url].filter(Boolean).join(", ")}. Licence: ${comp.licence}\n`;

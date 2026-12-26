@@ -15,7 +15,6 @@ import type {
   Evidence,
   GoalSpec,
   Lead,
-  LeadStatus,
   Route,
   Signal,
   SignalType,
@@ -35,6 +34,7 @@ import {
   roleToReach,
   safeHttpUrl,
   shownRoute,
+  standingOf,
   strongestSignal,
   text,
 } from "./words.ts";
@@ -93,20 +93,9 @@ export function routeOf(lead: Lead): Route | null {
   return typeof route === "string" && Object.hasOwn(ROUTE_LABEL, route) ? route : null;
 }
 
-/**
- * A company's standing. Every fitting company in a public scout is `company_only` because no name
- * was looked for: that is "a company that fits", never a failure (Ruling 15).
- */
-const STATUS: Record<LeadStatus, { text: string; tone: Tone }> = {
-  qualifying: { text: "A company that fits", tone: "ink" },
-  unreachable: { text: "A company that fits", tone: "ink" },
-  company_only: { text: "A company that fits", tone: "ink" },
-  undecidable: { text: "Not settled: its public pages don't say enough", tone: "graphite" },
-  disqualified: { text: "Doesn't fit", tone: "graphite" },
-};
-
+/** A company's standing, in ink where it counts as found. */
 export function statusOf(lead: Lead): { text: string; tone: Tone } {
-  return Object.hasOwn(STATUS, lead.status) ? STATUS[lead.status] : { text: "A company the scout checked", tone: "graphite" };
+  return { text: standingOf(lead), tone: fits(lead) ? "ink" : "graphite" };
 }
 
 /**

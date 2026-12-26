@@ -292,8 +292,11 @@ def competitor_footprint(model: ProductModel, goal: GoalSpec, pages: list[FetchR
         token = re.sub(r"[^a-z0-9]", "", name.casefold())
         script = next(((p, src) for p in pages for src in p.page.script_srcs
                        if len(token) >= 5 and _from_vendor(src, token)), None)
-        # the name as the seller writes it: "As a rule" does not name Rule, nor "fri access" Access
-        written = re.compile(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", re.I if name.islower() else 0)
+        # the first letter as the seller writes it: "As a rule" does not name Rule, nor "fri access" Access. The rest
+        # in any case: a page writes "HubSpot" or "VISMA". A name the seller typed all lower case is matched in any case
+        cut = next((i for i, ch in enumerate(name) if ch.isalpha()), 0) + 1
+        written = re.compile(rf"(?<![^\W_]){re.escape(name[:cut])}(?i:{re.escape(name[cut:])})(?![^\W_])",
+                             re.I if name.islower() else 0)
         view: CompetitorView | None = None
         if script:
             p, src = script
@@ -390,6 +393,10 @@ _AND = frozenset({"och", "and", "og", "und", "ja"})
 # "vår IT-chef berättar" is somebody already there, unless the words say it is a new one
 _OURS = frozenset({"vår", "våra", "våre", "vores", "our", "unser", "unsere"})
 _NEW = frozenset({"ny", "nya", "nästa", "new", "next", "neue", "neuen", "neuer"})
+# "Vill du bli vår nästa …?", "dig som vill bli vår nya …": the reader is asked into the post, and no other word of
+# hiring is needed beside the title
+_INVITED = re.compile(r"(?<![^\W_])(?:vill|du) bli vår (?:ny|nya|nästa)$")
+_BRACKETED = re.compile(r"\([^()]*\)")
 
 
 def _title_word(word: str) -> bool:
@@ -414,9 +421,9 @@ def _job_around(words: list[str], phrase: list[int], i: int) -> tuple[int, int] 
 
 def _announced(line: str, term: re.Pattern[str], *, stem: bool) -> bool:
     """Does a statement of ``line`` announce a job that ``term`` titles? The hiring word stands by the title ("Vi söker
-    en ny kvalitetschef", "Kvalitetschef sökes") and what ``term`` found is the job, not a thing the statement speaks
-    of: "our position as a quality leader", "ansök gärna, vår IT-chef berättar" and "söker en assistent till vår
-    kvalitetschef" announce none."""
+    en ny kvalitetschef", "Kvalitetschef (heltid) sökes"), or the reader is asked to become it ("Vill du bli vår nästa
+    kvalitetschef?"), and what ``term`` found is the job, not a thing the statement speaks of: "our position as a quality
+    leader", "ansök gärna, vår IT-chef berättar" and "söker en assistent till vår kvalitetschef" announce none."""
     for sentence in _SENTENCE.split(line):
         seen = normalise(sentence)
         if not term.search(seen) or OPEN_APPLICATION.search(seen):
@@ -430,7 +437,10 @@ def _announced(line: str, term: re.Pattern[str], *, stem: bool) -> bool:
             else:
                 phrases += 1
         hiring = [k for k, word in enumerate(words) if _HIRING.search(word) or word == "suchen"]
-        for hit in term.finditer(seen) if hiring else ():
+        # an aside ("(full time)", "(m/f/d)") does not part a title from the hiring word after it
+        aside = [k for found in _BRACKETED.finditer(seen) if not _HIRING.search(found[0])
+                 for k in range(bisect_left(at, found.start()), bisect_left(at, found.end()))]
+        for hit in term.finditer(seen):
             first, last = bisect_right(at, hit.start()) - 1, bisect_left(at, hit.end()) - 1
             span = None if first < 0 else _job_around(words, phrase, first) if stem else (first, last)
             if span is None:
@@ -438,11 +448,13 @@ def _announced(line: str, term: re.Pattern[str], *, stem: bool) -> bool:
             first, last = span
             near, later = bisect_left(hiring, first - 6), bisect_right(hiring, last)
             beside = ((near < len(hiring) and hiring[near] < first)
-                      or (later < len(hiring) and hiring[later] - last <= 2))
+                      or (later < len(hiring) and hiring[later] - last
+                          - (bisect_left(aside, hiring[later]) - bisect_right(aside, last)) <= 2))
             ahead = words[max(0, first - 4):first]
+            invited = _INVITED.search(" ".join(ahead)) and not OPEN_APPLICATION.search(normalise(line))
             somebody = any(w in _OURS for w in ahead[-2:]) and not any(w in _NEW for w in [*ahead[-2:], words[first]])
             aide = any(_title_word(w) and {"till", "to", "åt"} & set(ahead[n + 1:]) for n, w in enumerate(ahead))
-            if beside and not somebody and not aide:
+            if (beside or invited) and not somebody and not aide:
                 return True
     return False
 

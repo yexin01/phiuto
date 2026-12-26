@@ -688,6 +688,14 @@ def test_a_competitors_name_in_the_pages_words_is_no_sign_that_they_use_it():
     assert views[1].evidence[0].quote == lines[-1]
 
 
+@pytest.mark.parametrize(("typed", "printed"), [("Hubspot", "HubSpot"), ("Salesforce", "SalesForce"), ("Visma", "VISMA"),
+                                                ("Jira", "JIRA"), ("Qlikview", "QlikView"), ("visma", "Visma")])
+def test_a_competitor_the_page_writes_with_other_capitals_is_still_found(typed, printed):
+    goal = GoalSpec(statement="", competitors=[typed])
+    views = competitor_footprint(MODEL, goal, [page("https://acme.example/", f"Vi arbetar i {printed} varje dag.")])
+    assert [(v.competitor, v.confidence) for v in views] == [(typed, "low")]
+
+
 def test_an_off_site_page_that_does_not_name_the_company_is_no_signal_for_it(settings):
     url, quote = "https://branschnytt.example/pengar", "Byggfirman Sandprov AB har fått 40 miljoner kronor i nytt kapital"
     signal = SignalOut(type="funding", summary="Raised 40 MSEK", date="", url=url, quote=quote, competitor="")

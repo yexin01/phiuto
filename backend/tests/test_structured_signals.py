@@ -129,6 +129,12 @@ def test_boilerplate_about_spontaneous_applications_does_not_hide_a_listed_openi
     ("We are hiring an Executive Assistant to the CEO.", ("CEO",), "Management"),
     ("Ingen ledig tjänst för dig? Skicka en spontanansökan till vår hållbarhetschef.", ("Hållbarhetschef",),
      "Sustainability"),
+    ("Möt Kim som fick bli vår nya platschef. Vi söker fler till teamet!", ("Platschef",), "Production"),
+    ("Vill du bli assistent till vår nya platschef?", ("Platschef",), "Production"),
+    ("Our quality manager (since 2012) explains our hiring process.", ("Quality Manager",), "Quality"),
+    ("Du kan läsa hur Kim fick bli vår nya platschef.", ("Platschef",), "Production"),
+    ("Vill du bli vår nästa platschef? Skicka en spontanansökan.", ("Platschef",), "Production"),
+    ("Kim, quality manager (who also leads our hiring), tells more.", ("Quality Manager",), "Quality"),
 ])
 def test_a_line_that_only_mentions_hiring_and_the_function_is_no_opening(settings, line, titles, function):
     assert careers(settings, f"<p>{line}</p>", titles=titles, function=function) is None
@@ -145,6 +151,9 @@ def test_a_line_that_only_mentions_hiring_and_the_function_is_no_opening(setting
     ("Haemme laatupäällikköä Tampereelle.", ("Laatupäällikkö",), "Quality"),
     ("Wir suchen einen Qualitätsmanager (m/w/d).", ("Qualitätsmanager",), "Quality"),
     ("We are recruiting a new CTO.", ("CTO",), "Technology"),
+    ("Vi söker dig som vill bli vår nya platschef.", ("Platschef", "Produktionschef"), "Production"),
+    ("Vill du bli vår nästa produktionschef? Ansök senast 1 februari.", ("Platschef", "Produktionschef"), "Production"),
+    ("Production Manager (full time) – apply today", ("Platschef", "Produktionschef"), "Production"),
 ])
 def test_a_job_title_right_beside_the_hiring_word_is_an_opening(settings, line, titles, function):
     found = careers(settings, f"<p>{line}</p>", titles=titles, function=function)

@@ -224,6 +224,29 @@ def test_an_empty_answer_from_an_instance_whose_engines_did_not_respond_is_a_fai
     assert run.failures == 3 and not run.available and "did not answer" in run.last_error
 
 
+def test_one_suspended_engine_of_several_does_not_make_an_empty_answer_a_failure():
+    # SearXNG names it on every answer, for as long as the engine is suspended
+    def answer(request):
+        hit = {"url": "https://hallsta-verkstad.example/", "engines": ["mojeek", "wikipedia"]}
+        return httpx.Response(200, json={"results": [hit] if request.url.params["q"] == "found" else [],
+                                         "unresponsive_engines": [["ddg", "Suspended: CAPTCHA"]]})
+    sx, _seen = _searxng(answer)
+    run = RunSearch(sx, cap=60)
+    asked = [asyncio.run(run.search_ok(q))[1] for q in ("found", "a", "b", "c", "d")]
+    assert asked == [True] * 5 and run.available and run.failures == 0
+
+
+def test_an_empty_answer_with_most_engines_silent_is_a_failure_though_one_still_answers():
+    def answer(request):
+        found = request.url.params["q"] == "found"
+        return httpx.Response(200, json={
+            "results": [{"url": "https://hallsta-verkstad.example/", "engines": ["wikipedia"]}] if found else [],
+            "unresponsive_engines": [["ddg", "CAPTCHA"], ["mojeek", "timeout"]]})
+    sx, _seen = _searxng(answer)
+    run = RunSearch(sx, cap=60)
+    assert [asyncio.run(run.search_ok(q))[1] for q in ("found", "a")] == [True, False]
+
+
 @pytest.mark.parametrize("unranged, ok", [
     (httpx.Response(200, json=_SUSPENDED), False),      # the engines the range had left out are down as well
     (httpx.Response(200, json={"results": []}), True),  # the question was put, and nothing is there

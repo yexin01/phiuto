@@ -82,7 +82,7 @@ class WebSearch(Protocol):
 
 
 class _EnginesDown(ApiUnavailable):
-    """SearXNG answered, with nothing, while engines of its own were not responding."""
+    """SearXNG answered, with nothing, while most of its engines were not responding."""
 
 
 class Searxng:
@@ -97,6 +97,7 @@ class Searxng:
         self._api = ApiClient({host}, user_agent=user_agent, min_interval_s=min_interval_s,
                               timeout_s=timeout_s, transport=transport)  # type: ignore[arg-type]
         self.unresponsive: dict[str, str] = {}     # engine → why, as SearXNG reported it
+        self._engines: dict[bool, set[str]] = {False: set(), True: set()}   # every engine it has named, by news or not
 
     async def aclose(self) -> None:
         await self._api.aclose()
@@ -125,7 +126,12 @@ class Searxng:
             raise ApiUnavailable("SearXNG answered with something that is not a result object")
         with expected_shape("SearXNG"):
             results = self._parse(data, max_results, keep_profiles, keep_hosts)
-            down = len(data.get("unresponsive_engines") or [])
+            silent = {str(entry[0]) for entry in data.get("unresponsive_engines") or []}
+            named = self._engines[news]
+            named |= silent.union(*(result.engines for result in results))
+            # SearXNG names a suspended engine on every answer, for hours: one of several is no outage. With most of them
+            # silent, an answer with nothing in it says nothing about the question
+            down = len(silent) if 2 * len(silent) > len(named) else 0
         if not results and time_range:
             # SearXNG skips every engine that does not support a time range, and the open-index engines of Profile A
             # (Wikipedia, Wikidata, Mwmbl) support none: the query is answered with nothing, not an error. Ask again

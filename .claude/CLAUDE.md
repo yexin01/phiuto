@@ -24,7 +24,7 @@ scripts, Vercel). `docs/backend/IMPLEMENTATION-PLAN.md` is a **withdrawn stub: n
    `react-dom`. An import of anything else is a stop → `pipeline-dependency-freeze`.
 2. **Never `git add` / `commit` / `rm` / `push` unprompted.** ASK every time — *including* when a
    skill's own instructions say to commit. That instruction does not override this line.
-3. **Never create a branch.** `git branch <name>`, `checkout -b`, `switch -c`, `worktree add -b`,
+3. **Never create a branch.** `git branch <name>`, `checkout -b`, `switch -c`, `worktree add`,
    `EnterWorktree`, `superpowers:using-git-worktrees` — all forbidden; `main` is the only branch.
    `hooks/safety-guard.sh` covers Bash; this line covers everything else.
 4. **Commits carry only the owner's account** (owner, 2026-12-26). Author and committer are

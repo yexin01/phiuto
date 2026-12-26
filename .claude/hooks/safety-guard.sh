@@ -196,9 +196,8 @@ check_git() {
     switch)
       if has '[[:space:]](-[A-Za-z]*[cC][A-Za-z]*|--create|--orphan)([[:space:]=]|$)' "$rest"; then REASON="branch-create"; fi ;;
     worktree)
-      if has '[[:space:]]add([[:space:]]|$)' "$rest" && has '[[:space:]]-[A-Za-z]*[bB][A-Za-z]*([[:space:]=]|$)' "$rest"; then
-        REASON="branch-create"
-      fi ;;
+      # without -b too: `git worktree add <path>` makes a branch named after the path
+      if has '[[:space:]]add([[:space:]]|$)' "$rest"; then REASON="branch-create"; fi ;;
     branch)
       # `git branch <name>` creates; `git branch` / -a / -d <name> / --list <pat> do not.
       # -m/-M/-c/-C (rename/copy) mint a new branch name, so they stay blocked too.
@@ -220,7 +219,7 @@ check_rm() {
   if has '[[:space:]]["'"'"']?(/|~|/root|\$\{?HOME\}?)([/[:space:]"'"'"'}]|$)' "$rest"; then
     REASON="rm-root"; return 0
   fi
-  if has '[[:space:]]["'"'"']?(\.|\./\*|\*)([[:space:]"'"'"']|$)' "$rest"; then
+  if has '[[:space:]]["'"'"']?(\./*|(\./+)?\*)([[:space:]"'"'"']|$)' "$rest"; then
     REASON="rm-cwd"; return 0
   fi
   return 0
@@ -309,7 +308,7 @@ This recursive rm targets /, ~, \$HOME or /root. Name a scoped path instead:
   rm-cwd)
     block "🛑 SAFETY GUARD — rm on the current directory blocked: $cmd
 
-'rm -r .', 'rm -rf *' and 'rm -rf ./*' delete the whole working tree.
+'rm -r .', 'rm -rf ./', 'rm -rf *' and 'rm -rf ./*' target the whole working tree.
 Name the artifact explicitly:  rm -rf frontend/.next" ;;
   force-push)
     block "🛑 SAFETY GUARD — force / --no-verify push blocked: $cmd
@@ -335,7 +334,7 @@ Each guard rule has a one-shot GUARD_ALLOW_* hatch; there is no blanket skip." ;
     block "🛑 SAFETY GUARD — branch creation blocked: $cmd
 
 Standing constraint: main is the only branch and the USER creates any other.
-Blocked: git branch <name>, checkout -b/-B/--orphan, switch -c/-C, worktree add -b.
+Blocked: git branch <name>, checkout -b/-B/--orphan, switch -c/-C, worktree add.
 Reading is fine: git branch, git branch -a, git checkout <existing>.
 
 NEXT STEP: work on main. If a branch is genuinely needed, hand the user the command." ;;

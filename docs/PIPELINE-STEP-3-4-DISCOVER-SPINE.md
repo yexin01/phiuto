@@ -387,6 +387,8 @@ Implementers: do not change a default without an answer here.
 | Flaky concurrency tests | Medium | Medium | Choreographer, no sleeps, 20-seed gate |
 
 ## 13. Implementation record (v3) — what was built, and where it differs from the text above
+> **Update 2026-12-25:** `admission.RankedGate` is now the only gate class. It admits by the candidates' rank alone: the `DeepGate`, `hold_below` and `expecting` named here are gone.
+
 All ten items and the D0 refactors are implemented, flag-guarded, tested and measured. **Differences from the spec text, each deliberate:**
 1. **`DeepGate.enter` returns a `Ticket` (or `None`)**, not a bool; `ticket.release()` is idempotent. `goal_met` also covers the budget, the clock and a refused key (`state.budget_hit / time_hit / fatal`, `ctx.out_of_time`).
 2. **Weak candidates wait for stronger ones to arrive** (`hold_below=priors.STRONG`, `expecting=len(queue)`). Without this the first four to finish the cheap phase won the slots and a later, better lead (a named owner *with* a published route) was refused — measured: one of the best three leads was lost. A company that waits at the gate **gives its concurrency slot back** (`_Held.park/resume`), so unstarted companies can arrive; otherwise the hold-back would deadlock.

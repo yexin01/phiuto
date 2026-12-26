@@ -4,7 +4,7 @@ timing in them (docs/PIPELINE-STEP-3-4-DISCOVER-SPINE.md §6.5).
 
 What is scripted is only what a company DOES between the engine's seams: how many times it yields to the loop, whether
 it is rejected, whether its owner is found, whether something raises. What is real is everything the change touches:
-``_process_wave``, ``_Held``, ``DeepGate``, ``Engine._signals`` and the handlers for budget, clock and key failures."""
+``_process_wave``, ``_Held``, ``RankedGate``, ``Engine._signals`` and the handlers for budget, clock and key failures."""
 from __future__ import annotations
 
 import asyncio
